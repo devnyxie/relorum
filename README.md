@@ -11,6 +11,13 @@ On top of that we can add AI features.
 
 ---
 
+<img width="1280" height="577" alt="image" src="https://github.com/user-attachments/assets/f460931e-f814-4fa9-abff-5333fa0e0edf" />
+<img width="1280" height="577" alt="image" src="https://github.com/user-attachments/assets/98bac6dc-656f-4670-aa54-a6afa1fb2e42" />
+<img width="1280" height="577" alt="image" src="https://github.com/user-attachments/assets/037b2066-13bb-4996-994e-b8e0df5e3f80" />
+<img width="1280" height="577" alt="image" src="https://github.com/user-attachments/assets/3cb06752-765d-4a2b-a64a-1e0521e39a88" />
+
+---
+
 <img width="776" height="520" alt="image" src="https://github.com/user-attachments/assets/db900bfe-bc60-41bb-a3d8-d542f3e36293" />
 <img width="776" height="412" alt="image" src="https://github.com/user-attachments/assets/9f4c74ad-653f-4f41-8759-2bb9e2f83151" />
 <img width="776" height="445" alt="image" src="https://github.com/user-attachments/assets/126246f7-4129-4549-a6a1-7dbd38b0fa8d" />
