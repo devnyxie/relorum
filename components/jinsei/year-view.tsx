@@ -1,0 +1,89 @@
+'use client'
+
+import {
+  type Item,
+  TODAY,
+  monthName,
+  monthGrid,
+  sameDay,
+  occurrencesOn,
+  TYPE_META,
+} from '@/lib/jinsei'
+import { cn } from '@/lib/utils'
+
+export function YearView({
+  items,
+  cursor,
+  onSelectMonth,
+}: {
+  items: Item[]
+  cursor: Date
+  onSelectMonth: (monthIndex: number) => void
+}) {
+  const year = cursor.getFullYear()
+  const miniWeekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+
+  return (
+    <div className="grid grid-cols-2 gap-6 p-6 sm:grid-cols-3 lg:grid-cols-4">
+      {Array.from({ length: 12 }, (_, m) => {
+        const monthDate = new Date(year, m, 1)
+        const grid = monthGrid(monthDate)
+        return (
+          <button
+            type="button"
+            key={m}
+            onClick={() => onSelectMonth(m)}
+            className="flex flex-col rounded-lg border border-transparent p-2 text-left transition-colors hover:border-border hover:bg-card/40"
+          >
+            <span className="mb-2 px-1 text-[13px] font-medium text-foreground">
+              {monthName(m)}
+            </span>
+            <div className="grid grid-cols-7 gap-y-0.5">
+              {miniWeekdays.map((d, idx) => (
+                <span
+                  key={idx}
+                  className="text-center text-[8px] font-medium uppercase text-faint"
+                >
+                  {d}
+                </span>
+              ))}
+              {grid.map((day) => {
+                const inMonth = day.getMonth() === m
+                const isToday = sameDay(day, TODAY)
+                const occ = inMonth ? occurrencesOn(items, day) : []
+                const dotType = occ[0]?.item.type
+                return (
+                  <span
+                    key={day.toISOString()}
+                    className="relative flex flex-col items-center"
+                  >
+                    <span
+                      className={cn(
+                        'flex h-4 w-4 items-center justify-center rounded-full text-[9px] tabular-nums',
+                        !inMonth && 'text-transparent',
+                        inMonth && isToday && 'bg-accent text-accent-foreground',
+                        inMonth && !isToday && 'text-muted-foreground',
+                      )}
+                    >
+                      {day.getDate()}
+                    </span>
+                    <span className="flex h-[3px] items-center">
+                      {inMonth && dotType && !isToday && (
+                        <span
+                          className={cn(
+                            'h-[3px] w-[3px] rounded-full',
+                            TYPE_META[dotType].dotClass,
+                          )}
+                        />
+                      )}
+                    </span>
+                  </span>
+                )
+              })}
+            </div>
+          </button>
+        )
+      })}
+    </div>
+  )
+}

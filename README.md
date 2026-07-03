@@ -1,4 +1,5 @@
 # Jinsei Loop
+
 Track every recurring expense - not just subscriptions, but the everyday stuff too. Hand soap, water filters, skincare, even your pan: everything runs out or wears out eventually.
 
 Don't know how fast something gets used up? Log it once, and the app tracks how long it actually lasted. Do that a few times and it learns your real usage rate, which is what eventually powers smart "you're about to run out" notifications.
@@ -7,7 +8,8 @@ On top of that we can add AI features.
 
 ## Planning
 
-- [ ] Draw the [database architecture](./DB.md) at [dbdiagram.io](https://dbdiagram.io/home), simplify if possible.
+- [x] Draw the [database architecture](./DB.md) at [dbdiagram.io](https://dbdiagram.io/home), simplify if possible.
+      [diagram.io link](https://dbdiagram.io/d/6a47fa4c36d348d12063d8dc)
 
 ## UI Samples
 
@@ -23,4 +25,5 @@ On top of that we can add AI features.
 <img width="776" height="445" alt="image" src="https://github.com/user-attachments/assets/126246f7-4129-4549-a6a1-7dbd38b0fa8d" />
 
 ## Links
+
 - [v0.app UI Example](https://v0.app/chat/jinseiloop-personal-tracker-d4k1p4OWMNm)

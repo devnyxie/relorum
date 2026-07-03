@@ -1,0 +1,89 @@
+'use client'
+
+import {
+  type Item,
+  TODAY,
+  WEEKDAYS,
+  startOfWeek,
+  addDays,
+  sameDay,
+  occurrencesOn,
+  TYPE_META,
+} from '@/lib/jinsei'
+import { cn } from '@/lib/utils'
+
+export function WeekView({
+  items,
+  cursor,
+  onSelectItem,
+}: {
+  items: Item[]
+  cursor: Date
+  onSelectItem: (id: string) => void
+}) {
+  const start = startOfWeek(cursor)
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i))
+
+  return (
+    <div className="grid h-full grid-cols-7">
+      {days.map((day, i) => {
+        const isToday = sameDay(day, TODAY)
+        const occ = occurrencesOn(items, day)
+        return (
+          <div
+            key={day.toISOString()}
+            className={cn(
+              'flex min-h-0 flex-col border-r border-border last:border-r-0',
+              isToday && 'bg-accent/5',
+            )}
+          >
+            <div className="sticky top-0 flex flex-col items-center gap-1 border-b border-border bg-background/80 py-3 backdrop-blur">
+              <span className="text-[11px] font-medium uppercase tracking-wider text-faint">
+                {WEEKDAYS[i]}
+              </span>
+              <span
+                className={cn(
+                  'flex h-7 w-7 items-center justify-center rounded-full text-[14px] tabular-nums',
+                  isToday
+                    ? 'bg-accent text-accent-foreground'
+                    : 'text-foreground',
+                )}
+              >
+                {day.getDate()}
+              </span>
+            </div>
+
+            <div className="flex flex-col gap-2 p-2">
+              {occ.map((o, idx) => (
+                <button
+                  type="button"
+                  key={`${o.item.id}-${o.kind}-${idx}`}
+                  onClick={() => onSelectItem(o.item.id)}
+                  className={cn(
+                    'flex flex-col gap-1 rounded-md border-l-2 bg-card px-2.5 py-2 text-left transition-all hover:brightness-125',
+                    o.kind === 'predicted' && 'opacity-60',
+                  )}
+                  style={{ borderLeftColor: TYPE_META[o.item.type].colorVar }}
+                >
+                  <span className="truncate text-[13px] text-foreground">
+                    {o.item.name}
+                  </span>
+                  <span
+                    className={cn(
+                      'text-[11px] capitalize',
+                      TYPE_META[o.item.type].textClass,
+                    )}
+                  >
+                    {o.kind === 'predicted'
+                      ? `${TYPE_META[o.item.type].label} · due`
+                      : TYPE_META[o.item.type].label}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
