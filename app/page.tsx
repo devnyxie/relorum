@@ -1,5 +1,5 @@
-import { JinseiApp } from '@/components/jinsei/jinsei-app'
+import { CalendarApp } from "@/components/jinsei/calendar-app";
 
 export default function Page() {
-  return <JinseiApp />
+  return <CalendarApp />;
 }
