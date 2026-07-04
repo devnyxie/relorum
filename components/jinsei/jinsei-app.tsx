@@ -1,6 +1,6 @@
-'use client'
+"use client";
 
-import { useState, useCallback } from 'react'
+import { useState, useCallback } from "react";
 import {
   ITEMS,
   TODAY,
@@ -9,56 +9,56 @@ import {
   toISO,
   fromISO,
   addDays,
-} from '@/lib/jinsei'
-import { Sidebar } from './sidebar'
-import { MainCalendar } from './main-calendar'
-import { GalleryView } from './gallery-view'
-import { DetailPanel } from './detail-panel'
-import { AddItemModal } from './add-item-modal'
+} from "@/lib/jinsei";
+import { Sidebar } from "./sidebar";
+import { MainCalendar } from "./main-calendar";
+import { OverviewView } from "./overview";
+import { DetailPanel } from "./detail-panel";
+import { AddItemModal } from "./add-item-modal";
 
-export type ViewMode = 'week' | 'month' | 'year'
-export type Destination = 'calendar' | 'gallery'
+export type ViewMode = "week" | "month" | "year";
+export type Destination = "calendar" | "overview";
 
 export function JinseiApp() {
-  const [items, setItems] = useState<Item[]>(ITEMS)
-  const [destination, setDestination] = useState<Destination>('calendar')
-  const [view, setView] = useState<ViewMode>('month')
-  const [cursor, setCursor] = useState<Date>(TODAY)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [selectedDay, setSelectedDay] = useState<Date | null>(null)
-  const [filter, setFilter] = useState<string | null>(null)
-  const [addOpen, setAddOpen] = useState(false)
+  const [items, setItems] = useState<Item[]>(ITEMS);
+  const [destination, setDestination] = useState<Destination>("calendar");
+  const [view, setView] = useState<ViewMode>("month");
+  const [cursor, setCursor] = useState<Date>(TODAY);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedDay, setSelectedDay] = useState<Date | null>(null);
+  const [filter, setFilter] = useState<string | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
 
   const visibleItems = filter
     ? items.filter((i) => i.category === filter)
-    : items
+    : items;
 
-  const selectedItem = items.find((i) => i.id === selectedId) ?? null
+  const selectedItem = items.find((i) => i.id === selectedId) ?? null;
 
   const jumpToDay = useCallback((d: Date) => {
-    setCursor(d)
-    setSelectedDay(d)
+    setCursor(d);
+    setSelectedDay(d);
     if (d.getFullYear() === TODAY.getFullYear()) {
       // stay in current view
     }
-  }, [])
+  }, []);
 
   const logReplacement = useCallback((id: string) => {
     setItems((prev) =>
       prev.map((it) => {
-        if (it.id !== id) return it
+        if (it.id !== id) return it;
         const nextDate = toISO(
           addDays(fromISO(it.predictedNext), it.avgIntervalDays),
-        )
+        );
         const kind =
-          it.type === 'subscription'
-            ? 'renewal'
-            : it.type === 'obligation'
-              ? 'payment'
-              : it.type === 'durable'
-                ? 'replacement'
-                : 'purchase'
-        const lastPrice = it.history[0]?.price
+          it.type === "subscription"
+            ? "renewal"
+            : it.type === "obligation"
+              ? "payment"
+              : it.type === "durable"
+                ? "replacement"
+                : "purchase";
+        const lastPrice = it.history[0]?.price;
         return {
           ...it,
           lastLogged: toISO(TODAY),
@@ -72,20 +72,20 @@ export function JinseiApp() {
             },
             ...it.history,
           ],
-        }
+        };
       }),
-    )
-  }, [])
+    );
+  }, []);
 
   const addItem = useCallback(
     (draft: {
-      name: string
-      type: ItemType
-      category: string
-      notes?: string
+      name: string;
+      type: ItemType;
+      category: string;
+      notes?: string;
     }) => {
-      const id = `${draft.name.toLowerCase().replace(/\s+/g, '-')}-${Date.now()}`
-      const interval = 30
+      const id = `${draft.name.toLowerCase().replace(/\s+/g, "-")}-${Date.now()}`;
+      const interval = 30;
       const newItem: Item = {
         id,
         name: draft.name,
@@ -100,20 +100,20 @@ export function JinseiApp() {
             id: `${id}-seed`,
             date: toISO(TODAY),
             kind:
-              draft.type === 'subscription'
-                ? 'renewal'
-                : draft.type === 'obligation'
-                  ? 'payment'
-                  : 'purchase',
+              draft.type === "subscription"
+                ? "renewal"
+                : draft.type === "obligation"
+                  ? "payment"
+                  : "purchase",
           },
         ],
-      }
-      setItems((prev) => [...prev, newItem])
-      setAddOpen(false)
-      setSelectedId(id)
+      };
+      setItems((prev) => [...prev, newItem]);
+      setAddOpen(false);
+      setSelectedId(id);
     },
     [],
-  )
+  );
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
@@ -129,7 +129,7 @@ export function JinseiApp() {
         onAdd={() => setAddOpen(true)}
       />
 
-      {destination === 'calendar' ? (
+      {destination === "calendar" ? (
         <MainCalendar
           items={visibleItems}
           allCount={items.length}
@@ -145,7 +145,7 @@ export function JinseiApp() {
           hasItems={items.length > 0}
         />
       ) : (
-        <GalleryView
+        <OverviewView
           items={visibleItems}
           filter={filter}
           onSelectItem={setSelectedId}
@@ -166,5 +166,5 @@ export function JinseiApp() {
         <AddItemModal onClose={() => setAddOpen(false)} onSave={addItem} />
       )}
     </div>
-  )
+  );
 }

@@ -1,7 +1,7 @@
-'use client'
+"use client";
 
-import { useState } from 'react'
-import { ChevronLeft, ChevronRight, Repeat } from 'lucide-react'
+import { useState } from "react";
+import { ChevronLeft, ChevronRight, Repeat } from "lucide-react";
 import {
   type Item,
   TODAY,
@@ -10,37 +10,39 @@ import {
   addMonths,
   addDays,
   startOfWeek,
-} from '@/lib/jinsei'
-import type { ViewMode } from './jinsei-app'
-import { cn } from '@/lib/utils'
-import { MonthView } from './month-view'
-import { WeekView } from './week-view'
-import { YearView } from './year-view'
-import { DayPopover } from './day-popover'
+} from "@/lib/jinsei";
+import type { ViewMode } from "./calendar-app";
+import { cn } from "@/lib/utils";
+import { MonthView } from "./month-view";
+import { WeekView } from "./week-view";
+import { YearView } from "./year-view";
+import { DayPopover } from "./day-popover";
 
 function weekNumber(d: Date): number {
-  const start = startOfWeek(d)
-  const jan1 = new Date(start.getFullYear(), 0, 1)
-  const firstMon = startOfWeek(jan1)
-  return Math.floor((start.getTime() - firstMon.getTime()) / (7 * 86400000)) + 1
+  const start = startOfWeek(d);
+  const jan1 = new Date(start.getFullYear(), 0, 1);
+  const firstMon = startOfWeek(jan1);
+  return (
+    Math.floor((start.getTime() - firstMon.getTime()) / (7 * 86400000)) + 1
+  );
 }
 
 function periodLabel(view: ViewMode, cursor: Date): string {
-  if (view === 'year') return `${cursor.getFullYear()}`
-  if (view === 'week') {
-    const start = startOfWeek(cursor)
-    const end = addDays(start, 6)
-    const wk = weekNumber(cursor)
+  if (view === "year") return `${cursor.getFullYear()}`;
+  if (view === "week") {
+    const start = startOfWeek(cursor);
+    const end = addDays(start, 6);
+    const wk = weekNumber(cursor);
     const range =
       start.getMonth() === end.getMonth()
         ? `${monthShort(start.getMonth())} ${start.getDate()}–${end.getDate()}`
-        : `${monthShort(start.getMonth())} ${start.getDate()} – ${monthShort(end.getMonth())} ${end.getDate()}`
-    return `Week ${wk} · ${range}`
+        : `${monthShort(start.getMonth())} ${start.getDate()} – ${monthShort(end.getMonth())} ${end.getDate()}`;
+    return `Week ${wk} · ${range}`;
   }
-  return `${monthName(cursor.getMonth())} ${cursor.getFullYear()}`
+  return `${monthName(cursor.getMonth())} ${cursor.getFullYear()}`;
 }
 
-const VIEWS: ViewMode[] = ['week', 'month', 'year']
+const VIEWS: ViewMode[] = ["week", "month", "year"];
 
 export function MainCalendar({
   items,
@@ -55,38 +57,38 @@ export function MainCalendar({
   onAdd,
   hasItems,
 }: {
-  items: Item[]
-  allCount: number
-  view: ViewMode
-  setView: (v: ViewMode) => void
-  cursor: Date
-  setCursor: (d: Date) => void
-  selectedDay: Date | null
-  setSelectedDay: (d: Date | null) => void
-  filter: string | null
-  onSelectItem: (id: string) => void
-  onAdd: () => void
-  hasItems: boolean
+  items: Item[];
+  allCount: number;
+  view: ViewMode;
+  setView: (v: ViewMode) => void;
+  cursor: Date;
+  setCursor: (d: Date) => void;
+  selectedDay: Date | null;
+  setSelectedDay: (d: Date | null) => void;
+  filter: string | null;
+  onSelectItem: (id: string) => void;
+  onAdd: () => void;
+  hasItems: boolean;
 }) {
   const [dayPopover, setDayPopover] = useState<{
-    date: Date
-    rect: DOMRect
-  } | null>(null)
+    date: Date;
+    rect: DOMRect;
+  } | null>(null);
 
   function navigate(dir: -1 | 1) {
-    if (view === 'year') setCursor(new Date(cursor.getFullYear() + dir, 0, 1))
-    else if (view === 'week') setCursor(addDays(cursor, dir * 7))
-    else setCursor(addMonths(cursor, dir))
+    if (view === "year") setCursor(new Date(cursor.getFullYear() + dir, 0, 1));
+    else if (view === "week") setCursor(addDays(cursor, dir * 7));
+    else setCursor(addMonths(cursor, dir));
   }
 
   function openDayPopover(date: Date, el: HTMLElement) {
-    setSelectedDay(date)
-    setDayPopover({ date, rect: el.getBoundingClientRect() })
+    setSelectedDay(date);
+    setDayPopover({ date, rect: el.getBoundingClientRect() });
   }
 
   function handleSelectMonth(monthIndex: number) {
-    setCursor(new Date(cursor.getFullYear(), monthIndex, 1))
-    setView('month')
+    setCursor(new Date(cursor.getFullYear(), monthIndex, 1));
+    setView("month");
   }
 
   return (
@@ -130,10 +132,10 @@ export function MainCalendar({
               type="button"
               onClick={() => setView(v)}
               className={cn(
-                'rounded-full px-3 py-1 text-[12px] capitalize transition-colors',
+                "rounded-full px-3 py-1 text-[12px] capitalize transition-colors",
                 view === v
-                  ? 'bg-card text-foreground'
-                  : 'text-muted-foreground hover:text-foreground',
+                  ? "bg-card text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
               )}
             >
               {v}
@@ -146,7 +148,7 @@ export function MainCalendar({
       <div className="min-h-0 flex-1 overflow-auto">
         {!hasItems ? (
           <EmptyState onAdd={onAdd} filtered={Boolean(filter)} />
-        ) : view === 'month' ? (
+        ) : view === "month" ? (
           <MonthView
             items={items}
             cursor={cursor}
@@ -154,12 +156,8 @@ export function MainCalendar({
             onSelectItem={onSelectItem}
             onDayClick={openDayPopover}
           />
-        ) : view === 'week' ? (
-          <WeekView
-            items={items}
-            cursor={cursor}
-            onSelectItem={onSelectItem}
-          />
+        ) : view === "week" ? (
+          <WeekView items={items} cursor={cursor} onSelectItem={onSelectItem} />
         ) : (
           <YearView
             items={items}
@@ -176,21 +174,21 @@ export function MainCalendar({
           items={items}
           onClose={() => setDayPopover(null)}
           onSelectItem={(id) => {
-            setDayPopover(null)
-            onSelectItem(id)
+            setDayPopover(null);
+            onSelectItem(id);
           }}
         />
       )}
     </main>
-  )
+  );
 }
 
 function EmptyState({
   onAdd,
   filtered,
 }: {
-  onAdd: () => void
-  filtered: boolean
+  onAdd: () => void;
+  filtered: boolean;
 }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 px-6">
@@ -198,7 +196,7 @@ function EmptyState({
         <Repeat className="h-5 w-5 text-faint" />
       </span>
       <p className="text-[14px] text-muted-foreground">
-        {filtered ? 'Nothing in this category yet' : 'Add your first item'}
+        {filtered ? "Nothing in this category yet" : "Add your first item"}
       </p>
       {!filtered && (
         <button
@@ -210,5 +208,5 @@ function EmptyState({
         </button>
       )}
     </div>
-  )
+  );
 }
