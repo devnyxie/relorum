@@ -1,0 +1,119 @@
+Table users {
+  id integer [primary key]
+  username varchar [not null]
+  email varchar [not null]
+  name varchar [not null]
+  trial_used_at timestamp [note: 'null = trial available; set once, first time they start Pro']
+  created_at timestamp
+}
+
+// The "group" layer: drives color + business logic (usage-rate math, notifications).
+// Small, developer-controlled, rarely changes.
+// NOT user-facing — no picker, no screen shows this table directly.
+// Used two ways in code:
+//   1. Display: join categories -> groups to get color (icon comes from
+//      categories directly; color comes from the group).
+//   2. Behavior: filter by group_id instead of listing categories by hand,
+//      e.g. "WHERE group_id = 'consumable'" to select items eligible for
+//      predictive stats (item_stats/catalog_product_stats) or Unsplash
+//      image suggestions. Obligation/subscription items are skipped for
+//      both, since their dates are fixed, not predicted.
+Table groups {
+  id varchar [primary key, note: 'consumable | durable | obligation | subscription']
+  label varchar [not null]
+  color varchar [not null, note: 'hex or design token']
+}
+
+// The "category" layer: drives icon + is what the user actually picks when adding an item.
+// Freely extendable — add a row any time without touching logic.
+// Each category belongs to exactly one group, so group is always derived,
+// never a separate input — the two can never disagree.
+Table categories {
+  id integer [primary key]
+  group_id varchar [not null]
+  name varchar [not null, note: 'hygiene, kitchen, skincare, household, groceries, pet, durable, bill, subscription, misc...']
+  icon varchar [not null]
+}
+
+Ref categories_group: categories.group_id > groups.id
+
+// shared, public product metadata. Only for physical products with a real shared identity across users.
+Table catalog_products {
+  id integer [primary key]
+  title varchar [not null]
+  brand varchar [not null]
+  upc varchar [unique, note: '(nullable, unique when present)']
+  source_url varchar [unique, note: '(nullable, unique when present)']
+  scraped_image_url varchar
+  scraped_price_hint NUMERIC(10,2)
+  created_at timestamp
+}
+
+// Cross-user average for a shared, UPC/source-matched product.
+// Only ever populated for items where tracked_items.catalog_product_id is set —
+// i.e. only a fraction of items, per the "confident matches only" rule below.
+// Recomputed inline, synchronously, whenever a new item_event is logged for
+// a catalog-matched item — no scheduled job needed, since the average only
+// changes when new data exists.
+Table catalog_product_stats {
+  catalog_product_id integer [primary key]
+  avg_interval_days integer
+  // sample_size // hmm
+  last_computed_at timestamp
+}
+
+Ref catalogues_computed_stats: catalog_product_stats.catalog_product_id - catalog_products.id
+
+// Per-user, per-item average. This is what most items actually use, since
+// most tracked items have no catalog_product_id at all (no UPC/source match).
+// Same write-triggered recompute as catalog_product_stats, scoped to one item.
+// Prediction fallback when showing a date: check this table first (real
+// per-user history) -> fall back to catalog_product_stats if catalog-matched
+// but too little personal history yet -> show nothing if neither applies.
+Table item_stats {
+  item_id integer [primary key]
+  avg_interval_days integer
+  sample_size integer [note: 'number of gaps averaged; drives estimated vs confirmed confidence']
+  last_computed_at timestamp
+}
+
+Ref item_item_stats: item_stats.item_id - tracked_items.id
+
+Table tracked_items {
+  id integer [primary key]
+  user_id integer [not null]
+  category_id integer [not null, note: 'single source of truth — group comes along via categories.group_id, no separate type field']
+  catalog_product_id integer [note: "only set on confident matches (UPC scan or exact source_url)"]
+  custom_title varchar
+  custom_image_url varchar
+  contributes_to_stats bool [not null, default: true, note: "the one real user-facing opt-out"]
+  created_at timestamp
+}
+
+Ref users_tracked_items: tracked_items.user_id > users.id
+Ref category_tracked_items: tracked_items.category_id > categories.id
+Ref catalog_tracked_items: tracked_items.catalog_product_id - catalog_products.id
+
+enum item_events_type {
+    purchase
+    replace
+    refill
+    renewal
+    // more ?
+}
+
+// source of truth for everything: history, price, intervals.
+// Every insert here triggers a synchronous recompute of item_stats (and
+// catalog_product_stats, if catalog-matched) for that item — see notes above.
+// The only scheduled job in the system reads these already-fresh stats
+// tables and checks predicted dates against today; it does no averaging.
+Table item_events {
+  id integer [primary key]
+  item_id integer
+  occurred_at timestamp
+  event_type item_events_type
+  price NUMERIC(10,2)
+  notes string
+}
+
+Ref item_item_events: item_events.item_id > tracked_items.id
