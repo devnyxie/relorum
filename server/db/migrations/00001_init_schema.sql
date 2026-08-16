@@ -7,7 +7,7 @@
 -- );
 
 CREATE TABLE "users" (
-  "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  "id" uuid PRIMARY KEY NOT NULL,
   "username" varchar NOT NULL,
   "email" varchar NOT NULL,
   "name" varchar NOT NULL,

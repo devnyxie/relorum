@@ -1,16 +1,23 @@
 package main
 
 import (
+	"context"
 	"database/sql"
-	"embed"
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
+	"syscall"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"
+	"github.com/labstack/echo/v5"
 	"github.com/pressly/goose/v3"
 )
+
+type App struct {
+	DB *sql.DB
+}
 
 func getDatabaseUrl() (string, error) {
 	username := os.Getenv("POSTGRES_USER")
@@ -25,10 +32,7 @@ func getDatabaseUrl() (string, error) {
 	return str, nil
 }
 
-//go:embed db/migrations/*.sql
-var embedMigrations embed.FS
-
-func run() error {
+func (a *App) init() error {
 	_ = godotenv.Load()
 
 	dbURL, err := getDatabaseUrl()
@@ -40,10 +44,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
 	fmt.Println("connected...")
-
-	goose.SetBaseFS(embedMigrations)
 
 	if err := goose.SetDialect("postgres"); err != nil {
 		panic(err)
@@ -52,11 +53,33 @@ func run() error {
 	if err := goose.Up(db, "db/migrations"); err != nil {
 		panic(err)
 	}
+	a.DB = db
 	return nil
 }
 
 func main() {
-	if err := run(); err != nil {
+	var err error
+
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+
+	app := &App{}
+	err = app.init()
+	defer app.DB.Close()
+
+	if err != nil {
 		log.Fatal(err)
+	}
+
+	e := echo.New()
+
+	e.GET("/users/:id", app.getUser)
+	e.POST("/users", app.createUser)
+
+	sc := echo.StartConfig{Address: ":8080"}
+
+	if err := sc.Start(ctx, e); err != nil {
+		e.Logger.Error(err.Error())
+		os.Exit(1)
 	}
 }
