@@ -30,6 +30,9 @@ of generic glyphs.
   — see [03-icon-system.md](03-icon-system.md).
 - Full file-by-file map of new/modified/deleted — see
   [04-component-map.md](04-component-map.md).
+- Design language reference (palette/tokens, typography, motion,
+  recurring component patterns, what's deliberately deferred) — see
+  [05-design-choices.md](05-design-choices.md).
 
 ## What stayed
 
@@ -43,8 +46,12 @@ of generic glyphs.
 
 ## Things that came up mid-build worth remembering
 
-- `.gitignore` already had a `.log` entry staged before this work
-  started — the user had anticipated this directory.
+- This directory started life as `.log/` (per the original request)
+  with a matching `.gitignore` entry staged before work even started.
+  It's since been renamed to `context/` and committed for real (see
+  `feat: redesign`, `65783da`) — no longer gitignored. Worth knowing
+  if an older note or plan file still says `.log/`: that's just this
+  directory under its old name, not a separate/lost location.
 - `README.md` has an uncommitted draft (visible via `git diff`) that
   sketched a `resolveItemVisual` priority chain — custom image →
   catalog-scraped image → Unsplash → logo.dev → category icon. That's
