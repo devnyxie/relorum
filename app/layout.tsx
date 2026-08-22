@@ -37,7 +37,7 @@ export default function RootLayout({
     <html lang="en" className={`${inter.variable} ${geistMono.variable}`}>
       <body className="bg-background font-sans antialiased">
         {children}
-        {process.env.NODE_ENV === "production" && <Analytics />}
+        {/* {process.env.NODE_ENV === "production" && <Analytics />} */}
       </body>
     </html>
   );
