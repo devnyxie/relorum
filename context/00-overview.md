@@ -11,9 +11,16 @@ of generic glyphs.
 ## Constraints
 
 - `components/marketing/coming-soon.tsx` and the `COMING_SOON` gate in
-  `app/page.tsx` are untouched — that's the pre-launch waiting page.
-- Frontend-only. The Go backend (`server/`) isn't wired up; everything
-  still runs on the seeded mock data in `lib/jinsei.ts`.
+  `app/page.tsx` were untouched in the first round — that's the
+  pre-launch waiting page. **Update**: explicitly brought into scope in
+  the follow-up round — see [06-waiting-page.md](06-waiting-page.md).
+- Frontend-only, originally. The Go backend (`server/`) wasn't wired up
+  at first; everything ran on the seeded mock data in `lib/jinsei.ts`.
+  **Update**: the follow-up round did wire up a real (small, separate)
+  piece of the backend — the waitlist endpoint — see
+  [06-waiting-page.md](06-waiting-page.md). The main app (Home/Items/
+  Calendar/Settings) still runs entirely on mock data; only the waiting
+  page talks to a real backend now.
 - Pre-launch, no live users — free to rename routes/files without
   migration concerns.
 
@@ -33,6 +40,10 @@ of generic glyphs.
 - Design language reference (palette/tokens, typography, motion,
   recurring component patterns, what's deliberately deferred) — see
   [05-design-choices.md](05-design-choices.md).
+- Waiting page rebuild (screenshot showcase, roadmap section, working
+  waitlist form) and its backend (a small separate SQLite-backed
+  endpoint on the Go server, wired into docker-compose) — see
+  [06-waiting-page.md](06-waiting-page.md).
 
 ## What stayed
 
@@ -66,20 +77,21 @@ of generic glyphs.
 
 ## Follow-up round: waiting page + Home cleanup
 
-A second pass, still in progress:
+A second pass. Both parts are now complete:
 
-1. **Wallet Stack removed** — done. `home-wallet-stack.tsx` and
+1. **Wallet Stack removed**. `home-wallet-stack.tsx` and
    `lib/dashboard-variant.ts` (the variant switcher) are deleted;
    `HomeDashboard` renders `HomeCommandCenter` directly; `SettingsApp`
    no longer has anything to show, so it's a placeholder for now. See
    [02-dashboard-variants.md](02-dashboard-variants.md).
-2. **The waiting page is now in scope** (it was explicitly off-limits
-   in the first round) — not started yet. Plan: a working waitlist
-   form backed by a new small SQLite-based endpoint on the Go server
-   (separate from the main Postgres `users` DB), a visible
-   contact/sponsor CTA, the README roadmap ideas surfaced as an
-   upcoming-features section, and framed real screenshots of Home +
-   Calendar. Full plan lives at
-   `~/.claude/plans/i-want-you-to-sunny-gizmo.md` (outside the repo)
-   — check its "Progress (resume point)" section for exactly what's
-   done vs. outstanding before continuing this work.
+2. **Waiting page rebuilt**, backed by a real (small, separate) Go
+   endpoint. Working waitlist form with a mailto fallback, a visible
+   Contact CTA, the README roadmap ideas surfaced as an upcoming-features
+   section, and framed real screenshots of Home + Calendar. See
+   [06-waiting-page.md](06-waiting-page.md) for the full writeup —
+   including two unrelated pre-existing Docker build issues that had to
+   be fixed along the way just to verify any of this actually deploys.
+
+The plan file this round worked from is at
+`~/.claude/plans/i-want-you-to-sunny-gizmo.md` (outside the repo) if
+its "Progress" section is ever worth checking against this doc.

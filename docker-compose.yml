@@ -1,6 +1,14 @@
 services:
   app:
-    build: .
+    build:
+      context: .
+      args:
+        # Public URL the browser will reach the `api` service at — depends on
+        # whatever reverse proxy/DNS sits in front of these containers, so it
+        # has no sensible default here. Set it in a .env file next to this
+        # compose file (NEXT_PUBLIC_API_URL=https://api.example.com) once
+        # that's known; until then the waitlist form falls back to mailto.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
     ports:
       - "3001:3000"
     environment:
@@ -8,3 +16,25 @@ services:
       - COMING_SOON=true
     restart: unless-stopped
     container_name: jinsei-loop-prod
+
+  api:
+    build: ./server
+    ports:
+      - "8080:8080"
+    environment:
+      # Postgres/users is optional — the waitlist endpoint works without it
+      # (see server/main.go). Point these at a real Postgres if/when the
+      # users feature is wired up; unset is fine for just the waitlist.
+      - POSTGRES_USER=${POSTGRES_USER:-}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-}
+      - POSTGRES_DB=${POSTGRES_DB:-}
+      - POSTGRES_PORT=${POSTGRES_PORT:-}
+      - POSTGRES_HOST=${POSTGRES_HOST:-}
+      - WAITLIST_DB_PATH=/data/waitlist.db
+    volumes:
+      - waitlist_data:/data
+    restart: unless-stopped
+    container_name: jinsei-loop-api
+
+volumes:
+  waitlist_data:

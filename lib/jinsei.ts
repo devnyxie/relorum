@@ -1,3 +1,5 @@
+export const CURRENT_USER_NAME = "Tim";
+
 export type ItemType = "consumable" | "subscription" | "durable" | "obligation";
 
 export type EventKind = "purchase" | "replacement" | "renewal" | "payment";

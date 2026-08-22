@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Repeat, Plus, Home, LayoutGrid, CalendarDays, Settings, Command } from "lucide-react";
+import { Plus, Home, LayoutGrid, CalendarDays, Settings, Command } from "lucide-react";
 import {
   type Item,
   CATEGORIES,
@@ -52,9 +52,7 @@ export function Sidebar({
     <aside className="flex h-full w-56 shrink-0 flex-col border-r border-border bg-surface">
       {/* Brand */}
       <div className="flex items-center gap-2 px-5 pb-4 pt-5">
-        <span className="flex h-6 w-6 items-center justify-center rounded-md bg-card">
-          <Repeat className="h-3.5 w-3.5 text-muted-foreground" />
-        </span>
+        <img src="/icon-light.svg" alt="" className="size-6" />
         <span className="text-[15px] font-medium tracking-tight text-muted-foreground">
           JinseiLoop
         </span>

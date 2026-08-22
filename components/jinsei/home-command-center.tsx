@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { Repeat } from "lucide-react";
-import { type Item, type ItemType, formatPrice, relativeLabel } from "@/lib/jinsei";
+import { CURRENT_USER_NAME, type Item, type ItemType, formatPrice, relativeLabel } from "@/lib/jinsei";
 import { cn } from "@/lib/utils";
 import { ItemIcon } from "./item-icon";
 import { AnimatedChart } from "../abui/animatedChart";
@@ -62,7 +62,7 @@ export function HomeCommandCenter({
     <main className="relative flex min-w-0 flex-1 flex-col overflow-auto bg-background">
       <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-4">
         <h1 className="text-[18px] font-medium tracking-tight text-foreground">
-          {greeting()}
+          {greeting()}, {CURRENT_USER_NAME}
         </h1>
       </div>
 
