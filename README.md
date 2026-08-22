@@ -1,36 +1,23 @@
 # [jinseiloop.com](https://jinseiloop.com)
 
-Track every recurring expense - not just subscriptions, but the everyday stuff too. Hand soap, water filters, skincare, even your pan: everything runs out or wears out eventually.
-Don't know how fast something gets used up? Log it once, and the app tracks how long it actually lasted. Do that a few times and it learns your real usage rate, which is what eventually powers smart "you're about to run out" notifications.
+- Tracks every recurring expense — not just subscriptions, but everyday stuff too (soap, filters, skincare, your pan — everything runs out eventually)
+- Log an item once, and the app learns how long it lasted; repeat a few times and it learns your real usage rate
+- That usage rate powers "you're about to run out" notifications
 
 ## Useful links
 
 - [dbdiagram.io](https://dbdiagram.io/d/6a47fa4c36d348d12063d8dc)
 
-## Overview
+## Ideas
 
-### Background Work: The one thing that's actually scheduled
+- **Background work** — a nightly job needs no averaging (stats are already fresh); it just scans predicted dates against today and decides who to notify. It's the only part of the system that needs a clock instead of an event, since "today is within N days of a predicted date" can go true from time passing alone
+- **MCP server** — expose expenses to an AI agent via MCP so it can:
+  - Review spending and flag anomalies or price hikes
+  - Suggest concrete ways to save money (downgrade tiers, switch providers, consolidate overlapping tools)
+  - Detect unused subscriptions (e.g. no matching usage logged) and cancel them on request
+  - Answer natural-language questions like "what am I paying for that I don't use?"
+- **Bank sync (Enable Banking)** — connect to the user's bank via Open Banking (PSD2) so subscriptions get logged automatically, no manual entry. Covers recurring subscriptions only, not consumables — good for bootstrapping a new account, not a replacement for manual logging. Separate, opt-in feature for later
 
-A nightly job does **no averaging** — stats are always already fresh by the time it runs. It just scans predicted dates against today's date and decides who to notify. This is the only piece of the system that needs a clock instead of an event, since "today is now within N days of a predicted date" can become true purely from time passing, with no new write to hang the check off of.
+## Subscription
 
-### Image/Logo resolution
-
-Shared priority chain (`resolveItemVisual`): custom upload → catalog-scraped image → Unsplash suggestion (consumable/durable only, server-side cached by search term) → logo.dev for subscriptions → category icon fallback. Never a broken image — every step falls through gracefully on error.
-
-### Cost status
-
-Everything above runs on local compute and cached/free-tier external calls (Unsplash cache + logo.dev free tier) — there is currently no feature with an unavoidable per-user recurring cost, so there is nothing to paywall yet. Monetization is deliberately reserved for future additions - e.g. AI features, layered on top of this free foundation - not retrofitted onto it.
-
-### Idea: Bank Sync (via Enable Banking)
-
-The manual-logging model above works, but the biggest lever for making
-"track every recurring expense" actually true — without the user typing
-anything — is connecting directly to their bank via Open Banking (PSD2).
-Works only for recurring subscriptions, not everyday consumables.
-
-**Provider: [Enable Banking](https://enablebanking.com/)** — pan-European
-AIS, self-serve, no sales call required to start. Picked over Plaid
-because Plaid builds bank integrations market-by-market on its own
-commercial priority, and hasn't prioritized Central/Eastern Europe —
-PSD2/PolishAPI-based aggregators instead cover any regulated EU bank by
-law, not by business decision.
+Free Tier or 4.99$ per month - we keep it simple.

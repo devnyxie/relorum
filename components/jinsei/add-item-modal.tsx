@@ -8,6 +8,7 @@ import {
   TYPE_META,
 } from '@/lib/jinsei'
 import { cn } from '@/lib/utils'
+import { ItemIcon } from './item-icon'
 
 const TYPES: ItemType[] = [
   'consumable',
@@ -99,13 +100,20 @@ export function AddItemModal({
         ) : (
           <div className="flex flex-col gap-4">
             <Field label="Name">
-              <input
-                autoFocus
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Toothpaste"
-                className="w-full rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
-              />
+              <div className="flex items-center gap-2.5">
+                <ItemIcon
+                  item={{ name: name || 'Item', category, type }}
+                  size="md"
+                  className="shrink-0"
+                />
+                <input
+                  autoFocus
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. Toothpaste, Netflix…"
+                  className="w-full rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+                />
+              </div>
             </Field>
 
             <Field label="Type">

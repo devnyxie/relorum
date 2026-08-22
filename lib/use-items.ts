@@ -1,31 +1,23 @@
 "use client";
 
-import { useState, useCallback } from "react";
-import {
-  ITEMS,
-  TODAY,
-  type Item,
-  type ItemType,
-  toISO,
-  fromISO,
-  addDays,
-} from "@/lib/jinsei";
-import { Sidebar } from "./sidebar";
-import { OverviewView } from "./overview";
-import { DetailPanel } from "./detail-panel";
-import { AddItemModal } from "./add-item-modal";
+import { useCallback, useMemo, useState } from "react";
+import { ITEMS, TODAY, type Item, type ItemType, toISO, fromISO, addDays } from "./jinsei";
 
-export function OverviewApp() {
+export function useItems() {
   const [items, setItems] = useState<Item[]>(ITEMS);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filter, setFilter] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
 
-  const visibleItems = filter
-    ? items.filter((i) => i.category === filter)
-    : items;
+  const visibleItems = useMemo(
+    () => (filter ? items.filter((i) => i.category === filter) : items),
+    [items, filter],
+  );
 
-  const selectedItem = items.find((i) => i.id === selectedId) ?? null;
+  const selectedItem = useMemo(
+    () => items.find((i) => i.id === selectedId) ?? null,
+    [items, selectedId],
+  );
 
   const logReplacement = useCallback((id: string) => {
     setItems((prev) =>
@@ -99,38 +91,17 @@ export function OverviewApp() {
     [],
   );
 
-  return (
-    <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
-      <Sidebar
-        items={items}
-        cursor={new Date()}
-        filter={filter}
-        currentPage="overview"
-        onSelectDay={() => {}}
-        onSelectItem={setSelectedId}
-        onFilter={setFilter}
-        onAdd={() => setAddOpen(true)}
-      />
-
-      <OverviewView
-        items={visibleItems}
-        filter={filter}
-        onSelectItem={setSelectedId}
-        onAdd={() => setAddOpen(true)}
-        hasItems={visibleItems.length > 0}
-      />
-
-      {selectedItem && (
-        <DetailPanel
-          item={selectedItem}
-          onClose={() => setSelectedId(null)}
-          onLog={() => logReplacement(selectedItem.id)}
-        />
-      )}
-
-      {addOpen && (
-        <AddItemModal onClose={() => setAddOpen(false)} onSave={addItem} />
-      )}
-    </div>
-  );
+  return {
+    items,
+    visibleItems,
+    selectedItem,
+    selectedId,
+    setSelectedId,
+    filter,
+    setFilter,
+    addOpen,
+    setAddOpen,
+    logReplacement,
+    addItem,
+  };
 }

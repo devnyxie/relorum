@@ -1,4 +1,4 @@
-import { CalendarApp } from "@/components/jinsei/calendar-app";
+import { HomeApp } from "@/components/jinsei/home-app";
 import { ComingSoon } from "@/components/marketing/coming-soon";
 
 export const dynamic = "force-dynamic";
@@ -8,5 +8,5 @@ export default function Page() {
     return <ComingSoon />;
   }
 
-  return <CalendarApp />;
+  return <HomeApp />;
 }

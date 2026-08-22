@@ -1,13 +1,11 @@
 "use client";
 
 import { motion } from "motion/react";
-import {
-  Boxes,
-  CalendarClock,
-  RefreshCw,
-  Wrench,
-} from "lucide-react";
+import { Boxes, CalendarClock, RefreshCw, Wrench } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ScreenshotShowcase } from "./screenshot-showcase";
+import { RoadmapSection } from "./roadmap-section";
+import { WaitlistForm } from "./waitlist-form";
 
 const features = [
   {
@@ -80,9 +78,19 @@ export function ComingSoon() {
 
       <div className="relative mx-auto flex w-full max-w-5xl flex-1 flex-col px-6">
         {/* nav */}
-        <FadeUp className="flex items-center gap-2 pt-8">
-          <img src="/icon-light.svg" alt="" className="size-6" />
-          <span className="text-sm font-medium tracking-tight">JinseiLoop</span>
+        <FadeUp className="flex items-center justify-between pt-8">
+          <span className="flex items-center gap-2">
+            <img src="/icon-light.svg" alt="" className="size-6" />
+            <span className="text-sm font-medium tracking-tight">
+              JinseiLoop
+            </span>
+          </span>
+          <a
+            href="mailto:hello@jinseiloop.com"
+            className="rounded-full border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
+          >
+            Contact
+          </a>
         </FadeUp>
 
         {/* hero */}
@@ -108,51 +116,78 @@ export function ComingSoon() {
           <FadeUp delay={0.28} className="mt-6 max-w-xl">
             <p className="text-balance text-lg text-muted-foreground">
               Subscriptions, refills, warranties, bills — JinseiLoop tracks
-              everything that quietly repeats, so nothing sneaks past you
-              again.
+              everything that quietly repeats, so nothing sneaks past you again.
             </p>
           </FadeUp>
 
-          <FadeUp delay={0.4} className="mt-10">
-            <span className="font-mono text-xs tracking-tight text-faint">
-              no signup yet — just watch this space
-            </span>
+          <FadeUp delay={0.4} className="mt-10 flex justify-center">
+            <WaitlistForm />
           </FadeUp>
         </div>
 
+        {/* screenshot showcase */}
+        <ScreenshotShowcase />
+
         {/* feature grid */}
-        <div className="grid grid-cols-1 gap-3 pb-24 sm:grid-cols-2 lg:grid-cols-4">
-          {features.map((feature, i) => (
-            <motion.div
-              key={feature.label}
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{
-                duration: 0.6,
-                delay: 0.5 + i * 0.08,
-                ease: [0.16, 1, 0.3, 1],
-              }}
-              whileHover={{ y: -2 }}
-              className={cn(
-                "group rounded-xl border border-border bg-card p-5 text-left transition-colors",
-                "hover:border-[color-mix(in_oklab,var(--card-accent)_40%,var(--border))]",
-              )}
-              style={{ "--card-accent": feature.color } as React.CSSProperties}
-            >
-              <feature.icon
-                className="size-4"
-                style={{ color: feature.color }}
-              />
-              <h3 className="mt-3 text-sm font-medium">{feature.label}</h3>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {feature.blurb}
-              </p>
-            </motion.div>
-          ))}
+        <div className="pb-24">
+          <motion.h2
+            initial={{ opacity: 0, y: 12 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, margin: "-80px" }}
+            transition={{ duration: 0.5 }}
+            className="mb-4 text-center text-sm font-medium tracking-tight text-muted-foreground"
+          >
+            Track
+          </motion.h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {features.map((feature, i) => (
+              <motion.div
+                key={feature.label}
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{
+                  duration: 0.6,
+                  delay: 0.5 + i * 0.08,
+                  ease: [0.16, 1, 0.3, 1],
+                }}
+                whileHover={{ y: -2 }}
+                className={cn(
+                  "group rounded-xl border border-border bg-card p-5 text-left transition-colors",
+                  "hover:border-[color-mix(in_oklab,var(--card-accent)_40%,var(--border))]",
+                )}
+                style={
+                  { "--card-accent": feature.color } as React.CSSProperties
+                }
+              >
+                <div
+                  className="flex size-9 items-center justify-center rounded-lg"
+                  style={{
+                    backgroundColor:
+                      "color-mix(in oklab, var(--card-accent) 16%, transparent)",
+                  }}
+                >
+                  <feature.icon
+                    className="size-4"
+                    style={{ color: feature.color }}
+                  />
+                </div>
+                <h3 className="mt-3 text-sm font-medium">{feature.label}</h3>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {feature.blurb}
+                </p>
+              </motion.div>
+            ))}
+          </div>
         </div>
 
+        {/* roadmap */}
+        <RoadmapSection />
+
         {/* footer */}
-        <FadeUp delay={0.9} className="flex items-center justify-between border-t border-border py-6 text-xs text-faint">
+        <FadeUp
+          delay={0.9}
+          className="flex items-center justify-between border-t border-border py-6 text-xs text-faint"
+        >
           <span>jinseiloop.com</span>
           <a
             href="mailto:hello@jinseiloop.com"

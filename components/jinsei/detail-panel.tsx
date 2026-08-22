@@ -1,17 +1,8 @@
 'use client'
 
-import {
-  X,
-  ShoppingBag,
-  CreditCard,
-  Package,
-  Bell,
-  RefreshCw,
-  type LucideIcon,
-} from 'lucide-react'
+import { X, RefreshCw } from 'lucide-react'
 import {
   type Item,
-  type ItemType,
   TYPE_META,
   EVENT_LABELS,
   agoLabel,
@@ -19,13 +10,7 @@ import {
   formatPrice,
 } from '@/lib/jinsei'
 import { cn } from '@/lib/utils'
-
-const TYPE_ICON: Record<ItemType, LucideIcon> = {
-  consumable: ShoppingBag,
-  subscription: CreditCard,
-  durable: Package,
-  obligation: Bell,
-}
+import { ItemIcon } from './item-icon'
 
 export function DetailPanel({
   item,
@@ -37,7 +22,6 @@ export function DetailPanel({
   onLog: () => void
 }) {
   const meta = TYPE_META[item.type]
-  const Icon = TYPE_ICON[item.type]
 
   return (
     <aside className="flex h-full w-[300px] shrink-0 flex-col border-l border-border bg-surface duration-200 animate-in slide-in-from-right">
@@ -52,12 +36,7 @@ export function DetailPanel({
           <X className="h-4 w-4" />
         </button>
 
-        <div
-          className="flex h-12 w-12 items-center justify-center rounded-xl"
-          style={{ backgroundColor: `color-mix(in oklab, ${meta.colorVar} 22%, transparent)` }}
-        >
-          <Icon className="h-5 w-5" style={{ color: meta.colorVar }} />
-        </div>
+        <ItemIcon item={item} size="lg" />
 
         <h2 className="mt-3 text-[16px] font-medium text-foreground">
           {item.name}
