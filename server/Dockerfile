@@ -17,6 +17,7 @@ RUN apk add --no-cache ca-certificates
 COPY --from=builder /out/server ./server
 COPY --from=builder /app/db ./db
 
-EXPOSE 8080
+ENV PORT=8080
+EXPOSE $PORT
 
 CMD ["./server"]

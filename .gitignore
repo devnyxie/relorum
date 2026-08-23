@@ -13,6 +13,7 @@ __v0_jsx-dev-runtime.ts
 # Common ignores
 node_modules
 .next/
+.next-screenshots/
 .DS_Store
 
 # Server
