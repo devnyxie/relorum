@@ -25,7 +25,7 @@ const subscriptionLogos = [
   { Icon: SiNetflix, name: "Netflix" },
   { Icon: SiSpotify, name: "Spotify" },
   { Icon: SiYoutube, name: "YouTube" },
-  { Icon: SiUber, name: "Uber" },
+  { Icon: SiUber, name: "Uber", size: 15 },
   { Icon: SiAirbnb, name: "Airbnb" },
   { Icon: SiIcloud, name: "iCloud" },
   { Icon: SiPlaystation, name: "PlayStation" },
@@ -188,15 +188,19 @@ export function ComingSoon() {
                   Netflix, Spotify, the gym, the cloud storage you forgot about.
                   If it renews, JinseiLoop already knows.
                 </p>
-                <div className="mt-5 flex flex-wrap gap-3">
-                  {subscriptionLogos.map(({ Icon, name }) => (
+                <div className="mt-5 flex -space-x-3">
+                  {subscriptionLogos.map(({ Icon, name, size }) => (
                     <span
                       key={name}
                       title={name}
-                      className="flex size-12 items-center justify-center rounded-full bg-black/30"
+                      className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-black/30 sm:size-12"
+                      style={{
+                        boxShadow:
+                          "0 0 0 3px color-mix(in oklab, var(--card-accent) 10%, var(--card))",
+                      }}
                     >
                       <Icon
-                        size={20}
+                        size={size ?? 20}
                         color={name === "Uber" ? "#ffffff" : "default"}
                       />
                     </span>

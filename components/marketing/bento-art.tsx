@@ -7,7 +7,7 @@ import Image from "next/image";
 export function SubscriptionArt() {
   return (
     <div
-      className="pointer-events-none absolute -right-3 top-0 h-full"
+      className="pointer-events-none absolute -right-3 bottom-0 h-16 sm:h-24 lg:h-full"
       style={{ aspectRatio: "3 / 2" }}
     >
       <Image
