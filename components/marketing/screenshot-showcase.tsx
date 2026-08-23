@@ -20,8 +20,9 @@ export function ScreenshotShowcase({
       transition={{ duration: 0.7, delay: 0.55, ease: [0.16, 1, 0.3, 1] }}
       className={cn("relative", className)}
     >
-      {/* Ambient glow behind the frame */}
-      <div className="pointer-events-none absolute left-1/2 top-1/2 h-[42rem] w-[42rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/20 blur-[110px]" />
+      {/* Ambient glow behind the frame — scaled down on mobile so the fixed
+          blur radius doesn't read as a hard ring around a narrow frame */}
+      <div className="pointer-events-none absolute left-1/2 top-1/2 h-56 w-56 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/20 blur-[50px] sm:h-80 sm:w-80 sm:blur-[80px] lg:h-[42rem] lg:w-[42rem] lg:blur-[110px]" />
 
       <div className="relative z-10 rounded-[28px] border border-border bg-raised p-3 shadow-[var(--shadow-elevated)] sm:p-4">
         <div className="overflow-hidden rounded-xl">
