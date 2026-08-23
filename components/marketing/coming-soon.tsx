@@ -14,6 +14,12 @@ import {
 import { ScreenshotShowcase } from "./screenshot-showcase";
 import { RoadmapSection } from "./roadmap-section";
 import { WaitlistForm } from "./waitlist-form";
+import {
+  SubscriptionArt,
+  ConsumableArt,
+  DurableArt,
+  ObligationArt,
+} from "./bento-art";
 
 const subscriptionLogos = [
   { Icon: SiNetflix, name: "Netflix" },
@@ -92,11 +98,11 @@ export function ComingSoon() {
         </FadeUp>
       </div>
 
-      {/* hero — screenshot bleeds to the viewport edge on large screens */}
-      <section className="relative flex flex-1 flex-col justify-center py-16 lg:min-h-[42rem] lg:py-0">
-        <div className="mx-auto w-full max-w-5xl px-6">
-          <div className="max-w-md lg:max-w-lg">
-            <FadeUp delay={0.05}>
+      {/* hero — centered and oversized, screenshot fades out at the bottom */}
+      <section className="relative flex flex-1 flex-col justify-center gap-16 py-16 lg:py-24">
+        <div className="mx-auto w-full max-w-5xl px-6 text-center">
+          <div className="mx-auto max-w-4xl">
+            <FadeUp delay={0.05} className="flex justify-center">
               <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground">
                 <span className="relative flex size-1.5">
                   <span className="absolute inline-flex size-full motion-safe:animate-ping rounded-full bg-primary opacity-75" />
@@ -106,30 +112,46 @@ export function ComingSoon() {
               </span>
             </FadeUp>
 
-            <FadeUp delay={0.15} className="mt-8">
-              <h1 className="font-heading text-balance text-4xl font-semibold tracking-tight sm:text-6xl">
+            {/* <FadeUp delay={0.15} className="mt-8">
+              <h1 className="font-heading text-balance text-5xl font-semibold tracking-tight sm:text-7xl lg:text-8xl">
                 Track it once.
                 <br />
                 Forget it exists.
               </h1>
+            </FadeUp> */}
+
+            <FadeUp delay={0.15} className="mt-8">
+              <h1 className="font-heading text-balance text-4xl font-semibold tracking-tight sm:text-5xl lg:text-6xl">
+                Your money leaks in places
+                <br />
+                you stopped looking.
+              </h1>
             </FadeUp>
 
             <FadeUp delay={0.28} className="mt-6">
-              <p className="text-balance text-lg text-muted-foreground">
+              <p className="mx-auto max-w-xl text-balance text-lg text-muted-foreground">
                 JinseiLoop tracks your subscriptions, bills, warranties, and
                 everyday refills, so you never have to think about them until
                 it matters.
               </p>
             </FadeUp>
 
-            <FadeUp delay={0.4} className="mt-10">
+            <FadeUp delay={0.4} className="mt-10 flex justify-center">
               <WaitlistForm />
             </FadeUp>
           </div>
         </div>
 
-        <div className="mt-10 px-6 lg:absolute lg:inset-y-0 lg:right-0 lg:mt-0 lg:flex lg:w-[50vw] lg:items-center lg:px-0 lg:pl-8">
-          <ScreenshotShowcase className="w-full" />
+        <div className="px-6">
+          <div
+            className="relative mx-auto max-h-[560px] w-full max-w-6xl overflow-hidden"
+            style={{
+              maskImage: "linear-gradient(to bottom, black 70%, transparent 100%)",
+              WebkitMaskImage: "linear-gradient(to bottom, black 70%, transparent 100%)",
+            }}
+          >
+            <ScreenshotShowcase className="w-full" />
+          </div>
         </div>
       </section>
 
@@ -148,7 +170,7 @@ export function ComingSoon() {
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.5, ease: [0.16, 1, 0.3, 1] }}
-              className="rounded-xl border p-6 sm:col-span-3"
+              className="relative overflow-hidden rounded-xl border p-6 sm:col-span-3"
               style={
                 {
                   "--card-accent": "var(--type-subscription)",
@@ -157,26 +179,29 @@ export function ComingSoon() {
                 } as React.CSSProperties
               }
             >
-              <h3 className="font-heading text-lg font-semibold">
-                Every subscription, tracked.
-              </h3>
-              <p className="mt-1 max-w-md text-sm text-muted-foreground">
-                Netflix, Spotify, the gym, the cloud storage you forgot about.
-                If it renews, JinseiLoop already knows.
-              </p>
-              <div className="mt-5 flex flex-wrap gap-3">
-                {subscriptionLogos.map(({ Icon, name }) => (
-                  <span
-                    key={name}
-                    title={name}
-                    className="flex size-12 items-center justify-center rounded-full bg-black/30"
-                  >
-                    <Icon
-                      size={20}
-                      color={name === "Uber" ? "#ffffff" : "default"}
-                    />
-                  </span>
-                ))}
+              <SubscriptionArt />
+              <div className="relative z-10">
+                <h3 className="font-heading text-lg font-semibold">
+                  Every subscription, tracked.
+                </h3>
+                <p className="mt-1 max-w-md text-sm text-muted-foreground">
+                  Netflix, Spotify, the gym, the cloud storage you forgot about.
+                  If it renews, JinseiLoop already knows.
+                </p>
+                <div className="mt-5 flex flex-wrap gap-3">
+                  {subscriptionLogos.map(({ Icon, name }) => (
+                    <span
+                      key={name}
+                      title={name}
+                      className="flex size-12 items-center justify-center rounded-full bg-black/30"
+                    >
+                      <Icon
+                        size={20}
+                        color={name === "Uber" ? "#ffffff" : "default"}
+                      />
+                    </span>
+                  ))}
+                </div>
               </div>
             </motion.div>
 
@@ -185,7 +210,7 @@ export function ComingSoon() {
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.58, ease: [0.16, 1, 0.3, 1] }}
-              className="rounded-xl border p-5"
+              className="relative overflow-hidden rounded-xl border p-5"
               style={
                 {
                   "--card-accent": "var(--type-consumable)",
@@ -194,16 +219,19 @@ export function ComingSoon() {
                 } as React.CSSProperties
               }
             >
-              <span
-                className="text-xs font-medium"
-                style={{ color: "var(--type-consumable)" }}
-              >
-                Consumable
-              </span>
-              <p className="mt-2 text-base font-medium">Coffee beans</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Runs out in 2 days
-              </p>
+              <ConsumableArt />
+              <div className="relative z-10">
+                <span
+                  className="text-xs font-medium"
+                  style={{ color: "var(--type-consumable)" }}
+                >
+                  Consumable
+                </span>
+                <p className="mt-2 text-base font-medium">Coffee beans</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Runs out in 2 days
+                </p>
+              </div>
             </motion.div>
 
             {/* Durables */}
@@ -211,7 +239,7 @@ export function ComingSoon() {
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.66, ease: [0.16, 1, 0.3, 1] }}
-              className="rounded-xl border p-5"
+              className="relative overflow-hidden rounded-xl border p-5"
               style={
                 {
                   "--card-accent": "var(--type-durable)",
@@ -220,16 +248,19 @@ export function ComingSoon() {
                 } as React.CSSProperties
               }
             >
-              <span
-                className="text-xs font-medium"
-                style={{ color: "var(--type-durable)" }}
-              >
-                Durable
-              </span>
-              <p className="mt-2 text-base font-medium">Running shoes</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                ~340 mi logged, replace soon
-              </p>
+              <DurableArt />
+              <div className="relative z-10">
+                <span
+                  className="text-xs font-medium"
+                  style={{ color: "var(--type-durable)" }}
+                >
+                  Durable
+                </span>
+                <p className="mt-2 text-base font-medium">Running shoes</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  ~340 mi logged, replace soon
+                </p>
+              </div>
             </motion.div>
 
             {/* Obligations — big-number treatment */}
@@ -237,7 +268,7 @@ export function ComingSoon() {
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.74, ease: [0.16, 1, 0.3, 1] }}
-              className="rounded-xl border p-5"
+              className="relative overflow-hidden rounded-xl border p-5"
               style={
                 {
                   "--card-accent": "var(--type-obligation)",
@@ -246,17 +277,37 @@ export function ComingSoon() {
                 } as React.CSSProperties
               }
             >
-              <span
-                className="text-xs font-medium"
-                style={{ color: "var(--type-obligation)" }}
-              >
-                Obligation
-              </span>
-              <p className="mt-2 text-base font-medium">Rent</p>
-              <p className="mt-1 text-2xl font-semibold tabular-nums">
-                $1,850<span className="text-sm font-normal text-muted-foreground">/mo</span>
-              </p>
+              <ObligationArt />
+              <div className="relative z-10">
+                <span
+                  className="text-xs font-medium"
+                  style={{ color: "var(--type-obligation)" }}
+                >
+                  Obligation
+                </span>
+                <p className="mt-2 text-base font-medium">Rent</p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums">
+                  $1,850<span className="text-sm font-normal text-muted-foreground">/mo</span>
+                </p>
+              </div>
             </motion.div>
+          </div>
+        </div>
+
+        {/* calendar preview — fades in from the top, a beat between bento and roadmap */}
+        <div className="pb-24">
+          <div
+            className="relative mx-auto w-full overflow-hidden"
+            style={{
+              maskImage: "linear-gradient(to bottom, transparent 0%, black 25%)",
+              WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, black 25%)",
+            }}
+          >
+            <ScreenshotShowcase
+              src="/screenshots/calendar.png"
+              alt="JinseiLoop calendar view"
+              className="w-full"
+            />
           </div>
         </div>
 
@@ -269,12 +320,20 @@ export function ComingSoon() {
           className="flex items-center justify-between border-t border-border py-6 text-xs text-faint"
         >
           <span>jinseiloop.com</span>
-          <a
-            href="mailto:hello@jinseiloop.com"
-            className="transition-colors hover:text-muted-foreground"
-          >
-            hello@jinseiloop.com
-          </a>
+          <div className="flex items-center gap-4">
+            <a
+              href="/legal"
+              className="transition-colors hover:text-muted-foreground"
+            >
+              Legal
+            </a>
+            <a
+              href="mailto:hello@jinseiloop.com"
+              className="transition-colors hover:text-muted-foreground"
+            >
+              hello@jinseiloop.com
+            </a>
+          </div>
         </FadeUp>
       </div>
     </main>
