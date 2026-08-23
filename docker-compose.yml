@@ -20,9 +20,9 @@ services:
   api:
     build: ./server
     ports:
-      - "${PORT:-8080}:${PORT:-8080}"
+      - "${PORT:-8090}:${PORT:-8090}"
     environment:
-      - PORT=${PORT:-8080}
+      - PORT=${PORT:-8090}
       # Postgres/users is optional — the waitlist endpoint works without it
       # (see server/main.go). Point these at a real Postgres if/when the
       # users feature is wired up; unset is fine for just the waitlist.
