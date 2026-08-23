@@ -15,8 +15,7 @@ import (
 )
 
 // Small, separate persistent store for waitlist signups — deliberately not
-// the main Postgres DB (that's for `users`, an unrelated concern). SQLite
-// keeps this to a single file with no extra service to run.
+// the main Postgres DB. SQLite keeps this to a single file with no extra service to run.
 
 const defaultWaitlistDBPath = "data/waitlist.db"
 

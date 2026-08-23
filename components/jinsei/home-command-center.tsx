@@ -1,26 +1,10 @@
 "use client";
 
-import { useMemo } from "react";
 import { Repeat } from "lucide-react";
-import { CURRENT_USER_NAME, type Item, type ItemType, formatPrice, relativeLabel } from "@/lib/jinsei";
+import { CURRENT_USER_NAME, type Item, formatPrice, relativeLabel } from "@/lib/jinsei";
 import { cn } from "@/lib/utils";
 import { ItemIcon } from "./item-icon";
-import { AnimatedChart } from "../abui/animatedChart";
 import type { HomeStats } from "./home-dashboard";
-
-// Written as literal strings (not interpolated) so Tailwind's scanner picks them up.
-const TYPE_BAR_CLASS: Record<ItemType, string> = {
-  consumable: "bg-type-consumable/25",
-  subscription: "bg-type-subscription/25",
-  durable: "bg-type-durable/25",
-  obligation: "bg-type-obligation/25",
-};
-const TYPE_BORDER_CLASS: Record<ItemType, string> = {
-  consumable: "border-type-consumable",
-  subscription: "border-type-subscription",
-  durable: "border-type-durable",
-  obligation: "border-type-obligation",
-};
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -45,19 +29,6 @@ export function HomeCommandCenter({
   onAdd: () => void;
   hasItems: boolean;
 }) {
-  const chartColumns = useMemo(
-    () =>
-      stats.spendByType.map((d) => ({
-        title: d.label,
-        value: d.value,
-        prependString: "$",
-        className: TYPE_BAR_CLASS[d.type],
-        topBorderClassName: TYPE_BORDER_CLASS[d.type],
-      })),
-    [stats.spendByType],
-  );
-  const chartMax = Math.max(1, ...stats.spendByType.map((d) => d.value));
-
   return (
     <main className="relative flex min-w-0 flex-1 flex-col overflow-auto bg-background">
       <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-4">
@@ -137,25 +108,50 @@ export function HomeCommandCenter({
           </div>
 
           {/* Spend by type */}
-          {chartColumns.length > 0 && (
+          {stats.spendByType.length > 0 && (
             <div className="rounded-xl border border-border">
               <h2 className="border-b border-border px-4 py-3 text-[11px] font-medium uppercase tracking-widest text-faint">
                 Spend by type (monthly equivalent)
               </h2>
-              <div className="h-40 w-full">
-                <AnimatedChart
-                  className="h-full w-full border-0"
-                  valueClassName="text-sm text-muted-foreground"
-                  columns={chartColumns}
-                  maxValue={chartMax}
-                  restartOnDataChange
-                />
+              <div className="p-4">
+                <SpendByType data={stats.spendByType} total={stats.monthlySpend} />
               </div>
             </div>
           )}
         </div>
       )}
     </main>
+  );
+}
+
+function SpendByType({ data, total }: { data: HomeStats["spendByType"]; total: number }) {
+  return (
+    <div>
+      <div className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-muted/20">
+        {data.map((d) => (
+          <div
+            key={d.type}
+            className="h-full"
+            style={{
+              width: `${(d.value / total) * 100}%`,
+              backgroundColor: `var(--type-${d.type})`,
+            }}
+          />
+        ))}
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
+        {data.map((d) => (
+          <span key={d.type} className="inline-flex items-center gap-1.5">
+            <span
+              className="size-2 rounded-full"
+              style={{ backgroundColor: `var(--type-${d.type})` }}
+            />
+            <span className="text-xs text-muted-foreground">{d.label}</span>
+            <span className="text-xs font-medium text-foreground">{formatPrice(d.value)}</span>
+          </span>
+        ))}
+      </div>
+    </div>
   );
 }
 

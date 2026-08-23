@@ -37,6 +37,7 @@ func getDatabaseUrl() (string, error) {
 func (a *App) init() error {
 	_ = godotenv.Load()
 
+	// PostgreSQL
 	dbURL, err := getDatabaseUrl()
 	if err != nil {
 		return err
@@ -58,6 +59,13 @@ func (a *App) init() error {
 		return err
 	}
 	a.DB = db
+	// SQLite
+	waitlistDB, err := openWaitlistDB()
+	if err != nil {
+		return err
+	}
+	a.WaitlistDB = waitlistDB
+
 	return nil
 }
 
@@ -67,36 +75,31 @@ func main() {
 
 	app := &App{}
 
-	// Postgres/users is a separate, pre-existing concern from the waitlist
-	// below — deliberately non-fatal here so the waitlist keeps working
-	// (e.g. deployed standalone) even when Postgres isn't configured/reachable.
-	if err := app.init(); err != nil {
-		log.Printf("users/Postgres unavailable, continuing without it: %v", err)
-	} else {
-		defer app.DB.Close()
+	err := app.init()
+
+	if err != nil {
+		log.Printf("Failed to initialize app: %v", err)
+		os.Exit(1)
+
 	}
 
-	waitlistDB, err := openWaitlistDB()
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer waitlistDB.Close()
-	app.WaitlistDB = waitlistDB
+	defer app.DB.Close()
+
+	defer app.WaitlistDB.Close()
 
 	e := echo.New()
 
-	// Global rather than per-route: Echo's built-in OPTIONS handler for
-	// preflight requests runs outside a route's own middleware chain, so
-	// CORS has to be registered with e.Use() to actually cover preflight.
 	e.Use(middleware.CORS("*"))
 
-	if app.DB != nil {
-		e.GET("/users/:id", app.getUser)
-		e.POST("/users", app.createUser)
-	}
+	e.GET("/users/:id", app.getUser)
+	e.POST("/users", app.createUser)
 	e.POST("/waitlist", app.createWaitlistEntry)
 
-	sc := echo.StartConfig{Address: ":8080"}
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	sc := echo.StartConfig{Address: ":" + port}
 
 	if err := sc.Start(ctx, e); err != nil {
 		e.Logger.Error(err.Error())
