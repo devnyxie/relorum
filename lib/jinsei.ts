@@ -194,6 +194,15 @@ export function formatPrice(p?: number): string {
   return `$${p.toFixed(2)}`;
 }
 
+// Normalizes an item's most recent price to a monthly figure so items with
+// different cadences (a weekly coffee refill vs. an annual subscription) can
+// be summed or compared on one scale.
+export function monthlyEquivalent(item: Item): number {
+  const price = item.history[0]?.price;
+  if (price == null) return 0;
+  return price * (30 / item.avgIntervalDays);
+}
+
 /* ------------------------------ seed data ------------------------------ */
 
 function ev(

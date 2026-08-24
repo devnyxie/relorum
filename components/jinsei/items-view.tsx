@@ -5,7 +5,7 @@ import { LayoutGrid, List as ListIcon, Repeat, ChevronDown } from "lucide-react"
 import { type Item, type ItemType, TYPE_META, fromISO, shortDate, agoLabel } from "@/lib/jinsei";
 import { cn } from "@/lib/utils";
 import { ItemIcon } from "./item-icon";
-import { ItemsTypeChart } from "./items-type-chart";
+import { ItemsInsights } from "./items-insights";
 
 type Density = "grid" | "list";
 type SortKey = "name" | "category" | "type" | "predicted" | "added";
@@ -119,7 +119,7 @@ export function ItemsView({
         </div>
       </div>
 
-      <ItemsTypeChart items={items} />
+      <ItemsInsights items={items} />
 
       <div className="min-h-0 flex-1 overflow-auto">
         {!hasItems ? (

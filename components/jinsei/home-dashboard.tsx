@@ -8,6 +8,7 @@ import {
   fromISO,
   diffDays,
   upcoming,
+  monthlyEquivalent,
 } from "@/lib/jinsei";
 import { HomeCommandCenter } from "./home-command-center";
 
@@ -17,12 +18,6 @@ export interface HomeStats {
   dueThisWeek: number;
   dueSoon: Item[];
   spendByType: { type: ItemType; label: string; value: number }[];
-}
-
-function monthlyEquivalent(item: Item): number {
-  const price = item.history[0]?.price;
-  if (price == null) return 0;
-  return price * (30 / item.avgIntervalDays);
 }
 
 function useHomeStats(items: Item[]): HomeStats {
