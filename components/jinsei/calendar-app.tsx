@@ -14,8 +14,6 @@ export function CalendarApp() {
     setView,
     cursor,
     setCursor,
-    selectedDay,
-    setSelectedDay,
   } = useAppState();
 
   return (
@@ -26,8 +24,6 @@ export function CalendarApp() {
       setView={setView}
       cursor={cursor}
       setCursor={setCursor}
-      selectedDay={selectedDay}
-      setSelectedDay={setSelectedDay}
       filter={filter}
       onSelectItem={selectItem}
       onAdd={() => setAddOpen(true)}

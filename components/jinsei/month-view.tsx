@@ -21,7 +21,7 @@ export function MonthView({
 }: {
   items: Item[];
   cursor: Date;
-  selectedDay: Date | null;
+  selectedDay: Date;
   onSelectItem: (id: string) => void;
   onDayClick: (date: Date, el: HTMLElement) => void;
 }) {
@@ -47,7 +47,7 @@ export function MonthView({
           const inMonth = day.getMonth() === cursor.getMonth();
           const isToday = sameDay(day, TODAY);
           const isPast = diffDays(day, TODAY) < 0;
-          const isSelected = selectedDay && sameDay(day, selectedDay);
+          const isSelected = sameDay(day, selectedDay);
           const occ = occurrencesOn(items, day);
           const visible = occ.slice(0, 3);
           const overflow = occ.length - visible.length;
@@ -61,7 +61,6 @@ export function MonthView({
                 "flex min-h-[90px] flex-col gap-1 border-b border-r border-border px-1.5 pb-1.5 pt-1 text-left transition-colors",
                 (i + 1) % 7 === 0 && "border-r-0",
                 !inMonth && "opacity-35",
-                isSelected && "bg-accent/5",
                 "hover:bg-card/40",
               )}
             >
@@ -70,9 +69,10 @@ export function MonthView({
                   className={cn(
                     "flex h-5 w-5 items-center justify-center rounded-full text-[12px] tabular-nums",
                     isToday && "bg-accent text-accent-foreground",
-                    !isToday && isPast && inMonth && "text-muted-foreground",
-                    !isToday && !isPast && inMonth && "text-foreground",
-                    !isToday && !inMonth && "text-muted-foreground",
+                    !isToday && isSelected && "bg-card text-foreground",
+                    !isToday && !isSelected && isPast && inMonth && "text-muted-foreground",
+                    !isToday && !isSelected && !isPast && inMonth && "text-foreground",
+                    !isToday && !isSelected && !inMonth && "text-muted-foreground",
                   )}
                 >
                   {day.getDate()}

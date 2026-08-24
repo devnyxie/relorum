@@ -14,10 +14,12 @@ import { cn } from '@/lib/utils'
 export function YearView({
   items,
   cursor,
+  selectedDay,
   onSelectMonth,
 }: {
   items: Item[]
   cursor: Date
+  selectedDay: Date
   onSelectMonth: (monthIndex: number) => void
 }) {
   const year = cursor.getFullYear()
@@ -50,6 +52,7 @@ export function YearView({
               {grid.map((day) => {
                 const inMonth = day.getMonth() === m
                 const isToday = sameDay(day, TODAY)
+                const isSelected = sameDay(day, selectedDay)
                 const occ = inMonth ? occurrencesOn(items, day) : []
                 const dotType = occ[0]?.item.type
                 return (
@@ -62,7 +65,8 @@ export function YearView({
                         'flex h-4 w-4 items-center justify-center rounded-full text-[9px] tabular-nums',
                         !inMonth && 'text-transparent',
                         inMonth && isToday && 'bg-accent text-accent-foreground',
-                        inMonth && !isToday && 'text-muted-foreground',
+                        inMonth && !isToday && isSelected && 'bg-card text-foreground',
+                        inMonth && !isToday && !isSelected && 'text-muted-foreground',
                       )}
                     >
                       {day.getDate()}

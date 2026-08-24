@@ -15,10 +15,14 @@ import { cn } from "@/lib/utils";
 export function WeekView({
   items,
   cursor,
+  selectedDay,
+  onSelectDay,
   onSelectItem,
 }: {
   items: Item[];
   cursor: Date;
+  selectedDay: Date;
+  onSelectDay: (d: Date) => void;
   onSelectItem: (id: string) => void;
 }) {
   const start = startOfWeek(cursor);
@@ -28,6 +32,7 @@ export function WeekView({
     <div className="grid h-full grid-cols-7">
       {days.map((day, i) => {
         const isToday = sameDay(day, TODAY);
+        const isSelected = sameDay(day, selectedDay);
         const occ = occurrencesOn(items, day);
         return (
           <div
@@ -41,16 +46,20 @@ export function WeekView({
               <span className="text-[11px] font-medium uppercase tracking-wider text-faint">
                 {WEEKDAYS[i]}
               </span>
-              <span
+              <button
+                type="button"
+                onClick={() => onSelectDay(day)}
                 className={cn(
-                  "flex h-7 w-7 items-center justify-center rounded-full text-[14px] tabular-nums",
+                  "flex h-7 w-7 items-center justify-center rounded-full text-[14px] tabular-nums transition-colors",
                   isToday
                     ? "bg-accent text-accent-foreground"
-                    : "text-foreground",
+                    : isSelected
+                      ? "bg-card text-foreground"
+                      : "text-foreground hover:bg-card",
                 )}
               >
                 {day.getDate()}
-              </span>
+              </button>
             </div>
 
             <div className="flex flex-col gap-2 p-2">

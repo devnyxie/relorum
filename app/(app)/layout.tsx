@@ -33,7 +33,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     addItem,
     cursor,
     setCursor,
-    setSelectedDay,
     palette,
   } = useAppState();
   const pathname = usePathname();
@@ -49,7 +48,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         cursor={cursor}
         onSelectDay={(d) => {
           setCursor(d);
-          setSelectedDay(d);
           if (currentPage !== "calendar") router.push("/calendar");
         }}
         onFilter={setFilter}
