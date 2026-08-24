@@ -5,7 +5,7 @@ import { LayoutGrid, List as ListIcon, Repeat, ChevronDown } from "lucide-react"
 import { type Item, type ItemType, TYPE_META, fromISO, shortDate, agoLabel } from "@/lib/jinsei";
 import { cn } from "@/lib/utils";
 import { ItemIcon } from "./item-icon";
-import { AnimatedChart } from "../abui/animatedChart";
+import { ItemsTypeChart } from "./items-type-chart";
 
 type Density = "grid" | "list";
 type SortKey = "name" | "category" | "type" | "predicted" | "added";
@@ -17,22 +17,6 @@ const SORT_OPTIONS: { key: SortKey; label: string }[] = [
   { key: "predicted", label: "Next predicted date" },
   { key: "added", label: "Recently added" },
 ];
-
-function generateTypeChartData(items: Item[]) {
-  const typeCounts = new Map<string, number>();
-
-  items.forEach((item) => {
-    typeCounts.set(item.type, (typeCounts.get(item.type) ?? 0) + 1);
-  });
-
-  const total = items.length || 1;
-
-  return Array.from(typeCounts.entries()).map(([type, count]) => ({
-    title: type.charAt(0).toUpperCase() + type.slice(1),
-    value: Math.round((count / total) * 100),
-    appendString: "%",
-  }));
-}
 
 export function ItemsView({
   items,
@@ -135,21 +119,7 @@ export function ItemsView({
         </div>
       </div>
 
-      <div className="h-60 w-full">
-        {useMemo(() => {
-          const chartData = generateTypeChartData(items);
-          const maxValue = Math.max(1, ...chartData.map((d) => d.value));
-          return (
-            <AnimatedChart
-              className="h-full w-full border-0 border-b"
-              valueClassName="text-sm text-muted-foreground"
-              columns={chartData}
-              maxValue={maxValue}
-              restartOnDataChange={true}
-            />
-          );
-        }, [items])}
-      </div>
+      <ItemsTypeChart items={items} />
 
       <div className="min-h-0 flex-1 overflow-auto">
         {!hasItems ? (

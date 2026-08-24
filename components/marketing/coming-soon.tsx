@@ -33,6 +33,13 @@ const heroScreenshotViews: ScreenshotView[] = [
     cursor: { xPct: 5.5, yPct: 8.3 },
   },
   {
+    id: "items",
+    label: "Items",
+    image: "/screenshots/items.png",
+    alt: "JinseiLoop items view",
+    cursor: { xPct: 5.5, yPct: 12.1 },
+  },
+  {
     id: "calendar",
     label: "Calendar",
     image: "/screenshots/calendar.png",

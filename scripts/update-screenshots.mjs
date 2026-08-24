@@ -27,6 +27,7 @@ const buildEnv = {
 
 const targets = [
   { route: "/", file: "home.png" },
+  { route: "/items", file: "items.png" },
   { route: "/calendar", file: "calendar.png" },
 ];
 
@@ -127,7 +128,7 @@ async function main() {
     }
 
     await browser.close();
-    console.log("\nDone. Updated public/screenshots/{home,calendar}.png");
+    console.log("\nDone. Updated public/screenshots/{home,items,calendar}.png");
   } finally {
     cleanup();
   }
