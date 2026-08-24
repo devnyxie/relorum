@@ -1,6 +1,7 @@
 "use client";
 
-import { useItems } from "@/lib/use-items";
+import { useRouter } from "next/navigation";
+import { useAppState } from "@/lib/app-state";
 import { Sidebar } from "./sidebar";
 import { HomeDashboard } from "./home-dashboard";
 import { DetailPanel } from "./detail-panel";
@@ -21,8 +22,11 @@ export function HomeApp() {
     setAddOpen,
     logReplacement,
     addItem,
-  } = useItems();
+    cursor,
+    setCursor,
+  } = useAppState();
   const palette = useCommandPalette();
+  const router = useRouter();
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
@@ -30,8 +34,11 @@ export function HomeApp() {
         items={items}
         filter={filter}
         currentPage="home"
-        selectedId={selectedId}
-        onSelectItem={selectItem}
+        cursor={cursor}
+        onSelectDay={(d) => {
+          setCursor(d);
+          router.push("/calendar");
+        }}
         onFilter={setFilter}
         onAdd={() => setAddOpen(true)}
         onOpenPalette={() => palette.setOpen(true)}

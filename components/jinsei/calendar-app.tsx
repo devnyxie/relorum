@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { TODAY } from "@/lib/jinsei";
-import { useItems } from "@/lib/use-items";
+import { useAppState } from "@/lib/app-state";
 import { Sidebar } from "./sidebar";
 import { MainCalendar } from "./main-calendar";
 import { DetailPanel } from "./detail-panel";
@@ -25,17 +24,21 @@ export function CalendarApp() {
     setAddOpen,
     logReplacement,
     addItem,
-  } = useItems();
+    cursor,
+    setCursor,
+  } = useAppState();
   const palette = useCommandPalette();
 
   const [view, setView] = useState<ViewMode>("month");
-  const [cursor, setCursor] = useState<Date>(TODAY);
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
 
-  const jumpToDay = useCallback((d: Date) => {
-    setCursor(d);
-    setSelectedDay(d);
-  }, []);
+  const jumpToDay = useCallback(
+    (d: Date) => {
+      setCursor(d);
+      setSelectedDay(d);
+    },
+    [setCursor],
+  );
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
@@ -45,8 +48,6 @@ export function CalendarApp() {
         filter={filter}
         currentPage="calendar"
         onSelectDay={jumpToDay}
-        selectedId={selectedId}
-        onSelectItem={selectItem}
         onFilter={setFilter}
         onAdd={() => setAddOpen(true)}
         onOpenPalette={() => palette.setOpen(true)}

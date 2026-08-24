@@ -2,14 +2,7 @@
 
 import Link from "next/link";
 import { Plus, Home, LayoutGrid, CalendarDays, Settings, Command } from "lucide-react";
-import {
-  type Item,
-  CATEGORIES,
-  TYPE_META,
-  relativeLabel,
-  upcoming,
-  categoryCounts,
-} from "@/lib/jinsei";
+import { type Item, CATEGORIES, categoryCounts } from "@/lib/jinsei";
 import { cn } from "@/lib/utils";
 import { MiniCalendar } from "./mini-calendar";
 
@@ -27,27 +20,21 @@ export function Sidebar({
   cursor,
   filter,
   currentPage,
-  selectedId,
   onSelectDay,
-  onSelectItem,
   onFilter,
   onAdd,
   onOpenPalette,
 }: {
   items: Item[];
-  cursor?: Date;
+  cursor: Date;
   filter: string | null;
   currentPage: Page;
-  selectedId?: string | null;
-  onSelectDay?: (d: Date) => void;
-  onSelectItem: (id: string) => void;
+  onSelectDay: (d: Date) => void;
   onFilter: (c: string | null) => void;
   onAdd: () => void;
   onOpenPalette: () => void;
 }) {
-  const next = upcoming(items, 6);
   const counts = categoryCounts(items);
-  const showCalendarWidgets = currentPage === "calendar" && cursor && onSelectDay;
   const showCategories = currentPage !== "settings";
 
   return (
@@ -84,58 +71,7 @@ export function Sidebar({
       </nav>
 
       <div className="flex-1 overflow-y-auto px-4">
-        {showCalendarWidgets && (
-          <>
-            <MiniCalendar
-              items={items}
-              selectedDay={cursor!}
-              onSelectDay={onSelectDay!}
-            />
-
-            <div className="mt-6">
-              <h2 className="px-1 text-[11px] font-medium uppercase tracking-widest text-faint">
-                Upcoming
-              </h2>
-              <ul className="mt-2 flex flex-col gap-0.5">
-                {next.map((item) => {
-                  const rel = relativeLabel(item.predictedNext);
-                  const isSoon = rel === "today" || rel === "tomorrow";
-                  const active = item.id === selectedId;
-                  return (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        onClick={() => onSelectItem(item.id)}
-                        className={cn(
-                          "group flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-card",
-                          active && "bg-card ring-1 ring-inset ring-accent/50",
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            "h-1.5 w-1.5 shrink-0 rounded-full",
-                            TYPE_META[item.type].dotClass,
-                          )}
-                        />
-                        <span className="flex-1 truncate text-[13px] text-foreground">
-                          {item.name}
-                        </span>
-                        <span
-                          className={cn(
-                            "shrink-0 text-[11px] tabular-nums",
-                            isSoon ? "text-accent" : "text-muted-foreground",
-                          )}
-                        >
-                          {rel}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          </>
-        )}
+        <MiniCalendar items={items} selectedDay={cursor} onSelectDay={onSelectDay} />
 
         {showCategories && (
           <div className="mt-6">
