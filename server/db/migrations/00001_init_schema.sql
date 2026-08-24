@@ -14,6 +14,12 @@ CREATE TABLE "users" (
   "created_at" timestamp
 );
 
+CREATE TABLE "waitlist_emails" (
+  "id" uuid PRIMARY KEY NOT NULL,
+  "email" varchar NOT NULL UNIQUE,
+  "created_at" timestamp NOT NULL
+);
+
 -- CREATE TABLE "groups" (
 --   "id" varchar PRIMARY KEY,
 --   "label" varchar NOT NULL,
@@ -93,6 +99,7 @@ CREATE TABLE "users" (
 -- DROP TABLE "catalog_products";
 -- DROP TABLE "categories";
 -- DROP TABLE "groups";
+-- DROP TABLE "waitlist_emails";
 -- DROP TABLE "users";
 -- DROP TYPE "item_events_type";
 

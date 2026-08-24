@@ -184,18 +184,19 @@ secured." Keep that honesty if the copy gets revised.
   they get integrated here. Don't assume this changes without checking —
   confirm before promising generated imagery directly.
 
-## Known open item (not yet fixed, flagged to the user)
+## Waitlist storage (`server/waitlist.go`)
 
-`server/main.go`'s `App.init()` requires a working Postgres connection to
-boot *at all* — `getDatabaseUrl()` returns an error if any of
-`POSTGRES_USER/PASSWORD/PORT/DB/HOST` is unset, and that error kills the
-whole process before it ever opens the SQLite waitlist DB or starts the
-HTTP server. But `waitlist.go`'s `createWaitlistEntry` never touches
-Postgres — it's 100% SQLite. This contradicts `docker-compose.yml`'s own
-comment ("Postgres/users is optional — the waitlist endpoint works without
-it"), which isn't true in the current code. Root `.env` has no `POSTGRES_*`
-vars, so `docker compose up --build -d` as configured will crash-loop the
-`api` container. Recommended fix (not yet applied): make Postgres init a
-soft-skip when those vars aren't set, so the SQLite-backed waitlist server
-still boots — matches the stated intent and is what a waitlist-only
-deploy actually needs.
+The waitlist used to live in its own SQLite file (`server/data/waitlist.db`,
+gitignored) specifically so the API could boot without Postgres configured.
+That's gone — `waitlist_emails` is now a plain Postgres table, defined
+alongside `users` in `server/db/migrations/00001_init_schema.sql` (still
+the only migration, schema not yet shipped, so folded in rather than added
+as a new `00002` file), inserted via `a.DB` like `users`. Simplification:
+one database instead of two, at the cost of
+Postgres now being a hard requirement to boot at all (`App.init()` in
+`server/main.go` already required it for `users`/goose migrations before
+this change — the SQLite waitlist path was the only thing that didn't).
+Root `.env` needs real `POSTGRES_*` values for `docker compose up` to work;
+there's no more "waitlist-only, no Postgres" deploy mode. Root
+`docker-compose.yml`'s `api` service comment and env were updated to match
+(dropped `WAITLIST_DB_PATH` and the `waitlist_data` volume).

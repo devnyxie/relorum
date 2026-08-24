@@ -17,8 +17,7 @@ import (
 )
 
 type App struct {
-	DB         *sql.DB
-	WaitlistDB *sql.DB
+	DB *sql.DB
 }
 
 func getDatabaseUrl() (string, error) {
@@ -59,12 +58,6 @@ func (a *App) init() error {
 		return err
 	}
 	a.DB = db
-	// SQLite
-	waitlistDB, err := openWaitlistDB()
-	if err != nil {
-		return err
-	}
-	a.WaitlistDB = waitlistDB
 
 	return nil
 }
@@ -84,8 +77,6 @@ func main() {
 	}
 
 	defer app.DB.Close()
-
-	defer app.WaitlistDB.Close()
 
 	e := echo.New()
 
