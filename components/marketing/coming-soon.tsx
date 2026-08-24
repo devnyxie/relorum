@@ -11,7 +11,7 @@ import {
   SiUber,
   SiYoutube,
 } from "@icons-pack/react-simple-icons";
-import { ScreenshotShowcase } from "./screenshot-showcase";
+import { ScreenshotShowcase, type ScreenshotView } from "./screenshot-showcase";
 import { RoadmapSection } from "./roadmap-section";
 import { WaitlistForm } from "./waitlist-form";
 import {
@@ -20,6 +20,26 @@ import {
   DurableArt,
   ObligationArt,
 } from "./bento-art";
+
+// Nav-item positions (% of the screenshot image) are stable across every
+// view since they share the same sidebar chrome — add a new view here (plus
+// its screenshot in public/screenshots/) to extend the cursor demo.
+const heroScreenshotViews: ScreenshotView[] = [
+  {
+    id: "home",
+    label: "Home",
+    image: "/screenshots/home.png",
+    alt: "JinseiLoop home dashboard",
+    cursor: { xPct: 5.5, yPct: 8.3 },
+  },
+  {
+    id: "calendar",
+    label: "Calendar",
+    image: "/screenshots/calendar.png",
+    alt: "JinseiLoop calendar view",
+    cursor: { xPct: 5.5, yPct: 15.8 },
+  },
+];
 
 const subscriptionLogos = [
   { Icon: SiNetflix, name: "Netflix" },
@@ -150,7 +170,7 @@ export function ComingSoon() {
               WebkitMaskImage: "linear-gradient(to bottom, black 70%, transparent 100%)",
             }}
           >
-            <ScreenshotShowcase className="w-full" />
+            <ScreenshotShowcase views={heroScreenshotViews} className="w-full" />
           </div>
         </div>
       </section>
@@ -295,23 +315,6 @@ export function ComingSoon() {
                 </p>
               </div>
             </motion.div>
-          </div>
-        </div>
-
-        {/* calendar preview — fades in from the top, a beat between bento and roadmap */}
-        <div className="pb-24">
-          <div
-            className="relative mx-auto w-full overflow-hidden"
-            style={{
-              maskImage: "linear-gradient(to bottom, transparent 0%, black 25%)",
-              WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, black 25%)",
-            }}
-          >
-            <ScreenshotShowcase
-              src="/screenshots/calendar.png"
-              alt="JinseiLoop calendar view"
-              className="w-full"
-            />
           </div>
         </div>
 
