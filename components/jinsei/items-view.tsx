@@ -31,7 +31,7 @@ export function ItemsView({
   onAdd: () => void;
   hasItems: boolean;
 }) {
-  const [density, setDensity] = useState<Density>("grid");
+  const [density, setDensity] = useState<Density>("list");
   const [sort, setSort] = useState<SortKey>("name");
 
   const sorted = useMemo(() => {
