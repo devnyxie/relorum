@@ -36,6 +36,7 @@ export function Sidebar({
 }) {
   const counts = categoryCounts(items);
   const showCategories = currentPage !== "settings";
+  const showMiniCalendar = currentPage !== "settings";
 
   return (
     <aside className="flex h-full w-56 shrink-0 flex-col border-r border-border bg-surface">
@@ -71,7 +72,9 @@ export function Sidebar({
       </nav>
 
       <div className="flex-1 overflow-y-auto px-4">
-        <MiniCalendar items={items} selectedDay={cursor} onSelectDay={onSelectDay} />
+        {showMiniCalendar && (
+          <MiniCalendar items={items} selectedDay={cursor} onSelectDay={onSelectDay} />
+        )}
 
         {showCategories && (
           <div className="mt-6">
