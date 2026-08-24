@@ -203,6 +203,81 @@ export function monthlyEquivalent(item: Item): number {
   return price * (30 / item.avgIntervalDays);
 }
 
+export function dueWithinDays(items: Item[], days: number): number {
+  return items.filter((i) => {
+    const n = diffDays(fromISO(i.predictedNext), TODAY);
+    return n >= 0 && n <= days;
+  }).length;
+}
+
+export interface MonthlySpend {
+  key: string; // YYYY-MM
+  label: string; // e.g. "Mar"
+  byType: Record<ItemType, number>;
+  total: number;
+}
+
+// Buckets actual logged spend (not the monthly-equivalent estimate) by
+// calendar month, using each history event's real price and date. The
+// rightmost bucket is the last *complete* month before TODAY, so an
+// in-progress current month never shows up looking artificially low.
+export function monthlySpendByType(items: Item[], monthsBack = 4): MonthlySpend[] {
+  const anchor = addMonths(TODAY, -1);
+  const months = Array.from({ length: monthsBack }, (_, i) => {
+    const d = addMonths(anchor, -(monthsBack - 1 - i));
+    return {
+      key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`,
+      label: monthShort(d.getMonth()),
+    };
+  });
+
+  const empty = (): Record<ItemType, number> => ({
+    consumable: 0,
+    subscription: 0,
+    durable: 0,
+    obligation: 0,
+  });
+  const buckets = new Map(months.map((m) => [m.key, empty()]));
+
+  for (const item of items) {
+    for (const event of item.history) {
+      if (event.price == null) continue;
+      const d = fromISO(event.date);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const bucket = buckets.get(key);
+      if (!bucket) continue;
+      bucket[item.type] += event.price;
+    }
+  }
+
+  return months.map((m) => {
+    const byType = buckets.get(m.key)!;
+    const total = Object.values(byType).reduce((sum, v) => sum + v, 0);
+    return { ...m, byType, total };
+  });
+}
+
+export type CadenceLabel = "Weekly" | "Monthly" | "Seasonal";
+
+export interface CadenceBucket {
+  bucket: CadenceLabel;
+  count: number;
+}
+
+// Buckets items by how often they recur, independent of type or category.
+export function cadenceBuckets(items: Item[]): CadenceBucket[] {
+  const counts: Record<CadenceLabel, number> = { Weekly: 0, Monthly: 0, Seasonal: 0 };
+  for (const item of items) {
+    if (item.avgIntervalDays <= 21) counts.Weekly += 1;
+    else if (item.avgIntervalDays <= 60) counts.Monthly += 1;
+    else counts.Seasonal += 1;
+  }
+  return (["Weekly", "Monthly", "Seasonal"] as const).map((bucket) => ({
+    bucket,
+    count: counts[bucket],
+  }));
+}
+
 /* ------------------------------ seed data ------------------------------ */
 
 function ev(
@@ -228,6 +303,7 @@ export const ITEMS: Item[] = [
       ev("tp1", -20, "purchase", 5.49),
       ev("tp2", -53, "purchase", 5.49),
       ev("tp3", -84, "purchase", 4.99),
+      ev("tp4", -116, "purchase", 5.29),
     ],
   },
   {
@@ -256,6 +332,8 @@ export const ITEMS: Item[] = [
     history: [
       ev("cl1", -30, "replacement", 45.0),
       ev("cl2", -60, "replacement", 45.0),
+      ev("cl3", -90, "replacement", 45.0),
+      ev("cl4", -120, "replacement", 45.0),
     ],
   },
   {
@@ -271,6 +349,7 @@ export const ITEMS: Item[] = [
       ev("nf1", -23, "renewal", 15.49),
       ev("nf2", -53, "renewal", 15.49),
       ev("nf3", -83, "renewal", 15.49),
+      ev("nf4", -113, "renewal", 15.49),
     ],
   },
   {
@@ -284,6 +363,8 @@ export const ITEMS: Item[] = [
     history: [
       ev("sp1", -26, "renewal", 10.99),
       ev("sp2", -56, "renewal", 10.99),
+      ev("sp3", -86, "renewal", 10.99),
+      ev("sp4", -116, "renewal", 10.99),
     ],
   },
   {
@@ -294,7 +375,12 @@ export const ITEMS: Item[] = [
     avgIntervalDays: 30,
     lastLogged: toISO(addDays(TODAY, -9)),
     predictedNext: toISO(addDays(TODAY, 21)),
-    history: [ev("ic1", -9, "renewal", 2.99), ev("ic2", -39, "renewal", 2.99)],
+    history: [
+      ev("ic1", -9, "renewal", 2.99),
+      ev("ic2", -39, "renewal", 2.99),
+      ev("ic3", -69, "renewal", 2.99),
+      ev("ic4", -99, "renewal", 2.99),
+    ],
   },
   {
     id: "water-filter",
@@ -342,7 +428,12 @@ export const ITEMS: Item[] = [
     lastLogged: toISO(addDays(TODAY, -29)),
     predictedNext: toISO(addDays(TODAY, 1)),
     notes: "Due on the 1st.",
-    history: [ev("rt1", -29, "payment", 1850), ev("rt2", -59, "payment", 1850)],
+    history: [
+      ev("rt1", -29, "payment", 1850),
+      ev("rt2", -59, "payment", 1850),
+      ev("rt3", -89, "payment", 1850),
+      ev("rt4", -119, "payment", 1850),
+    ],
   },
   {
     id: "car-insurance",
@@ -352,7 +443,12 @@ export const ITEMS: Item[] = [
     avgIntervalDays: 30,
     lastLogged: toISO(addDays(TODAY, -14)),
     predictedNext: toISO(addDays(TODAY, 16)),
-    history: [ev("ci1", -14, "payment", 96.0), ev("ci2", -44, "payment", 96.0)],
+    history: [
+      ev("ci1", -14, "payment", 96.0),
+      ev("ci2", -44, "payment", 96.0),
+      ev("ci3", -74, "payment", 96.0),
+      ev("ci4", -104, "payment", 96.0),
+    ],
   },
   {
     id: "gym",
@@ -362,7 +458,12 @@ export const ITEMS: Item[] = [
     avgIntervalDays: 30,
     lastLogged: toISO(addDays(TODAY, -19)),
     predictedNext: toISO(addDays(TODAY, 11)),
-    history: [ev("gm1", -19, "payment", 39.0), ev("gm2", -49, "payment", 39.0)],
+    history: [
+      ev("gm1", -19, "payment", 39.0),
+      ev("gm2", -49, "payment", 39.0),
+      ev("gm3", -79, "payment", 39.0),
+      ev("gm4", -109, "payment", 39.0),
+    ],
   },
   {
     id: "dish-soap",
@@ -372,7 +473,7 @@ export const ITEMS: Item[] = [
     avgIntervalDays: 40,
     lastLogged: toISO(addDays(TODAY, -38)),
     predictedNext: toISO(addDays(TODAY, 2)),
-    history: [ev("ds1", -38, "purchase", 3.2)],
+    history: [ev("ds1", -38, "purchase", 3.2), ev("ds2", -78, "purchase", 2.99)],
   },
   {
     id: "vitamins",
@@ -382,7 +483,7 @@ export const ITEMS: Item[] = [
     avgIntervalDays: 60,
     lastLogged: toISO(addDays(TODAY, -41)),
     predictedNext: toISO(addDays(TODAY, 19)),
-    history: [ev("vd1", -41, "purchase", 12.0)],
+    history: [ev("vd1", -41, "purchase", 12.0), ev("vd2", -101, "purchase", 11.49)],
   },
 ];
 
