@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "screenshots": "node scripts/update-screenshots.mjs"
+    "screenshots": "node scripts/update-screenshots.mjs",
+    "screenshots:install-deps": "sh scripts/install-screenshot-deps.sh"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",

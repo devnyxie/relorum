@@ -3,13 +3,14 @@
 import { motion, useReducedMotion } from "motion/react";
 import {
   SiAirbnb,
-  SiAudible,
+  SiHbo,
   SiIcloud,
   SiNetflix,
   SiPlaystation,
   SiSpotify,
-  SiUber,
   SiYoutube,
+  SiAppletv,
+  SiUbereats,
 } from "@icons-pack/react-simple-icons";
 import { ScreenshotShowcase, type ScreenshotView } from "./screenshot-showcase";
 import { RoadmapSection } from "./roadmap-section";
@@ -52,11 +53,11 @@ const subscriptionLogos = [
   { Icon: SiNetflix, name: "Netflix" },
   { Icon: SiSpotify, name: "Spotify" },
   { Icon: SiYoutube, name: "YouTube" },
-  { Icon: SiUber, name: "Uber", size: 15 },
+  { Icon: SiUbereats, name: "Uber", color: "#ffffff" },
   { Icon: SiAirbnb, name: "Airbnb" },
   { Icon: SiIcloud, name: "iCloud" },
   { Icon: SiPlaystation, name: "PlayStation" },
-  { Icon: SiAudible, name: "Audible" },
+  { Icon: SiAppletv, name: "Apple", color: "#ffffff" },
 ];
 
 function FadeUp({
@@ -158,8 +159,8 @@ export function ComingSoon() {
             <FadeUp delay={0.28} className="mt-6">
               <p className="mx-auto max-w-xl text-balance text-lg text-muted-foreground">
                 JinseiLoop tracks your subscriptions, bills, warranties, and
-                everyday refills, so you never have to think about them until
-                it matters.
+                everyday refills, so you never have to think about them until it
+                matters.
               </p>
             </FadeUp>
 
@@ -173,11 +174,16 @@ export function ComingSoon() {
           <div
             className="relative mx-auto max-h-[560px] w-full max-w-6xl overflow-hidden"
             style={{
-              maskImage: "linear-gradient(to bottom, black 70%, transparent 100%)",
-              WebkitMaskImage: "linear-gradient(to bottom, black 70%, transparent 100%)",
+              maskImage:
+                "linear-gradient(to bottom, black 70%, transparent 100%)",
+              WebkitMaskImage:
+                "linear-gradient(to bottom, black 70%, transparent 100%)",
             }}
           >
-            <ScreenshotShowcase views={heroScreenshotViews} className="w-full" />
+            <ScreenshotShowcase
+              views={heroScreenshotViews}
+              className="w-full"
+            />
           </div>
         </div>
       </section>
@@ -196,13 +202,19 @@ export function ComingSoon() {
             <motion.div
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, delay: 0.5, ease: [0.16, 1, 0.3, 1] }}
+              transition={{
+                duration: 0.6,
+                delay: 0.5,
+                ease: [0.16, 1, 0.3, 1],
+              }}
               className="relative overflow-hidden rounded-xl border p-6 sm:col-span-3"
               style={
                 {
                   "--card-accent": "var(--type-subscription)",
-                  borderColor: "color-mix(in oklab, var(--card-accent) 20%, var(--border))",
-                  backgroundColor: "color-mix(in oklab, var(--card-accent) 10%, var(--card))",
+                  borderColor:
+                    "color-mix(in oklab, var(--card-accent) 20%, var(--border))",
+                  backgroundColor:
+                    "color-mix(in oklab, var(--card-accent) 10%, var(--card))",
                 } as React.CSSProperties
               }
             >
@@ -216,20 +228,17 @@ export function ComingSoon() {
                   If it renews, JinseiLoop already knows.
                 </p>
                 <div className="mt-5 flex -space-x-3">
-                  {subscriptionLogos.map(({ Icon, name, size }) => (
+                  {subscriptionLogos.map(({ Icon, name, color }) => (
                     <span
                       key={name}
                       title={name}
-                      className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-black/30 sm:size-12"
+                      className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-raised border sm:size-12"
                       style={{
                         boxShadow:
                           "0 0 0 3px color-mix(in oklab, var(--card-accent) 10%, var(--card))",
                       }}
                     >
-                      <Icon
-                        size={size ?? 20}
-                        color={name === "Uber" ? "#ffffff" : "default"}
-                      />
+                      <Icon size={20} color={color ? color : "default"} />
                     </span>
                   ))}
                 </div>
@@ -240,13 +249,19 @@ export function ComingSoon() {
             <motion.div
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, delay: 0.58, ease: [0.16, 1, 0.3, 1] }}
+              transition={{
+                duration: 0.6,
+                delay: 0.58,
+                ease: [0.16, 1, 0.3, 1],
+              }}
               className="relative overflow-hidden rounded-xl border p-5"
               style={
                 {
                   "--card-accent": "var(--type-consumable)",
-                  borderColor: "color-mix(in oklab, var(--card-accent) 20%, var(--border))",
-                  backgroundColor: "color-mix(in oklab, var(--card-accent) 8%, var(--card))",
+                  borderColor:
+                    "color-mix(in oklab, var(--card-accent) 20%, var(--border))",
+                  backgroundColor:
+                    "color-mix(in oklab, var(--card-accent) 8%, var(--card))",
                 } as React.CSSProperties
               }
             >
@@ -269,13 +284,19 @@ export function ComingSoon() {
             <motion.div
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, delay: 0.66, ease: [0.16, 1, 0.3, 1] }}
+              transition={{
+                duration: 0.6,
+                delay: 0.66,
+                ease: [0.16, 1, 0.3, 1],
+              }}
               className="relative overflow-hidden rounded-xl border p-5"
               style={
                 {
                   "--card-accent": "var(--type-durable)",
-                  borderColor: "color-mix(in oklab, var(--card-accent) 20%, var(--border))",
-                  backgroundColor: "color-mix(in oklab, var(--card-accent) 8%, var(--card))",
+                  borderColor:
+                    "color-mix(in oklab, var(--card-accent) 20%, var(--border))",
+                  backgroundColor:
+                    "color-mix(in oklab, var(--card-accent) 8%, var(--card))",
                 } as React.CSSProperties
               }
             >
@@ -298,13 +319,19 @@ export function ComingSoon() {
             <motion.div
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6, delay: 0.74, ease: [0.16, 1, 0.3, 1] }}
+              transition={{
+                duration: 0.6,
+                delay: 0.74,
+                ease: [0.16, 1, 0.3, 1],
+              }}
               className="relative overflow-hidden rounded-xl border p-5"
               style={
                 {
                   "--card-accent": "var(--type-obligation)",
-                  borderColor: "color-mix(in oklab, var(--card-accent) 20%, var(--border))",
-                  backgroundColor: "color-mix(in oklab, var(--card-accent) 8%, var(--card))",
+                  borderColor:
+                    "color-mix(in oklab, var(--card-accent) 20%, var(--border))",
+                  backgroundColor:
+                    "color-mix(in oklab, var(--card-accent) 8%, var(--card))",
                 } as React.CSSProperties
               }
             >
@@ -318,7 +345,10 @@ export function ComingSoon() {
                 </span>
                 <p className="mt-2 text-base font-medium">Rent</p>
                 <p className="mt-1 text-2xl font-semibold tabular-nums">
-                  $1,850<span className="text-sm font-normal text-muted-foreground">/mo</span>
+                  $1,850
+                  <span className="text-sm font-normal text-muted-foreground">
+                    /mo
+                  </span>
                 </p>
               </div>
             </motion.div>

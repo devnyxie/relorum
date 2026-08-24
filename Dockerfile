@@ -16,14 +16,21 @@ FROM base AS deps
 COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml* ./
 RUN pnpm install --frozen-lockfile
 
+# Keep browser binaries in the project tree so they're available in later stages.
+ENV PLAYWRIGHT_BROWSERS_PATH=/app/.playwright
+COPY scripts/install-screenshot-deps.sh ./scripts/install-screenshot-deps.sh
+RUN sh ./scripts/install-screenshot-deps.sh
+
 # Build stage
 FROM base AS builder
 
 COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /app/.playwright ./.playwright
 COPY . .
 COPY .env* ./
 
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV PLAYWRIGHT_BROWSERS_PATH=/app/.playwright
 
 # NEXT_PUBLIC_* vars are inlined into the client bundle at build time (the
 # browser calls the API directly, not this container), so it has to be an

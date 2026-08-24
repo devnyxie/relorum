@@ -18,10 +18,7 @@ export const metadata: Metadata = {
     "A calm personal life tracker for the recurring things: consumables, subscriptions, durables and obligations.",
   generator: "v0.app",
   icons: {
-    icon: [
-      { url: "/icon-light.svg", media: "(prefers-color-scheme: dark)" },
-      { url: "/icon.svg", media: "(prefers-color-scheme: light)" },
-    ],
+    icon: "/icon.svg",
     apple: "/apple-icon.png",
   },
 };

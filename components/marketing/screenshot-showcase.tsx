@@ -117,7 +117,7 @@ export function ScreenshotShowcase({
                 transition={{ duration: 0.15 }}
                 className="drop-shadow-[0_2px_6px_rgba(0,0,0,0.5)]"
               >
-                <MousePointer2 className="size-5 fill-white text-white border border-black" />
+                <MousePointer2 className="size-3.5 fill-white text-white sm:size-4 lg:size-5" />
               </motion.div>
 
               <AnimatePresence>
@@ -127,7 +127,7 @@ export function ScreenshotShowcase({
                     animate={{ scale: 2.2, opacity: 0 }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: CLICK_MS / 1000, ease: "easeOut" }}
-                    className="absolute left-1.5 top-1.5 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white"
+                    className="absolute left-1 top-1 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white sm:left-1.25 sm:top-1.25 sm:size-3.5 lg:left-1.5 lg:top-1.5 lg:size-4"
                   />
                 )}
               </AnimatePresence>
