@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { Cell, Label, Pie, PieChart } from "recharts";
+import { Bar, BarChart, Cell, Label, Pie, PieChart, XAxis, YAxis } from "recharts";
 import {
   ChartContainer,
   ChartTooltip,
@@ -9,60 +9,76 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 import {
+  CATEGORIES,
+  type CadenceLabel,
   type Item,
   type ItemType,
-  TODAY,
   TYPE_META,
-  diffDays,
-  formatPrice,
-  fromISO,
-  monthlyEquivalent,
+  cadenceBuckets,
+  categoryCounts,
 } from "@/lib/jinsei";
 
-interface TypeBreakdown {
-  type: ItemType;
-  count: number;
-  spend: number;
-  fill: string;
-}
+const CADENCE_COLORS: Record<CadenceLabel, string> = {
+  Weekly: "color-mix(in oklab, var(--accent) 70%, white)",
+  Monthly: "var(--accent)",
+  Seasonal: "color-mix(in oklab, var(--accent) 70%, black)",
+};
+
+const TYPE_COUNT = Object.keys(TYPE_META).length;
 
 export function ItemsInsights({ items }: { items: Item[] }) {
-  const { data, config, totalCount, totalSpend, dueThisWeek } = useMemo(() => {
-    const byType = new Map<ItemType, { count: number; spend: number }>();
-    for (const item of items) {
-      const entry = byType.get(item.type) ?? { count: 0, spend: 0 };
-      entry.count += 1;
-      entry.spend += monthlyEquivalent(item);
-      byType.set(item.type, entry);
-    }
+  const {
+    totalCount,
+    categoriesInUse,
+    typesTracked,
+    typeData,
+    typeConfig,
+    cadenceData,
+    cadenceConfig,
+    categoryData,
+    categoryConfig,
+  } = useMemo(() => {
+    const byType = new Map<ItemType, number>();
+    for (const item of items) byType.set(item.type, (byType.get(item.type) ?? 0) + 1);
 
-    const data: TypeBreakdown[] = Array.from(byType.entries())
-      .map(([type, { count, spend }]) => ({
-        type,
-        count,
-        spend,
-        fill: `var(--color-${type})`,
-      }))
+    const typeData = Array.from(byType.entries())
+      .map(([type, count]) => ({ type, count, fill: `var(--color-${type})` }))
       .sort((a, b) => b.count - a.count);
 
-    const config: ChartConfig = Object.fromEntries(
-      Object.entries(TYPE_META).map(([type, meta]) => [
-        type,
-        { label: meta.label, color: meta.colorVar },
+    const typeConfig: ChartConfig = Object.fromEntries(
+      Object.entries(TYPE_META).map(([type, meta]) => [type, { label: meta.label, color: meta.colorVar }]),
+    );
+
+    const cadenceData = cadenceBuckets(items)
+      .filter((b) => b.count > 0)
+      .map((b) => ({ ...b, fill: `var(--color-${b.bucket})` }));
+
+    const cadenceConfig: ChartConfig = Object.fromEntries(
+      (Object.keys(CADENCE_COLORS) as CadenceLabel[]).map((bucket) => [
+        bucket,
+        { label: bucket, color: CADENCE_COLORS[bucket] },
       ]),
     );
 
-    const dueThisWeek = items.filter((item) => {
-      const n = diffDays(fromISO(item.predictedNext), TODAY);
-      return n >= 0 && n <= 7;
-    }).length;
+    const counts = categoryCounts(items);
+    const categoryData = Object.entries(counts)
+      .map(([category, count]) => ({ category, count }))
+      .sort((a, b) => b.count - a.count);
+
+    const categoryConfig: ChartConfig = {
+      count: { label: "Items", color: "var(--accent)" },
+    };
 
     return {
-      data,
-      config,
       totalCount: items.length,
-      totalSpend: data.reduce((sum, d) => sum + d.spend, 0),
-      dueThisWeek,
+      categoriesInUse: new Set(items.map((i) => i.category)).size,
+      typesTracked: new Set(items.map((i) => i.type)).size,
+      typeData,
+      typeConfig,
+      cadenceData,
+      cadenceConfig,
+      categoryData,
+      categoryConfig,
     };
   }, [items]);
 
@@ -72,81 +88,106 @@ export function ItemsInsights({ items }: { items: Item[] }) {
     <div className="border-b border-border px-6 py-5">
       <div className="grid grid-cols-3 gap-3">
         <StatTile label="Items tracked" value={String(totalCount)} />
-        <StatTile label="Monthly recurring" value={formatPrice(totalSpend)} />
-        <StatTile label="Due this week" value={String(dueThisWeek)} />
+        <StatTile label="Categories in use" value={`${categoriesInUse} of ${CATEGORIES.length}`} />
+        <StatTile label="Types tracked" value={`${typesTracked} of ${TYPE_COUNT}`} />
       </div>
 
-      <div className="mt-4 flex items-center gap-6">
-        <ChartContainer
-          config={config}
-          className="aspect-square h-[140px] w-[140px] shrink-0"
-        >
-          <PieChart>
-            <ChartTooltip content={<ChartTooltipContent hideLabel />} />
-            <Pie
-              data={data}
-              dataKey="count"
-              nameKey="type"
-              innerRadius={42}
-              outerRadius={64}
-              strokeWidth={3}
-              isAnimationActive={false}
-            >
-              {data.map((entry) => (
-                <Cell key={entry.type} fill={entry.fill} />
+      <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3">
+        <ChartCard title="By type">
+          <div className="flex items-center gap-5">
+            <ChartContainer config={typeConfig} className="aspect-square h-[120px] w-[120px] shrink-0">
+              <PieChart>
+                <ChartTooltip content={<ChartTooltipContent hideLabel />} />
+                <Pie
+                  data={typeData}
+                  dataKey="count"
+                  nameKey="type"
+                  innerRadius={36}
+                  outerRadius={54}
+                  strokeWidth={3}
+                  isAnimationActive={false}
+                >
+                  {typeData.map((entry) => (
+                    <Cell key={entry.type} fill={entry.fill} />
+                  ))}
+                  <Label
+                    content={({ viewBox }) => {
+                      if (!viewBox || !("cx" in viewBox)) return null;
+                      return (
+                        <text x={viewBox.cx} y={viewBox.cy} textAnchor="middle" dominantBaseline="middle">
+                          <tspan x={viewBox.cx} y={viewBox.cy} className="fill-foreground text-lg font-semibold">
+                            {totalCount}
+                          </tspan>
+                        </text>
+                      );
+                    }}
+                  />
+                </Pie>
+              </PieChart>
+            </ChartContainer>
+
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              {typeData.map((entry) => (
+                <div key={entry.type} className="flex items-center gap-2 text-[12px]">
+                  <span
+                    className="size-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: TYPE_META[entry.type].colorVar }}
+                  />
+                  <span className="min-w-0 flex-1 truncate capitalize text-foreground">{entry.type}</span>
+                  <span className="tabular-nums text-muted-foreground">{entry.count}</span>
+                </div>
               ))}
-              <Label
-                content={({ viewBox }) => {
-                  if (!viewBox || !("cx" in viewBox)) return null;
-                  return (
-                    <text
-                      x={viewBox.cx}
-                      y={viewBox.cy}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                    >
-                      <tspan
-                        x={viewBox.cx}
-                        y={viewBox.cy}
-                        className="fill-foreground text-xl font-semibold"
-                      >
-                        {totalCount}
-                      </tspan>
-                      <tspan
-                        x={viewBox.cx}
-                        y={(viewBox.cy ?? 0) + 18}
-                        className="fill-muted-foreground text-[10px]"
-                      >
-                        items
-                      </tspan>
-                    </text>
-                  );
-                }}
-              />
-            </Pie>
-          </PieChart>
-        </ChartContainer>
-
-        <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-          {data.map((entry) => (
-            <div key={entry.type} className="flex items-center gap-3 text-[13px]">
-              <span
-                className="size-2.5 shrink-0 rounded-full"
-                style={{ backgroundColor: TYPE_META[entry.type].colorVar }}
-              />
-              <span className="w-24 shrink-0 truncate capitalize text-foreground">
-                {entry.type}
-              </span>
-              <span className="w-6 shrink-0 tabular-nums text-muted-foreground">
-                {entry.count}
-              </span>
-              <span className="tabular-nums text-muted-foreground">
-                {formatPrice(entry.spend)}/mo
-              </span>
             </div>
-          ))}
-        </div>
+          </div>
+        </ChartCard>
+
+        <ChartCard title="By cadence">
+          <ChartContainer config={cadenceConfig} className="h-[130px] w-full">
+            <BarChart data={cadenceData} margin={{ left: 0, right: 0, top: 8, bottom: 0 }}>
+              <ChartTooltip content={<ChartTooltipContent hideLabel />} />
+              <XAxis
+                dataKey="bucket"
+                tickLine={false}
+                axisLine={false}
+                tick={{ fontSize: 11 }}
+              />
+              <YAxis hide />
+              <Bar dataKey="count" radius={4} barSize={36} isAnimationActive={false}>
+                {cadenceData.map((entry) => (
+                  <Cell key={entry.bucket} fill={entry.fill} />
+                ))}
+              </Bar>
+            </BarChart>
+          </ChartContainer>
+        </ChartCard>
+
+        <ChartCard title="By category">
+          <ChartContainer config={categoryConfig} className="h-[130px] w-full">
+            <BarChart data={categoryData} layout="vertical" margin={{ left: 0, right: 8, top: 0, bottom: 0 }}>
+              <ChartTooltip content={<ChartTooltipContent hideLabel />} />
+              <XAxis type="number" hide />
+              <YAxis
+                type="category"
+                dataKey="category"
+                width={84}
+                tickLine={false}
+                axisLine={false}
+                tick={{ fontSize: 11 }}
+              />
+              <Bar dataKey="count" fill="var(--color-count)" radius={3} barSize={11} isAnimationActive={false} />
+            </BarChart>
+          </ChartContainer>
+        </ChartCard>
       </div>
+    </div>
+  );
+}
+
+function ChartCard({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-border p-4">
+      <h3 className="mb-3 text-[10px] font-medium uppercase tracking-widest text-faint">{title}</h3>
+      {children}
     </div>
   );
 }
