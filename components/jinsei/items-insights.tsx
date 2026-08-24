@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { Bar, BarChart, Cell, Label, Pie, PieChart, PolarRadiusAxis, RadialBar, RadialBarChart, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, Cell, Label, Pie, PieChart, RadialBar, RadialBarChart, XAxis, YAxis } from "recharts";
 import {
   ChartContainer,
   ChartTooltip,
@@ -18,10 +18,14 @@ import {
   categoryCounts,
 } from "@/lib/jinsei";
 
+// A tonal (not hue-coded, per TYPE_META) ramp for cadence - all three stops
+// stay well above the dark theme's background luminance so none of them
+// wash out. Mixing the darkest stop toward black (an earlier attempt) made
+// it nearly invisible against the page; this ramp only varies saturation.
 const CADENCE_COLORS: Record<CadenceLabel, string> = {
-  Weekly: "color-mix(in oklab, var(--accent) 70%, white)",
+  Weekly: "#93c5fd",
   Monthly: "var(--accent)",
-  Seasonal: "color-mix(in oklab, var(--accent) 70%, black)",
+  Seasonal: "#1d4ed8",
 };
 
 const TYPE_COUNT = Object.keys(TYPE_META).length;
@@ -142,27 +146,38 @@ export function ItemsInsights({ items }: { items: Item[] }) {
         </ChartCard>
 
         <ChartCard title="By cadence">
-          <div className="flex items-center justify-around">
-            {cadenceData.map((entry) => (
-              <div key={entry.bucket} className="flex flex-col items-center gap-1.5">
-                <ChartContainer config={cadenceConfig} className="aspect-square h-[74px] w-[74px]">
-                  <RadialBarChart
-                    data={[entry]}
-                    innerRadius={24}
-                    outerRadius={36}
-                    startAngle={90}
-                    endAngle={-270}
-                    barSize={10}
-                  >
-                    <PolarRadiusAxis type="number" domain={[0, totalCount]} tick={false} axisLine={false} />
-                    <ChartTooltip content={<ChartTooltipContent hideLabel />} />
-                    <RadialBar dataKey="count" background cornerRadius={5} fill={entry.fill} isAnimationActive={false} />
-                  </RadialBarChart>
-                </ChartContainer>
-                <span className="text-[11px] text-foreground">{entry.bucket}</span>
-                <span className="text-[11px] tabular-nums text-muted-foreground">{entry.count}</span>
-              </div>
-            ))}
+          <div className="flex items-center gap-5">
+            <ChartContainer config={cadenceConfig} className="aspect-square h-[120px] w-[120px] shrink-0">
+              <RadialBarChart
+                data={cadenceData}
+                innerRadius={20}
+                outerRadius={58}
+                startAngle={90}
+                endAngle={-270}
+              >
+                <ChartTooltip content={<ChartTooltipContent hideLabel />} />
+                <RadialBar
+                  dataKey="count"
+                  background={{ fill: "var(--border-strong)" }}
+                  cornerRadius={4}
+                  isAnimationActive={false}
+                >
+                  {cadenceData.map((entry) => (
+                    <Cell key={entry.bucket} fill={entry.fill} />
+                  ))}
+                </RadialBar>
+              </RadialBarChart>
+            </ChartContainer>
+
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              {cadenceData.map((entry) => (
+                <div key={entry.bucket} className="flex items-center gap-2 text-[12px]">
+                  <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: CADENCE_COLORS[entry.bucket] }} />
+                  <span className="min-w-0 flex-1 truncate text-foreground">{entry.bucket}</span>
+                  <span className="tabular-nums text-muted-foreground">{entry.count}</span>
+                </div>
+              ))}
+            </div>
           </div>
         </ChartCard>
 
