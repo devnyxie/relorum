@@ -10,7 +10,9 @@ export function SettingsApp() {
   const {
     items,
     selectedItem,
+    selectedId,
     setSelectedId,
+    selectItem,
     filter,
     setFilter,
     addOpen,
@@ -26,7 +28,8 @@ export function SettingsApp() {
         items={items}
         filter={filter}
         currentPage="settings"
-        onSelectItem={setSelectedId}
+        selectedId={selectedId}
+        onSelectItem={selectItem}
         onFilter={setFilter}
         onAdd={() => setAddOpen(true)}
         onOpenPalette={() => palette.setOpen(true)}
@@ -62,7 +65,7 @@ export function SettingsApp() {
         items={items}
         open={palette.open}
         onOpenChange={palette.setOpen}
-        onSelectItem={setSelectedId}
+        onSelectItem={selectItem}
         onAdd={() => setAddOpen(true)}
       />
     </div>

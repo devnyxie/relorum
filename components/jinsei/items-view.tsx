@@ -21,12 +21,14 @@ const SORT_OPTIONS: { key: SortKey; label: string }[] = [
 export function ItemsView({
   items,
   filter,
+  selectedId,
   onSelectItem,
   onAdd,
   hasItems,
 }: {
   items: Item[];
   filter: string | null;
+  selectedId?: string | null;
   onSelectItem: (id: string) => void;
   onAdd: () => void;
   hasItems: boolean;
@@ -130,11 +132,16 @@ export function ItemsView({
             style={{ gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))" }}
           >
             {sorted.map((item) => (
-              <ItemCard key={item.id} item={item} onClick={() => onSelectItem(item.id)} />
+              <ItemCard
+                key={item.id}
+                item={item}
+                selected={item.id === selectedId}
+                onClick={() => onSelectItem(item.id)}
+              />
             ))}
           </div>
         ) : (
-          <ItemsTable items={sorted} onSelectItem={onSelectItem} />
+          <ItemsTable items={sorted} selectedId={selectedId} onSelectItem={onSelectItem} />
         )}
       </div>
     </main>
@@ -156,7 +163,15 @@ function TypePill({ type }: { type: ItemType }) {
   );
 }
 
-function ItemCard({ item, onClick }: { item: Item; onClick: () => void }) {
+function ItemCard({
+  item,
+  selected,
+  onClick,
+}: {
+  item: Item;
+  selected?: boolean;
+  onClick: () => void;
+}) {
   const meta = TYPE_META[item.type];
   const hasHistory = item.history.length > 0;
 
@@ -164,7 +179,10 @@ function ItemCard({ item, onClick }: { item: Item; onClick: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="group flex flex-col overflow-hidden rounded-lg border border-border text-left transition-colors hover:bg-card"
+      className={cn(
+        "group flex flex-col overflow-hidden rounded-lg border text-left transition-colors hover:bg-card",
+        selected ? "border-accent bg-card" : "border-border",
+      )}
     >
       <div
         className="flex aspect-square items-center justify-center border-b border-border"
@@ -188,9 +206,11 @@ function ItemCard({ item, onClick }: { item: Item; onClick: () => void }) {
 
 function ItemsTable({
   items,
+  selectedId,
   onSelectItem,
 }: {
   items: Item[];
+  selectedId?: string | null;
   onSelectItem: (id: string) => void;
 }) {
   return (
@@ -207,11 +227,15 @@ function ItemsTable({
       <tbody>
         {items.map((item) => {
           const hasHistory = item.history.length > 0;
+          const selected = item.id === selectedId;
           return (
             <tr
               key={item.id}
               onClick={() => onSelectItem(item.id)}
-              className="cursor-pointer border-b border-border transition-colors hover:bg-card"
+              className={cn(
+                "cursor-pointer border-b border-border transition-colors hover:bg-card",
+                selected && "bg-card ring-1 ring-inset ring-accent/50",
+              )}
             >
               <td className="px-6 py-2.5">
                 <div className="flex items-center gap-3">

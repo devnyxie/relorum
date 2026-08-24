@@ -12,7 +12,9 @@ export function HomeApp() {
     items,
     visibleItems,
     selectedItem,
+    selectedId,
     setSelectedId,
+    selectItem,
     filter,
     setFilter,
     addOpen,
@@ -28,7 +30,8 @@ export function HomeApp() {
         items={items}
         filter={filter}
         currentPage="home"
-        onSelectItem={setSelectedId}
+        selectedId={selectedId}
+        onSelectItem={selectItem}
         onFilter={setFilter}
         onAdd={() => setAddOpen(true)}
         onOpenPalette={() => palette.setOpen(true)}
@@ -36,7 +39,8 @@ export function HomeApp() {
 
       <HomeDashboard
         items={visibleItems}
-        onSelectItem={setSelectedId}
+        selectedId={selectedId}
+        onSelectItem={selectItem}
         onLog={logReplacement}
         onAdd={() => setAddOpen(true)}
         hasItems={visibleItems.length > 0}
@@ -58,7 +62,7 @@ export function HomeApp() {
         items={items}
         open={palette.open}
         onOpenChange={palette.setOpen}
-        onSelectItem={setSelectedId}
+        onSelectItem={selectItem}
         onAdd={() => setAddOpen(true)}
       />
     </div>

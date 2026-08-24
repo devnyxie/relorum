@@ -27,6 +27,7 @@ export function Sidebar({
   cursor,
   filter,
   currentPage,
+  selectedId,
   onSelectDay,
   onSelectItem,
   onFilter,
@@ -37,6 +38,7 @@ export function Sidebar({
   cursor?: Date;
   filter: string | null;
   currentPage: Page;
+  selectedId?: string | null;
   onSelectDay?: (d: Date) => void;
   onSelectItem: (id: string) => void;
   onFilter: (c: string | null) => void;
@@ -98,12 +100,16 @@ export function Sidebar({
                 {next.map((item) => {
                   const rel = relativeLabel(item.predictedNext);
                   const isSoon = rel === "today" || rel === "tomorrow";
+                  const active = item.id === selectedId;
                   return (
                     <li key={item.id}>
                       <button
                         type="button"
                         onClick={() => onSelectItem(item.id)}
-                        className="group flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-card"
+                        className={cn(
+                          "group flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-card",
+                          active && "bg-card ring-1 ring-inset ring-accent/50",
+                        )}
                       >
                         <span
                           className={cn(

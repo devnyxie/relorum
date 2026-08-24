@@ -39,12 +39,14 @@ function useHomeStats(items: Item[]): HomeStats {
 
 export function HomeDashboard({
   items,
+  selectedId,
   onSelectItem,
   onLog,
   onAdd,
   hasItems,
 }: {
   items: Item[];
+  selectedId?: string | null;
   onSelectItem: (id: string) => void;
   onLog: (id: string) => void;
   onAdd: () => void;
@@ -56,6 +58,7 @@ export function HomeDashboard({
     <HomeCommandCenter
       items={items}
       stats={stats}
+      selectedId={selectedId}
       onSelectItem={onSelectItem}
       onLog={onLog}
       onAdd={onAdd}

@@ -33,6 +33,7 @@ function greeting(): string {
 export function HomeCommandCenter({
   items,
   stats,
+  selectedId,
   onSelectItem,
   onLog,
   onAdd,
@@ -40,6 +41,7 @@ export function HomeCommandCenter({
 }: {
   items: Item[];
   stats: HomeStats;
+  selectedId?: string | null;
   onSelectItem: (id: string) => void;
   onLog: (id: string) => void;
   onAdd: () => void;
@@ -78,12 +80,14 @@ export function HomeCommandCenter({
                 stats.dueSoon.map((item, i) => {
                   const rel = relativeLabel(item.predictedNext);
                   const isSoon = rel === "today" || rel === "tomorrow";
+                  const active = item.id === selectedId;
                   return (
                     <li
                       key={item.id}
                       className={cn(
                         "flex items-center gap-3 px-4 py-2.5",
                         i !== stats.dueSoon.length - 1 && "border-b border-border",
+                        active && "bg-card ring-1 ring-inset ring-accent/50",
                       )}
                     >
                       <button

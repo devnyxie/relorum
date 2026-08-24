@@ -19,6 +19,12 @@ export function useItems() {
     [items, selectedId],
   );
 
+  // Clicking the already-selected item again closes it, rather than
+  // re-opening the same panel it's already showing.
+  const selectItem = useCallback((id: string) => {
+    setSelectedId((current) => (current === id ? null : id));
+  }, []);
+
   const logReplacement = useCallback((id: string) => {
     setItems((prev) =>
       prev.map((it) => {
@@ -97,6 +103,7 @@ export function useItems() {
     selectedItem,
     selectedId,
     setSelectedId,
+    selectItem,
     filter,
     setFilter,
     addOpen,

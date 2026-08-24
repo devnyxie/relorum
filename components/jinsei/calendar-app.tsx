@@ -16,7 +16,9 @@ export function CalendarApp() {
     items,
     visibleItems,
     selectedItem,
+    selectedId,
     setSelectedId,
+    selectItem,
     filter,
     setFilter,
     addOpen,
@@ -43,7 +45,8 @@ export function CalendarApp() {
         filter={filter}
         currentPage="calendar"
         onSelectDay={jumpToDay}
-        onSelectItem={setSelectedId}
+        selectedId={selectedId}
+        onSelectItem={selectItem}
         onFilter={setFilter}
         onAdd={() => setAddOpen(true)}
         onOpenPalette={() => palette.setOpen(true)}
@@ -59,7 +62,7 @@ export function CalendarApp() {
         selectedDay={selectedDay}
         setSelectedDay={setSelectedDay}
         filter={filter}
-        onSelectItem={setSelectedId}
+        onSelectItem={selectItem}
         onAdd={() => setAddOpen(true)}
         hasItems={items.length > 0}
       />
@@ -80,7 +83,7 @@ export function CalendarApp() {
         items={items}
         open={palette.open}
         onOpenChange={palette.setOpen}
-        onSelectItem={setSelectedId}
+        onSelectItem={selectItem}
         onAdd={() => setAddOpen(true)}
       />
     </div>

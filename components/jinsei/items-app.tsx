@@ -12,7 +12,9 @@ export function ItemsApp() {
     items,
     visibleItems,
     selectedItem,
+    selectedId,
     setSelectedId,
+    selectItem,
     filter,
     setFilter,
     addOpen,
@@ -28,7 +30,8 @@ export function ItemsApp() {
         items={items}
         filter={filter}
         currentPage="items"
-        onSelectItem={setSelectedId}
+        selectedId={selectedId}
+        onSelectItem={selectItem}
         onFilter={setFilter}
         onAdd={() => setAddOpen(true)}
         onOpenPalette={() => palette.setOpen(true)}
@@ -37,7 +40,8 @@ export function ItemsApp() {
       <ItemsView
         items={visibleItems}
         filter={filter}
-        onSelectItem={setSelectedId}
+        selectedId={selectedId}
+        onSelectItem={selectItem}
         onAdd={() => setAddOpen(true)}
         hasItems={visibleItems.length > 0}
       />
@@ -58,7 +62,7 @@ export function ItemsApp() {
         items={items}
         open={palette.open}
         onOpenChange={palette.setOpen}
-        onSelectItem={setSelectedId}
+        onSelectItem={selectItem}
         onAdd={() => setAddOpen(true)}
       />
     </div>
