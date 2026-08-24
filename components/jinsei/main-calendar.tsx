@@ -11,7 +11,7 @@ import {
   addDays,
   startOfWeek,
 } from "@/lib/jinsei";
-import type { ViewMode } from "./calendar-app";
+import type { ViewMode } from "@/lib/app-state";
 import { cn } from "@/lib/utils";
 import { MonthView } from "./month-view";
 import { WeekView } from "./week-view";
@@ -50,8 +50,6 @@ export function MainCalendar({
   setView,
   cursor,
   setCursor,
-  selectedDay,
-  setSelectedDay,
   filter,
   onSelectItem,
   onAdd,
@@ -63,8 +61,6 @@ export function MainCalendar({
   setView: (v: ViewMode) => void;
   cursor: Date;
   setCursor: (d: Date) => void;
-  selectedDay: Date | null;
-  setSelectedDay: (d: Date | null) => void;
   filter: string | null;
   onSelectItem: (id: string) => void;
   onAdd: () => void;
@@ -82,7 +78,7 @@ export function MainCalendar({
   }
 
   function openDayPopover(date: Date, el: HTMLElement) {
-    setSelectedDay(date);
+    setCursor(date);
     setDayPopover({ date, rect: el.getBoundingClientRect() });
   }
 
@@ -152,16 +148,23 @@ export function MainCalendar({
           <MonthView
             items={items}
             cursor={cursor}
-            selectedDay={selectedDay}
+            selectedDay={cursor}
             onSelectItem={onSelectItem}
             onDayClick={openDayPopover}
           />
         ) : view === "week" ? (
-          <WeekView items={items} cursor={cursor} onSelectItem={onSelectItem} />
+          <WeekView
+            items={items}
+            cursor={cursor}
+            selectedDay={cursor}
+            onSelectDay={setCursor}
+            onSelectItem={onSelectItem}
+          />
         ) : (
           <YearView
             items={items}
             cursor={cursor}
+            selectedDay={cursor}
             onSelectMonth={handleSelectMonth}
           />
         )}

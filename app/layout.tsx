@@ -2,6 +2,7 @@ import { Analytics } from "@vercel/analytics/next";
 import type { Metadata, Viewport } from "next";
 import { Inter, Geist, Geist_Mono } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
+import { AppStateProvider } from "@/lib/app-state";
 import "./globals.css";
 
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
@@ -41,7 +42,7 @@ export default function RootLayout({
       className={`${inter.variable} ${geist.variable} ${geistMono.variable}`}
     >
       <body className="bg-background font-sans antialiased">
-        {children}
+        <AppStateProvider>{children}</AppStateProvider>
         <Toaster theme="dark" />
         {/* {process.env.NODE_ENV === "production" && <Analytics />} */}
       </body>

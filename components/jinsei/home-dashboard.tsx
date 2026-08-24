@@ -3,67 +3,50 @@
 import { useMemo } from "react";
 import {
   type Item,
-  type ItemType,
-  TODAY,
-  fromISO,
-  diffDays,
+  type MonthlySpend,
+  dueWithinDays,
+  monthlyEquivalent,
+  monthlySpendByType,
   upcoming,
 } from "@/lib/jinsei";
 import { HomeCommandCenter } from "./home-command-center";
 
 export interface HomeStats {
   monthlySpend: number;
-  itemCount: number;
   dueThisWeek: number;
   dueSoon: Item[];
-  spendByType: { type: ItemType; label: string; value: number }[];
-}
-
-function monthlyEquivalent(item: Item): number {
-  const price = item.history[0]?.price;
-  if (price == null) return 0;
-  return price * (30 / item.avgIntervalDays);
+  monthlyByType: MonthlySpend[];
+  trendDelta: number;
 }
 
 function useHomeStats(items: Item[]): HomeStats {
   return useMemo(() => {
     const monthlySpend = items.reduce((sum, i) => sum + monthlyEquivalent(i), 0);
-    const dueThisWeek = items.filter((i) => {
-      const n = diffDays(fromISO(i.predictedNext), TODAY);
-      return n >= 0 && n <= 7;
-    }).length;
-
-    const byType = new Map<ItemType, number>();
-    for (const item of items) {
-      byType.set(item.type, (byType.get(item.type) ?? 0) + monthlyEquivalent(item));
-    }
-    const spendByType = Array.from(byType.entries())
-      .map(([type, value]) => ({
-        type,
-        label: type.charAt(0).toUpperCase() + type.slice(1),
-        value: Math.round(value),
-      }))
-      .filter((d) => d.value > 0)
-      .sort((a, b) => b.value - a.value);
+    const monthlyByType = monthlySpendByType(items, 6);
+    const last = monthlyByType[monthlyByType.length - 1];
+    const prev = monthlyByType[monthlyByType.length - 2];
+    const trendDelta = last && prev ? last.total - prev.total : 0;
 
     return {
       monthlySpend,
-      itemCount: items.length,
-      dueThisWeek,
+      dueThisWeek: dueWithinDays(items, 7),
       dueSoon: upcoming(items, 8),
-      spendByType,
+      monthlyByType,
+      trendDelta,
     };
   }, [items]);
 }
 
 export function HomeDashboard({
   items,
+  selectedId,
   onSelectItem,
   onLog,
   onAdd,
   hasItems,
 }: {
   items: Item[];
+  selectedId?: string | null;
   onSelectItem: (id: string) => void;
   onLog: (id: string) => void;
   onAdd: () => void;
@@ -75,6 +58,7 @@ export function HomeDashboard({
     <HomeCommandCenter
       items={items}
       stats={stats}
+      selectedId={selectedId}
       onSelectItem={onSelectItem}
       onLog={onLog}
       onAdd={onAdd}

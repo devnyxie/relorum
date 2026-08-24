@@ -23,19 +23,12 @@ services:
       - "${PORT:-8090}:${PORT:-8090}"
     environment:
       - PORT=${PORT:-8090}
-      # Postgres/users is optional — the waitlist endpoint works without it
-      # (see server/main.go). Point these at a real Postgres if/when the
-      # users feature is wired up; unset is fine for just the waitlist.
+      # Postgres is required to boot at all — both the users table and the
+      # waitlist table live there now (see server/main.go, server/waitlist.go).
       - POSTGRES_USER=${POSTGRES_USER:-}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-}
       - POSTGRES_DB=${POSTGRES_DB:-}
       - POSTGRES_PORT=${POSTGRES_PORT:-}
       - POSTGRES_HOST=${POSTGRES_HOST:-}
-      - WAITLIST_DB_PATH=/data/waitlist.db
-    volumes:
-      - waitlist_data:/data
     restart: unless-stopped
     container_name: jinsei-loop-api
-
-volumes:
-  waitlist_data:

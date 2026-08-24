@@ -1,11 +1,23 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { LayoutGrid, List as ListIcon, Repeat, ChevronDown } from "lucide-react";
-import { type Item, type ItemType, TYPE_META, fromISO, shortDate, agoLabel } from "@/lib/jinsei";
+import {
+  LayoutGrid,
+  List as ListIcon,
+  Repeat,
+  ChevronDown,
+} from "lucide-react";
+import {
+  type Item,
+  type ItemType,
+  TYPE_META,
+  fromISO,
+  shortDate,
+  agoLabel,
+} from "@/lib/jinsei";
 import { cn } from "@/lib/utils";
 import { ItemIcon } from "./item-icon";
-import { AnimatedChart } from "../abui/animatedChart";
+import { ItemsInsights } from "./items-insights";
 
 type Density = "grid" | "list";
 type SortKey = "name" | "category" | "type" | "predicted" | "added";
@@ -18,31 +30,17 @@ const SORT_OPTIONS: { key: SortKey; label: string }[] = [
   { key: "added", label: "Recently added" },
 ];
 
-function generateTypeChartData(items: Item[]) {
-  const typeCounts = new Map<string, number>();
-
-  items.forEach((item) => {
-    typeCounts.set(item.type, (typeCounts.get(item.type) ?? 0) + 1);
-  });
-
-  const total = items.length || 1;
-
-  return Array.from(typeCounts.entries()).map(([type, count]) => ({
-    title: type.charAt(0).toUpperCase() + type.slice(1),
-    value: Math.round((count / total) * 100),
-    appendString: "%",
-  }));
-}
-
 export function ItemsView({
   items,
   filter,
+  selectedId,
   onSelectItem,
   onAdd,
   hasItems,
 }: {
   items: Item[];
   filter: string | null;
+  selectedId?: string | null;
   onSelectItem: (id: string) => void;
   onAdd: () => void;
   hasItems: boolean;
@@ -125,7 +123,11 @@ export function ItemsView({
               className="appearance-none rounded-full border border-border bg-transparent py-1 pl-3 pr-7 text-[12px] text-muted-foreground transition-colors hover:text-foreground focus:outline-none"
             >
               {SORT_OPTIONS.map((o) => (
-                <option key={o.key} value={o.key} className="bg-surface text-foreground">
+                <option
+                  key={o.key}
+                  value={o.key}
+                  className="bg-surface text-foreground"
+                >
                   {o.label}
                 </option>
               ))}
@@ -135,36 +137,33 @@ export function ItemsView({
         </div>
       </div>
 
-      <div className="h-60 w-full">
-        {useMemo(() => {
-          const chartData = generateTypeChartData(items);
-          const maxValue = Math.max(1, ...chartData.map((d) => d.value));
-          return (
-            <AnimatedChart
-              className="h-full w-full border-0 border-b"
-              valueClassName="text-sm text-muted-foreground"
-              columns={chartData}
-              maxValue={maxValue}
-              restartOnDataChange={true}
-            />
-          );
-        }, [items])}
-      </div>
-
       <div className="min-h-0 flex-1 overflow-auto">
+        <ItemsInsights items={items} />
+
         {!hasItems ? (
           <ItemsEmptyState onAdd={onAdd} filtered={Boolean(filter)} />
         ) : density === "grid" ? (
           <div
             className="grid gap-4 p-6"
-            style={{ gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))" }}
+            style={{
+              gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))",
+            }}
           >
             {sorted.map((item) => (
-              <ItemCard key={item.id} item={item} onClick={() => onSelectItem(item.id)} />
+              <ItemCard
+                key={item.id}
+                item={item}
+                selected={item.id === selectedId}
+                onClick={() => onSelectItem(item.id)}
+              />
             ))}
           </div>
         ) : (
-          <ItemsTable items={sorted} onSelectItem={onSelectItem} />
+          <ItemsTable
+            items={sorted}
+            selectedId={selectedId}
+            onSelectItem={onSelectItem}
+          />
         )}
       </div>
     </main>
@@ -186,7 +185,15 @@ function TypePill({ type }: { type: ItemType }) {
   );
 }
 
-function ItemCard({ item, onClick }: { item: Item; onClick: () => void }) {
+function ItemCard({
+  item,
+  selected,
+  onClick,
+}: {
+  item: Item;
+  selected?: boolean;
+  onClick: () => void;
+}) {
   const meta = TYPE_META[item.type];
   const hasHistory = item.history.length > 0;
 
@@ -194,17 +201,24 @@ function ItemCard({ item, onClick }: { item: Item; onClick: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="group flex flex-col overflow-hidden rounded-lg border border-border text-left transition-colors hover:bg-card"
+      className={cn(
+        "group flex flex-col overflow-hidden rounded-lg border text-left transition-colors hover:bg-card",
+        selected ? "border-accent bg-card" : "border-border",
+      )}
     >
       <div
         className="flex aspect-square items-center justify-center border-b border-border"
-        style={{ backgroundColor: `color-mix(in oklab, ${meta.colorVar} 8%, transparent)` }}
+        style={{
+          backgroundColor: `color-mix(in oklab, ${meta.colorVar} 8%, transparent)`,
+        }}
       >
         <ItemIcon item={item} size="xl" />
       </div>
 
       <div className="flex flex-col gap-1.5 p-3">
-        <span className="truncate text-[13px] text-foreground">{item.name}</span>
+        <span className="truncate text-[13px] text-foreground">
+          {item.name}
+        </span>
         <div className="flex items-center">
           <TypePill type={item.type} />
         </div>
@@ -218,9 +232,11 @@ function ItemCard({ item, onClick }: { item: Item; onClick: () => void }) {
 
 function ItemsTable({
   items,
+  selectedId,
   onSelectItem,
 }: {
   items: Item[];
+  selectedId?: string | null;
   onSelectItem: (id: string) => void;
 }) {
   return (
@@ -237,16 +253,22 @@ function ItemsTable({
       <tbody>
         {items.map((item) => {
           const hasHistory = item.history.length > 0;
+          const selected = item.id === selectedId;
           return (
             <tr
               key={item.id}
               onClick={() => onSelectItem(item.id)}
-              className="cursor-pointer border-b border-border transition-colors hover:bg-card"
+              className={cn(
+                "cursor-pointer border-b border-border transition-colors hover:bg-card",
+                selected && "bg-card ring-1 ring-inset ring-accent/50",
+              )}
             >
               <td className="px-6 py-2.5">
                 <div className="flex items-center gap-3">
                   <ItemIcon item={item} size="sm" />
-                  <span className="truncate text-[13px] text-foreground">{item.name}</span>
+                  <span className="truncate text-[13px] text-foreground">
+                    {item.name}
+                  </span>
                 </div>
               </td>
               <td className="px-3 py-2.5">
@@ -269,7 +291,13 @@ function ItemsTable({
   );
 }
 
-function Th({ children, className }: { children: React.ReactNode; className?: string }) {
+function Th({
+  children,
+  className,
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
   return (
     <th
       className={cn(
@@ -282,7 +310,13 @@ function Th({ children, className }: { children: React.ReactNode; className?: st
   );
 }
 
-function ItemsEmptyState({ onAdd, filtered }: { onAdd: () => void; filtered: boolean }) {
+function ItemsEmptyState({
+  onAdd,
+  filtered,
+}: {
+  onAdd: () => void;
+  filtered: boolean;
+}) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 px-6">
       <span className="flex h-12 w-12 items-center justify-center rounded-full border border-border">

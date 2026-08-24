@@ -1,10 +1,34 @@
 "use client";
 
 import { Repeat } from "lucide-react";
+import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
+import {
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from "@/components/ui/chart";
 import { CURRENT_USER_NAME, type Item, formatPrice, relativeLabel } from "@/lib/jinsei";
 import { cn } from "@/lib/utils";
 import { ItemIcon } from "./item-icon";
 import type { HomeStats } from "./home-dashboard";
+
+const spendChartConfig: ChartConfig = {
+  total: { label: "Total spend", color: "var(--accent)" },
+};
+
+function formatDelta(delta: number): string {
+  const sign = delta > 0 ? "+" : delta < 0 ? "−" : "";
+  return `${sign}${formatPrice(Math.abs(delta))}`;
+}
+
+// Subtle, not a fully saturated red/green - blended toward the tile's
+// normal foreground rather than a raw semantic color.
+function deltaColor(delta: number): string | undefined {
+  if (delta > 0) return "color-mix(in oklab, var(--destructive) 65%, var(--foreground))";
+  if (delta < 0) return "color-mix(in oklab, #22c55e 65%, var(--foreground))";
+  return undefined;
+}
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -17,6 +41,7 @@ function greeting(): string {
 export function HomeCommandCenter({
   items,
   stats,
+  selectedId,
   onSelectItem,
   onLog,
   onAdd,
@@ -24,6 +49,7 @@ export function HomeCommandCenter({
 }: {
   items: Item[];
   stats: HomeStats;
+  selectedId?: string | null;
   onSelectItem: (id: string) => void;
   onLog: (id: string) => void;
   onAdd: () => void;
@@ -44,8 +70,12 @@ export function HomeCommandCenter({
           {/* Stat tiles */}
           <div className="grid grid-cols-3 gap-3">
             <StatTile label="Monthly recurring" value={formatPrice(stats.monthlySpend)} />
-            <StatTile label="Items tracked" value={String(stats.itemCount)} />
             <StatTile label="Due this week" value={String(stats.dueThisWeek)} />
+            <StatTile
+              label="Vs. last month"
+              value={formatDelta(stats.trendDelta)}
+              valueColor={deltaColor(stats.trendDelta)}
+            />
           </div>
 
           {/* Due soon */}
@@ -62,12 +92,14 @@ export function HomeCommandCenter({
                 stats.dueSoon.map((item, i) => {
                   const rel = relativeLabel(item.predictedNext);
                   const isSoon = rel === "today" || rel === "tomorrow";
+                  const active = item.id === selectedId;
                   return (
                     <li
                       key={item.id}
                       className={cn(
                         "flex items-center gap-3 px-4 py-2.5",
                         i !== stats.dueSoon.length - 1 && "border-b border-border",
+                        active && "bg-card ring-1 ring-inset ring-accent/50",
                       )}
                     >
                       <button
@@ -107,59 +139,62 @@ export function HomeCommandCenter({
             </ul>
           </div>
 
-          {/* Spend by type */}
-          {stats.spendByType.length > 0 && (
-            <div className="rounded-xl border border-border">
-              <h2 className="border-b border-border px-4 py-3 text-[11px] font-medium uppercase tracking-widest text-faint">
-                Spend by type (monthly equivalent)
-              </h2>
-              <div className="p-4">
-                <SpendByType data={stats.spendByType} total={stats.monthlySpend} />
-              </div>
+          {/* Monthly spend trend */}
+          <div className="rounded-xl border border-border">
+            <h2 className="border-b border-border px-4 py-3 text-[11px] font-medium uppercase tracking-widest text-faint">
+              Monthly spend trend
+            </h2>
+            <div className="p-4">
+              <MonthlySpendChart data={stats.monthlyByType} />
             </div>
-          )}
+          </div>
         </div>
       )}
     </main>
   );
 }
 
-function SpendByType({ data, total }: { data: HomeStats["spendByType"]; total: number }) {
+function MonthlySpendChart({ data }: { data: HomeStats["monthlyByType"] }) {
+  const chartData = data.map((m) => ({ label: m.label, total: m.total }));
+
   return (
-    <div>
-      <div className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-muted/20">
-        {data.map((d) => (
-          <div
-            key={d.type}
-            className="h-full"
-            style={{
-              width: `${(d.value / total) * 100}%`,
-              backgroundColor: `var(--type-${d.type})`,
-            }}
-          />
-        ))}
-      </div>
-      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
-        {data.map((d) => (
-          <span key={d.type} className="inline-flex items-center gap-1.5">
-            <span
-              className="size-2 rounded-full"
-              style={{ backgroundColor: `var(--type-${d.type})` }}
-            />
-            <span className="text-xs text-muted-foreground">{d.label}</span>
-            <span className="text-xs font-medium text-foreground">{formatPrice(d.value)}</span>
-          </span>
-        ))}
-      </div>
-    </div>
+    <ChartContainer config={spendChartConfig} className="aspect-auto h-[180px] w-full">
+      <LineChart data={chartData} margin={{ left: 16, right: 16, top: 8, bottom: 0 }}>
+        <CartesianGrid vertical={false} />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
+        <YAxis hide domain={["dataMin - 60", "dataMax + 60"]} />
+        <ChartTooltip content={<ChartTooltipContent indicator="line" />} />
+        <Line
+          dataKey="total"
+          type="monotone"
+          stroke="var(--color-total)"
+          strokeWidth={2}
+          dot={{ r: 3, fill: "var(--color-total)", strokeWidth: 0 }}
+          isAnimationActive={false}
+        />
+      </LineChart>
+    </ChartContainer>
   );
 }
 
-function StatTile({ label, value }: { label: string; value: string }) {
+function StatTile({
+  label,
+  value,
+  valueColor,
+}: {
+  label: string;
+  value: string;
+  valueColor?: string;
+}) {
   return (
     <div className="flex flex-col gap-1.5 rounded-xl border border-border p-4">
       <span className="text-[11px] uppercase tracking-wide text-faint">{label}</span>
-      <span className="text-[22px] font-medium tabular-nums text-foreground">{value}</span>
+      <span
+        className="text-[22px] font-medium tabular-nums text-foreground"
+        style={valueColor ? { color: valueColor } : undefined}
+      >
+        {value}
+      </span>
     </div>
   );
 }
