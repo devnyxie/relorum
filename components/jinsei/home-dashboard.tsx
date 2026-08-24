@@ -3,50 +3,36 @@
 import { useMemo } from "react";
 import {
   type Item,
-  type ItemType,
-  TODAY,
-  fromISO,
-  diffDays,
-  upcoming,
+  type MonthlySpend,
+  dueWithinDays,
   monthlyEquivalent,
+  monthlySpendByType,
+  upcoming,
 } from "@/lib/jinsei";
 import { HomeCommandCenter } from "./home-command-center";
 
 export interface HomeStats {
   monthlySpend: number;
-  itemCount: number;
   dueThisWeek: number;
   dueSoon: Item[];
-  spendByType: { type: ItemType; label: string; value: number }[];
+  monthlyByType: MonthlySpend[];
+  trendDelta: number;
 }
 
 function useHomeStats(items: Item[]): HomeStats {
   return useMemo(() => {
     const monthlySpend = items.reduce((sum, i) => sum + monthlyEquivalent(i), 0);
-    const dueThisWeek = items.filter((i) => {
-      const n = diffDays(fromISO(i.predictedNext), TODAY);
-      return n >= 0 && n <= 7;
-    }).length;
-
-    const byType = new Map<ItemType, number>();
-    for (const item of items) {
-      byType.set(item.type, (byType.get(item.type) ?? 0) + monthlyEquivalent(item));
-    }
-    const spendByType = Array.from(byType.entries())
-      .map(([type, value]) => ({
-        type,
-        label: type.charAt(0).toUpperCase() + type.slice(1),
-        value: Math.round(value),
-      }))
-      .filter((d) => d.value > 0)
-      .sort((a, b) => b.value - a.value);
+    const monthlyByType = monthlySpendByType(items);
+    const last = monthlyByType[monthlyByType.length - 1];
+    const prev = monthlyByType[monthlyByType.length - 2];
+    const trendDelta = last && prev ? last.total - prev.total : 0;
 
     return {
       monthlySpend,
-      itemCount: items.length,
-      dueThisWeek,
+      dueThisWeek: dueWithinDays(items, 7),
       dueSoon: upcoming(items, 8),
-      spendByType,
+      monthlyByType,
+      trendDelta,
     };
   }, [items]);
 }

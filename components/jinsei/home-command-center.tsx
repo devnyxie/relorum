@@ -1,10 +1,26 @@
 "use client";
 
 import { Repeat } from "lucide-react";
+import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import {
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from "@/components/ui/chart";
 import { CURRENT_USER_NAME, type Item, formatPrice, relativeLabel } from "@/lib/jinsei";
 import { cn } from "@/lib/utils";
 import { ItemIcon } from "./item-icon";
 import type { HomeStats } from "./home-dashboard";
+
+const spendChartConfig: ChartConfig = {
+  total: { label: "Total spend", color: "var(--accent)" },
+};
+
+function formatDelta(delta: number): string {
+  const sign = delta > 0 ? "+" : delta < 0 ? "−" : "";
+  return `${sign}${formatPrice(Math.abs(delta))}`;
+}
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -44,8 +60,8 @@ export function HomeCommandCenter({
           {/* Stat tiles */}
           <div className="grid grid-cols-3 gap-3">
             <StatTile label="Monthly recurring" value={formatPrice(stats.monthlySpend)} />
-            <StatTile label="Items tracked" value={String(stats.itemCount)} />
             <StatTile label="Due this week" value={String(stats.dueThisWeek)} />
+            <StatTile label="Vs. last month" value={formatDelta(stats.trendDelta)} />
           </div>
 
           {/* Due soon */}
@@ -107,51 +123,41 @@ export function HomeCommandCenter({
             </ul>
           </div>
 
-          {/* Spend by type */}
-          {stats.spendByType.length > 0 && (
-            <div className="rounded-xl border border-border">
-              <h2 className="border-b border-border px-4 py-3 text-[11px] font-medium uppercase tracking-widest text-faint">
-                Spend by type (monthly equivalent)
-              </h2>
-              <div className="p-4">
-                <SpendByType data={stats.spendByType} total={stats.monthlySpend} />
-              </div>
+          {/* Monthly spend trend */}
+          <div className="rounded-xl border border-border">
+            <h2 className="border-b border-border px-4 py-3 text-[11px] font-medium uppercase tracking-widest text-faint">
+              Monthly spend trend
+            </h2>
+            <div className="p-4">
+              <MonthlySpendChart data={stats.monthlyByType} />
             </div>
-          )}
+          </div>
         </div>
       )}
     </main>
   );
 }
 
-function SpendByType({ data, total }: { data: HomeStats["spendByType"]; total: number }) {
+function MonthlySpendChart({ data }: { data: HomeStats["monthlyByType"] }) {
+  const chartData = data.map((m) => ({ label: m.label, total: m.total }));
+
   return (
-    <div>
-      <div className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-muted/20">
-        {data.map((d) => (
-          <div
-            key={d.type}
-            className="h-full"
-            style={{
-              width: `${(d.value / total) * 100}%`,
-              backgroundColor: `var(--type-${d.type})`,
-            }}
-          />
-        ))}
-      </div>
-      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
-        {data.map((d) => (
-          <span key={d.type} className="inline-flex items-center gap-1.5">
-            <span
-              className="size-2 rounded-full"
-              style={{ backgroundColor: `var(--type-${d.type})` }}
-            />
-            <span className="text-xs text-muted-foreground">{d.label}</span>
-            <span className="text-xs font-medium text-foreground">{formatPrice(d.value)}</span>
-          </span>
-        ))}
-      </div>
-    </div>
+    <ChartContainer config={spendChartConfig} className="aspect-auto h-[180px] w-full">
+      <AreaChart data={chartData} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
+        <CartesianGrid vertical={false} />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
+        <YAxis hide domain={["dataMin - 60", "dataMax + 60"]} />
+        <ChartTooltip content={<ChartTooltipContent indicator="line" />} />
+        <Area
+          dataKey="total"
+          type="monotone"
+          stroke="var(--color-total)"
+          fill="var(--color-total)"
+          fillOpacity={0.25}
+          isAnimationActive={false}
+        />
+      </AreaChart>
+    </ChartContainer>
   );
 }
 
