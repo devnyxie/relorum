@@ -1,13 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
-import {
-  motion,
-  useReducedMotion,
-  useInView,
-  AnimatePresence,
-} from "motion/react";
+import { motion, useReducedMotion, AnimatePresence } from "motion/react";
 import { MousePointer2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -32,9 +27,6 @@ export function ScreenshotShowcase({
   views: ScreenshotView[];
 }) {
   const prefersReducedMotion = useReducedMotion();
-  const frameRef = useRef<HTMLDivElement>(null);
-  const isInView = useInView(frameRef, { amount: 0.4 });
-  const [hovering, setHovering] = useState(false);
   const [index, setIndex] = useState(0);
   const [phase, setPhase] = useState<"dwell" | "moving" | "clicking">("dwell");
   // `useReducedMotion()` can't know the answer during SSR/the first client
@@ -46,41 +38,31 @@ export function ScreenshotShowcase({
   useEffect(() => setMounted(true), []);
 
   const nextIndex = (index + 1) % views.length;
-  const isPlaying =
-    mounted &&
-    views.length > 1 &&
-    !prefersReducedMotion &&
-    isInView &&
-    !hovering;
+  const isPlaying = mounted && views.length > 1 && !prefersReducedMotion;
 
-  // Chained timeout state machine: dwell on the current view, move the
-  // cursor to the next view's nav item, click, crossfade, repeat. Every
-  // timer is tracked and cleared on cleanup so pausing (out of view,
-  // hovered, reduced-motion) or unmounting never leaves a stale update
-  // scheduled.
+  // One timer alive at a time, driven by `phase`: each phase change is what
+  // schedules the *next* one, so there's never a nested closure that can
+  // capture a stale index. Advancing the index uses a functional update for
+  // the same reason — it always reads the latest value, never whatever
+  // `index` happened to be when this effect last ran.
   useEffect(() => {
     if (!isPlaying) return;
-    const timers: ReturnType<typeof setTimeout>[] = [];
+    const delay =
+      phase === "dwell" ? DWELL_MS : phase === "moving" ? MOVE_MS : CLICK_MS;
 
-    timers.push(
-      setTimeout(() => {
+    const timer = setTimeout(() => {
+      if (phase === "dwell") {
         setPhase("moving");
-        timers.push(
-          setTimeout(() => {
-            setPhase("clicking");
-            timers.push(
-              setTimeout(() => {
-                setIndex(nextIndex);
-                setPhase("dwell");
-              }, CLICK_MS),
-            );
-          }, MOVE_MS),
-        );
-      }, DWELL_MS),
-    );
+      } else if (phase === "moving") {
+        setPhase("clicking");
+      } else {
+        setIndex((i) => (i + 1) % views.length);
+        setPhase("dwell");
+      }
+    }, delay);
 
-    return () => timers.forEach(clearTimeout);
-  }, [isPlaying, index, nextIndex]);
+    return () => clearTimeout(timer);
+  }, [isPlaying, phase, views.length]);
 
   const current = views[index];
   const target = phase === "dwell" ? current.cursor : views[nextIndex].cursor;
@@ -88,13 +70,10 @@ export function ScreenshotShowcase({
 
   return (
     <motion.div
-      ref={frameRef}
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.7, delay: 0.55, ease: [0.16, 1, 0.3, 1] }}
       className={cn("relative", className)}
-      onMouseEnter={() => setHovering(true)}
-      onMouseLeave={() => setHovering(false)}
     >
       {/* Ambient glow behind the frame — scaled down on mobile so the fixed
           blur radius doesn't read as a hard ring around a narrow frame */}
