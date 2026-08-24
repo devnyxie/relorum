@@ -303,7 +303,9 @@ export const ITEMS: Item[] = [
       ev("tp1", -20, "purchase", 5.49),
       ev("tp2", -53, "purchase", 5.49),
       ev("tp3", -84, "purchase", 4.99),
-      ev("tp4", -116, "purchase", 5.29),
+      ev("tp4", -116, "purchase", 6.99),
+      ev("tp5", -146, "purchase", 4.29),
+      ev("tp6", -176, "purchase", 6.49),
     ],
   },
   {
@@ -334,6 +336,8 @@ export const ITEMS: Item[] = [
       ev("cl2", -60, "replacement", 45.0),
       ev("cl3", -90, "replacement", 45.0),
       ev("cl4", -120, "replacement", 45.0),
+      ev("cl5", -150, "replacement", 45.0),
+      ev("cl6", -180, "replacement", 45.0),
     ],
   },
   {
@@ -350,6 +354,8 @@ export const ITEMS: Item[] = [
       ev("nf2", -53, "renewal", 15.49),
       ev("nf3", -83, "renewal", 15.49),
       ev("nf4", -113, "renewal", 15.49),
+      ev("nf5", -143, "renewal", 15.49),
+      ev("nf6", -173, "renewal", 15.49),
     ],
   },
   {
@@ -365,6 +371,8 @@ export const ITEMS: Item[] = [
       ev("sp2", -56, "renewal", 10.99),
       ev("sp3", -86, "renewal", 10.99),
       ev("sp4", -116, "renewal", 10.99),
+      ev("sp5", -146, "renewal", 10.99),
+      ev("sp6", -176, "renewal", 10.99),
     ],
   },
   {
@@ -380,6 +388,8 @@ export const ITEMS: Item[] = [
       ev("ic2", -39, "renewal", 2.99),
       ev("ic3", -69, "renewal", 2.99),
       ev("ic4", -99, "renewal", 2.99),
+      ev("ic5", -129, "renewal", 2.99),
+      ev("ic6", -159, "renewal", 2.99),
     ],
   },
   {
@@ -433,6 +443,8 @@ export const ITEMS: Item[] = [
       ev("rt2", -59, "payment", 1850),
       ev("rt3", -89, "payment", 1850),
       ev("rt4", -119, "payment", 1850),
+      ev("rt5", -149, "payment", 1850),
+      ev("rt6", -179, "payment", 1850),
     ],
   },
   {
@@ -448,6 +460,8 @@ export const ITEMS: Item[] = [
       ev("ci2", -44, "payment", 96.0),
       ev("ci3", -74, "payment", 96.0),
       ev("ci4", -104, "payment", 96.0),
+      ev("ci5", -134, "payment", 96.0),
+      ev("ci6", -164, "payment", 96.0),
     ],
   },
   {
@@ -463,6 +477,8 @@ export const ITEMS: Item[] = [
       ev("gm2", -49, "payment", 39.0),
       ev("gm3", -79, "payment", 39.0),
       ev("gm4", -109, "payment", 39.0),
+      ev("gm5", -139, "payment", 39.0),
+      ev("gm6", -169, "payment", 39.0),
     ],
   },
   {
@@ -473,7 +489,12 @@ export const ITEMS: Item[] = [
     avgIntervalDays: 40,
     lastLogged: toISO(addDays(TODAY, -38)),
     predictedNext: toISO(addDays(TODAY, 2)),
-    history: [ev("ds1", -38, "purchase", 3.2), ev("ds2", -78, "purchase", 2.99)],
+    history: [
+      ev("ds1", -38, "purchase", 3.2),
+      ev("ds2", -78, "purchase", 4.05),
+      ev("ds3", -118, "purchase", 2.35),
+      ev("ds4", -158, "purchase", 4.15),
+    ],
   },
   {
     id: "vitamins",
@@ -483,7 +504,11 @@ export const ITEMS: Item[] = [
     avgIntervalDays: 60,
     lastLogged: toISO(addDays(TODAY, -41)),
     predictedNext: toISO(addDays(TODAY, 19)),
-    history: [ev("vd1", -41, "purchase", 12.0), ev("vd2", -101, "purchase", 11.49)],
+    history: [
+      ev("vd1", -41, "purchase", 12.0),
+      ev("vd2", -101, "purchase", 8.99),
+      ev("vd3", -161, "purchase", 15.49),
+    ],
   },
 ];
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { Repeat } from "lucide-react";
-import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import {
   ChartContainer,
   ChartTooltip,
@@ -20,6 +20,14 @@ const spendChartConfig: ChartConfig = {
 function formatDelta(delta: number): string {
   const sign = delta > 0 ? "+" : delta < 0 ? "−" : "";
   return `${sign}${formatPrice(Math.abs(delta))}`;
+}
+
+// Subtle, not a fully saturated red/green - blended toward the tile's
+// normal foreground rather than a raw semantic color.
+function deltaColor(delta: number): string | undefined {
+  if (delta > 0) return "color-mix(in oklab, var(--destructive) 65%, var(--foreground))";
+  if (delta < 0) return "color-mix(in oklab, #22c55e 65%, var(--foreground))";
+  return undefined;
 }
 
 function greeting(): string {
@@ -63,7 +71,11 @@ export function HomeCommandCenter({
           <div className="grid grid-cols-3 gap-3">
             <StatTile label="Monthly recurring" value={formatPrice(stats.monthlySpend)} />
             <StatTile label="Due this week" value={String(stats.dueThisWeek)} />
-            <StatTile label="Vs. last month" value={formatDelta(stats.trendDelta)} />
+            <StatTile
+              label="Vs. last month"
+              value={formatDelta(stats.trendDelta)}
+              valueColor={deltaColor(stats.trendDelta)}
+            />
           </div>
 
           {/* Due soon */}
@@ -147,29 +159,42 @@ function MonthlySpendChart({ data }: { data: HomeStats["monthlyByType"] }) {
 
   return (
     <ChartContainer config={spendChartConfig} className="aspect-auto h-[180px] w-full">
-      <AreaChart data={chartData} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
+      <LineChart data={chartData} margin={{ left: 16, right: 16, top: 8, bottom: 0 }}>
         <CartesianGrid vertical={false} />
         <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
         <YAxis hide domain={["dataMin - 60", "dataMax + 60"]} />
         <ChartTooltip content={<ChartTooltipContent indicator="line" />} />
-        <Area
+        <Line
           dataKey="total"
           type="monotone"
           stroke="var(--color-total)"
-          fill="var(--color-total)"
-          fillOpacity={0.25}
+          strokeWidth={2}
+          dot={{ r: 3, fill: "var(--color-total)", strokeWidth: 0 }}
           isAnimationActive={false}
         />
-      </AreaChart>
+      </LineChart>
     </ChartContainer>
   );
 }
 
-function StatTile({ label, value }: { label: string; value: string }) {
+function StatTile({
+  label,
+  value,
+  valueColor,
+}: {
+  label: string;
+  value: string;
+  valueColor?: string;
+}) {
   return (
     <div className="flex flex-col gap-1.5 rounded-xl border border-border p-4">
       <span className="text-[11px] uppercase tracking-wide text-faint">{label}</span>
-      <span className="text-[22px] font-medium tabular-nums text-foreground">{value}</span>
+      <span
+        className="text-[22px] font-medium tabular-nums text-foreground"
+        style={valueColor ? { color: valueColor } : undefined}
+      >
+        {value}
+      </span>
     </div>
   );
 }

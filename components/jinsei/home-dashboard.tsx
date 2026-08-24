@@ -22,7 +22,7 @@ export interface HomeStats {
 function useHomeStats(items: Item[]): HomeStats {
   return useMemo(() => {
     const monthlySpend = items.reduce((sum, i) => sum + monthlyEquivalent(i), 0);
-    const monthlyByType = monthlySpendByType(items);
+    const monthlyByType = monthlySpendByType(items, 6);
     const last = monthlyByType[monthlyByType.length - 1];
     const prev = monthlyByType[monthlyByType.length - 2];
     const trendDelta = last && prev ? last.total - prev.total : 0;
