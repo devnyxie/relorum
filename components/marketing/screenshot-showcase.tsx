@@ -103,14 +103,17 @@ export function ScreenshotShowcase({
             <motion.div
               className="pointer-events-none absolute z-20"
               animate={{ left: `${target.xPct}%`, top: `${target.yPct}%` }}
-              transition={{ duration: MOVE_MS / 1000, ease: [0.65, 0, 0.35, 1] }}
+              transition={{
+                duration: MOVE_MS / 1000,
+                ease: [0.65, 0, 0.35, 1],
+              }}
             >
               <motion.div
                 animate={{ scale: phase === "clicking" ? 0.85 : 1 }}
                 transition={{ duration: 0.15 }}
                 className="drop-shadow-[0_2px_6px_rgba(0,0,0,0.5)]"
               >
-                <MousePointer2 className="size-5 fill-white text-white" />
+                <MousePointer2 className="size-5 fill-white text-white border border-black" />
               </motion.div>
 
               <AnimatePresence>
