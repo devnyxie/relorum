@@ -11,7 +11,7 @@ import {
   addDays,
   startOfWeek,
 } from "@/lib/jinsei";
-import type { ViewMode } from "./calendar-app";
+import type { ViewMode } from "@/lib/app-state";
 import { cn } from "@/lib/utils";
 import { MonthView } from "./month-view";
 import { WeekView } from "./week-view";
