@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { Bar, BarChart, Cell, Label, Pie, PieChart, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, Cell, Label, Pie, PieChart, PolarRadiusAxis, RadialBar, RadialBarChart, XAxis, YAxis } from "recharts";
 import {
   ChartContainer,
   ChartTooltip,
@@ -142,23 +142,28 @@ export function ItemsInsights({ items }: { items: Item[] }) {
         </ChartCard>
 
         <ChartCard title="By cadence">
-          <ChartContainer config={cadenceConfig} className="h-[130px] w-full">
-            <BarChart data={cadenceData} margin={{ left: 0, right: 0, top: 8, bottom: 0 }}>
-              <ChartTooltip content={<ChartTooltipContent hideLabel />} />
-              <XAxis
-                dataKey="bucket"
-                tickLine={false}
-                axisLine={false}
-                tick={{ fontSize: 11 }}
-              />
-              <YAxis hide />
-              <Bar dataKey="count" radius={4} barSize={36} isAnimationActive={false}>
-                {cadenceData.map((entry) => (
-                  <Cell key={entry.bucket} fill={entry.fill} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ChartContainer>
+          <div className="flex items-center justify-around">
+            {cadenceData.map((entry) => (
+              <div key={entry.bucket} className="flex flex-col items-center gap-1.5">
+                <ChartContainer config={cadenceConfig} className="aspect-square h-[74px] w-[74px]">
+                  <RadialBarChart
+                    data={[entry]}
+                    innerRadius={24}
+                    outerRadius={36}
+                    startAngle={90}
+                    endAngle={-270}
+                    barSize={10}
+                  >
+                    <PolarRadiusAxis type="number" domain={[0, totalCount]} tick={false} axisLine={false} />
+                    <ChartTooltip content={<ChartTooltipContent hideLabel />} />
+                    <RadialBar dataKey="count" background cornerRadius={5} fill={entry.fill} isAnimationActive={false} />
+                  </RadialBarChart>
+                </ChartContainer>
+                <span className="text-[11px] text-foreground">{entry.bucket}</span>
+                <span className="text-[11px] tabular-nums text-muted-foreground">{entry.count}</span>
+              </div>
+            ))}
+          </div>
         </ChartCard>
 
         <ChartCard title="By category">
