@@ -80,8 +80,12 @@ export function ScreenshotShowcase({
       <div className="pointer-events-none absolute left-1/2 top-1/2 h-56 w-56 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/20 blur-[50px] sm:h-80 sm:w-80 sm:blur-[80px] lg:h-[42rem] lg:w-[42rem] lg:blur-[110px]" />
 
       <div className="relative z-10 rounded-[28px] border border-border bg-raised p-3 shadow-[var(--shadow-elevated)] sm:p-4">
+        {/* bg-background (not the frame's lighter bg-raised) so the ~25%
+            background bleed-through inherent to a two-layer opacity
+            crossfade at its midpoint blends into near-black instead of
+            flashing toward the card's lighter gray. */}
         <div
-          className="relative overflow-hidden rounded-xl"
+          className="relative overflow-hidden rounded-xl bg-background"
           style={{ aspectRatio: "1440 / 900" }}
         >
           {views.map((view, i) => (
