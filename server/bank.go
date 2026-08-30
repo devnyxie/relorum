@@ -442,8 +442,8 @@ func (a *App) syncBank(c *echo.Context) error {
 					`INSERT INTO bank_transactions
 					 (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, description, created_at,
 					  status, transaction_id, balance_after_amount, balance_after_currency, debtor_iban, creditor_iban,
-					  category, clean_merchant_name)
-					 VALUES ($1, $2, $3, NULLIF($4, '')::date, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+					  category, clean_merchant_name, merchant_category_code)
+					 VALUES ($1, $2, $3, NULLIF($4, '')::date, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NULLIF($19, ''))
 					 ON CONFLICT (account_id, external_id) DO UPDATE SET
 					   status = EXCLUDED.status,
 					   transaction_id = EXCLUDED.transaction_id,
@@ -454,12 +454,13 @@ func (a *App) syncBank(c *echo.Context) error {
 					   counterparty_name = EXCLUDED.counterparty_name,
 					   category = EXCLUDED.category,
 					   clean_merchant_name = EXCLUDED.clean_merchant_name,
+					   merchant_category_code = EXCLUDED.merchant_category_code,
 					   booking_date = COALESCE(EXCLUDED.booking_date, bank_transactions.booking_date)`,
 					txID, acc.id, transactionExternalID(t), t.BookingDate, amount,
 					t.TransactionAmount.Currency, t.CreditDebitIndicator, counterparty,
 					description, time.Now().UTC(),
 					t.Status, t.TransactionID, balanceAmount, balanceCurrency, debtorIBAN, creditorIBAN,
-					category, cleanName,
+					category, cleanName, t.MerchantCategoryCode,
 				)
 				if err != nil {
 					log.Println("Error saving transaction:", err)

@@ -295,6 +295,10 @@ type Transaction struct {
 	CreditorAccount         *TransactionAccountRef `json:"creditor_account"`
 	DebtorAccount           *TransactionAccountRef `json:"debtor_account"`
 	RemittanceInformation   []string               `json:"remittance_information"`
+	// Not currently populated by Erste (confirmed null across a real
+	// 50-transaction sample) - modeled ahead of use, see
+	// server/db/migrations/00010_merchant_category_code.sql.
+	MerchantCategoryCode string `json:"merchant_category_code"`
 }
 
 type transactionsResponse struct {
