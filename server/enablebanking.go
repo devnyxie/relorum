@@ -1,0 +1,325 @@
+package main
+
+import (
+	"bytes"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+)
+
+// ErrASPSPRateLimited marks a response as the bank itself (not Enable
+// Banking's own platform) refusing the request - PSD2's RTS on SCA (Art.
+// 36(6)) only guarantees AISPs a handful of account-information requests
+// per day (often as few as 4) when the ASPSP has no dedicated real-time
+// interface, and Erste enforces this directly. Retrying immediately just
+// spends more of the same daily budget - see syncBank, which checks this
+// with errors.Is instead of the generic path so it can tell the user to
+// wait rather than implying the request itself was malformed.
+var ErrASPSPRateLimited = errors.New("aspsp rate limit exceeded")
+
+// EnableBankingClient talks to Enable Banking (enablebanking.com), a licensed
+// PSD2 account information service provider that aggregates bank APIs
+// (including Erste Group's) behind one REST API + hosted consent flow, so
+// this app never needs its own PSD2/TPP registration or eIDAS certificates.
+type EnableBankingClient struct {
+	AppID      string
+	PrivateKey *rsa.PrivateKey
+	BaseURL    string
+	HTTPClient *http.Client
+}
+
+func NewEnableBankingClientFromEnv() (*EnableBankingClient, error) {
+	appID := os.Getenv("ENABLE_BANKING_APP_ID")
+	if appID == "" {
+		return nil, fmt.Errorf("ENABLE_BANKING_APP_ID is not set")
+	}
+
+	keyPEM := os.Getenv("ENABLE_BANKING_PRIVATE_KEY")
+	if keyPEM == "" {
+		keyPath := os.Getenv("ENABLE_BANKING_PRIVATE_KEY_PATH")
+		if keyPath == "" {
+			return nil, fmt.Errorf("neither ENABLE_BANKING_PRIVATE_KEY nor ENABLE_BANKING_PRIVATE_KEY_PATH is set")
+		}
+		raw, err := os.ReadFile(keyPath)
+		if err != nil {
+			return nil, fmt.Errorf("reading ENABLE_BANKING_PRIVATE_KEY_PATH: %w", err)
+		}
+		keyPEM = string(raw)
+	}
+
+	key, err := parseRSAPrivateKey(keyPEM)
+	if err != nil {
+		return nil, fmt.Errorf("parsing Enable Banking private key: %w", err)
+	}
+
+	baseURL := os.Getenv("ENABLE_BANKING_BASE_URL")
+	if baseURL == "" {
+		baseURL = "https://api.enablebanking.com"
+	}
+
+	return &EnableBankingClient{
+		AppID:      appID,
+		PrivateKey: key,
+		BaseURL:    baseURL,
+		HTTPClient: &http.Client{Timeout: 30 * time.Second},
+	}, nil
+}
+
+func parseRSAPrivateKey(pemStr string) (*rsa.PrivateKey, error) {
+	block, _ := pem.Decode([]byte(pemStr))
+	if block == nil {
+		return nil, fmt.Errorf("no PEM block found")
+	}
+	if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
+		return key, nil
+	}
+	keyAny, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	key, ok := keyAny.(*rsa.PrivateKey)
+	if !ok {
+		return nil, fmt.Errorf("private key is not RSA")
+	}
+	return key, nil
+}
+
+// authToken signs a short-lived RS256 JWT per Enable Banking's auth scheme:
+// https://enablebanking.com/docs/api/reference/ - the `kid` header carries
+// the application ID issued when the app's certificate was registered with
+// them, and the token itself (not an API key) is what authenticates each
+// request.
+func (c *EnableBankingClient) authToken() (string, error) {
+	now := time.Now()
+	token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+		"iss": "enablebanking.com",
+		"aud": "api.enablebanking.com",
+		"iat": now.Unix(),
+		"exp": now.Add(5 * time.Minute).Unix(),
+	})
+	token.Header["kid"] = c.AppID
+	return token.SignedString(c.PrivateKey)
+}
+
+// do returns the raw response body alongside decoding it into out, so
+// callers that want to inspect exactly what the API sent (see
+// server/debug.go) can - decoding an unfamiliar ASPSP's exact JSON shape
+// from a bug report is a lot slower than downloading the raw response.
+func (c *EnableBankingClient) do(method, path string, body any, out any) ([]byte, error) {
+	var reqBody io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		reqBody = bytes.NewReader(b)
+	}
+
+	req, err := http.NewRequest(method, c.BaseURL+path, reqBody)
+	if err != nil {
+		return nil, err
+	}
+
+	tok, err := c.authToken()
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	if resp.StatusCode >= 300 {
+		err := fmt.Errorf("enable banking %s %s: %d: %s", method, path, resp.StatusCode, string(respBody))
+		if resp.StatusCode == 429 && strings.Contains(string(respBody), "ASPSP_RATE_LIMIT_EXCEEDED") {
+			err = fmt.Errorf("%w: %s", ErrASPSPRateLimited, err)
+		}
+		return respBody, err
+	}
+
+	if out != nil {
+		if err := json.Unmarshal(respBody, out); err != nil {
+			return respBody, fmt.Errorf("decoding response from %s %s: %w", method, path, err)
+		}
+	}
+	return respBody, nil
+}
+
+type ASPSP struct {
+	Name    string `json:"name"`
+	Country string `json:"country"`
+	Logo    string `json:"logo"`
+	BIC     string `json:"bic"`
+	Beta    bool   `json:"beta"`
+}
+
+type listASPSPsResponse struct {
+	ASPSPs []ASPSP `json:"aspsps"`
+}
+
+// ListASPSPs looks up the exact ASPSP `name` Enable Banking uses for a bank
+// in a given country - Erste Group operates under a different local brand
+// per market (e.g. Erste Bank Oesterreich in AT, Česká spořitelna in CZ,
+// Slovenská sporiteľňa in SK), so this is looked up live rather than
+// hardcoded.
+func (c *EnableBankingClient) ListASPSPs(country string) ([]ASPSP, error) {
+	path := "/aspsps"
+	if country != "" {
+		path += "?country=" + country
+	}
+	var out listASPSPsResponse
+	if _, err := c.do(http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out.ASPSPs, nil
+}
+
+type startAuthRequest struct {
+	Access      startAuthAccess `json:"access"`
+	ASPSP       startAuthASPSP  `json:"aspsp"`
+	State       string          `json:"state"`
+	RedirectURL string          `json:"redirect_url"`
+	PSUType     string          `json:"psu_type"`
+}
+
+type startAuthAccess struct {
+	ValidUntil string `json:"valid_until"`
+}
+
+type startAuthASPSP struct {
+	Name    string `json:"name"`
+	Country string `json:"country"`
+}
+
+type startAuthResponse struct {
+	URL string `json:"url"`
+}
+
+// StartAuth begins the consent flow: the returned URL is where the browser
+// should be sent so the person can log into their bank and approve access.
+// Enable Banking redirects back to redirectURL with ?code=...&state=state
+// once they do.
+func (c *EnableBankingClient) StartAuth(aspspName, aspspCountry, redirectURL, state string, validUntil time.Time) (string, error) {
+	req := startAuthRequest{
+		Access:      startAuthAccess{ValidUntil: validUntil.UTC().Format(time.RFC3339)},
+		ASPSP:       startAuthASPSP{Name: aspspName, Country: aspspCountry},
+		State:       state,
+		RedirectURL: redirectURL,
+		PSUType:     "personal",
+	}
+	var out startAuthResponse
+	if _, err := c.do(http.MethodPost, "/auth", req, &out); err != nil {
+		return "", err
+	}
+	return out.URL, nil
+}
+
+type createSessionRequest struct {
+	Code string `json:"code"`
+}
+
+type SessionAccount struct {
+	UID       string `json:"uid"`
+	AccountID any    `json:"account_id"`
+	// all_account_ids is deliberately not modeled - nothing reads it, and
+	// its actual shape (an array of identifier objects, not strings - this
+	// broke decoding in production against a real Erste account) isn't
+	// worth pinning down for a field with no consumer.
+	Currency string `json:"currency"`
+	Name     string `json:"name"`
+}
+
+type Session struct {
+	SessionID string           `json:"session_id"`
+	Accounts  []SessionAccount `json:"accounts"`
+}
+
+// CreateSession exchanges the one-time `code` from the consent redirect for
+// a session, which carries the list of accounts the person granted access
+// to (their `uid` is what later transaction fetches use, not the IBAN).
+// Also returns the raw response body - see server/debug.go.
+func (c *EnableBankingClient) CreateSession(code string) (*Session, []byte, error) {
+	var out Session
+	raw, err := c.do(http.MethodPost, "/sessions", createSessionRequest{Code: code}, &out)
+	if err != nil {
+		return nil, raw, err
+	}
+	return &out, raw, nil
+}
+
+type TransactionAmount struct {
+	Currency string `json:"currency"`
+	Amount   string `json:"amount"`
+}
+
+type TransactionParty struct {
+	Name string `json:"name"`
+}
+
+// TransactionAccountRef is debtor_account/creditor_account - only the IBAN
+// is modeled since that's the only sub-field ever populated in real
+// responses seen so far (postal_address, private_id etc. are always null).
+type TransactionAccountRef struct {
+	IBAN string `json:"iban"`
+}
+
+type Transaction struct {
+	EntryReference          string                 `json:"entry_reference"`
+	TransactionID           string                 `json:"transaction_id"`
+	Status                  string                 `json:"status"`
+	BookingDate             string                 `json:"booking_date"`
+	TransactionAmount       TransactionAmount      `json:"transaction_amount"`
+	BalanceAfterTransaction *TransactionAmount     `json:"balance_after_transaction"`
+	CreditDebitIndicator    string                 `json:"credit_debit_indicator"`
+	Creditor                *TransactionParty      `json:"creditor"`
+	Debtor                  *TransactionParty      `json:"debtor"`
+	CreditorAccount         *TransactionAccountRef `json:"creditor_account"`
+	DebtorAccount           *TransactionAccountRef `json:"debtor_account"`
+	RemittanceInformation   []string               `json:"remittance_information"`
+}
+
+type transactionsResponse struct {
+	Transactions    []Transaction `json:"transactions"`
+	ContinuationKey string        `json:"continuation_key"`
+}
+
+// GetTransactionsPage fetches one page of transactions for an account.
+// Pass the previous response's ContinuationKey to fetch the next page, or
+// "" for the first page. Also returns the raw response body - see
+// server/debug.go.
+func (c *EnableBankingClient) GetTransactionsPage(accountUID, dateFrom, continuationKey string) ([]Transaction, string, []byte, error) {
+	path := fmt.Sprintf("/accounts/%s/transactions", accountUID)
+	sep := "?"
+	if dateFrom != "" {
+		path += sep + "date_from=" + dateFrom
+		sep = "&"
+	}
+	if continuationKey != "" {
+		path += sep + "continuation_key=" + continuationKey
+	}
+	var out transactionsResponse
+	raw, err := c.do(http.MethodGet, path, nil, &out)
+	if err != nil {
+		return nil, "", raw, err
+	}
+	return out.Transactions, out.ContinuationKey, raw, nil
+}

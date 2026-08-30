@@ -8,8 +8,9 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
-import { CURRENT_USER_NAME, type Item, formatPrice, relativeLabel } from "@/lib/jinsei";
+import { type Item, formatPrice, relativeLabel } from "@/lib/jinsei";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/lib/auth-context";
 import { ItemIcon } from "./item-icon";
 import type { HomeStats } from "./home-dashboard";
 
@@ -17,9 +18,9 @@ const spendChartConfig: ChartConfig = {
   total: { label: "Total spend", color: "var(--accent)" },
 };
 
-function formatDelta(delta: number): string {
+function formatDelta(delta: number, currency: string): string {
   const sign = delta > 0 ? "+" : delta < 0 ? "−" : "";
-  return `${sign}${formatPrice(Math.abs(delta))}`;
+  return `${sign}${formatPrice(Math.abs(delta), currency)}`;
 }
 
 // Subtle, not a fully saturated red/green - blended toward the tile's
@@ -55,11 +56,15 @@ export function HomeCommandCenter({
   onAdd: () => void;
   hasItems: boolean;
 }) {
+  const { user } = useAuth();
+  const currency = user?.currency || "USD";
+
   return (
     <main className="relative flex min-w-0 flex-1 flex-col overflow-auto bg-background">
       <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-4">
         <h1 className="text-[18px] font-medium tracking-tight text-foreground">
-          {greeting()}, {CURRENT_USER_NAME}
+          {greeting()}
+          {user ? `, ${user.name}` : ""}
         </h1>
       </div>
 
@@ -69,11 +74,11 @@ export function HomeCommandCenter({
         <div className="flex flex-1 flex-col gap-6 p-6">
           {/* Stat tiles */}
           <div className="grid grid-cols-3 gap-3">
-            <StatTile label="Monthly recurring" value={formatPrice(stats.monthlySpend)} />
+            <StatTile label="Monthly recurring" value={formatPrice(stats.monthlySpend, currency)} />
             <StatTile label="Due this week" value={String(stats.dueThisWeek)} />
             <StatTile
               label="Vs. last month"
-              value={formatDelta(stats.trendDelta)}
+              value={formatDelta(stats.trendDelta, currency)}
               valueColor={deltaColor(stats.trendDelta)}
             />
           </div>

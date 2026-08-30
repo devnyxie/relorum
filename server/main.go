@@ -18,6 +18,7 @@ import (
 
 type App struct {
 	DB *sql.DB
+	EB *EnableBankingClient
 }
 
 func getDatabaseUrl() (string, error) {
@@ -59,6 +60,25 @@ func (a *App) init() error {
 	}
 	a.DB = db
 
+	// Optional: bank sync only works once Enable Banking credentials are
+	// configured (see server/.env.example). Its absence shouldn't stop the
+	// rest of the app from booting - bank.go's handlers return 503 until
+	// it's set.
+	eb, err := NewEnableBankingClientFromEnv()
+	if err != nil {
+		log.Printf("Bank sync disabled: %v", err)
+	} else {
+		a.EB = eb
+	}
+
+	// Dev-only, idempotent (see server/devseed.go). Never set in
+	// production's env - absence is the safety gate.
+	if os.Getenv("SEED_DEV_DATA") == "true" {
+		if err := a.seedDevData(); err != nil {
+			log.Printf("Dev data seed failed: %v", err)
+		}
+	}
+
 	return nil
 }
 
@@ -80,11 +100,42 @@ func main() {
 
 	e := echo.New()
 
-	e.Use(middleware.CORS("*"))
+	// Cookies require an explicit origin - Echo panics at startup if
+	// AllowOrigins contains "*" together with AllowCredentials: true.
+	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
+		AllowOrigins:     []string{frontendURL()},
+		AllowCredentials: true,
+	}))
 
 	e.GET("/users/:id", app.getUser)
-	e.POST("/users", app.createUser)
 	e.POST("/waitlist", app.createWaitlistEntry)
+
+	e.POST("/auth/signup", app.signup)
+	e.POST("/auth/login", app.login)
+	e.POST("/auth/logout", app.logout)
+	e.GET("/auth/me", app.requireAuth(app.me))
+	e.PATCH("/users/me/currency", app.requireAuth(app.updateCurrency))
+
+	e.GET("/bank/aspsps", app.listBankASPSPs)
+	e.POST("/bank/connect", app.requireAuth(app.connectBank))
+	e.GET("/bank/callback", app.bankCallback)
+	e.GET("/bank/status", app.requireAuth(app.getBankStatus))
+	e.POST("/bank/sync", app.requireAuth(app.syncBank))
+	e.GET("/bank/debug/:kind", app.requireAuth(app.getDebugResponse))
+	e.GET("/bank/transactions", app.requireAuth(app.getBankTransactions))
+
+	e.GET("/bank/expenses", app.requireAuth(app.getExpensesPage))
+	e.GET("/bank/expenses/summary", app.requireAuth(app.getExpensesSummary))
+	e.POST("/bank/expenses/recategorize", app.requireAuth(app.recategorizeHandler))
+
+	e.GET("/items", app.requireAuth(app.getItems))
+	e.POST("/items", app.requireAuth(app.createItem))
+	e.GET("/items/bank-counterparties", app.requireAuth(app.getBankCounterparties))
+	e.POST("/items/:id/log", app.requireAuth(app.logItemEvent))
+	e.PATCH("/items/:id", app.requireAuth(app.updateItem))
+	e.DELETE("/items/:id", app.requireAuth(app.deleteItem))
+	e.POST("/items/:id/bank-links", app.requireAuth(app.addBankLink))
+	e.DELETE("/items/:id/bank-links/:linkId", app.requireAuth(app.removeBankLink))
 
 	port := os.Getenv("PORT")
 	if port == "" {
