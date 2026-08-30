@@ -392,11 +392,23 @@ func (a *App) syncBank(c *echo.Context) error {
 				// sign conveyed only by credit_debit_indicator - so storing
 				// it as-is and deriving the sign from credit_debit alone
 				// (as the settings UI does) is correct, not a guess.
+				// The account holder is the creditor on an incoming payment
+				// (CRDT) and the debtor on an outgoing one (DBIT) - showing
+				// "their own name" back at them isn't useful, so pick
+				// whichever side is the *other* party.
 				counterparty := ""
-				if t.Creditor != nil {
-					counterparty = t.Creditor.Name
-				} else if t.Debtor != nil {
-					counterparty = t.Debtor.Name
+				if t.CreditDebitIndicator == "CRDT" {
+					if t.Debtor != nil {
+						counterparty = t.Debtor.Name
+					} else if t.Creditor != nil {
+						counterparty = t.Creditor.Name
+					}
+				} else {
+					if t.Creditor != nil {
+						counterparty = t.Creditor.Name
+					} else if t.Debtor != nil {
+						counterparty = t.Debtor.Name
+					}
 				}
 				amount, err := strconv.ParseFloat(t.TransactionAmount.Amount, 64)
 				if err != nil {
@@ -439,6 +451,7 @@ func (a *App) syncBank(c *echo.Context) error {
 					   balance_after_currency = EXCLUDED.balance_after_currency,
 					   debtor_iban = EXCLUDED.debtor_iban,
 					   creditor_iban = EXCLUDED.creditor_iban,
+					   counterparty_name = EXCLUDED.counterparty_name,
 					   category = EXCLUDED.category,
 					   clean_merchant_name = EXCLUDED.clean_merchant_name,
 					   booking_date = COALESCE(EXCLUDED.booking_date, bank_transactions.booking_date)`,
