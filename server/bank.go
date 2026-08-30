@@ -196,6 +196,20 @@ func (a *App) bankCallback(c *echo.Context) error {
 
 	_, _ = a.DB.Exec("DELETE FROM bank_auth_requests WHERE state=$1", state)
 
+	// Best-guess default: a connected account's own currency is a stronger
+	// signal than the USD the users table defaults new rows to (see
+	// server/db/migrations/00009_user_currency.sql) - only applied while
+	// still on that default, so it never clobbers an explicit choice made
+	// later in Settings -> Profile.
+	if len(session.Accounts) > 0 && allowedCurrencies[session.Accounts[0].Currency] {
+		if _, err := a.DB.Exec(
+			"UPDATE users SET currency=$1 WHERE id=$2 AND currency='USD'",
+			session.Accounts[0].Currency, userID,
+		); err != nil {
+			log.Println("Error defaulting user currency from bank account:", err)
+		}
+	}
+
 	return c.Redirect(http.StatusFound, frontendURL()+"/settings?bank=connected")
 }
 
