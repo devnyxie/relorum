@@ -203,7 +203,7 @@ export function ItemsInsights({ items }: { items: Item[] }) {
   );
 }
 
-function ChartCard({ title, children }: { title: string; children: React.ReactNode }) {
+export function ChartCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="rounded-xl border border-border p-4">
       <h3 className="mb-3 text-[10px] font-medium uppercase tracking-widest text-faint">{title}</h3>
@@ -212,7 +212,7 @@ function ChartCard({ title, children }: { title: string; children: React.ReactNo
   );
 }
 
-function StatTile({ label, value }: { label: string; value: string }) {
+export function StatTile({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex flex-col gap-1 rounded-xl border border-border p-3">
       <span className="text-[10px] uppercase tracking-wide text-faint">{label}</span>

@@ -13,7 +13,6 @@ services:
       - "3001:3000"
     environment:
       - NODE_ENV=production
-      - COMING_SOON=true
     restart: unless-stopped
     container_name: jinsei-loop-prod
 
@@ -21,6 +20,13 @@ services:
     build: ./server
     ports:
       - "${PORT:-8090}:${PORT:-8090}"
+    # POSTGRES_HOST=host.docker.internal points at Postgres running
+    # natively on the host (not a container) - this makes that name
+    # resolve on Linux, where (unlike Docker Desktop) it isn't automatic.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./enablebanking-private-key-prod.pem:/app/enablebanking-key.pem:ro
     environment:
       - PORT=${PORT:-8090}
       # Postgres is required to boot at all — both the users table and the
@@ -30,5 +36,18 @@ services:
       - POSTGRES_DB=${POSTGRES_DB:-}
       - POSTGRES_PORT=${POSTGRES_PORT:-}
       - POSTGRES_HOST=${POSTGRES_HOST:-}
+      # Bank sync (Enable Banking) - unset leaves /bank/* endpoints
+      # disabled without affecting the rest of the API. See
+      # server/.env.example for what these mean. The private key is
+      # mounted from a file (above) rather than inlined here to avoid
+      # multi-line .env quoting issues.
+      - ENABLE_BANKING_APP_ID=${ENABLE_BANKING_APP_ID:-}
+      - ENABLE_BANKING_PRIVATE_KEY_PATH=/app/enablebanking-key.pem
+      - ENABLE_BANKING_BASE_URL=${ENABLE_BANKING_BASE_URL:-}
+      - API_PUBLIC_URL=${API_PUBLIC_URL:-}
+      - FRONTEND_URL=${FRONTEND_URL:-}
+      # Auth. See server/.env.example for what these mean.
+      - COOKIE_DOMAIN=${COOKIE_DOMAIN:-}
+      - INVITE_CODE=${INVITE_CODE:-}
     restart: unless-stopped
     container_name: jinsei-loop-api

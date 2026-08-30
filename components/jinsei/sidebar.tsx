@@ -1,17 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { Plus, Home, LayoutGrid, CalendarDays, Settings, Command } from "lucide-react";
+import { Plus, Home, LayoutGrid, CalendarDays, Receipt, Settings, Command } from "lucide-react";
 import { type Item, CATEGORIES, categoryCounts } from "@/lib/jinsei";
 import { cn } from "@/lib/utils";
 import { MiniCalendar } from "./mini-calendar";
 
-export type Page = "home" | "items" | "calendar" | "settings";
+export type Page = "home" | "items" | "calendar" | "expenses" | "settings";
 
 const NAV: { key: Page; label: string; icon: typeof Home; href: string }[] = [
   { key: "home", label: "Home", icon: Home, href: "/" },
   { key: "items", label: "Items", icon: LayoutGrid, href: "/items" },
   { key: "calendar", label: "Calendar", icon: CalendarDays, href: "/calendar" },
+  { key: "expenses", label: "Expenses", icon: Receipt, href: "/expenses" },
   { key: "settings", label: "Settings", icon: Settings, href: "/settings" },
 ];
 
@@ -35,8 +36,8 @@ export function Sidebar({
   onOpenPalette: () => void;
 }) {
   const counts = categoryCounts(items);
-  const showCategories = currentPage !== "settings";
-  const showMiniCalendar = currentPage !== "settings";
+  const showCategories = currentPage !== "settings" && currentPage !== "expenses";
+  const showMiniCalendar = currentPage !== "settings" && currentPage !== "expenses";
 
   return (
     <aside className="flex h-full w-56 shrink-0 flex-col border-r border-border bg-surface">

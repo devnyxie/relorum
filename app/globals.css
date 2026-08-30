@@ -38,6 +38,15 @@
   --color-type-durable: var(--type-durable);
   --color-type-obligation: var(--type-obligation);
 
+  --color-expense-groceries: var(--expense-groceries);
+  --color-expense-dining: var(--expense-dining);
+  --color-expense-transport: var(--expense-transport);
+  --color-expense-shopping: var(--expense-shopping);
+  --color-expense-bills: var(--expense-bills);
+  --color-expense-income: var(--expense-income);
+  --color-expense-health: var(--expense-health);
+  --color-expense-entertainment: var(--expense-entertainment);
+
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
@@ -77,6 +86,22 @@
   --type-subscription: #818cf8;
   --type-durable: #f97316;
   --type-obligation: #ec4899;
+
+  /* Fixed 8-hue categorical order from the dataviz skill's validated
+     default palette (dark-surface steps only - this app is dark-only, see
+     above). Order is the CVD-safety mechanism, not cosmetic: don't reorder
+     without re-running the palette validator. "Uncategorized" and
+     "Transfer" deliberately don't get a slot here - they're fold-in/
+     excluded buckets, not real categories, and render in
+     --muted-foreground instead (see components/jinsei/expenses-app.tsx). */
+  --expense-groceries: #3987e5;
+  --expense-dining: #d95926;
+  --expense-transport: #199e70;
+  --expense-shopping: #c98500;
+  --expense-bills: #d55181;
+  --expense-income: #008300;
+  --expense-health: #9085e9;
+  --expense-entertainment: #e66767;
 }
 
 @layer base {
