@@ -14,21 +14,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json();
 }
 
-export type SavingsGoalType = "pillow" | "goal";
-
-// A user can hold at most one "pillow" (flat, always-reserved, untitled -
-// server enforces this with a unique index) plus any number of named
-// "goal" rows, each accruing independently on its own monthly schedule.
-// There's no separate "bank" type - an uncapped goal (no target) is that
-// same mechanic, just with a name.
+// A user can hold any number of named savings goals, each accruing
+// independently on its own monthly schedule. There's no separate
+// "pillow"/"bank" type - a flat, always-reserved amount is just a goal
+// whose target equals its own monthly amount (it reaches that cap
+// immediately and holds there forever), and an uncapped goal is one with
+// no target at all.
 export interface SavingsGoal {
   id: string;
-  type: SavingsGoalType;
-  name?: string;
-  // pillow: the flat reserved amount. goal: the monthly accrual step.
+  name: string;
+  // The monthly accrual step.
   value: string;
-  // goal only - the ceiling the reserve stops growing at. Absent means
-  // uncapped.
+  // The ceiling the reserve stops growing at. Absent means uncapped.
   target?: string;
   // The live computed reserve (see computeGoalReserve in
   // server/savings_goals.go) - what's actually protected from "safe to
@@ -42,20 +39,14 @@ export function getSavingsGoals(): Promise<SavingsGoal[]> {
 }
 
 export function createSavingsGoal(input: {
-  type: SavingsGoalType;
-  name?: string;
+  name: string;
   value: number;
   target?: number;
 }): Promise<SavingsGoal[]> {
   return request("/users/me/savings-goals", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      type: input.type,
-      name: input.name ?? "",
-      value: input.value,
-      target: input.target ?? null,
-    }),
+    body: JSON.stringify({ name: input.name, value: input.value, target: input.target ?? null }),
   });
 }
 
@@ -64,16 +55,12 @@ export function createSavingsGoal(input: {
 // clears it (uncaps the goal).
 export function updateSavingsGoal(
   id: string,
-  input: { name?: string; value: number; target?: number },
+  input: { name: string; value: number; target?: number },
 ): Promise<SavingsGoal[]> {
   return request(`/users/me/savings-goals/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      name: input.name ?? "",
-      value: input.value,
-      target: input.target ?? null,
-    }),
+    body: JSON.stringify({ name: input.name, value: input.value, target: input.target ?? null }),
   });
 }
 
@@ -81,16 +68,15 @@ export function deleteSavingsGoal(id: string): Promise<SavingsGoal[]> {
   return request(`/users/me/savings-goals/${id}`, { method: "DELETE" });
 }
 
-// Restarts a "goal"'s accrual from now and clears its contributions.
-// Manual and explicit - the schedule never resets itself. Not available
-// for a "pillow" (flat, nothing to reset).
+// Restarts a goal's accrual from now and clears its contributions.
+// Manual and explicit - a goal never resets itself.
 export function resetSavingsGoal(id: string): Promise<SavingsGoal[]> {
   return request(`/users/me/savings-goals/${id}/reset`, { method: "POST" });
 }
 
 // A one-off manual top-up on top of a goal's monthly schedule - adds
 // permanently, any number of times. Doesn't change the recurring pace,
-// just the running total. Not available for a "pillow".
+// just the running total.
 export function contributeSavingsGoal(id: string, amount: number): Promise<SavingsGoal[]> {
   return request(`/users/me/savings-goals/${id}/contribute`, {
     method: "POST",

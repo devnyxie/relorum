@@ -19,7 +19,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { COUNTRY_CURRENCY } from "@/lib/jinsei";
 import { updateCategorizationOptIn, updateCurrency } from "@/lib/auth-api";
 import {
@@ -30,7 +29,6 @@ import {
   resetSavingsGoal,
   updateSavingsGoal,
   type SavingsGoal,
-  type SavingsGoalType,
 } from "@/lib/savings-api";
 import { SavingsBattery } from "@/components/jinsei/savings-battery";
 import {
@@ -94,7 +92,8 @@ export function SettingsApp() {
   // this just needs to land on any one of them, not the user's actual
   // country.
   const profileCountry =
-    PROFILE_COUNTRIES.find((c) => COUNTRY_CURRENCY[c.code] === user?.currency)?.code ?? "US";
+    PROFILE_COUNTRIES.find((c) => COUNTRY_CURRENCY[c.code] === user?.currency)
+      ?.code ?? "US";
 
   async function handleCurrencyChange(code: string) {
     const currency = COUNTRY_CURRENCY[code];
@@ -111,20 +110,20 @@ export function SettingsApp() {
   }
 
   const [goals, setGoals] = useState<SavingsGoal[]>([]);
-  const hasPillow = goals.some((g) => g.type === "pillow");
 
-  // goalFormOpen is "add" (creating a new goal/pillow), an existing goal's
-  // id (editing that row in place), or null (nothing open). One shared set
-  // of form fields covers both add and edit - only one form is ever open
-  // at a time.
+  // goalFormOpen is "add" (creating a new goal), an existing goal's id
+  // (editing that row in place), or null (nothing open). One shared set of
+  // form fields covers both add and edit - only one form is ever open at a
+  // time.
   const [goalFormOpen, setGoalFormOpen] = useState<"add" | string | null>(null);
-  const [goalFormType, setGoalFormType] = useState<SavingsGoalType>("goal");
   const [goalFormName, setGoalFormName] = useState("");
   const [goalFormValue, setGoalFormValue] = useState("");
   const [goalFormTarget, setGoalFormTarget] = useState("");
   const [goalFormBusy, setGoalFormBusy] = useState(false);
   const [goalActionBusyId, setGoalActionBusyId] = useState<string | null>(null);
-  const [contributingGoalId, setContributingGoalId] = useState<string | null>(null);
+  const [contributingGoalId, setContributingGoalId] = useState<string | null>(
+    null,
+  );
   const [contributeAmountInput, setContributeAmountInput] = useState("");
   const [contributeBusy, setContributeBusy] = useState(false);
 
@@ -144,7 +143,6 @@ export function SettingsApp() {
 
   function openAddGoalForm() {
     setGoalFormOpen("add");
-    setGoalFormType(hasPillow ? "goal" : "pillow");
     setGoalFormName("");
     setGoalFormValue("");
     setGoalFormTarget("");
@@ -152,8 +150,7 @@ export function SettingsApp() {
 
   function openEditGoalForm(goal: SavingsGoal) {
     setGoalFormOpen(goal.id);
-    setGoalFormType(goal.type);
-    setGoalFormName(goal.name ?? "");
+    setGoalFormName(goal.name);
     setGoalFormValue(goal.value);
     setGoalFormTarget(goal.target ?? "");
   }
@@ -164,12 +161,13 @@ export function SettingsApp() {
       toast.error("Enter a valid amount");
       return;
     }
-    if (goalFormType === "goal" && goalFormName.trim() === "") {
+    const name = goalFormName.trim();
+    if (name === "") {
       toast.error("Give this goal a name");
       return;
     }
     let target: number | undefined;
-    if (goalFormType === "goal" && goalFormTarget.trim() !== "") {
+    if (goalFormTarget.trim() !== "") {
       target = parseFloat(goalFormTarget);
       if (Number.isNaN(target) || target < 0) {
         toast.error("Enter a valid target");
@@ -178,23 +176,24 @@ export function SettingsApp() {
     }
     setGoalFormBusy(true);
     try {
-      const name = goalFormName.trim() || undefined;
       const updated =
         goalFormOpen === "add"
-          ? await createSavingsGoal({ type: goalFormType, name, value, target })
+          ? await createSavingsGoal({ name, value, target })
           : await updateSavingsGoal(goalFormOpen!, { name, value, target });
       setGoals(updated);
       setGoalFormOpen(null);
       toast.success("Savings goal saved");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't save savings goal");
+      toast.error(
+        err instanceof Error ? err.message : "Couldn't save savings goal",
+      );
     } finally {
       setGoalFormBusy(false);
     }
   }
 
   async function handleDeleteGoal(goal: SavingsGoal) {
-    if (!window.confirm(`Delete ${goal.name ?? "your financial pillow"}? This can't be undone.`)) return;
+    if (!window.confirm(`Delete ${goal.name}? This can't be undone.`)) return;
     setGoalActionBusyId(goal.id);
     try {
       setGoals(await deleteSavingsGoal(goal.id));
@@ -247,48 +246,15 @@ export function SettingsApp() {
   // Shared by both "add" and "edit" - only one of either is ever open at a
   // time (see goalFormOpen), so one set of fields covers both instead of
   // two near-identical forms.
-  function renderGoalForm(isNew: boolean) {
+  function renderGoalForm() {
     return (
       <div className="flex flex-col gap-2 rounded-md border border-dashed border-border p-2.5">
-        {isNew && (
-          <div className="flex gap-1.5">
-            {!hasPillow && (
-              <button
-                type="button"
-                onClick={() => setGoalFormType("pillow")}
-                className={cn(
-                  "rounded-md border px-2 py-1 text-[12px] transition-colors",
-                  goalFormType === "pillow"
-                    ? "border-accent text-accent"
-                    : "border-border text-muted-foreground hover:text-foreground",
-                )}
-              >
-                Pillow
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setGoalFormType("goal")}
-              className={cn(
-                "rounded-md border px-2 py-1 text-[12px] transition-colors",
-                goalFormType === "goal"
-                  ? "border-accent text-accent"
-                  : "border-border text-muted-foreground hover:text-foreground",
-              )}
-            >
-              Goal
-            </button>
-          </div>
-        )}
-
-        {goalFormType === "goal" && (
-          <input
-            value={goalFormName}
-            onChange={(e) => setGoalFormName(e.target.value)}
-            placeholder="Name (e.g. iPhone, Car)"
-            className="h-8 rounded-md border border-border bg-card px-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
-          />
-        )}
+        <input
+          value={goalFormName}
+          onChange={(e) => setGoalFormName(e.target.value)}
+          placeholder="Name (e.g. iPhone, Car, Emergency fund)"
+          className="h-8 rounded-md border border-border bg-card px-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+        />
 
         <div className="flex flex-wrap gap-2">
           <input
@@ -297,36 +263,40 @@ export function SettingsApp() {
             step="0.01"
             value={goalFormValue}
             onChange={(e) => setGoalFormValue(e.target.value)}
-            placeholder={goalFormType === "pillow" ? "Amount" : "Monthly amount"}
+            placeholder="Monthly amount"
             className="h-8 w-32 rounded-md border border-border bg-card px-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
           />
-          {goalFormType === "goal" && (
-            <input
-              type="number"
-              min={0}
-              step="0.01"
-              value={goalFormTarget}
-              onChange={(e) => setGoalFormTarget(e.target.value)}
-              placeholder="Target (optional)"
-              className="h-8 w-32 rounded-md border border-border bg-card px-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
-            />
-          )}
+          <input
+            type="number"
+            min={0}
+            step="0.01"
+            value={goalFormTarget}
+            onChange={(e) => setGoalFormTarget(e.target.value)}
+            placeholder="Target (optional)"
+            className="h-8 w-32 rounded-md border border-border bg-card px-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+          />
         </div>
 
         <p className="text-[11px] text-muted-foreground">
-          {goalFormType === "pillow"
-            ? "Always keep this amount untouchable, no matter what."
-            : `Sets aside the monthly amount starting this month, then every month after — it adds up over time${
-                goalFormTarget.trim() ? ", until it reaches your target." : ", with no cap."
-              }`}
+          {goalFormTarget.trim()
+            ? "Sets aside the monthly amount starting this month, then every month after, until it reaches your target — set the target equal to the amount to reserve it all immediately, or leave it higher to build up over time."
+            : "Sets aside the monthly amount starting this month, then every month after — it adds up over time, with no cap."}
         </p>
 
         <div className="flex gap-2">
-          <Button size="sm" onClick={handleSubmitGoalForm} disabled={goalFormBusy}>
+          <Button
+            size="sm"
+            onClick={handleSubmitGoalForm}
+            disabled={goalFormBusy}
+          >
             {goalFormBusy && <Loader2 className="size-3.5 animate-spin" />}
             Save
           </Button>
-          <Button size="sm" variant="outline" onClick={() => setGoalFormOpen(null)}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setGoalFormOpen(null)}
+          >
             Cancel
           </Button>
         </div>
@@ -335,7 +305,9 @@ export function SettingsApp() {
   }
 
   const [categorizationOptIn, setCategorizationOptIn] = useState(true);
-  const [savingCategorizationOptIn, setSavingCategorizationOptIn] = useState(false);
+  const [savingCategorizationOptIn, setSavingCategorizationOptIn] =
+    useState(false);
+  const categorizationCheckboxDisabled = savingCategorizationOptIn || !user;
 
   useEffect(() => {
     if (!user) return;
@@ -476,10 +448,10 @@ export function SettingsApp() {
               Profile
             </CardTitle>
             <CardDescription>
-              Sets the currency item prices are shown and totaled in
-              throughout the app. Doesn&apos;t convert your connected bank
-              account&apos;s own transactions, which stay in whatever
-              currency the bank itself reports.
+              Sets the currency item prices are shown and totaled in throughout
+              the app. Doesn&apos;t convert your connected bank account&apos;s
+              own transactions, which stay in whatever currency the bank itself
+              reports.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -509,8 +481,8 @@ export function SettingsApp() {
             </CardTitle>
             <CardDescription>
               Reserved from &quot;Safe to spend&quot; on the Expenses page, so
-              that number reflects money you actually want to spend rather
-              than everything left in the account.
+              that number reflects money you actually want to spend rather than
+              everything left in the account.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
@@ -523,55 +495,66 @@ export function SettingsApp() {
             ) : (
               <>
                 {goals.length === 0 && goalFormOpen === null && (
-                  <p className="text-[13px] text-muted-foreground">No savings goals yet.</p>
+                  <p className="text-[13px] text-muted-foreground">
+                    No savings goals yet.
+                  </p>
                 )}
 
                 {goals.length > 0 && (
                   <ul className="flex flex-col gap-2">
                     {goals.map((goal) => {
                       const reserve = parseFloat(goal.reserve);
-                      const target = goal.target ? parseFloat(goal.target) : null;
+                      const target = goal.target
+                        ? parseFloat(goal.target)
+                        : null;
                       return (
-                        <li key={goal.id} className="rounded-md border border-border p-2.5">
+                        <li
+                          key={goal.id}
+                          className="rounded-md border border-border p-2.5"
+                        >
                           {goalFormOpen === goal.id ? (
-                            renderGoalForm(false)
+                            renderGoalForm()
                           ) : (
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex min-w-0 items-center gap-2.5">
-                                {target != null && <SavingsBattery reserve={reserve} target={target} />}
+                                {target != null && (
+                                  <SavingsBattery
+                                    reserve={reserve}
+                                    target={target}
+                                  />
+                                )}
                                 <div className="flex min-w-0 flex-col">
                                   <span className="truncate text-[13px] font-medium text-foreground">
-                                    {goal.type === "pillow" ? "Financial pillow" : goal.name}
+                                    {goal.name}
                                   </span>
                                   <span className="text-[12px] text-muted-foreground">
                                     {goal.reserve}
-                                    {goal.target ? ` of ${goal.target}` : ""} {user?.currency} reserved
+                                    {goal.target
+                                      ? ` of ${goal.target}`
+                                      : ""}{" "}
+                                    {user?.currency} reserved
                                   </span>
                                 </div>
                               </div>
                               <div className="flex shrink-0 items-center gap-1">
-                                {goal.type === "goal" && (
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => {
-                                      setContributingGoalId(goal.id);
-                                      setContributeAmountInput("");
-                                    }}
-                                  >
-                                    Add
-                                  </Button>
-                                )}
-                                {goal.type === "goal" && (
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => handleResetGoal(goal)}
-                                    disabled={goalActionBusyId === goal.id}
-                                  >
-                                    Reset
-                                  </Button>
-                                )}
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => {
+                                    setContributingGoalId(goal.id);
+                                    setContributeAmountInput("");
+                                  }}
+                                >
+                                  Add
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleResetGoal(goal)}
+                                  disabled={goalActionBusyId === goal.id}
+                                >
+                                  Reset
+                                </Button>
                                 <button
                                   type="button"
                                   onClick={() => openEditGoalForm(goal)}
@@ -601,7 +584,9 @@ export function SettingsApp() {
                                 step="0.01"
                                 placeholder="Amount"
                                 value={contributeAmountInput}
-                                onChange={(e) => setContributeAmountInput(e.target.value)}
+                                onChange={(e) =>
+                                  setContributeAmountInput(e.target.value)
+                                }
                                 disabled={contributeBusy}
                                 className="h-8 w-28 rounded-md border border-border bg-card px-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none disabled:opacity-60"
                               />
@@ -610,7 +595,9 @@ export function SettingsApp() {
                                 onClick={() => handleContribute(goal.id)}
                                 disabled={contributeBusy}
                               >
-                                {contributeBusy && <Loader2 className="size-3.5 animate-spin" />}
+                                {contributeBusy && (
+                                  <Loader2 className="size-3.5 animate-spin" />
+                                )}
                                 Add
                               </Button>
                               <Button
@@ -629,10 +616,15 @@ export function SettingsApp() {
                 )}
 
                 {goalFormOpen === "add" ? (
-                  renderGoalForm(true)
+                  renderGoalForm()
                 ) : (
-                  <Button variant="outline" size="sm" onClick={openAddGoalForm} className="self-start">
-                    Add {hasPillow ? "goal" : "pillow or goal"}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={openAddGoalForm}
+                    className="self-start"
+                  >
+                    Add goal
                   </Button>
                 )}
               </>
@@ -647,9 +639,9 @@ export function SettingsApp() {
               Help improve categorization
             </CardTitle>
             <CardDescription>
-              Shares the merchant name and category you pick when you
-              manually correct a transaction on the Expenses page — never
-              amounts — to help improve auto-categorization.
+              Shares the merchant name and category you pick when you manually
+              correct a transaction on the Expenses page — never amounts — to
+              help improve auto-categorization.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -657,9 +649,17 @@ export function SettingsApp() {
               <input
                 type="checkbox"
                 checked={categorizationOptIn}
-                disabled={savingCategorizationOptIn || !user}
-                onChange={(e) => handleCategorizationOptInChange(e.target.checked)}
+                disabled={categorizationCheckboxDisabled}
+                onChange={(e) =>
+                  handleCategorizationOptInChange(e.target.checked)
+                }
                 className="size-4 rounded border-border accent-accent disabled:opacity-60"
+                // Same Firefox-only hydration mismatch as the Re-categorize
+                // button in expenses-app.tsx: Firefox restores a form
+                // control's disabled/focus DOM state from the previous page
+                // load across a refresh, racing ahead of the fresh SSR
+                // markup - harmless, not caused by our own state timing.
+                suppressHydrationWarning
               />
               Share my category corrections
             </label>
@@ -674,8 +674,8 @@ export function SettingsApp() {
             </CardTitle>
             <CardDescription>
               Connect your bank to pull in recent transactions automatically,
-              via Enable Banking (a licensed PSD2 provider — we never see
-              your bank login).
+              via Enable Banking (a licensed PSD2 provider — we never see your
+              bank login).
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
@@ -700,7 +700,9 @@ export function SettingsApp() {
                           <li key={acc.id}>
                             {acc.name || acc.iban || "Account"}{" "}
                             {acc.currency && (
-                              <span className="text-faint">· {acc.currency}</span>
+                              <span className="text-faint">
+                                · {acc.currency}
+                              </span>
                             )}
                           </li>
                         ))}
@@ -748,7 +750,9 @@ export function SettingsApp() {
                 ) : (
                   matches !== null &&
                   (matches.length === 0 ? (
-                    <p className="text-[13px] text-muted-foreground">No banks available.</p>
+                    <p className="text-[13px] text-muted-foreground">
+                      No banks available.
+                    </p>
                   ) : (
                     <ul className="flex flex-col gap-2">
                       {matches.map((a) => (
@@ -773,7 +777,8 @@ export function SettingsApp() {
                         </li>
                       ))}
                     </ul>
-                  )))}
+                  ))
+                )}
               </div>
             )}
           </CardContent>
@@ -798,7 +803,11 @@ export function SettingsApp() {
                     variant="ghost"
                     size="icon-sm"
                     onClick={() => setShowTransactions((v) => !v)}
-                    aria-label={showTransactions ? "Hide transactions" : "Show transactions"}
+                    aria-label={
+                      showTransactions
+                        ? "Hide transactions"
+                        : "Show transactions"
+                    }
                     aria-expanded={showTransactions}
                   >
                     {showTransactions ? (
@@ -830,7 +839,9 @@ export function SettingsApp() {
                             <td className="border-b border-border/50 py-1.5 pr-3 text-foreground">
                               <span
                                 className="block max-w-55 truncate"
-                                title={tx.counterparty_name || tx.description || "—"}
+                                title={
+                                  tx.counterparty_name || tx.description || "—"
+                                }
                               >
                                 {tx.counterparty_name || tx.description || "—"}
                               </span>
@@ -872,8 +883,8 @@ export function SettingsApp() {
                 Admin
               </CardTitle>
               <CardDescription>
-                Manage waitlist signups, merchant categorization rules,
-                reported transactions, and developer tools.
+                Manage waitlist signups, merchant categorization rules, reported
+                transactions, and developer tools.
               </CardDescription>
             </CardHeader>
             <CardContent>
