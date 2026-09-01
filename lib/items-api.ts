@@ -76,6 +76,7 @@ export async function deleteItem(itemId: string): Promise<void> {
 }
 
 export interface BankCounterparty {
+  pattern: string;
   name: string;
   count: number;
 }

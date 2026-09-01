@@ -14,7 +14,7 @@ import (
 // as common non-Erste-market defaults, not an exhaustive ISO 4217 list.
 var allowedCurrencies = map[string]bool{
 	"USD": true, "EUR": true, "GBP": true,
-	"PLN": true, "CZK": true, "HUF": true, "RON": true,
+	"PLN": true, "CZK": true, "HUF": true, "RON": true, "DKK": true,
 }
 
 // type CreateUserRequest struct {
@@ -36,19 +36,27 @@ var allowedCurrencies = map[string]bool{
 //     fmt.Printf("%+v\n", req)
 // }
 
+// Savings config lives in its own table now (see server/savings_goals.go,
+// server/db/migrations/00017_savings_goals.sql) - a user can have several
+// goals, so it's no longer a field on User, same as items aren't embedded
+// here either. Fetch goals via GET /users/me/savings-goals.
 type User struct {
-	ID       uuid.UUID `json:"id"`
-	Name     string    `json:"name"`
-	Username string    `json:"username"`
-	Email    string    `json:"email"`
-	Currency string    `json:"currency"`
+	ID                             uuid.UUID `json:"id"`
+	Name                           string    `json:"name"`
+	Username                       string    `json:"username"`
+	Email                          string    `json:"email"`
+	Currency                       string    `json:"currency"`
+	ShareCategorizationCorrections bool      `json:"share_categorization_corrections"`
+	IsAdmin                        bool      `json:"is_admin"`
 }
 
 func (a *App) getUser(c *echo.Context) error {
 	id := c.Param("id")
 	var user User
-	err := a.DB.QueryRow("SELECT id, name, username, email, currency FROM users WHERE id=$1", id).
-		Scan(&user.ID, &user.Name, &user.Username, &user.Email, &user.Currency)
+	err := a.DB.QueryRow(
+		"SELECT id, name, username, email, currency, share_categorization_corrections FROM users WHERE id=$1",
+		id,
+	).Scan(&user.ID, &user.Name, &user.Username, &user.Email, &user.Currency, &user.ShareCategorizationCorrections)
 	if err == sql.ErrNoRows {
 		return c.JSON(404, "user not found")
 	}
@@ -82,4 +90,29 @@ func (a *App) updateCurrency(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 	return c.JSON(200, map[string]string{"currency": req.Currency})
+}
+
+type updateCategorizationOptInRequest struct {
+	ShareCategorizationCorrections bool `json:"share_categorization_corrections"`
+}
+
+// PATCH /users/me/categorization-opt-in - wrapped in requireAuth (see
+// main.go). Gates whether a manual category correction (see
+// PATCH /bank/transactions/:id in server/expenses.go) also gets recorded
+// into category_corrections for future review - it never affects whether
+// the correction itself is saved to the user's own transaction.
+func (a *App) updateCategorizationOptIn(c *echo.Context) error {
+	userID := userIDFromContext(c)
+	var req updateCategorizationOptInRequest
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(400, "invalid request body")
+	}
+	if _, err := a.DB.Exec(
+		"UPDATE users SET share_categorization_corrections=$1 WHERE id=$2",
+		req.ShareCategorizationCorrections, userID,
+	); err != nil {
+		log.Println("Error updating categorization opt-in:", err)
+		return c.JSON(500, "internal server error")
+	}
+	return c.JSON(200, map[string]bool{"share_categorization_corrections": req.ShareCategorizationCorrections})
 }

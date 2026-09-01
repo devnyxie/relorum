@@ -266,6 +266,13 @@ func (c *EnableBankingClient) CreateSession(code string) (*Session, []byte, erro
 	return &out, raw, nil
 }
 
+// DeleteSession revokes an active consent session - Enable Banking closes
+// the PSU's bank consent automatically where the ASPSP supports it.
+func (c *EnableBankingClient) DeleteSession(sessionID string) error {
+	_, err := c.do(http.MethodDelete, "/sessions/"+sessionID, nil, nil)
+	return err
+}
+
 type TransactionAmount struct {
 	Currency string `json:"currency"`
 	Amount   string `json:"amount"`

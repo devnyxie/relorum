@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"database/sql"
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -115,14 +118,23 @@ func main() {
 	e.POST("/auth/logout", app.logout)
 	e.GET("/auth/me", app.requireAuth(app.me))
 	e.PATCH("/users/me/currency", app.requireAuth(app.updateCurrency))
+	e.GET("/users/me/savings-goals", app.requireAuth(app.getSavingsGoals))
+	e.POST("/users/me/savings-goals", app.requireAuth(app.createSavingsGoal))
+	e.PATCH("/users/me/savings-goals/:id", app.requireAuth(app.updateSavingsGoal))
+	e.DELETE("/users/me/savings-goals/:id", app.requireAuth(app.deleteSavingsGoal))
+	e.POST("/users/me/savings-goals/:id/reset", app.requireAuth(app.resetSavingsGoal))
+	e.POST("/users/me/savings-goals/:id/contribute", app.requireAuth(app.contributeSavingsGoal))
+	e.PATCH("/users/me/categorization-opt-in", app.requireAuth(app.updateCategorizationOptIn))
 
 	e.GET("/bank/aspsps", app.listBankASPSPs)
 	e.POST("/bank/connect", app.requireAuth(app.connectBank))
 	e.GET("/bank/callback", app.bankCallback)
 	e.GET("/bank/status", app.requireAuth(app.getBankStatus))
+	e.DELETE("/bank/connections/:id", app.requireAuth(app.disconnectBank))
 	e.POST("/bank/sync", app.requireAuth(app.syncBank))
-	e.GET("/bank/debug/:kind", app.requireAuth(app.getDebugResponse))
 	e.GET("/bank/transactions", app.requireAuth(app.getBankTransactions))
+	e.PATCH("/bank/transactions/:id", app.requireAuth(app.updateTransaction))
+	e.POST("/bank/transactions/:id/report", app.requireAuth(app.reportTransaction))
 
 	e.GET("/bank/expenses", app.requireAuth(app.getExpensesPage))
 	e.GET("/bank/expenses/summary", app.requireAuth(app.getExpensesSummary))
@@ -137,6 +149,19 @@ func main() {
 	e.POST("/items/:id/bank-links", app.requireAuth(app.addBankLink))
 	e.DELETE("/items/:id/bank-links/:linkId", app.requireAuth(app.removeBankLink))
 
+	// Admin panel - gated by ADMIN_EMAIL (see server/admin.go), not just
+	// requireAuth, since these routes read/write data shared across every
+	// user or belong to every user (waitlist, reported transactions, debug
+	// captures), not just the caller's own. Merchant categories are
+	// read-only here - the pattern list lives in
+	// server/merchant_categories_seed.go, edited via pull request.
+	e.GET("/admin/waitlist", app.requireAuth(app.requireAdmin(app.listWaitlist)))
+	e.GET("/admin/reported-transactions", app.requireAuth(app.requireAdmin(app.listReportedTransactions)))
+	e.DELETE("/admin/reported-transactions/:id", app.requireAuth(app.requireAdmin(app.dismissReportedTransaction)))
+	e.GET("/admin/debug/:kind", app.requireAuth(app.requireAdmin(app.getDebugResponse)))
+	e.GET("/admin/merchant-categories", app.requireAuth(app.requireAdmin(app.listMerchantCategories)))
+	e.GET("/admin/merchant-categories/suggestions", app.requireAuth(app.requireAdmin(app.getCorrectionSuggestions)))
+
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
@@ -144,7 +169,57 @@ func main() {
 	sc := echo.StartConfig{Address: ":" + port}
 
 	if err := sc.Start(ctx, e); err != nil {
-		e.Logger.Error(err.Error())
+		if strings.Contains(err.Error(), "address already in use") {
+			printPortInUseHelp(port)
+		} else {
+			e.Logger.Error(err.Error())
+		}
 		os.Exit(1)
 	}
+}
+
+// printPortInUseHelp turns the raw "address already in use" bind error into
+// something actually actionable during local dev - who's holding the port,
+// and the exact command to free it - instead of a bare error a developer
+// then has to go look up lsof for themselves. Best-effort: lsof isn't
+// guaranteed to exist (e.g. a minimal prod container), so this always
+// falls back to a manual pointer rather than ever panicking on its own.
+func printPortInUseHelp(port string) {
+	type listener struct {
+		pid, command string
+	}
+	var listeners []listener
+	if out, err := exec.Command("lsof", "-nP", "-iTCP:"+port, "-sTCP:LISTEN").Output(); err == nil {
+		seen := map[string]bool{}
+		scanner := bufio.NewScanner(strings.NewReader(string(out)))
+		scanner.Scan() // header row
+		for scanner.Scan() {
+			fields := strings.Fields(scanner.Text())
+			if len(fields) < 2 || seen[fields[1]] {
+				continue
+			}
+			seen[fields[1]] = true
+			listeners = append(listeners, listener{pid: fields[1], command: fields[0]})
+		}
+	}
+
+	fmt.Println()
+	fmt.Printf("  Port %s is already in use - the server can't start.\n", port)
+	if len(listeners) == 0 {
+		fmt.Println("  Couldn't identify what's holding it (is lsof installed?).")
+		fmt.Printf("  Find it with:  lsof -i :%s\n", port)
+		fmt.Println()
+		return
+	}
+	for _, l := range listeners {
+		fmt.Printf("  → PID %s (%s)\n", l.pid, l.command)
+	}
+	fmt.Println()
+	fmt.Println("  Kill it with:")
+	pids := make([]string, len(listeners))
+	for i, l := range listeners {
+		pids[i] = l.pid
+	}
+	fmt.Printf("    kill %s\n", strings.Join(pids, " "))
+	fmt.Println()
 }

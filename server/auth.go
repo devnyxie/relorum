@@ -217,7 +217,10 @@ func (a *App) signup(c *echo.Context) error {
 	}
 	c.SetCookie(sessionCookie(token, int(sessionDuration.Seconds())))
 
-	return c.JSON(200, User{ID: id, Name: req.Name, Username: username, Email: email, Currency: "USD"})
+	return c.JSON(200, User{
+		ID: id, Name: req.Name, Username: username, Email: email, Currency: "USD",
+		ShareCategorizationCorrections: true, IsAdmin: isAdminEmail(email),
+	})
 }
 
 type loginRequest struct {
@@ -239,9 +242,9 @@ func (a *App) login(c *echo.Context) error {
 	var user User
 	var hash sql.NullString
 	err := a.DB.QueryRow(
-		"SELECT id, name, username, email, currency, password_hash FROM users WHERE email=$1",
+		"SELECT id, name, username, email, currency, share_categorization_corrections, password_hash FROM users WHERE email=$1",
 		email,
-	).Scan(&user.ID, &user.Name, &user.Username, &user.Email, &user.Currency, &hash)
+	).Scan(&user.ID, &user.Name, &user.Username, &user.Email, &user.Currency, &user.ShareCategorizationCorrections, &hash)
 	if err == sql.ErrNoRows || !hash.Valid {
 		return c.JSON(401, "invalid email or password")
 	}
@@ -252,6 +255,7 @@ func (a *App) login(c *echo.Context) error {
 	if bcrypt.CompareHashAndPassword([]byte(hash.String), []byte(req.Password)) != nil {
 		return c.JSON(401, "invalid email or password")
 	}
+	user.IsAdmin = isAdminEmail(user.Email)
 
 	token, err := a.createSession(user.ID)
 	if err != nil {
@@ -275,12 +279,13 @@ func (a *App) me(c *echo.Context) error {
 	userID := userIDFromContext(c)
 	var user User
 	err := a.DB.QueryRow(
-		"SELECT id, name, username, email, currency FROM users WHERE id=$1",
+		"SELECT id, name, username, email, currency, share_categorization_corrections FROM users WHERE id=$1",
 		userID,
-	).Scan(&user.ID, &user.Name, &user.Username, &user.Email, &user.Currency)
+	).Scan(&user.ID, &user.Name, &user.Username, &user.Email, &user.Currency, &user.ShareCategorizationCorrections)
 	if err != nil {
 		log.Println("Error loading current user:", err)
 		return c.JSON(500, "internal server error")
 	}
+	user.IsAdmin = isAdminEmail(user.Email)
 	return c.JSON(200, user)
 }

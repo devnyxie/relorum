@@ -348,10 +348,7 @@ func (a *App) syncBank(c *echo.Context) error {
 
 	// Loaded once for the whole sync, not per transaction - see
 	// server/categorize.go.
-	patterns, err := loadMerchantPatterns(a.DB)
-	if err != nil {
-		log.Println("Error loading merchant patterns:", err)
-	}
+	patterns := loadMerchantPatterns()
 
 	rateLimited := false
 	anyFailed := false
@@ -452,8 +449,8 @@ func (a *App) syncBank(c *echo.Context) error {
 					   debtor_iban = EXCLUDED.debtor_iban,
 					   creditor_iban = EXCLUDED.creditor_iban,
 					   counterparty_name = EXCLUDED.counterparty_name,
-					   category = EXCLUDED.category,
-					   clean_merchant_name = EXCLUDED.clean_merchant_name,
+					   category = CASE WHEN bank_transactions.category_manual THEN bank_transactions.category ELSE EXCLUDED.category END,
+					   clean_merchant_name = CASE WHEN bank_transactions.clean_merchant_name_manual THEN bank_transactions.clean_merchant_name ELSE EXCLUDED.clean_merchant_name END,
 					   merchant_category_code = EXCLUDED.merchant_category_code,
 					   booking_date = COALESCE(EXCLUDED.booking_date, bank_transactions.booking_date)`,
 					txID, acc.id, transactionExternalID(t), t.BookingDate, amount,
@@ -591,4 +588,47 @@ func (a *App) getBankTransactions(c *echo.Context) error {
 	}
 
 	return c.JSON(200, transactions)
+}
+
+// DELETE /bank/connections/:id - wrapped in requireAuth (see main.go)
+// "Sign out" of a bank connection: revokes the consent with Enable Banking
+// and deletes the local bank_connections row, which cascades to
+// bank_accounts and bank_transactions (see the ON DELETE CASCADE
+// constraints in 00002_bank_sync.sql) - so this is also how synced
+// transaction data gets cleared, not a separate step.
+func (a *App) disconnectBank(c *echo.Context) error {
+	userID := userIDFromContext(c)
+	connID := c.Param("id")
+
+	var sessionID string
+	err := a.DB.QueryRow(
+		"SELECT session_id FROM bank_connections WHERE id=$1 AND user_id=$2",
+		connID, userID,
+	).Scan(&sessionID)
+	if err == sql.ErrNoRows {
+		return c.JSON(404, "connection not found")
+	}
+	if err != nil {
+		log.Println("Error looking up bank connection:", err)
+		return c.JSON(500, "internal server error")
+	}
+
+	// Best-effort: revoke the consent with Enable Banking, but don't let a
+	// failure there (already expired, transient error, ...) block clearing
+	// our own local copy of the data, which is the part fully in our
+	// control.
+	if a.EB != nil {
+		if err := a.EB.DeleteSession(sessionID); err != nil {
+			log.Println("Error revoking Enable Banking session:", err)
+		}
+	}
+
+	if _, err := a.DB.Exec(
+		"DELETE FROM bank_connections WHERE id=$1 AND user_id=$2", connID, userID,
+	); err != nil {
+		log.Println("Error deleting bank connection:", err)
+		return c.JSON(500, "internal server error")
+	}
+
+	return c.JSON(200, map[string]string{"status": "disconnected"})
 }

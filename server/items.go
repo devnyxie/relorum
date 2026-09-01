@@ -452,14 +452,29 @@ func (a *App) createItem(c *echo.Context) error {
 	default:
 		return c.JSON(400, "invalid item type")
 	}
-	eventKind := eventKindForType(req.Type)
-	predictedNext := anchorDate.AddDate(0, 0, avgIntervalDays)
+	// The anchor date's meaning depends on the type - see the label switch
+	// in add-item-modal.tsx. For consumable ("First logged")/durable ("Last
+	// replaced") it's a real past event, so it seeds last_logged and a real
+	// item_events row, and predictedNext is anchor+interval. For
+	// subscription ("Next renewal")/obligation ("Due date") it's
+	// forward-looking - nothing has actually happened yet, so the anchor
+	// becomes predictedNext directly and no event is fabricated.
+	// last_logged is NOT NULL, so it still gets a value (one interval
+	// before the anchor) purely to keep the last_logged+avgIntervalDays ==
+	// predicted_next invariant logItemEvent relies on - it's never shown as
+	// a real log until one exists (see the hasHistory guards in
+	// items-view.tsx/detail-panel.tsx).
+	forwardLooking := req.Type == "subscription" || req.Type == "obligation"
+	var lastLogged, predictedNext time.Time
+	if forwardLooking {
+		predictedNext = anchorDate
+		lastLogged = anchorDate.AddDate(0, 0, -avgIntervalDays)
+	} else {
+		lastLogged = anchorDate
+		predictedNext = anchorDate.AddDate(0, 0, avgIntervalDays)
+	}
 
 	itemID, err := uuid.NewRandom()
-	if err != nil {
-		return c.JSON(500, "failed to generate UUID")
-	}
-	eventID, err := uuid.NewRandom()
 	if err != nil {
 		return c.JSON(500, "failed to generate UUID")
 	}
@@ -476,19 +491,25 @@ func (a *App) createItem(c *echo.Context) error {
 	_, err = tx.Exec(
 		`INSERT INTO tracked_items (id, user_id, name, type, category, avg_interval_days, last_logged, predicted_next, notes, created_at)
 		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-		itemID, userID, req.Name, req.Type, req.Category, avgIntervalDays, anchorDate, predictedNext, notes, time.Now().UTC(),
+		itemID, userID, req.Name, req.Type, req.Category, avgIntervalDays, lastLogged, predictedNext, notes, time.Now().UTC(),
 	)
 	if err != nil {
 		log.Println("Error creating item:", err)
 		return c.JSON(500, "internal server error")
 	}
-	_, err = tx.Exec(
-		`INSERT INTO item_events (id, item_id, occurred_at, kind, price, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
-		eventID, itemID, anchorDate, eventKind, req.Price, time.Now().UTC(),
-	)
-	if err != nil {
-		log.Println("Error creating seed item event:", err)
-		return c.JSON(500, "internal server error")
+	if !forwardLooking {
+		eventID, err := uuid.NewRandom()
+		if err != nil {
+			return c.JSON(500, "failed to generate UUID")
+		}
+		_, err = tx.Exec(
+			`INSERT INTO item_events (id, item_id, occurred_at, kind, price, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
+			eventID, itemID, anchorDate, eventKindForType(req.Type), req.Price, time.Now().UTC(),
+		)
+		if err != nil {
+			log.Println("Error creating seed item event:", err)
+			return c.JSON(500, "internal server error")
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		log.Println("Error committing item creation:", err)
@@ -708,21 +729,30 @@ func (a *App) deleteItem(c *echo.Context) error {
 }
 
 type bankCounterparty struct {
-	Name  string `json:"name"`
-	Count int    `json:"count"`
+	Pattern string `json:"pattern"`
+	Name    string `json:"name"`
+	Count   int    `json:"count"`
 }
 
 // GET /items/bank-counterparties - wrapped in requireAuth. Powers the
-// link-picker UI in the item detail panel.
+// link-picker UI in the item detail panel. Pattern is always the raw
+// counterparty_name (what matchBankTransactions actually substring-matches
+// against) even when Name is a nicer display value (a curated
+// merchant_categories.clean_name, or a user's own manual title edit, see
+// PATCH /bank/transactions/:id) - otherwise linking against a renamed
+// display value would store a pattern that never matches the real
+// transaction text again.
 func (a *App) getBankCounterparties(c *echo.Context) error {
 	userID := userIDFromContext(c)
 	rows, err := a.DB.Query(
-		`SELECT COALESCE(NULLIF(t.clean_merchant_name, ''), t.counterparty_name) AS name, count(*)
+		`SELECT t.counterparty_name AS pattern,
+		        COALESCE(NULLIF(MAX(t.clean_merchant_name), ''), t.counterparty_name) AS name,
+		        count(*)
 		 FROM bank_transactions t
 		 JOIN bank_accounts ba ON ba.id = t.account_id
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
 		 WHERE bc.user_id = $1 AND COALESCE(t.counterparty_name, '') <> ''
-		 GROUP BY 1
+		 GROUP BY t.counterparty_name
 		 ORDER BY max(t.booking_date) DESC NULLS LAST`,
 		userID,
 	)
@@ -735,7 +765,7 @@ func (a *App) getBankCounterparties(c *echo.Context) error {
 	counterparties := []bankCounterparty{}
 	for rows.Next() {
 		var bc bankCounterparty
-		if err := rows.Scan(&bc.Name, &bc.Count); err != nil {
+		if err := rows.Scan(&bc.Pattern, &bc.Name, &bc.Count); err != nil {
 			continue
 		}
 		counterparties = append(counterparties, bc)

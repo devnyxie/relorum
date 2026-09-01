@@ -196,6 +196,7 @@ export function agoLabel(iso: string): string {
   const n = diffDays(TODAY, fromISO(iso));
   if (n === 0) return "today";
   if (n === 1) return "yesterday";
+  if (n < 0) return `in ${Math.abs(n)} days`;
   return `${n} days ago`;
 }
 
@@ -213,6 +214,7 @@ export const COUNTRY_CURRENCY: Record<string, string> = {
   RO: "RON",
   HU: "HUF",
   HR: "EUR",
+  DK: "DKK",
 };
 
 // Defaults to USD only when no user (or a user whose currency hasn't
@@ -312,6 +314,16 @@ export const EVENT_LABELS: Record<EventKind, string> = {
   replacement: "Replaced",
   renewal: "Renewed",
   payment: "Paid",
+};
+
+// "Log {noun}" button text on the detail panel, per type - mirrors
+// eventKindForType in server/items.go (consumable->purchase,
+// subscription->renewal, durable->replacement, obligation->payment).
+export const LOG_ACTION_LABELS: Record<ItemType, string> = {
+  consumable: "Log purchase",
+  subscription: "Log renewal",
+  durable: "Log replacement",
+  obligation: "Log payment",
 };
 
 export interface Occurrence {

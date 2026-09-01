@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Bar, BarChart, Cell, XAxis, YAxis } from "recharts";
-import { Loader2, RefreshCw, Receipt } from "lucide-react";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from "recharts";
+import { Loader2, RefreshCw, Receipt, Pencil, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,12 +19,17 @@ import {
   getExpensesPage,
   getExpensesSummary,
   recategorizeExpenses,
+  reportTransaction,
+  updateTransaction,
   type ExpenseTransaction,
   type ExpensesSummary,
 } from "@/lib/bank-api";
 
-// Fixed 8-hue categorical order, matching the CSS custom properties in
+// Fixed 9-hue categorical order, matching the CSS custom properties in
 // app/globals.css - keep this list and its order in sync with those.
+// "Health" and "Services" are deliberately separate categories - Health
+// covers drugstore/pharmacy/skincare-type merchants (e.g. Rossman), while
+// Services covers non-health service merchants (e.g. Zeccer printing).
 // "Uncategorized" and "Transfer" deliberately have no slot (fold-in/
 // excluded buckets, not real categories) and render muted instead.
 const CATEGORY_ORDER = [
@@ -34,9 +39,18 @@ const CATEGORY_ORDER = [
   "Shopping",
   "Bills & Subscriptions",
   "Income",
+  "Services",
   "Health",
   "Entertainment",
 ] as const;
+
+// Superset of CATEGORY_ORDER for the manual edit dropdown - CATEGORY_ORDER
+// deliberately excludes "Transfer" from the chart breakdown, but a user
+// should still be able to manually tag a transaction as one. Keep in sync
+// with allowedEditCategories in server/expenses.go. Exported so the admin
+// merchant-categories panel (components/jinsei/admin-merchant-categories.tsx)
+// uses this same list instead of duplicating it.
+export const EDITABLE_CATEGORIES = [...CATEGORY_ORDER, "Transfer"] as const;
 
 // Safe identifier keys for Recharts/CSS custom property use - ChartContainer
 // generates `--color-${key}` directly from these, and "Bills & Subscriptions"
@@ -48,6 +62,7 @@ const CATEGORY_KEYS: Record<string, string> = {
   Shopping: "shopping",
   "Bills & Subscriptions": "bills",
   Income: "income",
+  Services: "services",
   Health: "health",
   Entertainment: "entertainment",
 };
@@ -59,14 +74,33 @@ const CATEGORY_COLORS: Record<string, string> = {
   shopping: "var(--expense-shopping)",
   bills: "var(--expense-bills)",
   income: "var(--expense-income)",
+  services: "var(--expense-services)",
   health: "var(--expense-health)",
   entertainment: "var(--expense-entertainment)",
 };
 
 const UNCATEGORIZED_COLOR = "var(--muted-foreground)";
 
+// Literal hex, not var(--color-chart-balance) - keep in sync with
+// app/globals.css's --chart-balance.
+const CHART_BALANCE_COLOR = "#6fae87";
+
+// Only "Bills & Subscriptions" doesn't fit the "By category" bar chart's
+// YAxis at a reasonable width - shortened just for that tick label, full
+// name stays in the tooltip.
+const CATEGORY_SHORT_LABELS: Record<string, string> = {
+  "Bills & Subscriptions": "Bills & Subs",
+};
+
 function categoryKey(category: string): string {
   return CATEGORY_KEYS[category] ?? "uncategorized";
+}
+
+// The name as actually shown in the table (cleaned up for display) - used
+// as the edit input's starting value too, so editing starts from what the
+// user sees rather than the raw, un-stripped counterparty text.
+function displayName(tx: Pick<ExpenseTransaction, "clean_merchant_name" | "counterparty_name" | "description">): string {
+  return tx.clean_merchant_name || tx.counterparty_name || tx.description || "";
 }
 
 function categoryColor(category: string): string {
@@ -88,6 +122,154 @@ function monthLabel(month: string): string {
   return new Date(year, m - 1, 1).toLocaleDateString(undefined, { month: "short" });
 }
 
+function dayLabel(date: string): string {
+  const [year, m, d] = date.split("-").map(Number);
+  return new Date(year, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+// Compact axis ticks ("11k" instead of "10942.23") - Intl's "compact"
+// notation handles the rounding/suffix, we just strip the currency bits.
+function compactAmount(value: number): string {
+  return new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(
+    value,
+  );
+}
+
+function BalanceTooltip({
+  active,
+  payload,
+}: {
+  active?: boolean;
+  payload?: { payload: { date: string; balance: number; currency: string } }[];
+}) {
+  if (!active || !payload?.length) return null;
+  const point = payload[0].payload;
+  return (
+    <div className="rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl">
+      <div className="font-medium text-foreground">{dayLabel(point.date)}</div>
+      <div className="mt-1 flex items-center justify-between gap-3">
+        <span className="text-muted-foreground">Balance</span>
+        <span className="font-mono font-medium tabular-nums text-foreground">
+          {point.balance.toLocaleString()} {point.currency}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// Hand-rolled fixed-overlay modal, matching add-item-modal.tsx's pattern
+// (not the Base UI Menu/Dialog primitives) - a plain form is simpler here
+// than a dropdown, and edits are still saved per-field (title, category)
+// exactly like the inline editors this replaced, just launched from one
+// button instead of two.
+function TransactionEditModal({
+  tx,
+  onClose,
+  onSaveTitle,
+  onSaveCategory,
+  onReport,
+}: {
+  tx: ExpenseTransaction;
+  onClose: () => void;
+  onSaveTitle: (title: string) => void;
+  onSaveCategory: (category: string) => void;
+  onReport: () => void;
+}) {
+  const [title, setTitle] = useState(displayName(tx));
+  const [category, setCategory] = useState(tx.category ?? "");
+
+  function handleSave() {
+    const trimmed = title.trim();
+    if (trimmed && trimmed !== displayName(tx)) {
+      onSaveTitle(trimmed);
+    }
+    if (category && category !== tx.category) {
+      onSaveCategory(category);
+    }
+    onClose();
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div
+        className="absolute inset-0 bg-background/70 backdrop-blur-sm"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Edit transaction"
+        className="relative w-full max-w-sm rounded-xl border border-border bg-popover p-5 duration-150 animate-in fade-in zoom-in-95"
+      >
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-[15px] font-medium text-foreground">Edit transaction</h2>
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={onClose}
+            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-col gap-4">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-medium uppercase tracking-wide text-faint">Title</span>
+            <input
+              autoFocus
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              maxLength={120}
+              className="w-full rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground focus:border-accent focus:outline-none"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-medium uppercase tracking-wide text-faint">
+              Category
+            </span>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="w-full rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground focus:border-accent focus:outline-none"
+            >
+              {!category && (
+                <option value="" className="bg-popover">
+                  Uncategorized
+                </option>
+              )}
+              {EDITABLE_CATEGORIES.map((c) => (
+                <option key={c} value={c} className="bg-popover">
+                  {c}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <button
+            type="button"
+            onClick={handleSave}
+            className="w-full rounded-md bg-accent py-2.5 text-[13px] font-medium text-accent-foreground transition-opacity hover:opacity-90"
+          >
+            Save
+          </button>
+
+          <button
+            type="button"
+            disabled={tx.reported}
+            onClick={onReport}
+            className="text-[12px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+          >
+            {tx.reported ? "Reported — thanks" : "Report a problem"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ExpensesApp() {
   const { user } = useAuth();
   const [summary, setSummary] = useState<ExpensesSummary | null>(null);
@@ -96,6 +278,54 @@ export function ExpensesApp() {
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [recategorizing, setRecategorizing] = useState(false);
+  const [editingTxId, setEditingTxId] = useState<string | null>(null);
+  const editingTx = useMemo(
+    () => transactions.find((t) => t.id === editingTxId) ?? null,
+    [transactions, editingTxId],
+  );
+
+  const handleCategoryChange = useCallback(async (id: string, category: string) => {
+    const previous = transactions.find((t) => t.id === id);
+    setTransactions((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, category, category_manual: true } : t)),
+    );
+    try {
+      await updateTransaction(id, { category });
+    } catch {
+      toast.error("Couldn't save category");
+      if (previous) {
+        setTransactions((prev) => prev.map((t) => (t.id === id ? previous : t)));
+      }
+    }
+  }, [transactions]);
+
+  const handleTitleChange = useCallback(async (id: string, title: string) => {
+    const trimmed = title.trim();
+    const previous = transactions.find((t) => t.id === id);
+    if (!trimmed || !previous || trimmed === displayName(previous)) return;
+    setTransactions((prev) =>
+      prev.map((t) =>
+        t.id === id ? { ...t, clean_merchant_name: trimmed, clean_merchant_name_manual: true } : t,
+      ),
+    );
+    try {
+      await updateTransaction(id, { title: trimmed });
+    } catch {
+      toast.error("Couldn't save title");
+      setTransactions((prev) => prev.map((t) => (t.id === id ? previous : t)));
+    }
+  }, [transactions]);
+
+  const handleReport = useCallback(async (id: string) => {
+    setTransactions((prev) => prev.map((t) => (t.id === id ? { ...t, reported: true } : t)));
+    try {
+      await reportTransaction(id);
+      toast.success("Reported — thanks");
+    } catch {
+      toast.error("Couldn't report this transaction");
+      setTransactions((prev) => prev.map((t) => (t.id === id ? { ...t, reported: false } : t)));
+    }
+  }, []);
 
   const load = useCallback(async () => {
     if (!user) return;
@@ -186,6 +416,69 @@ export function ExpensesApp() {
     return hasUncategorized ? [...keys, "uncategorized"] : keys;
   }, [summary]);
 
+  const balanceData = useMemo(() => {
+    if (!summary) return [];
+    return summary.balance_history.map((p) => ({
+      date: p.date,
+      balance: parseFloat(p.balance),
+      currency: summary.currency,
+    }));
+  }, [summary]);
+
+  const spendDelta = useMemo(() => {
+    if (!summary || summary.spend_change_percent === null) return undefined;
+    const pct = summary.spend_change_percent;
+    return {
+      value: `${pct > 0 ? "+" : ""}${pct.toFixed(0)}% vs last month`,
+      positive: pct <= 0,
+    };
+  }, [summary]);
+
+  const safeToSpendDelta = useMemo(() => {
+    if (!summary) return undefined;
+    const value = parseFloat(summary.safe_to_spend);
+    return value < 0
+      ? { value: "Over budget", positive: false }
+      : { value: "On track", positive: true };
+  }, [summary]);
+
+  const safeToSpendHint = useMemo(() => {
+    if (!summary) return null;
+    const months = summary.avg_window_months;
+    const hasSavings = parseFloat(summary.savings_reserve) > 0;
+    const savingsExplainer = hasSavings
+      ? `Your savings goals (${summary.savings_reserve} ${summary.currency} reserved across all of them) are already subtracted below, so they're protected from this total. Manage individual goals in Settings.`
+      : "No savings goals are set, so nothing is being set aside — add one in Settings to reserve part of this automatically.";
+    return (
+      <div className="flex flex-col gap-1.5">
+        <p>
+          Your current balance, minus what you typically spend in a month —
+          averaged over your last {months} month{months === 1 ? "" : "s"}{" "}
+          of data, not just this month, so it stays realistic whether
+          it&apos;s the 1st or the 28th.
+        </p>
+        <div className="flex flex-col gap-0.5 border-t border-border pt-1.5">
+          <span>Balance: {summary.current_balance} {summary.currency}</span>
+          <span>
+            − Avg monthly spend (last {months} month{months === 1 ? "" : "s"}):{" "}
+            {summary.avg_monthly_spend} {summary.currency}
+          </span>
+          {hasSavings && (
+            <span>
+              − Savings goals: {summary.savings_reserve} {summary.currency}
+            </span>
+          )}
+          <span className="font-medium">
+            = Safe to spend: {summary.safe_to_spend} {summary.currency}
+          </span>
+        </div>
+        <p className="border-t border-border pt-1.5 text-muted-foreground">
+          {savingsExplainer}
+        </p>
+      </div>
+    );
+  }, [summary]);
+
   const hasData = transactions.length > 0 || (summary?.by_category.length ?? 0) > 0;
 
   return (
@@ -199,6 +492,14 @@ export function ExpensesApp() {
           size="sm"
           onClick={handleRecategorize}
           disabled={recategorizing || !user}
+          // Firefox (and forks like Zen) restore a button's disabled/focus
+          // DOM state from the previous page load across a refresh, which
+          // can race ahead of the fresh SSR markup - a real, harmless,
+          // Firefox-only hydration mismatch confirmed not caused by our own
+          // state (deterministic client/server values; reproduces with zero
+          // extensions but only after repeated reloads, never in a fresh
+          // automated browser context).
+          suppressHydrationWarning
         >
           {recategorizing ? (
             <Loader2 className="size-3.5 animate-spin" />
@@ -228,14 +529,24 @@ export function ExpensesApp() {
               <StatTile
                 label="Spent this month"
                 value={summary ? `${summary.this_month_spend} ${summary.currency}` : "—"}
+                delta={spendDelta}
               />
               <StatTile
-                label="Free money (approx.)"
-                value={summary ? `${summary.free_money_approx} ${summary.currency}` : "—"}
+                label="Safe to spend"
+                value={summary ? `${summary.safe_to_spend} ${summary.currency}` : "—"}
+                hint={safeToSpendHint}
+                delta={safeToSpendDelta}
               />
               <StatTile
-                label="Transactions this month"
-                value={summary ? String(summary.transaction_count) : "—"}
+                label="Uncategorized"
+                value={summary ? String(summary.uncategorized_count) : "—"}
+                delta={
+                  summary
+                    ? summary.uncategorized_count === 0
+                      ? { value: "All categorized", positive: true }
+                      : { value: `of ${summary.transaction_count} transactions`, positive: false }
+                    : undefined
+                }
               />
             </div>
 
@@ -243,7 +554,9 @@ export function ExpensesApp() {
               <ChartCard title="By category this month">
                 {breakdownData.length === 0 ? (
                   <p className="py-6 text-center text-[13px] text-muted-foreground">
-                    Nothing categorized yet.
+                    {summary?.transaction_count === 0
+                      ? `No transactions synced for ${new Date().toLocaleString(undefined, { month: "long" })} yet.`
+                      : "Nothing categorized yet."}
                   </p>
                 ) : (
                   <ChartContainer config={breakdownConfig} className="h-[180px] w-full">
@@ -257,10 +570,11 @@ export function ExpensesApp() {
                       <YAxis
                         type="category"
                         dataKey="category"
-                        width={110}
+                        width={95}
                         tickLine={false}
                         axisLine={false}
                         tick={{ fontSize: 11 }}
+                        tickFormatter={(value: string) => CATEGORY_SHORT_LABELS[value] ?? value}
                       />
                       <Bar dataKey="amount" radius={3} barSize={14} isAnimationActive={false}>
                         {breakdownData.map((entry) => (
@@ -272,7 +586,9 @@ export function ExpensesApp() {
                 )}
               </ChartCard>
 
-              <ChartCard title="Last 6 months">
+              <ChartCard
+                title={`Last ${trendData.length} month${trendData.length === 1 ? "" : "s"}`}
+              >
                 <ChartContainer config={TREND_CHART_CONFIG} className="h-[180px] w-full">
                   <BarChart data={trendData} margin={{ left: 0, right: 0, top: 4, bottom: 0 }}>
                     <ChartTooltip content={<ChartTooltipContent />} />
@@ -300,6 +616,57 @@ export function ExpensesApp() {
               </ChartCard>
             </div>
 
+            {balanceData.length > 1 && (
+              <ChartCard title="Balance over time" className="mt-4">
+                <ChartContainer
+                  config={{ balance: { label: "Balance", color: CHART_BALANCE_COLOR } }}
+                  className="h-[220px] w-full"
+                >
+                  <AreaChart data={balanceData} margin={{ left: 4, right: 12, top: 16, bottom: 0 }}>
+                    <CartesianGrid vertical={false} className="stroke-border/40" />
+                    <ChartTooltip
+                      cursor={{ stroke: "var(--border)", strokeDasharray: "3 3" }}
+                      content={<BalanceTooltip />}
+                    />
+                    <XAxis
+                      dataKey="date"
+                      tickLine={false}
+                      axisLine={false}
+                      tick={{ fontSize: 11 }}
+                      tickMargin={8}
+                      minTickGap={48}
+                      tickFormatter={dayLabel}
+                    />
+                    <YAxis
+                      tickLine={false}
+                      axisLine={false}
+                      tick={{ fontSize: 11 }}
+                      tickMargin={8}
+                      width={48}
+                      domain={["dataMin - 200", "dataMax + 200"]}
+                      tickFormatter={compactAmount}
+                    />
+                    {/* Flat fillOpacity, not a top-to-bottom gradient - a
+                        gradient's stops scale to the whole path's bounding
+                        box, and salary-deposit spikes make that box much
+                        taller than the flatter day-to-day stretches, so a
+                        gradient's fade compresses into just the tallest
+                        spike and reads as invisible everywhere else. */}
+                    <Area
+                      dataKey="balance"
+                      type="monotone"
+                      stroke={CHART_BALANCE_COLOR}
+                      strokeWidth={2}
+                      fill={CHART_BALANCE_COLOR}
+                      fillOpacity={0.15}
+                      dot={false}
+                      isAnimationActive={false}
+                    />
+                  </AreaChart>
+                </ChartContainer>
+              </ChartCard>
+            )}
+
             <Card className="mt-4">
               <CardHeader>
                 <CardTitle>All transactions</CardTitle>
@@ -309,14 +676,31 @@ export function ExpensesApp() {
                   <table className="w-full text-[13px]">
                     <tbody>
                       {transactions.map((tx) => (
-                        <tr key={tx.id} className="border-b border-border/50 last:border-0">
-                          <td className="py-1.5 pr-3 text-muted-foreground">
+                        <tr key={tx.id} className="group last:[&_td]:border-b-0">
+                          <td className="border-b border-border/50 py-1.5 pr-3 text-muted-foreground">
                             {tx.booking_date ?? "—"}
                           </td>
-                          <td className="py-1.5 pr-3 text-foreground">
-                            {tx.clean_merchant_name || tx.counterparty_name || tx.description || "—"}
+                          <td
+                            className="border-b border-border/50 py-1.5 pr-3 text-foreground"
+                            title={tx.clean_merchant_name_manual ? "Manually set" : undefined}
+                          >
+                            <span className="inline-flex w-full items-center gap-1.5">
+                              <span className="truncate">{displayName(tx) || "—"}</span>
+                              <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                className="shrink-0 opacity-0 group-hover:opacity-100"
+                                aria-label="Edit transaction"
+                                onClick={() => setEditingTxId(tx.id)}
+                              >
+                                <Pencil className="size-3" />
+                              </Button>
+                            </span>
                           </td>
-                          <td className="py-1.5 pr-3">
+                          <td
+                            className="border-b border-border/50 py-1.5 pr-3"
+                            title={tx.category_manual ? "Manually set" : undefined}
+                          >
                             <span className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
                               <span
                                 className="size-2 shrink-0 rounded-full"
@@ -330,7 +714,7 @@ export function ExpensesApp() {
                             </span>
                           </td>
                           <td
-                            className={`py-1.5 text-right tabular-nums ${
+                            className={`border-b border-border/50 py-1.5 text-right tabular-nums ${
                               tx.credit_debit === "DBIT"
                                 ? "text-foreground"
                                 : "text-type-consumable"
@@ -338,6 +722,14 @@ export function ExpensesApp() {
                           >
                             {tx.credit_debit === "DBIT" ? "-" : "+"}
                             {tx.amount} {tx.currency}
+                          </td>
+                          <td
+                            className="border-b border-border/50 py-1.5 pl-3 text-right tabular-nums text-muted-foreground"
+                            title="Balance after this transaction"
+                          >
+                            {tx.balance_after_amount != null
+                              ? `${tx.balance_after_amount} ${tx.balance_after_currency ?? ""}`
+                              : "—"}
                           </td>
                         </tr>
                       ))}
@@ -370,6 +762,15 @@ export function ExpensesApp() {
           </>
         )}
       </div>
+      {editingTx && (
+        <TransactionEditModal
+          tx={editingTx}
+          onClose={() => setEditingTxId(null)}
+          onSaveTitle={(title) => handleTitleChange(editingTx.id, title)}
+          onSaveCategory={(category) => handleCategoryChange(editingTx.id, category)}
+          onReport={() => handleReport(editingTx.id)}
+        />
+      )}
     </main>
   );
 }

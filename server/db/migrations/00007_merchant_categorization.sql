@@ -29,8 +29,17 @@ ALTER TABLE "bank_transactions" ADD COLUMN "clean_merchant_name" varchar;
 -- deliberately excluded as patterns - they'd match everything.
 INSERT INTO "merchant_categories" ("id", "pattern", "category", "clean_name", "priority", "credit_debit", "created_at") VALUES
   (gen_random_uuid(), 'ZABKA', 'Groceries', 'Żabka', 0, NULL, now()),
+  (gen_random_uuid(), 'ROSSMAN', 'Health', 'Rossman', 0, NULL, now()),
+  (gen_random_uuid(), 'NETFLIX', 'Entertainment', 'Netflix', 0, NULL, now()),
+  (gen_random_uuid(), 'WITTCHEN', 'Shopping', 'Wittchen', 0, NULL, now()),
+  (gen_random_uuid(), 'STEAM', 'Entertainment', 'Steam', 0, NULL, now()),
   (gen_random_uuid(), 'BIEDRONKA', 'Groceries', 'Biedronka', 0, NULL, now()),
-  (gen_random_uuid(), 'UBER', 'Transport', 'Uber', 0, NULL, now()),
+  (gen_random_uuid(), 'UBER TRIP', 'Transport', 'Uber Taxi', 5, NULL, now()),
+  (gen_random_uuid(), 'UBER EATS', 'Dining', 'Uber Eats', 5, NULL, now()),
+  -- Uber Meester (...) is Poland's Uber Eats name
+  (gen_random_uuid(), 'UBER MEESTER', 'Dining', 'Uber Eats', 5, NULL, now()),
+  -- Uber (General) - can be anything, so low priority
+  (gen_random_uuid(), 'UBER', 'Uncategorized', 'Uber', 0, NULL, now()),
   (gen_random_uuid(), 'IKEA', 'Shopping', 'IKEA', 0, NULL, now()),
   (gen_random_uuid(), 'PEPCO', 'Shopping', 'Pepco', 0, NULL, now()),
   (gen_random_uuid(), 'BUTIK OPTYCZNY', 'Shopping', 'Butik Optyczny Aurum', 5, NULL, now()),
@@ -46,8 +55,14 @@ INSERT INTO "merchant_categories" ("id", "pattern", "category", "clean_name", "p
   (gen_random_uuid(), 'WYNAGRODZENIE', 'Income', NULL, 5, 'CRDT', now()),
   (gen_random_uuid(), 'PRZELEW NA RACHUNEK W NASZYM BANKU', 'Transfer', NULL, 10, NULL, now()),
   (gen_random_uuid(), 'PRZELEW NA TELEFON', 'Transfer', NULL, 10, NULL, now()),
+  (gen_random_uuid(), 'TRANSFER TO THE PHONE', 'Transfer', NULL, 10, NULL, now()),
   (gen_random_uuid(), 'GLOBAL GAMING', 'Entertainment', 'Global Gaming Service', 0, NULL, now()),
-  (gen_random_uuid(), 'TRANSAKCJA EFX', 'Transfer', 'Currency exchange', 5, NULL, now());
+  (gen_random_uuid(), 'TRANSAKCJA EFX', 'Transfer', 'Currency exchange', 5, NULL, now()),
+  (gen_random_uuid(), 'ZECCER', 'Services', 'Zeccer (printing)', 0, NULL, now()),
+  (gen_random_uuid(), 'HALF PRICE', 'Shopping', 'Half Price', 0, NULL, now()),
+  (gen_random_uuid(), 'CARREFOUR', 'Groceries', 'Carrefour', 0, NULL, now()),
+  (gen_random_uuid(), 'WYNAJEM MIESZKANIA', 'Bills & Subscriptions', 'Rent', 5, NULL, now()),
+  (gen_random_uuid(), 'PPRO FINANCIAL', 'Shopping', 'PPRO Financial', 0, NULL, now());
 
 -- +goose Down
 DROP TABLE "merchant_categories";

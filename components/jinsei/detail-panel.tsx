@@ -7,6 +7,7 @@ import {
   CATEGORIES,
   TYPE_META,
   EVENT_LABELS,
+  LOG_ACTION_LABELS,
   agoLabel,
   shortDate,
   formatPrice,
@@ -37,6 +38,7 @@ export function DetailPanel({
   const [editing, setEditing] = useState(false);
   const { user } = useAuth();
   const currency = user?.currency || "USD";
+  const hasHistory = item.history.length > 0;
 
   return (
     <aside className="flex h-full w-[300px] shrink-0 flex-col border-l border-border bg-surface duration-200 animate-in slide-in-from-right">
@@ -84,7 +86,7 @@ export function DetailPanel({
       {/* Stat cards */}
       <div className="grid grid-cols-3 gap-2 p-4">
         <Stat label="Avg interval" value={`${item.avgIntervalDays} days`} />
-        <Stat label="Last logged" value={agoLabel(item.lastLogged)} />
+        <Stat label="Last logged" value={hasHistory ? agoLabel(item.lastLogged) : "No history yet"} />
         <Stat label="Predicted" value={shortDate(item.predictedNext)} />
       </div>
 
@@ -138,7 +140,7 @@ export function DetailPanel({
             onClick={onLog}
             className="w-full rounded-md bg-accent py-2.5 text-[13px] font-medium text-accent-foreground transition-opacity hover:opacity-90"
           >
-            Log replacement
+            {LOG_ACTION_LABELS[item.type]}
           </button>
         )}
         <div className="flex gap-2">
@@ -299,10 +301,10 @@ function BankLinksSection({
           <div className="flex max-h-32 flex-col gap-1 overflow-y-auto">
             {filtered.map((s) => (
               <button
-                key={s.name}
+                key={s.pattern}
                 type="button"
                 onClick={() => {
-                  onAddBankLink({ pattern: s.name, cleanName: s.name });
+                  onAddBankLink({ pattern: s.pattern, cleanName: s.name });
                   setAdding(false);
                   setQuery("");
                 }}

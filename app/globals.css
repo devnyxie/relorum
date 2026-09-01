@@ -44,8 +44,10 @@
   --color-expense-shopping: var(--expense-shopping);
   --color-expense-bills: var(--expense-bills);
   --color-expense-income: var(--expense-income);
+  --color-expense-services: var(--expense-services);
   --color-expense-health: var(--expense-health);
   --color-expense-entertainment: var(--expense-entertainment);
+  --color-chart-balance: var(--chart-balance);
 
   --radius-sm: 4px;
   --radius-md: 6px;
@@ -87,21 +89,35 @@
   --type-durable: #f97316;
   --type-obligation: #ec4899;
 
-  /* Fixed 8-hue categorical order from the dataviz skill's validated
-     default palette (dark-surface steps only - this app is dark-only, see
-     above). Order is the CVD-safety mechanism, not cosmetic: don't reorder
-     without re-running the palette validator. "Uncategorized" and
-     "Transfer" deliberately don't get a slot here - they're fold-in/
-     excluded buckets, not real categories, and render in
-     --muted-foreground instead (see components/jinsei/expenses-app.tsx). */
+  /* Fixed 9-hue categorical order, originally seeded from the dataviz
+     skill's validated 8-hue default palette (dark-surface steps only -
+     this app is dark-only, see above), extended with a 9th hue for
+     "Health" (drugstore/pharmacy/skincare merchants, e.g. Rossman) as a
+     category distinct from "Services" (non-health service merchants, e.g.
+     Zeccer printing). Order is the CVD-safety mechanism, not cosmetic:
+     don't reorder without re-running the palette validator against all 9
+     hues. "Uncategorized" and "Transfer" deliberately don't get a slot
+     here - they're fold-in/excluded buckets, not real categories, and
+     render in --muted-foreground instead (see
+     components/jinsei/expenses-app.tsx). */
   --expense-groceries: #3987e5;
   --expense-dining: #d95926;
   --expense-transport: #199e70;
   --expense-shopping: #c98500;
   --expense-bills: #d55181;
   --expense-income: #008300;
-  --expense-health: #9085e9;
+  --expense-services: #9085e9;
+  --expense-health: #06b6d4;
   --expense-entertainment: #e66767;
+
+  /* Deliberately outside the 8-hue categorical set above - a balance line
+     isn't a category, so it gets its own color rather than borrowing a
+     category hue (which would visually conflate it with that category).
+     Green fits (money, growth) but --expense-income (#008300) is a
+     saturated "matrix terminal" green that's too loud for a chart fill -
+     this is the same hue family, desaturated and lightened for a chart
+     that should read as calm background context, not an alert. */
+  --chart-balance: #6fae87;
 }
 
 @layer base {

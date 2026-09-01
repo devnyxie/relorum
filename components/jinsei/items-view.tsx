@@ -195,7 +195,6 @@ function ItemCard({
   onClick: () => void;
 }) {
   const meta = TYPE_META[item.type];
-  const hasHistory = item.history.length > 0;
 
   return (
     <button
@@ -222,9 +221,7 @@ function ItemCard({
         <div className="flex items-center">
           <TypePill type={item.type} />
         </div>
-        <span className="text-[11px] text-faint">
-          {hasHistory ? shortDate(item.predictedNext) : "No history yet"}
-        </span>
+        <span className="text-[11px] text-faint">{shortDate(item.predictedNext)}</span>
       </div>
     </button>
   );
@@ -278,7 +275,7 @@ function ItemsTable({
                 {item.category}
               </td>
               <td className="px-3 py-2.5 text-[12px] tabular-nums text-muted-foreground">
-                {hasHistory ? shortDate(item.predictedNext) : "—"}
+                {shortDate(item.predictedNext)}
               </td>
               <td className="px-3 py-2.5 text-[12px] text-muted-foreground">
                 {hasHistory ? agoLabel(item.lastLogged) : "No history yet"}

@@ -2,11 +2,37 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { Download, Landmark, Loader2, RefreshCw, User as UserIcon } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  Download,
+  Landmark,
+  Loader2,
+  LogOut,
+  Pencil,
+  PiggyBank,
+  RefreshCw,
+  ShieldCheck,
+  Tag,
+  Trash2,
+  User as UserIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { COUNTRY_CURRENCY } from "@/lib/jinsei";
-import { updateCurrency } from "@/lib/auth-api";
+import { updateCategorizationOptIn, updateCurrency } from "@/lib/auth-api";
+import {
+  contributeSavingsGoal,
+  createSavingsGoal,
+  deleteSavingsGoal,
+  getSavingsGoals,
+  resetSavingsGoal,
+  updateSavingsGoal,
+  type SavingsGoal,
+  type SavingsGoalType,
+} from "@/lib/savings-api";
+import { SavingsBattery } from "@/components/jinsei/savings-battery";
 import {
   Card,
   CardAction,
@@ -18,7 +44,7 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import {
   connectBank,
-  downloadDebugResponse,
+  disconnectBank,
   downloadTransactions,
   getBankStatus,
   getBankTransactions,
@@ -27,14 +53,13 @@ import {
   type ASPSP,
   type BankConnection,
   type BankTransaction,
-  type DebugResponseKind,
 } from "@/lib/bank-api";
 
-// Erste Group trades under a different local brand per market, so the
-// exact name Enable Banking expects is looked up live (via /bank/aspsps)
-// rather than hardcoded - this is just a starting point for the country
-// filter.
-const ERSTE_COUNTRIES = [
+// Countries offered for the currency-display setting below - unrelated to
+// bank search, which is Poland-only for now (no search UI/country picker -
+// see the connect-bank effect below). Kept in sync with COUNTRY_CURRENCY in
+// lib/jinsei.ts.
+const CURRENCY_COUNTRIES = [
   { code: "PL", label: "Poland" },
   { code: "AT", label: "Austria" },
   { code: "CZ", label: "Czechia" },
@@ -42,16 +67,13 @@ const ERSTE_COUNTRIES = [
   { code: "RO", label: "Romania" },
   { code: "HU", label: "Hungary" },
   { code: "HR", label: "Croatia" },
+  { code: "DK", label: "Denmark" },
 ];
 
-// Separate from ERSTE_COUNTRIES above (which only lists Erste's own
-// markets, for finding your bank) - this is "what currency should item
-// prices display in", so it also covers non-Erste countries. Kept in sync
-// with COUNTRY_CURRENCY in lib/jinsei.ts.
 const PROFILE_COUNTRIES = [
   { code: "US", label: "United States" },
   { code: "GB", label: "United Kingdom" },
-  ...ERSTE_COUNTRIES,
+  ...CURRENCY_COUNTRIES,
 ];
 
 export function SettingsApp() {
@@ -61,9 +83,11 @@ export function SettingsApp() {
 
   const [connections, setConnections] = useState<BankConnection[]>([]);
   const [transactions, setTransactions] = useState<BankTransaction[]>([]);
+  const [showTransactions, setShowTransactions] = useState(false);
   const [statusLoading, setStatusLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [savingCurrency, setSavingCurrency] = useState(false);
+  const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
 
   // Reverse-lookup from the persisted currency back to a country code for
   // the select's value - several countries can share a currency (EUR), so
@@ -86,11 +110,256 @@ export function SettingsApp() {
     }
   }
 
-  const [country, setCountry] = useState("PL");
+  const [goals, setGoals] = useState<SavingsGoal[]>([]);
+  const hasPillow = goals.some((g) => g.type === "pillow");
+
+  // goalFormOpen is "add" (creating a new goal/pillow), an existing goal's
+  // id (editing that row in place), or null (nothing open). One shared set
+  // of form fields covers both add and edit - only one form is ever open
+  // at a time.
+  const [goalFormOpen, setGoalFormOpen] = useState<"add" | string | null>(null);
+  const [goalFormType, setGoalFormType] = useState<SavingsGoalType>("goal");
+  const [goalFormName, setGoalFormName] = useState("");
+  const [goalFormValue, setGoalFormValue] = useState("");
+  const [goalFormTarget, setGoalFormTarget] = useState("");
+  const [goalFormBusy, setGoalFormBusy] = useState(false);
+  const [goalActionBusyId, setGoalActionBusyId] = useState<string | null>(null);
+  const [contributingGoalId, setContributingGoalId] = useState<string | null>(null);
+  const [contributeAmountInput, setContributeAmountInput] = useState("");
+  const [contributeBusy, setContributeBusy] = useState(false);
+
+  const refreshGoals = useCallback(async () => {
+    if (!user) return;
+    try {
+      setGoals(await getSavingsGoals());
+    } catch {
+      // Bank sync isn't configured, or nothing's connected yet - leave the
+      // list empty rather than erroring the page.
+    }
+  }, [user]);
+
+  useEffect(() => {
+    refreshGoals();
+  }, [refreshGoals]);
+
+  function openAddGoalForm() {
+    setGoalFormOpen("add");
+    setGoalFormType(hasPillow ? "goal" : "pillow");
+    setGoalFormName("");
+    setGoalFormValue("");
+    setGoalFormTarget("");
+  }
+
+  function openEditGoalForm(goal: SavingsGoal) {
+    setGoalFormOpen(goal.id);
+    setGoalFormType(goal.type);
+    setGoalFormName(goal.name ?? "");
+    setGoalFormValue(goal.value);
+    setGoalFormTarget(goal.target ?? "");
+  }
+
+  async function handleSubmitGoalForm() {
+    const value = parseFloat(goalFormValue);
+    if (Number.isNaN(value) || value < 0) {
+      toast.error("Enter a valid amount");
+      return;
+    }
+    if (goalFormType === "goal" && goalFormName.trim() === "") {
+      toast.error("Give this goal a name");
+      return;
+    }
+    let target: number | undefined;
+    if (goalFormType === "goal" && goalFormTarget.trim() !== "") {
+      target = parseFloat(goalFormTarget);
+      if (Number.isNaN(target) || target < 0) {
+        toast.error("Enter a valid target");
+        return;
+      }
+    }
+    setGoalFormBusy(true);
+    try {
+      const name = goalFormName.trim() || undefined;
+      const updated =
+        goalFormOpen === "add"
+          ? await createSavingsGoal({ type: goalFormType, name, value, target })
+          : await updateSavingsGoal(goalFormOpen!, { name, value, target });
+      setGoals(updated);
+      setGoalFormOpen(null);
+      toast.success("Savings goal saved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't save savings goal");
+    } finally {
+      setGoalFormBusy(false);
+    }
+  }
+
+  async function handleDeleteGoal(goal: SavingsGoal) {
+    if (!window.confirm(`Delete ${goal.name ?? "your financial pillow"}? This can't be undone.`)) return;
+    setGoalActionBusyId(goal.id);
+    try {
+      setGoals(await deleteSavingsGoal(goal.id));
+    } catch {
+      toast.error("Couldn't delete");
+    } finally {
+      setGoalActionBusyId(null);
+    }
+  }
+
+  // Restarts an active goal's schedule from now and clears accumulated
+  // contributions - confirmed like handleDisconnect below, since it
+  // discards real accrued progress.
+  async function handleResetGoal(goal: SavingsGoal) {
+    if (
+      !window.confirm(
+        "Reset this goal? This clears what's accrued so far and starts the schedule fresh from today.",
+      )
+    )
+      return;
+    setGoalActionBusyId(goal.id);
+    try {
+      setGoals(await resetSavingsGoal(goal.id));
+      toast.success("Goal reset");
+    } catch {
+      toast.error("Couldn't reset goal");
+    } finally {
+      setGoalActionBusyId(null);
+    }
+  }
+
+  async function handleContribute(goalId: string) {
+    const amount = parseFloat(contributeAmountInput);
+    if (Number.isNaN(amount) || amount <= 0) {
+      toast.error("Enter a valid amount");
+      return;
+    }
+    setContributeBusy(true);
+    try {
+      setGoals(await contributeSavingsGoal(goalId, amount));
+      setContributingGoalId(null);
+      toast.success("Contribution added");
+    } catch {
+      toast.error("Couldn't add contribution");
+    } finally {
+      setContributeBusy(false);
+    }
+  }
+
+  // Shared by both "add" and "edit" - only one of either is ever open at a
+  // time (see goalFormOpen), so one set of fields covers both instead of
+  // two near-identical forms.
+  function renderGoalForm(isNew: boolean) {
+    return (
+      <div className="flex flex-col gap-2 rounded-md border border-dashed border-border p-2.5">
+        {isNew && (
+          <div className="flex gap-1.5">
+            {!hasPillow && (
+              <button
+                type="button"
+                onClick={() => setGoalFormType("pillow")}
+                className={cn(
+                  "rounded-md border px-2 py-1 text-[12px] transition-colors",
+                  goalFormType === "pillow"
+                    ? "border-accent text-accent"
+                    : "border-border text-muted-foreground hover:text-foreground",
+                )}
+              >
+                Pillow
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setGoalFormType("goal")}
+              className={cn(
+                "rounded-md border px-2 py-1 text-[12px] transition-colors",
+                goalFormType === "goal"
+                  ? "border-accent text-accent"
+                  : "border-border text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Goal
+            </button>
+          </div>
+        )}
+
+        {goalFormType === "goal" && (
+          <input
+            value={goalFormName}
+            onChange={(e) => setGoalFormName(e.target.value)}
+            placeholder="Name (e.g. iPhone, Car)"
+            className="h-8 rounded-md border border-border bg-card px-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+          />
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          <input
+            type="number"
+            min={0}
+            step="0.01"
+            value={goalFormValue}
+            onChange={(e) => setGoalFormValue(e.target.value)}
+            placeholder={goalFormType === "pillow" ? "Amount" : "Monthly amount"}
+            className="h-8 w-32 rounded-md border border-border bg-card px-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+          />
+          {goalFormType === "goal" && (
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              value={goalFormTarget}
+              onChange={(e) => setGoalFormTarget(e.target.value)}
+              placeholder="Target (optional)"
+              className="h-8 w-32 rounded-md border border-border bg-card px-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+            />
+          )}
+        </div>
+
+        <p className="text-[11px] text-muted-foreground">
+          {goalFormType === "pillow"
+            ? "Always keep this amount untouchable, no matter what."
+            : `Sets aside the monthly amount starting this month, then every month after — it adds up over time${
+                goalFormTarget.trim() ? ", until it reaches your target." : ", with no cap."
+              }`}
+        </p>
+
+        <div className="flex gap-2">
+          <Button size="sm" onClick={handleSubmitGoalForm} disabled={goalFormBusy}>
+            {goalFormBusy && <Loader2 className="size-3.5 animate-spin" />}
+            Save
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setGoalFormOpen(null)}>
+            Cancel
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const [categorizationOptIn, setCategorizationOptIn] = useState(true);
+  const [savingCategorizationOptIn, setSavingCategorizationOptIn] = useState(false);
+
+  useEffect(() => {
+    if (!user) return;
+    setCategorizationOptIn(user.share_categorization_corrections);
+  }, [user]);
+
+  async function handleCategorizationOptInChange(checked: boolean) {
+    const previous = categorizationOptIn;
+    setCategorizationOptIn(checked);
+    setSavingCategorizationOptIn(true);
+    try {
+      await updateCategorizationOptIn(checked);
+      await refresh();
+    } catch {
+      toast.error("Couldn't update this setting");
+      setCategorizationOptIn(previous);
+    } finally {
+      setSavingCategorizationOptIn(false);
+    }
+  }
+
   const [matches, setMatches] = useState<ASPSP[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [connectingName, setConnectingName] = useState<string | null>(null);
-  const [downloadingKind, setDownloadingKind] = useState<DebugResponseKind | null>(null);
 
   const refreshStatus = useCallback(async () => {
     if (!user) return;
@@ -98,9 +367,7 @@ export function SettingsApp() {
     try {
       const { connections } = await getBankStatus();
       setConnections(connections ?? []);
-      if (connections?.length) {
-        setTransactions(await getBankTransactions());
-      }
+      setTransactions(connections?.length ? await getBankTransactions() : []);
     } catch {
       // Bank sync isn't configured on the server yet - leave the section
       // showing its empty "connect" state rather than erroring the page.
@@ -127,19 +394,20 @@ export function SettingsApp() {
     router.replace("/settings");
   }, [searchParams, router, refreshStatus]);
 
-  async function handleSearch() {
+  // Poland-only for now, per product decision - no cross-country search UI
+  // yet, so we just load Poland's ASPSPs (including the sandbox's Mock PL)
+  // as soon as the connect section is visible.
+  useEffect(() => {
+    if (!user || connections.length > 0) return;
     setSearching(true);
-    setMatches(null);
-    try {
-      const all = await listASPSPs(country);
-      setMatches(all.filter((a) => a.name.toLowerCase().includes("erste")));
-    } catch {
-      toast.error("Couldn't reach the bank directory");
-      setMatches([]);
-    } finally {
-      setSearching(false);
-    }
-  }
+    listASPSPs("PL")
+      .then(setMatches)
+      .catch(() => {
+        toast.error("Couldn't reach the bank directory");
+        setMatches([]);
+      })
+      .finally(() => setSearching(false));
+  }, [user, connections.length]);
 
   async function handleConnect(aspsp: ASPSP) {
     if (!user) return;
@@ -171,14 +439,22 @@ export function SettingsApp() {
     }
   }
 
-  async function handleDownloadDebug(kind: DebugResponseKind) {
-    setDownloadingKind(kind);
+  async function handleDisconnect(connectionId: string) {
+    if (
+      !window.confirm(
+        "Sign out of this bank connection? This deletes its synced transactions too - you'll need to reconnect and sync again to get them back.",
+      )
+    )
+      return;
+    setDisconnectingId(connectionId);
     try {
-      await downloadDebugResponse(kind);
+      await disconnectBank(connectionId);
+      await refreshStatus();
+      toast.success("Bank disconnected");
     } catch {
-      toast.error(`No captured ${kind} response yet`);
+      toast.error("Couldn't disconnect bank");
     } finally {
-      setDownloadingKind(null);
+      setDisconnectingId(null);
     }
   }
 
@@ -225,6 +501,171 @@ export function SettingsApp() {
           </CardContent>
         </Card>
 
+        <Card className="mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <PiggyBank className="size-4 text-muted-foreground" />
+              Savings goals
+            </CardTitle>
+            <CardDescription>
+              Reserved from &quot;Safe to spend&quot; on the Expenses page, so
+              that number reflects money you actually want to spend rather
+              than everything left in the account.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            {!hasConnection ? (
+              <p className="text-[13px] text-muted-foreground">
+                Connect a bank above to enable savings goals — they reserve
+                money out of your real balance, so there&apos;s nothing to
+                reserve from until one&apos;s connected.
+              </p>
+            ) : (
+              <>
+                {goals.length === 0 && goalFormOpen === null && (
+                  <p className="text-[13px] text-muted-foreground">No savings goals yet.</p>
+                )}
+
+                {goals.length > 0 && (
+                  <ul className="flex flex-col gap-2">
+                    {goals.map((goal) => {
+                      const reserve = parseFloat(goal.reserve);
+                      const target = goal.target ? parseFloat(goal.target) : null;
+                      return (
+                        <li key={goal.id} className="rounded-md border border-border p-2.5">
+                          {goalFormOpen === goal.id ? (
+                            renderGoalForm(false)
+                          ) : (
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                {target != null && <SavingsBattery reserve={reserve} target={target} />}
+                                <div className="flex min-w-0 flex-col">
+                                  <span className="truncate text-[13px] font-medium text-foreground">
+                                    {goal.type === "pillow" ? "Financial pillow" : goal.name}
+                                  </span>
+                                  <span className="text-[12px] text-muted-foreground">
+                                    {goal.reserve}
+                                    {goal.target ? ` of ${goal.target}` : ""} {user?.currency} reserved
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1">
+                                {goal.type === "goal" && (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => {
+                                      setContributingGoalId(goal.id);
+                                      setContributeAmountInput("");
+                                    }}
+                                  >
+                                    Add
+                                  </Button>
+                                )}
+                                {goal.type === "goal" && (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleResetGoal(goal)}
+                                    disabled={goalActionBusyId === goal.id}
+                                  >
+                                    Reset
+                                  </Button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => openEditGoalForm(goal)}
+                                  aria-label="Edit"
+                                  className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+                                >
+                                  <Pencil className="size-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteGoal(goal)}
+                                  aria-label="Delete"
+                                  disabled={goalActionBusyId === goal.id}
+                                  className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-card hover:text-destructive disabled:opacity-60"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {contributingGoalId === goal.id && (
+                            <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border pt-2">
+                              <input
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                placeholder="Amount"
+                                value={contributeAmountInput}
+                                onChange={(e) => setContributeAmountInput(e.target.value)}
+                                disabled={contributeBusy}
+                                className="h-8 w-28 rounded-md border border-border bg-card px-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none disabled:opacity-60"
+                              />
+                              <Button
+                                size="sm"
+                                onClick={() => handleContribute(goal.id)}
+                                disabled={contributeBusy}
+                              >
+                                {contributeBusy && <Loader2 className="size-3.5 animate-spin" />}
+                                Add
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setContributingGoalId(null)}
+                              >
+                                Cancel
+                              </Button>
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+
+                {goalFormOpen === "add" ? (
+                  renderGoalForm(true)
+                ) : (
+                  <Button variant="outline" size="sm" onClick={openAddGoalForm} className="self-start">
+                    Add {hasPillow ? "goal" : "pillow or goal"}
+                  </Button>
+                )}
+              </>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Tag className="size-4 text-muted-foreground" />
+              Help improve categorization
+            </CardTitle>
+            <CardDescription>
+              Shares the merchant name and category you pick when you
+              manually correct a transaction on the Expenses page — never
+              amounts — to help improve auto-categorization.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <label className="flex items-center gap-2 text-[13px] text-foreground">
+              <input
+                type="checkbox"
+                checked={categorizationOptIn}
+                disabled={savingCategorizationOptIn || !user}
+                onChange={(e) => handleCategorizationOptInChange(e.target.checked)}
+                className="size-4 rounded border-border accent-accent disabled:opacity-60"
+              />
+              Share my category corrections
+            </label>
+          </CardContent>
+        </Card>
+
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -248,21 +689,36 @@ export function SettingsApp() {
                 {connections.map((conn) => (
                   <div
                     key={conn.id}
-                    className="rounded-lg border border-border p-3 text-[13px]"
+                    className="flex items-start justify-between gap-3 rounded-lg border border-border p-3 text-[13px]"
                   >
-                    <div className="font-medium text-foreground">
-                      {conn.aspsp_name}
+                    <div>
+                      <div className="font-medium text-foreground">
+                        {conn.aspsp_name}
+                      </div>
+                      <ul className="mt-1 flex flex-col gap-0.5 text-muted-foreground">
+                        {conn.accounts.map((acc) => (
+                          <li key={acc.id}>
+                            {acc.name || acc.iban || "Account"}{" "}
+                            {acc.currency && (
+                              <span className="text-faint">· {acc.currency}</span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
                     </div>
-                    <ul className="mt-1 flex flex-col gap-0.5 text-muted-foreground">
-                      {conn.accounts.map((acc) => (
-                        <li key={acc.id}>
-                          {acc.name || acc.iban || "Account"}{" "}
-                          {acc.currency && (
-                            <span className="text-faint">· {acc.currency}</span>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleDisconnect(conn.id)}
+                      disabled={disconnectingId !== null}
+                    >
+                      {disconnectingId === conn.id ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <LogOut className="size-3.5" />
+                      )}
+                      Sign out
+                    </Button>
                   </div>
                 ))}
                 <Button
@@ -282,34 +738,17 @@ export function SettingsApp() {
               </div>
             ) : (
               <div className="flex flex-col gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={country}
-                    onChange={(e) => setCountry(e.target.value)}
-                    className="h-8 rounded-lg border border-border bg-background px-2 text-[13px] text-foreground"
-                  >
-                    {ERSTE_COUNTRIES.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleSearch}
-                    disabled={searching || !user}
-                  >
-                    {searching && <Loader2 className="size-3.5 animate-spin" />}
-                    Find Erste
-                  </Button>
-                </div>
+                <p className="text-[12px] text-faint">Poland</p>
 
-                {matches !== null &&
+                {searching ? (
+                  <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                    <Loader2 className="size-3.5 animate-spin" />
+                    Loading banks…
+                  </div>
+                ) : (
+                  matches !== null &&
                   (matches.length === 0 ? (
-                    <p className="text-[13px] text-muted-foreground">
-                      No match for Erste in that country.
-                    </p>
+                    <p className="text-[13px] text-muted-foreground">No banks available.</p>
                   ) : (
                     <ul className="flex flex-col gap-2">
                       {matches.map((a) => (
@@ -318,7 +757,8 @@ export function SettingsApp() {
                           className="flex items-center justify-between rounded-lg border border-border p-3"
                         >
                           <span className="text-[13px] text-foreground">
-                            {a.name}
+                            {a.name}{" "}
+                            <span className="text-faint">· {a.country}</span>
                           </span>
                           <Button
                             size="sm"
@@ -333,7 +773,7 @@ export function SettingsApp() {
                         </li>
                       ))}
                     </ul>
-                  ))}
+                  )))}
               </div>
             )}
           </CardContent>
@@ -344,7 +784,7 @@ export function SettingsApp() {
             <CardHeader>
               <CardTitle>Recent transactions</CardTitle>
               {transactions.length > 0 && (
-                <CardAction>
+                <CardAction className="flex items-center gap-1">
                   <Button
                     variant="ghost"
                     size="icon-sm"
@@ -354,93 +794,95 @@ export function SettingsApp() {
                   >
                     <Download className="size-3.5" />
                   </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => setShowTransactions((v) => !v)}
+                    aria-label={showTransactions ? "Hide transactions" : "Show transactions"}
+                    aria-expanded={showTransactions}
+                  >
+                    {showTransactions ? (
+                      <ChevronUp className="size-3.5" />
+                    ) : (
+                      <ChevronDown className="size-3.5" />
+                    )}
+                  </Button>
                 </CardAction>
               )}
             </CardHeader>
-            <CardContent>
-              {transactions.length === 0 ? (
+            {transactions.length === 0 ? (
+              <CardContent>
                 <p className="text-[13px] text-muted-foreground">
                   No transactions yet — hit Sync above.
                 </p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-[13px]">
-                    <tbody>
-                      {transactions.map((tx) => (
-                        <tr key={tx.id} className="border-b border-border/50 last:border-0">
-                          <td className="py-1.5 pr-3 text-muted-foreground">
-                            {tx.booking_date ?? "—"}
-                          </td>
-                          <td className="py-1.5 pr-3 text-foreground">
-                            {tx.counterparty_name || tx.description || "—"}
-                          </td>
-                          <td
-                            className={`py-1.5 text-right tabular-nums ${
-                              tx.credit_debit === "DBIT"
-                                ? "text-foreground"
-                                : "text-type-consumable"
-                            }`}
-                          >
-                            {tx.credit_debit === "DBIT" ? "-" : "+"}
-                            {tx.amount} {tx.currency}
-                          </td>
-                          <td
-                            className="py-1.5 pl-3 text-right tabular-nums text-muted-foreground"
-                            title="Balance after this transaction"
-                          >
-                            {tx.balance_after_amount != null
-                              ? `${tx.balance_after_amount} ${tx.balance_after_currency ?? ""}`
-                              : "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </CardContent>
+              </CardContent>
+            ) : (
+              showTransactions && (
+                <CardContent>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-[13px]">
+                      <tbody>
+                        {transactions.map((tx) => (
+                          <tr key={tx.id} className="last:[&_td]:border-b-0">
+                            <td className="border-b border-border/50 py-1.5 pr-3 text-muted-foreground">
+                              {tx.booking_date ?? "—"}
+                            </td>
+                            <td className="border-b border-border/50 py-1.5 pr-3 text-foreground">
+                              <span
+                                className="block max-w-55 truncate"
+                                title={tx.counterparty_name || tx.description || "—"}
+                              >
+                                {tx.counterparty_name || tx.description || "—"}
+                              </span>
+                            </td>
+                            <td
+                              className={`border-b border-border/50 py-1.5 text-right tabular-nums ${
+                                tx.credit_debit === "DBIT"
+                                  ? "text-foreground"
+                                  : "text-type-consumable"
+                              }`}
+                            >
+                              {tx.credit_debit === "DBIT" ? "-" : "+"}
+                              {tx.amount} {tx.currency}
+                            </td>
+                            <td
+                              className="border-b border-border/50 py-1.5 pl-3 text-right tabular-nums text-muted-foreground"
+                              title="Balance after this transaction"
+                            >
+                              {tx.balance_after_amount != null
+                                ? `${tx.balance_after_amount} ${tx.balance_after_currency ?? ""}`
+                                : "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </CardContent>
+              )
+            )}
           </Card>
         )}
 
-        <Card className="mt-4">
-          <CardHeader>
-            <CardTitle>Development</CardTitle>
-            <CardDescription>
-              Temporary — the bank&apos;s raw wire format from the last sync,
-              for debugging the integration itself (not your data — use the
-              download icon on Recent transactions for that, which doesn&apos;t
-              touch the bank&apos;s API at all).
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => handleDownloadDebug("session")}
-              disabled={downloadingKind !== null}
-            >
-              {downloadingKind === "session" ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <Download className="size-3.5" />
-              )}
-              Session JSON
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => handleDownloadDebug("transactions")}
-              disabled={downloadingKind !== null}
-            >
-              {downloadingKind === "transactions" ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <Download className="size-3.5" />
-              )}
-              Transactions JSON
-            </Button>
-          </CardContent>
-        </Card>
+        {user?.is_admin && (
+          <Card className="mt-4">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <ShieldCheck className="size-4 text-muted-foreground" />
+                Admin
+              </CardTitle>
+              <CardDescription>
+                Manage waitlist signups, merchant categorization rules,
+                reported transactions, and developer tools.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button size="sm" onClick={() => router.push("/admin")}>
+                Open Admin Panel
+              </Button>
+            </CardContent>
+          </Card>
+        )}
       </div>
     </main>
   );

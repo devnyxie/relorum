@@ -1,11 +1,16 @@
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
+// Savings config lives in its own resource now - see lib/savings-api.ts -
+// a user can have several goals, so it's not a field on AuthUser, same as
+// items aren't embedded here either.
 export interface AuthUser {
   id: string;
   name: string;
   username: string;
   email: string;
   currency: string;
+  share_categorization_corrections: boolean;
+  is_admin: boolean;
 }
 
 function apiUrl(path: string): string {
@@ -63,4 +68,14 @@ export async function updateCurrency(currency: string): Promise<void> {
     body: JSON.stringify({ currency }),
   });
   if (!res.ok) throw new Error("failed to update currency");
+}
+
+export async function updateCategorizationOptIn(value: boolean): Promise<void> {
+  const res = await fetch(apiUrl("/users/me/categorization-opt-in"), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ share_categorization_corrections: value }),
+  });
+  if (!res.ok) throw new Error("failed to update categorization opt-in");
 }

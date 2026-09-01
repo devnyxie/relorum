@@ -46,8 +46,11 @@ function apiUrl(path: string): string {
   return `${API_URL}${path}`;
 }
 
-export async function listASPSPs(country: string): Promise<ASPSP[]> {
-  const res = await fetch(apiUrl(`/bank/aspsps?country=${encodeURIComponent(country)}`));
+export async function listASPSPs(country?: string): Promise<ASPSP[]> {
+  const path = country
+    ? `/bank/aspsps?country=${encodeURIComponent(country)}`
+    : "/bank/aspsps";
+  const res = await fetch(apiUrl(path));
   if (!res.ok) throw new Error("failed to list banks");
   return res.json();
 }
@@ -70,6 +73,14 @@ export async function getBankStatus(): Promise<{ connections: BankConnection[] }
   const res = await fetch(apiUrl("/bank/status"), { credentials: "include" });
   if (!res.ok) throw new Error("failed to load bank status");
   return res.json();
+}
+
+export async function disconnectBank(connectionId: string): Promise<void> {
+  const res = await fetch(apiUrl(`/bank/connections/${encodeURIComponent(connectionId)}`), {
+    method: "DELETE",
+    credentials: "include",
+  });
+  if (!res.ok) throw new Error("failed to disconnect bank");
 }
 
 export async function syncBank(): Promise<{ new_transactions: number }> {
@@ -115,22 +126,12 @@ export function downloadTransactions(transactions: BankTransaction[]): void {
   saveBlob(blob, "jinseiloop-transactions.json");
 }
 
-export type DebugResponseKind = "session" | "transactions";
-
-// Dev aid, for now: saves the exact last raw JSON Enable Banking sent for
-// a given call to a local file, so it can be inspected directly instead of
-// guessing its shape (see server/debug.go). Unlike downloadTransactions
-// above, this is deliberately about the bank's wire format, not your data -
-// use downloadTransactions for that.
-export async function downloadDebugResponse(kind: DebugResponseKind): Promise<void> {
-  const res = await fetch(apiUrl(`/bank/debug/${kind}`), { credentials: "include" });
-  if (!res.ok) throw new Error("no captured response for this yet");
-  saveBlob(await res.blob(), `enable-banking-${kind}.json`);
-}
-
 export interface ExpenseTransaction extends BankTransaction {
   category: string | null;
   clean_merchant_name: string | null;
+  category_manual: boolean;
+  clean_merchant_name_manual: boolean;
+  reported: boolean;
 }
 
 export interface CategoryAmount {
@@ -143,13 +144,27 @@ export interface MonthlyTrendPoint {
   by_category: CategoryAmount[];
 }
 
+export interface BalancePoint {
+  date: string;
+  balance: string;
+}
+
 export interface ExpensesSummary {
   this_month_spend: string;
-  free_money_approx: string;
+  spend_change_percent: number | null;
+  safe_to_spend: string;
+  current_balance: string;
+  avg_monthly_spend: string;
+  avg_window_months: number;
+  // Total across every savings goal (see lib/savings-api.ts) - per-goal
+  // detail isn't in this response, fetch it separately in Settings.
+  savings_reserve: string;
   currency: string;
   transaction_count: number;
+  uncategorized_count: number;
   by_category: CategoryAmount[];
   monthly_trend: MonthlyTrendPoint[];
+  balance_history: BalancePoint[];
 }
 
 export interface ExpensesPage {
@@ -176,5 +191,35 @@ export async function recategorizeExpenses(): Promise<{ recategorized: number }>
     credentials: "include",
   });
   if (!res.ok) throw new Error("failed to recategorize");
+  return res.json();
+}
+
+export interface UpdateTransactionResult {
+  category?: string;
+  category_manual?: boolean;
+  clean_merchant_name?: string;
+  clean_merchant_name_manual?: boolean;
+}
+
+export async function updateTransaction(
+  id: string,
+  patch: { category?: string; title?: string },
+): Promise<UpdateTransactionResult> {
+  const res = await fetch(apiUrl(`/bank/transactions/${encodeURIComponent(id)}`), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) throw new Error("failed to update transaction");
+  return res.json();
+}
+
+export async function reportTransaction(id: string): Promise<{ reported: boolean }> {
+  const res = await fetch(apiUrl(`/bank/transactions/${encodeURIComponent(id)}/report`), {
+    method: "POST",
+    credentials: "include",
+  });
+  if (!res.ok) throw new Error("failed to report transaction");
   return res.json();
 }
