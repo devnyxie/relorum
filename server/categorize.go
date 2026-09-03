@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -18,6 +20,7 @@ type MerchantPattern struct {
 	CleanName   sql.NullString
 	Priority    int
 	CreditDebit sql.NullString
+	WholeWord   bool
 }
 
 // loadMerchantPatterns builds the pattern list directly from
@@ -37,6 +40,7 @@ func loadMerchantPatterns() []MerchantPattern {
 			CleanName:   sql.NullString{String: s.CleanName, Valid: s.CleanName != ""},
 			Priority:    s.Priority,
 			CreditDebit: sql.NullString{String: s.CreditDebit, Valid: s.CreditDebit != ""},
+			WholeWord:   s.WholeWord,
 		}
 	}
 	sort.SliceStable(patterns, func(i, j int) bool {
@@ -66,6 +70,35 @@ func stripStreetSuffix(name string) string {
 // already mixed-case passes through untouched) - bank-sourced counterparty
 // names routinely arrive ALL CAPS. Rune-based (not byte-indexed) so it
 // doesn't mangle a non-ASCII first letter.
+// isWordBoundary reports whether r is not a letter/digit - i.e. a valid
+// edge for a whole-word match. Deliberately broader than whitespace: "." in
+// "CAKE.JP" or "-" in "CAKE-SHOP" must still count as a boundary, only
+// another letter/digit (as in "CHEESECAKE") should not.
+func isWordBoundary(r rune) bool {
+	return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+}
+
+// containsWholeWord reports whether pattern occurs in haystack with a word
+// boundary (or string edge) on both sides of the match.
+func containsWholeWord(haystack, pattern string) bool {
+	for start := 0; ; {
+		idx := strings.Index(haystack[start:], pattern)
+		if idx == -1 {
+			return false
+		}
+		idx += start
+		end := idx + len(pattern)
+		before, _ := utf8.DecodeLastRuneInString(haystack[:idx])
+		after, _ := utf8.DecodeRuneInString(haystack[end:])
+		leftOK := idx == 0 || isWordBoundary(before)
+		rightOK := end == len(haystack) || isWordBoundary(after)
+		if leftOK && rightOK {
+			return true
+		}
+		start = idx + 1
+	}
+}
+
 func toDisplayCase(name string) string {
 	if name != strings.ToUpper(name) || name == strings.ToLower(name) {
 		return name
@@ -95,7 +128,13 @@ func categorize(patterns []MerchantPattern, counterparty, description, creditDeb
 		if p.CreditDebit.Valid && p.CreditDebit.String != creditDebit {
 			continue
 		}
-		if strings.Contains(haystack, p.Pattern) {
+		matched := false
+		if p.WholeWord {
+			matched = containsWholeWord(haystack, p.Pattern)
+		} else {
+			matched = strings.Contains(haystack, p.Pattern)
+		}
+		if matched {
 			category = p.Category
 			if p.CleanName.Valid {
 				name := p.CleanName.String
