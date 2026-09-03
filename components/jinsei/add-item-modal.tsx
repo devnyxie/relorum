@@ -4,7 +4,7 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import { CATEGORIES, TODAY, TYPE_META, toISO, type ItemType } from "@/lib/jinsei";
 import {
-  DURABLE_INTERVAL_PRESETS,
+  CUSTOM_INTERVAL_VALUE as CUSTOM_VALUE,
   ITEM_TYPE_OPTIONS,
   OBLIGATION_CADENCES,
   SUBSCRIPTION_CADENCES,
@@ -14,13 +14,13 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 import { ItemIcon } from "./item-icon";
 
-// Recurrence is genuinely different per type - a consumable has no
-// recurrence input at all (it's learned from logged history over time,
-// see server/items.go's recomputeConsumableStats), the other three ask for
-// an explicit cadence/preset. This mapping from UI option to days lives
-// here, next to the options themselves, and is sent to the backend as a
-// plain intervalDays number - see lib/items-api.ts.
-const CUSTOM_VALUE = "custom";
+// Recurrence is genuinely different per type - consumable/durable take a
+// min/max day "stock range" estimate (a gauge learned/recalibrated over
+// time, see server/items.go's recomputeStockStats), never a single fixed
+// number; subscription/obligation ask for an explicit cadence preset. This
+// mapping from UI option to days lives here, next to the options
+// themselves, and is sent to the backend as plain day counts - see
+// lib/items-api.ts.
 
 export function AddItemModal({
   onClose,
@@ -36,30 +36,27 @@ export function AddItemModal({
   const [anchorDate, setAnchorDate] = useState(toISO(TODAY));
   const [price, setPrice] = useState("");
   const [cadence, setCadence] = useState(SUBSCRIPTION_CADENCES[1].value); // monthly
-  const [durablePreset, setDurablePreset] = useState(DURABLE_INTERVAL_PRESETS[1].value); // 3 months
   const [customDays, setCustomDays] = useState("");
+  const [rangeMinDays, setRangeMinDays] = useState("25");
+  const [rangeMaxDays, setRangeMaxDays] = useState("35");
   const { user } = useAuth();
   const currency = user?.currency || "USD";
 
+  const isStockType = type === "consumable" || type === "durable";
   const cadenceOptions = type === "obligation" ? OBLIGATION_CADENCES : SUBSCRIPTION_CADENCES;
 
   function resolvedIntervalDays(): number | null {
-    if (type === "subscription" || type === "obligation") {
-      if (cadence === CUSTOM_VALUE) {
-        const n = parseInt(customDays, 10);
-        return n > 0 ? n : null;
-      }
-      return cadenceOptions.find((c) => c.value === cadence)?.days ?? null;
+    if (cadence === CUSTOM_VALUE) {
+      const n = parseInt(customDays, 10);
+      return n > 0 ? n : null;
     }
-    if (type === "durable") {
-      if (durablePreset === CUSTOM_VALUE) {
-        const n = parseInt(customDays, 10);
-        return n > 0 ? n : null;
-      }
-      return DURABLE_INTERVAL_PRESETS.find((p) => p.value === durablePreset)?.days ?? null;
-    }
-    return null; // consumable - not needed
+    return cadenceOptions.find((c) => c.value === cadence)?.days ?? null;
   }
+
+  const parsedMinDays = rangeMinDays.trim() === "" ? null : parseInt(rangeMinDays, 10);
+  const parsedMaxDays = rangeMaxDays.trim() === "" ? null : parseInt(rangeMaxDays, 10);
+  const rangeValid =
+    parsedMinDays !== null && parsedMinDays > 0 && parsedMaxDays !== null && parsedMaxDays >= parsedMinDays;
 
   const parsedPrice = price.trim() === "" ? null : Number(price);
   const priceValid = price.trim() === "" || (parsedPrice !== null && !Number.isNaN(parsedPrice) && parsedPrice >= 0);
@@ -69,19 +66,23 @@ export function AddItemModal({
     name.trim().length > 0 &&
     anchorDate.length > 0 &&
     priceValid &&
-    (type === "consumable" ||
-      (intervalDays !== null &&
-        (type === "durable" || (parsedPrice !== null && parsedPrice >= 0))));
+    (isStockType
+      ? rangeValid
+      : intervalDays !== null && parsedPrice !== null && parsedPrice >= 0);
 
   function handleSave() {
     if (!canSave) return;
     const base = { name: name.trim(), category, notes: notes.trim() || undefined, anchorDate };
-    if (type === "consumable") {
-      onSave({ type: "consumable", ...base, price: parsedPrice ?? undefined });
-    } else if (type === "durable") {
-      onSave({ type: "durable", ...base, intervalDays: intervalDays!, price: parsedPrice ?? undefined });
+    if (isStockType) {
+      onSave({
+        type: type as "consumable" | "durable",
+        ...base,
+        intervalMinDays: parsedMinDays!,
+        intervalMaxDays: parsedMaxDays!,
+        price: parsedPrice ?? undefined,
+      });
     } else {
-      onSave({ type, ...base, intervalDays: intervalDays!, price: parsedPrice ?? 0 });
+      onSave({ type: type as "subscription" | "obligation", ...base, intervalDays: intervalDays!, price: parsedPrice ?? 0 });
     }
   }
 
@@ -192,33 +193,27 @@ export function AddItemModal({
             </Field>
           )}
 
-          {type === "durable" && (
-            <Field label="Replace every">
-              <div className="flex gap-2">
-                <select
-                  value={durablePreset}
-                  onChange={(e) => setDurablePreset(e.target.value)}
-                  className="w-full rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground focus:border-accent focus:outline-none"
-                >
-                  {DURABLE_INTERVAL_PRESETS.map((p) => (
-                    <option key={p.value} value={p.value} className="bg-popover">
-                      {p.label}
-                    </option>
-                  ))}
-                  <option value={CUSTOM_VALUE} className="bg-popover">
-                    Custom
-                  </option>
-                </select>
-                {durablePreset === CUSTOM_VALUE && (
-                  <input
-                    type="number"
-                    min={1}
-                    value={customDays}
-                    onChange={(e) => setCustomDays(e.target.value)}
-                    placeholder="Days"
-                    className="w-24 rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
-                  />
-                )}
+          {isStockType && (
+            <Field label={type === "consumable" ? "Refill range" : "Replace range"}>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  value={rangeMinDays}
+                  onChange={(e) => setRangeMinDays(e.target.value)}
+                  placeholder="Low"
+                  className="w-full rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+                />
+                <span className="shrink-0 text-[12px] text-faint">to</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={rangeMaxDays}
+                  onChange={(e) => setRangeMaxDays(e.target.value)}
+                  placeholder="High"
+                  className="w-full rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+                />
+                <span className="shrink-0 text-[12px] text-faint">days</span>
               </div>
             </Field>
           )}

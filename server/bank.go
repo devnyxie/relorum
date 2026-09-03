@@ -210,6 +210,21 @@ func (a *App) bankCallback(c *echo.Context) error {
 		}
 	}
 
+	// Same "only while still unset" guard as currency above - aspspCountry
+	// (the bank market connected to, e.g. "AT") is a real, already-verified
+	// signal for where the user actually is, unlike currency, country has
+	// no default at all until this fires or Settings sets one explicitly
+	// (see 00025_user_country.sql), so the guard is "IS NULL" rather than
+	// "= a specific default value".
+	if allowedCountries[aspspCountry] {
+		if _, err := a.DB.Exec(
+			"UPDATE users SET country=$1 WHERE id=$2 AND country IS NULL",
+			aspspCountry, userID,
+		); err != nil {
+			log.Println("Error defaulting user country from bank account:", err)
+		}
+	}
+
 	return c.Redirect(http.StatusFound, frontendURL()+"/settings?bank=connected")
 }
 

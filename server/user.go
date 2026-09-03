@@ -10,11 +10,23 @@ import (
 
 // allowedCurrencies gates PATCH /users/me/currency against typos/garbage -
 // deliberately just the currencies of countries this app's bank sync
-// already supports (see ERSTE_COUNTRIES in settings-app.tsx) plus USD/GBP
-// as common non-Erste-market defaults, not an exhaustive ISO 4217 list.
+// already supports (see PROFILE_COUNTRIES in settings-app.tsx) plus
+// USD/GBP as common non-Erste-market defaults, not an exhaustive ISO 4217
+// list.
 var allowedCurrencies = map[string]bool{
 	"USD": true, "EUR": true, "GBP": true,
 	"PLN": true, "CZK": true, "HUF": true, "RON": true, "DKK": true,
+}
+
+// allowedCountries gates PATCH /users/me/country - the same list Settings'
+// country picker offers (see PROFILE_COUNTRIES in settings-app.tsx), kept
+// in sync by hand since there's no shared source of truth between the two
+// codebases. Note countryTimezones in items.go doesn't cover "US" (spans
+// several zones) - it's still a valid country choice here, just one that
+// falls back to UTC for the roll-forward "today" computation.
+var allowedCountries = map[string]bool{
+	"US": true, "GB": true, "PL": true, "AT": true, "CZ": true,
+	"SK": true, "RO": true, "HU": true, "HR": true, "DK": true,
 }
 
 // type CreateUserRequest struct {
@@ -46,17 +58,22 @@ type User struct {
 	Username                       string    `json:"username"`
 	Email                          string    `json:"email"`
 	Currency                       string    `json:"currency"`
-	ShareCategorizationCorrections bool      `json:"share_categorization_corrections"`
-	IsAdmin                        bool      `json:"is_admin"`
+	// Unset until the user picks one in Settings or a bank connection
+	// defaults it - unlike Currency, there's no DB-level default, so this
+	// is a real "do we know yet" nil rather than always being present.
+	Country                        *string `json:"country,omitempty"`
+	ShareCategorizationCorrections bool    `json:"share_categorization_corrections"`
+	IsAdmin                        bool    `json:"is_admin"`
 }
 
 func (a *App) getUser(c *echo.Context) error {
 	id := c.Param("id")
 	var user User
+	var country sql.NullString
 	err := a.DB.QueryRow(
-		"SELECT id, name, username, email, currency, share_categorization_corrections FROM users WHERE id=$1",
+		"SELECT id, name, username, email, currency, country, share_categorization_corrections FROM users WHERE id=$1",
 		id,
-	).Scan(&user.ID, &user.Name, &user.Username, &user.Email, &user.Currency, &user.ShareCategorizationCorrections)
+	).Scan(&user.ID, &user.Name, &user.Username, &user.Email, &user.Currency, &country, &user.ShareCategorizationCorrections)
 	if err == sql.ErrNoRows {
 		return c.JSON(404, "user not found")
 	}
@@ -64,6 +81,7 @@ func (a *App) getUser(c *echo.Context) error {
 		log.Println("Error querying user:", err)
 		return c.JSON(500, "Internal Server Error")
 	}
+	user.Country = nullStringPtr(country)
 	return c.JSON(200, user)
 }
 
@@ -90,6 +108,33 @@ func (a *App) updateCurrency(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 	return c.JSON(200, map[string]string{"currency": req.Currency})
+}
+
+type updateCountryRequest struct {
+	Country string `json:"country"`
+}
+
+// PATCH /users/me/country - wrapped in requireAuth (see main.go).
+// Independent of currency (see the User struct comment - this used to be
+// conflated into a single "Country" select that actually only ever touched
+// currency). Also feeds server/items.go's userToday, which uses the stored
+// country to compute "today" for fixed-cadence predicted_next roll-forward
+// decisions - the server's own clock can't know a user's local calendar
+// day on its own.
+func (a *App) updateCountry(c *echo.Context) error {
+	userID := userIDFromContext(c)
+	var req updateCountryRequest
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(400, "invalid request body")
+	}
+	if !allowedCountries[req.Country] {
+		return c.JSON(400, "unsupported country")
+	}
+	if _, err := a.DB.Exec("UPDATE users SET country=$1 WHERE id=$2", req.Country, userID); err != nil {
+		log.Println("Error updating user country:", err)
+		return c.JSON(500, "internal server error")
+	}
+	return c.JSON(200, map[string]string{"country": req.Country})
 }
 
 type updateCategorizationOptInRequest struct {

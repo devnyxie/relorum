@@ -19,8 +19,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { COUNTRY_CURRENCY } from "@/lib/jinsei";
-import { updateCategorizationOptIn, updateCurrency } from "@/lib/auth-api";
+import { updateCategorizationOptIn, updateCountry, updateCurrency } from "@/lib/auth-api";
 import {
   contributeSavingsGoal,
   createSavingsGoal,
@@ -53,11 +52,15 @@ import {
   type BankTransaction,
 } from "@/lib/bank-api";
 
-// Countries offered for the currency-display setting below - unrelated to
-// bank search, which is Poland-only for now (no search UI/country picker -
-// see the connect-bank effect below). Kept in sync with COUNTRY_CURRENCY in
-// lib/jinsei.ts.
-const CURRENCY_COUNTRIES = [
+// Country and currency are independent settings - country is also what
+// server/items.go's userToday uses to compute "today" for fixed-cadence
+// predicted-next roll-forward (a server clock alone can't know a specific
+// user's local calendar day). Unrelated to bank search, which is
+// Poland-only for now (no search UI/country picker - see the connect-bank
+// effect below).
+const COUNTRIES = [
+  { code: "US", label: "United States" },
+  { code: "GB", label: "United Kingdom" },
   { code: "PL", label: "Poland" },
   { code: "AT", label: "Austria" },
   { code: "CZ", label: "Czechia" },
@@ -68,10 +71,16 @@ const CURRENCY_COUNTRIES = [
   { code: "DK", label: "Denmark" },
 ];
 
-const PROFILE_COUNTRIES = [
-  { code: "US", label: "United States" },
-  { code: "GB", label: "United Kingdom" },
-  ...CURRENCY_COUNTRIES,
+// Kept in sync with allowedCurrencies in server/user.go.
+const CURRENCIES = [
+  { code: "USD", label: "US Dollar" },
+  { code: "EUR", label: "Euro" },
+  { code: "GBP", label: "British Pound" },
+  { code: "PLN", label: "Polish Złoty" },
+  { code: "CZK", label: "Czech Koruna" },
+  { code: "HUF", label: "Hungarian Forint" },
+  { code: "RON", label: "Romanian Leu" },
+  { code: "DKK", label: "Danish Krone" },
 ];
 
 export function SettingsApp() {
@@ -85,19 +94,10 @@ export function SettingsApp() {
   const [statusLoading, setStatusLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [savingCurrency, setSavingCurrency] = useState(false);
+  const [savingCountry, setSavingCountry] = useState(false);
   const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
 
-  // Reverse-lookup from the persisted currency back to a country code for
-  // the select's value - several countries can share a currency (EUR), so
-  // this just needs to land on any one of them, not the user's actual
-  // country.
-  const profileCountry =
-    PROFILE_COUNTRIES.find((c) => COUNTRY_CURRENCY[c.code] === user?.currency)
-      ?.code ?? "US";
-
-  async function handleCurrencyChange(code: string) {
-    const currency = COUNTRY_CURRENCY[code];
-    if (!currency) return;
+  async function handleCurrencyChange(currency: string) {
     setSavingCurrency(true);
     try {
       await updateCurrency(currency);
@@ -106,6 +106,18 @@ export function SettingsApp() {
       toast.error("Couldn't update currency");
     } finally {
       setSavingCurrency(false);
+    }
+  }
+
+  async function handleCountryChange(country: string) {
+    setSavingCountry(true);
+    try {
+      await updateCountry(country);
+      await refresh();
+    } catch {
+      toast.error("Couldn't update country");
+    } finally {
+      setSavingCountry(false);
     }
   }
 
@@ -448,24 +460,46 @@ export function SettingsApp() {
               Profile
             </CardTitle>
             <CardDescription>
-              Sets the currency item prices are shown and totaled in throughout
-              the app. Doesn&apos;t convert your connected bank account&apos;s
-              own transactions, which stay in whatever currency the bank itself
-              reports.
+              Currency sets what item prices are shown and totaled in
+              throughout the app - it doesn&apos;t convert your connected
+              bank account&apos;s own transactions, which stay in whatever
+              currency the bank itself reports. Country is used to work out
+              your local calendar day for recurring-item predictions, and to
+              default currency the first time you connect a bank.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="flex flex-col gap-4">
             <label className="flex flex-col gap-1.5 text-[13px]">
               <span className="text-muted-foreground">Country</span>
               <select
-                value={profileCountry}
+                value={user?.country ?? ""}
+                onChange={(e) => handleCountryChange(e.target.value)}
+                disabled={savingCountry}
+                className="w-full max-w-xs rounded-md border border-border bg-card px-3 py-2 text-foreground focus:border-accent focus:outline-none disabled:opacity-60"
+              >
+                {!user?.country && (
+                  <option value="" disabled className="bg-popover">
+                    Not set
+                  </option>
+                )}
+                {COUNTRIES.map((c) => (
+                  <option key={c.code} value={c.code} className="bg-popover">
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1.5 text-[13px]">
+              <span className="text-muted-foreground">Currency</span>
+              <select
+                value={user?.currency ?? "USD"}
                 onChange={(e) => handleCurrencyChange(e.target.value)}
                 disabled={savingCurrency}
                 className="w-full max-w-xs rounded-md border border-border bg-card px-3 py-2 text-foreground focus:border-accent focus:outline-none disabled:opacity-60"
               >
-                {PROFILE_COUNTRIES.map((c) => (
+                {CURRENCIES.map((c) => (
                   <option key={c.code} value={c.code} className="bg-popover">
-                    {c.label} ({COUNTRY_CURRENCY[c.code]})
+                    {c.label} ({c.code})
                   </option>
                 ))}
               </select>

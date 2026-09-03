@@ -35,9 +35,15 @@ function AppShell({ children }: { children: React.ReactNode }) {
     logReplacement,
     addItem,
     editItem,
+    editHistoryEvent,
+    removeHistoryEvent,
+    removeHistoryEvents,
     removeItem,
     addBankLink,
     removeBankLink,
+    extendInterval,
+    addBackup,
+    setBackupCount,
     cursor,
     setCursor,
     palette,
@@ -76,13 +82,20 @@ function AppShell({ children }: { children: React.ReactNode }) {
 
       {selectedItem && (
         <DetailPanel
+          key={selectedItem.id}
           item={selectedItem}
           onClose={() => setSelectedId(null)}
           onLog={() => logReplacement(selectedItem.id)}
           onEdit={(input) => editItem(selectedItem.id, input)}
+          onEditHistoryEvent={(eventId, input) => editHistoryEvent(selectedItem.id, eventId, input)}
+          onRemoveHistoryEvent={(eventId) => removeHistoryEvent(selectedItem.id, eventId)}
+          onRemoveHistoryEvents={(eventIds) => removeHistoryEvents(selectedItem.id, eventIds)}
           onDelete={() => removeItem(selectedItem.id)}
           onAddBankLink={(input) => addBankLink(selectedItem.id, input)}
           onRemoveBankLink={(linkId) => removeBankLink(selectedItem.id, linkId)}
+          onExtend={() => extendInterval(selectedItem.id)}
+          onAddBackup={(quantity, price) => addBackup(selectedItem.id, quantity, price)}
+          onSetBackupCount={(count) => setBackupCount(selectedItem.id, count)}
         />
       )}
 

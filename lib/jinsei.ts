@@ -1,12 +1,13 @@
 export type ItemType = "consumable" | "subscription" | "durable" | "obligation";
 
-export type EventKind = "purchase" | "replacement" | "renewal" | "payment";
+export type EventKind = "purchase" | "replacement" | "renewal" | "payment" | "backup";
 
 export interface HistoryEvent {
   id: string;
   date: string; // ISO yyyy-mm-dd
   kind: EventKind;
   price?: number;
+  notes?: string;
 }
 
 export interface BankLink {
@@ -21,9 +22,24 @@ export interface Item {
   type: ItemType;
   category: string;
   avgIntervalDays: number;
+  // Only present for consumable/durable items with a real stored range -
+  // absent for subscription/obligation (fixed cadence) and for bank-linked
+  // items with live-matched transactions. Gauge rendering (stockPercent/
+  // stockPhase below) gates on presence of both, not on item.type.
+  intervalMinDays?: number;
+  intervalMaxDays?: number;
+  // Number of spare units bought but not started yet - can be more than
+  // one (e.g. bought 3 toothpastes in one trip). Always 0 for
+  // subscription/obligation and for bank-linked items with live-matched
+  // transactions, same as the interval fields above.
+  backupCount: number;
   lastLogged: string; // ISO yyyy-mm-dd
   predictedNext: string; // ISO yyyy-mm-dd
   notes?: string;
+  // A stable, explicitly-set price - separate from history[]'s sparse
+  // per-log prices. What monthlyEquivalent reads; monthlySpendByType
+  // deliberately keeps reading real logged prices only (see both below).
+  price?: number;
   history: HistoryEvent[];
   // True once the item has one or more linked bank-payment patterns - its
   // recurrence/history is then tracked automatically from real bank
@@ -194,28 +210,11 @@ export function shortDate(iso: string): string {
 
 export function agoLabel(iso: string): string {
   const n = diffDays(TODAY, fromISO(iso));
-  if (n === 0) return "today";
-  if (n === 1) return "yesterday";
-  if (n < 0) return `in ${Math.abs(n)} days`;
+  if (n === 0) return "Today";
+  if (n === 1) return "Yesterday";
+  if (n < 0) return `In ${Math.abs(n)} days`;
   return `${n} days ago`;
 }
-
-// Countries this app's bank sync already supports (see ERSTE_COUNTRIES in
-// settings-app.tsx) mapped to their currency, plus USD/GBP as common
-// non-Erste-market defaults - kept in sync with server/user.go's
-// allowedCurrencies, not an exhaustive ISO 4217 list.
-export const COUNTRY_CURRENCY: Record<string, string> = {
-  US: "USD",
-  GB: "GBP",
-  PL: "PLN",
-  AT: "EUR",
-  CZ: "CZK",
-  SK: "EUR",
-  RO: "RON",
-  HU: "HUF",
-  HR: "EUR",
-  DK: "DKK",
-};
 
 // Defaults to USD only when no user (or a user whose currency hasn't
 // loaded yet) is available - every real call site has a signed-in user by
@@ -225,13 +224,15 @@ export function formatPrice(p?: number, currency = "USD"): string {
   return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(p);
 }
 
-// Normalizes an item's most recent price to a monthly figure so items with
+// Normalizes an item's stable price to a monthly figure so items with
 // different cadences (a weekly coffee refill vs. an annual subscription) can
-// be summed or compared on one scale.
+// be summed or compared on one scale. Reads item.price (explicitly set at
+// creation/edit), not history[0]'s price - the most recent *log* often has
+// no price at all (the quick Log button never asks for one), which would
+// otherwise zero this out the moment an item's logged even once.
 export function monthlyEquivalent(item: Item): number {
-  const price = item.history[0]?.price;
-  if (price == null) return 0;
-  return price * (30 / item.avgIntervalDays);
+  if (item.price == null) return 0;
+  return item.price * (30 / item.avgIntervalDays);
 }
 
 export function dueWithinDays(items: Item[], days: number): number {
@@ -314,15 +315,19 @@ export const EVENT_LABELS: Record<EventKind, string> = {
   replacement: "Replaced",
   renewal: "Renewed",
   payment: "Paid",
+  backup: "Bought backup",
 };
 
 // "Log {noun}" button text on the detail panel, per type - mirrors
 // eventKindForType in server/items.go (consumable->purchase,
 // subscription->renewal, durable->replacement, obligation->payment).
+// Consumable/durable use the "Used"/"Replaced" framing that matches the
+// stock gauge - the action always resets the gauge to full, it isn't just
+// "logging" an entry.
 export const LOG_ACTION_LABELS: Record<ItemType, string> = {
-  consumable: "Log purchase",
+  consumable: "Used",
   subscription: "Log renewal",
-  durable: "Log replacement",
+  durable: "Replaced",
   obligation: "Log payment",
 };
 
@@ -330,19 +335,86 @@ export interface Occurrence {
   item: Item;
   kind: "predicted" | "logged";
   event?: HistoryEvent;
+  // Number of logged events collapsed into this occurrence - e.g. buying
+  // two packages of coffee in one trip is legitimately two history rows
+  // (each can carry its own price/notes), not a mistake to dedupe away,
+  // but the calendar should show one "Coffee ×2" pill for that day rather
+  // than two stacked identical-looking rows. Undefined/1 for a single log
+  // and always undefined for "predicted".
+  count?: number;
+}
+
+// A predicted occurrence is a genuine estimate only for consumable/durable
+// items, learned from average interval - dimming it signals "this is a
+// guess." For subscription/obligation, predictedNext is a near-certain
+// scheduled renewal/payment date, so it stays full-weight whether predicted
+// or already logged (the most actionable thing on the calendar shouldn't
+// be the least visible). Logged occurrences are never dimmed for any type.
+export function isTentativeOccurrence(o: Occurrence): boolean {
+  return o.kind === "predicted" && (o.item.type === "consumable" || o.item.type === "durable");
+}
+
+export type StockPhase = "full" | "draining" | "overrun";
+
+// Whether an item has a real stored stock range - gates gauge rendering.
+// Presence-based, not type-based: covers subscription/obligation (never
+// set), bank-linked consumable/durable (enrichItems intentionally leaves
+// these unset for live-matched items), and any not-yet-touched legacy row.
+export function hasStockRange(item: Item): boolean {
+  return item.intervalMinDays != null && item.intervalMaxDays != null;
+}
+
+// Stock gauge model: full (100%) for [0, min] days since last logged, then
+// drains linearly to 0% over (min, max], then sits at "overrun" past max
+// with nothing logged yet. Derived purely from lastLogged + the stored
+// range - there's no separate mutable "current stock" value to keep in
+// sync, same pattern as predictedNext/relativeLabel already use.
+export function stockPhase(item: Item, today: Date = TODAY): StockPhase {
+  const min = item.intervalMinDays ?? 0;
+  const max = item.intervalMaxDays ?? 0;
+  const elapsed = diffDays(today, fromISO(item.lastLogged));
+  if (elapsed <= min) return "full";
+  if (elapsed > max) return "overrun";
+  return "draining";
+}
+
+export function stockPercent(item: Item, today: Date = TODAY): number {
+  const min = item.intervalMinDays ?? 0;
+  const max = item.intervalMaxDays ?? 0;
+  const elapsed = diffDays(today, fromISO(item.lastLogged));
+  if (elapsed <= min) return 100;
+  if (elapsed >= max) return 0;
+  const span = max - min;
+  if (span <= 0) return 0; // degenerate zero-width range - treat as a hard cliff
+  return Math.round(100 * (1 - (elapsed - min) / span));
+}
+
+// Days left until the range's max bound (negative once overrun) - the
+// human-readable number the gauge label shows ("~9 days left" / "overdue
+// by 3 days").
+export function stockDaysLeft(item: Item, today: Date = TODAY): number {
+  const max = item.intervalMaxDays ?? 0;
+  const elapsed = diffDays(today, fromISO(item.lastLogged));
+  return max - elapsed;
 }
 
 // All occurrences (predicted-next + logged history) that land on `date`.
+// Multiple logged events for the same item on the same day collapse into
+// one "logged" occurrence with `count` set - see Occurrence.count.
 export function occurrencesOn(items: Item[], date: Date): Occurrence[] {
   const out: Occurrence[] = [];
   for (const item of items) {
     if (sameDay(fromISO(item.predictedNext), date)) {
       out.push({ item, kind: "predicted" });
     }
-    for (const e of item.history) {
-      if (sameDay(fromISO(e.date), date)) {
-        out.push({ item, kind: "logged", event: e });
-      }
+    const loggedToday = item.history.filter((e) => sameDay(fromISO(e.date), date));
+    if (loggedToday.length > 0) {
+      out.push({
+        item,
+        kind: "logged",
+        event: loggedToday[0],
+        count: loggedToday.length > 1 ? loggedToday.length : undefined,
+      });
     }
   }
   return out;

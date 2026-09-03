@@ -9,6 +9,9 @@ export interface AuthUser {
   username: string;
   email: string;
   currency: string;
+  // Unset (undefined) until the user picks one in Settings or a bank
+  // connection defaults it - independent of currency, see updateCountry.
+  country?: string;
   share_categorization_corrections: boolean;
   is_admin: boolean;
 }
@@ -68,6 +71,16 @@ export async function updateCurrency(currency: string): Promise<void> {
     body: JSON.stringify({ currency }),
   });
   if (!res.ok) throw new Error("failed to update currency");
+}
+
+export async function updateCountry(country: string): Promise<void> {
+  const res = await fetch(apiUrl("/users/me/country"), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ country }),
+  });
+  if (!res.ok) throw new Error("failed to update country");
 }
 
 export async function updateCategorizationOptIn(value: boolean): Promise<void> {
