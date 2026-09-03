@@ -92,6 +92,7 @@ export function DayPopover({
                   />
                   <span className="flex-1 truncate text-[13px] text-foreground">
                     {o.item.name}
+                    {o.count && <span className="text-faint"> ×{o.count}</span>}
                   </span>
                   <span className="shrink-0 text-[11px] text-muted-foreground">
                     {o.kind === 'predicted'

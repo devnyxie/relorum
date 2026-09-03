@@ -21,6 +21,7 @@ export function ItemIcon({
   const resolved = resolveItemIcon(item);
   const dims = SIZES[size];
   const typeColor = TYPE_META[item.type].colorVar;
+  const lowContrast = resolved.kind === "brand" && resolved.lowContrast;
 
   return (
     <span
@@ -32,7 +33,9 @@ export function ItemIcon({
       style={{
         backgroundColor:
           resolved.kind === "brand"
-            ? "var(--card)"
+            ? lowContrast
+              ? "var(--foreground)"
+              : "var(--card)"
             : `color-mix(in oklab, ${typeColor} 16%, transparent)`,
       }}
     >

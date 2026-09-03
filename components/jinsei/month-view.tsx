@@ -8,6 +8,7 @@ import {
   sameDay,
   diffDays,
   occurrencesOn,
+  isTentativeOccurrence,
   TYPE_META,
 } from "@/lib/jinsei";
 import { cn } from "@/lib/utils";
@@ -97,7 +98,7 @@ export function MonthView({
                     }}
                     className={cn(
                       "flex gap-1 truncate rounded-[3px] bg-card py-0.5 px-1 text-[12px] text-foreground/90 transition-all hover:brightness-125",
-                      o.kind === "predicted" && "opacity-60",
+                      isTentativeOccurrence(o) && "opacity-60",
                     )}
                   >
                     <div
@@ -106,7 +107,10 @@ export function MonthView({
                         backgroundColor: TYPE_META[o.item.type].colorVar,
                       }}
                     />
-                    {o.item.name}
+                    <span className="min-w-0 truncate">{o.item.name}</span>
+                    {o.count && (
+                      <span className="shrink-0 text-faint">×{o.count}</span>
+                    )}
                   </span>
                 ))}
                 {overflow > 0 && (

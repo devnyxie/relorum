@@ -1,11 +1,13 @@
+import * as React from 'react'
 import { Tooltip } from '@base-ui/react/tooltip'
 import { Info } from 'lucide-react'
 
-// A single fixed style, not a variant-configurable primitive like
-// components/ui/button.tsx - there's only one kind of tooltip in this app
-// (a hover info icon), so this composes the full Base UI part tree once
-// rather than exposing it, matching how multi-part Base UI components are
-// otherwise used inline in this codebase (see Dialog in command-palette.tsx).
+// Fixed styles for two specific tooltip kinds, not a variant-configurable
+// primitive like components/ui/button.tsx - each composes the full Base UI
+// part tree once rather than exposing it, matching how multi-part Base UI
+// components are otherwise used inline in this codebase (see Dialog in
+// command-palette.tsx).
+
 export function InfoTooltip({ content }: { content: React.ReactNode }) {
   return (
     <Tooltip.Provider delay={200}>
@@ -20,6 +22,52 @@ export function InfoTooltip({ content }: { content: React.ReactNode }) {
           <Tooltip.Positioner sideOffset={8}>
             <Tooltip.Popup className="z-50 w-72 rounded-lg border border-border bg-popover px-3 py-2.5 text-[12px] leading-relaxed text-popover-foreground shadow-(--shadow-elevated) duration-100 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0">
               {content}
+            </Tooltip.Popup>
+          </Tooltip.Positioner>
+        </Tooltip.Portal>
+      </Tooltip.Root>
+    </Tooltip.Provider>
+  )
+}
+
+// A plain text-label tooltip for an icon-only trigger (e.g. a rail nav
+// item) - positioned to the right by default since its one caller so far
+// (the sidebar icon rail) hugs the left edge of the window. Pass `render`
+// to attach the tooltip to an existing element (a Next.js Link, so it stays
+// a real anchor rather than being wrapped in an extra button) instead of
+// letting Trigger render its own default `<button>`; pass `className`/
+// `onClick` directly instead when there's no such element (a plain action
+// button) - only use one or the other, not both, since Base UI's `render`
+// takes over the DOM node entirely rather than merging with a sibling
+// className.
+export function IconTooltip({
+  label,
+  render,
+  className,
+  onClick,
+  children,
+}: {
+  label: string
+  render?: React.ReactElement
+  className?: string
+  onClick?: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <Tooltip.Provider delay={300}>
+      <Tooltip.Root>
+        <Tooltip.Trigger
+          render={render}
+          className={className}
+          onClick={onClick}
+          aria-label={render ? undefined : label}
+        >
+          {children}
+        </Tooltip.Trigger>
+        <Tooltip.Portal>
+          <Tooltip.Positioner side="right" sideOffset={10}>
+            <Tooltip.Popup className="z-50 whitespace-nowrap rounded-md border border-border bg-popover px-2 py-1 text-[12px] text-popover-foreground shadow-(--shadow-elevated) duration-100 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0">
+              {label}
             </Tooltip.Popup>
           </Tooltip.Positioner>
         </Tooltip.Portal>

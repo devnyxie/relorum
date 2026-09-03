@@ -1,10 +1,28 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Plus, Home, LayoutGrid, CalendarDays, Receipt, Settings, Command } from "lucide-react";
+import {
+  Plus,
+  Home,
+  LayoutGrid,
+  CalendarDays,
+  Receipt,
+  Settings,
+  Command,
+  ShoppingBasket,
+  HeartPulse,
+  Smartphone,
+  Wrench,
+  Landmark,
+  Car,
+  PanelLeftClose,
+  PanelLeftOpen,
+} from "lucide-react";
 import { type Item, CATEGORIES, categoryCounts } from "@/lib/jinsei";
 import { cn } from "@/lib/utils";
 import { MiniCalendar } from "./mini-calendar";
+import { IconTooltip } from "@/components/ui/tooltip";
 
 export type Page = "home" | "items" | "calendar" | "expenses" | "settings";
 
@@ -15,6 +33,20 @@ const NAV: { key: Page; label: string; icon: typeof Home; href: string }[] = [
   { key: "expenses", label: "Expenses", icon: Receipt, href: "/expenses" },
   { key: "settings", label: "Settings", icon: Settings, href: "/settings" },
 ];
+
+// One icon per category id - purely visual, gives the category list the
+// same icon+label treatment the primary nav already has instead of leaving
+// it as plain text rows.
+const CATEGORY_ICONS: Record<string, typeof Home> = {
+  household: ShoppingBasket,
+  health: HeartPulse,
+  digital: Smartphone,
+  home: Wrench,
+  finance: Landmark,
+  transport: Car,
+};
+
+const COLLAPSED_KEY = "jinsei:sidebar-collapsed";
 
 export function Sidebar({
   items,
@@ -36,8 +68,93 @@ export function Sidebar({
   onOpenPalette: () => void;
 }) {
   const counts = categoryCounts(items);
-  const showCategories = currentPage !== "settings" && currentPage !== "expenses";
-  const showMiniCalendar = currentPage !== "settings" && currentPage !== "expenses";
+  const showCategories =
+    currentPage !== "settings" && currentPage !== "expenses";
+  // const showMiniCalendar = currentPage !== "settings" && currentPage !== "expenses";
+  const showMiniCalendar = false;
+
+  // Remembered across reloads (not just client-side nav, which already
+  // keeps this component mounted) - a collapse preference that resets on
+  // every visit would defeat the point of it.
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    try {
+      setCollapsed(localStorage.getItem(COLLAPSED_KEY) === "1");
+    } catch {
+      // Private browsing / storage disabled - just stay expanded.
+    }
+  }, []);
+  function toggleCollapsed() {
+    setCollapsed((v) => {
+      const next = !v;
+      try {
+        localStorage.setItem(COLLAPSED_KEY, next ? "1" : "0");
+      } catch {
+        // Nothing to persist to - the in-memory toggle still works for
+        // this session.
+      }
+      return next;
+    });
+  }
+
+  if (collapsed) {
+    return (
+      <aside className="flex h-full w-14 shrink-0 flex-col items-center border-r border-border bg-surface py-4">
+        <IconTooltip
+          label="Expand sidebar"
+          onClick={toggleCollapsed}
+          className="mb-4 flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+        >
+          <PanelLeftOpen className="h-4.5 w-4.5" />
+        </IconTooltip>
+
+        <nav className="flex flex-col gap-1">
+          {NAV.map(({ key, label, icon: Icon, href }) => {
+            const active = currentPage === key;
+            return (
+              <IconTooltip
+                key={key}
+                label={label}
+                render={
+                  <Link
+                    href={href}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "flex h-9 w-9 items-center justify-center rounded-md transition-colors",
+                      active
+                        ? "bg-card text-foreground"
+                        : "text-muted-foreground hover:bg-card/60 hover:text-foreground",
+                    )}
+                  />
+                }
+              >
+                <Icon className="h-4.5 w-4.5" />
+              </IconTooltip>
+            );
+          })}
+        </nav>
+
+        <div className="flex-1" />
+
+        <div className="flex flex-col gap-1.5">
+          <IconTooltip
+            label="Search (⌘K)"
+            onClick={onOpenPalette}
+            className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+          >
+            <Command className="h-4.5 w-4.5" />
+          </IconTooltip>
+          <IconTooltip
+            label="Add item"
+            onClick={onAdd}
+            className="flex h-9 w-9 items-center justify-center rounded-md bg-accent text-accent-foreground transition-opacity hover:opacity-90"
+          >
+            <Plus className="h-4.5 w-4.5" />
+          </IconTooltip>
+        </div>
+      </aside>
+    );
+  }
 
   return (
     <aside className="flex h-full w-56 shrink-0 flex-col border-r border-border bg-surface">
@@ -47,6 +164,14 @@ export function Sidebar({
         <span className="text-[15px] font-medium tracking-tight text-muted-foreground">
           JinseiLoop
         </span>
+        <button
+          type="button"
+          onClick={toggleCollapsed}
+          aria-label="Collapse sidebar"
+          className="ml-auto rounded-md p-1 text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+        >
+          <PanelLeftClose className="h-4 w-4" />
+        </button>
       </div>
 
       {/* Primary nav */}
@@ -74,7 +199,11 @@ export function Sidebar({
 
       <div className="flex-1 overflow-y-auto px-4">
         {showMiniCalendar && (
-          <MiniCalendar items={items} selectedDay={cursor} onSelectDay={onSelectDay} />
+          <MiniCalendar
+            items={items}
+            selectedDay={cursor}
+            onSelectDay={onSelectDay}
+          />
         )}
 
         {showCategories && (
@@ -86,6 +215,7 @@ export function Sidebar({
               {CATEGORIES.map((cat) => {
                 const active = filter === cat.name;
                 const count = counts[cat.name] ?? 0;
+                const CatIcon = CATEGORY_ICONS[cat.id] ?? LayoutGrid;
                 return (
                   <li key={cat.id}>
                     <button
@@ -96,6 +226,12 @@ export function Sidebar({
                         active ? "border-accent bg-card" : "border-transparent",
                       )}
                     >
+                      <CatIcon
+                        className={cn(
+                          "h-3.5 w-3.5 shrink-0",
+                          active ? "text-foreground" : "text-muted-foreground",
+                        )}
+                      />
                       <span
                         className={cn(
                           "flex-1 truncate text-[13px]",

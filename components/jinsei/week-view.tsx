@@ -8,6 +8,7 @@ import {
   addDays,
   sameDay,
   occurrencesOn,
+  isTentativeOccurrence,
   TYPE_META,
 } from "@/lib/jinsei";
 import { cn } from "@/lib/utils";
@@ -70,7 +71,7 @@ export function WeekView({
                   onClick={() => onSelectItem(o.item.id)}
                   className={cn(
                     "flex gap-2 rounded-md bg-card px-2 py-2 text-left transition-all hover:brightness-125",
-                    o.kind === "predicted" && "opacity-60",
+                    isTentativeOccurrence(o) && "opacity-60",
                   )}
                 >
                   <div
@@ -80,8 +81,11 @@ export function WeekView({
                     }}
                   ></div>
                   <div className="flex flex-col grow gap-1">
-                    <span className="text-[13px] text-foreground w-full">
-                      {o.item.name}
+                    <span className="flex items-baseline gap-1 text-[13px] text-foreground w-full">
+                      <span className="truncate">{o.item.name}</span>
+                      {o.count && (
+                        <span className="shrink-0 text-[11px] text-faint">×{o.count}</span>
+                      )}
                     </span>
                     <span
                       className={cn(
