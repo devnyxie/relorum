@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from "recharts";
-import { Loader2, RefreshCw, Receipt, Pencil, X } from "lucide-react";
+import { Loader2, RefreshCw, Receipt, Pencil, Download, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   ChartContainer,
   ChartTooltip,
@@ -327,20 +327,34 @@ export function ExpensesApp() {
     }
   }, []);
 
+  // Loads every page up front (not just the first) so the table shows the
+  // full history by default - "Load more" below is now only a manual retry
+  // path for when a later page fails partway (nextCursor stays set to
+  // resume from there), not the primary way to see older transactions.
   const load = useCallback(async () => {
     if (!user) return;
     setLoading(true);
     try {
-      const [summaryRes, pageRes] = await Promise.all([
+      const [summaryRes, firstPage] = await Promise.all([
         getExpensesSummary(),
         getExpensesPage(),
       ]);
       setSummary(summaryRes);
-      setTransactions(pageRes.transactions);
-      setNextCursor(pageRes.next_cursor);
+      setTransactions(firstPage.transactions);
+      setNextCursor(firstPage.next_cursor);
+
+      let all = firstPage.transactions;
+      let cursor = firstPage.next_cursor;
+      while (cursor) {
+        const page = await getExpensesPage(cursor);
+        all = [...all, ...page.transactions];
+        cursor = page.next_cursor;
+        setTransactions(all);
+        setNextCursor(cursor);
+      }
     } catch {
-      // No bank connected yet, or bank sync not configured - leave the
-      // page showing its empty state rather than erroring.
+      // No bank connected yet, bank sync not configured, or a later page
+      // failed partway - leave whatever loaded so far showing.
     } finally {
       setLoading(false);
     }
@@ -479,6 +493,16 @@ export function ExpensesApp() {
     );
   }, [summary]);
 
+  const balanceDelta = useMemo(() => {
+    if (!summary) return undefined;
+    const diff = parseFloat(summary.balance_change_this_month);
+    if (Math.abs(diff) < 0.005) return { value: "No change this month", positive: true };
+    return {
+      value: `${summary.balance_change_this_month} ${summary.currency} this month`,
+      positive: diff >= 0,
+    };
+  }, [summary]);
+
   const hasData = transactions.length > 0 || (summary?.by_category.length ?? 0) > 0;
 
   return (
@@ -538,15 +562,9 @@ export function ExpensesApp() {
                 delta={safeToSpendDelta}
               />
               <StatTile
-                label="Uncategorized"
-                value={summary ? String(summary.uncategorized_count) : "—"}
-                delta={
-                  summary
-                    ? summary.uncategorized_count === 0
-                      ? { value: "All categorized", positive: true }
-                      : { value: `of ${summary.transaction_count} transactions`, positive: false }
-                    : undefined
-                }
+                label="Balance"
+                value={summary ? `${summary.current_balance} ${summary.currency}` : "—"}
+                delta={balanceDelta}
               />
             </div>
 
@@ -591,7 +609,7 @@ export function ExpensesApp() {
               >
                 <ChartContainer config={TREND_CHART_CONFIG} className="h-[180px] w-full">
                   <BarChart data={trendData} margin={{ left: 0, right: 0, top: 4, bottom: 0 }}>
-                    <ChartTooltip content={<ChartTooltipContent />} />
+                    <ChartTooltip content={<ChartTooltipContent className="min-w-56" />} />
                     <XAxis
                       dataKey="month"
                       tickLine={false}
@@ -670,6 +688,17 @@ export function ExpensesApp() {
             <Card className="mt-4">
               <CardHeader>
                 <CardTitle>All transactions</CardTitle>
+                <CardAction>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Download loaded transactions"
+                    title="Download loaded transactions"
+                    onClick={() => downloadTransactions(transactions)}
+                  >
+                    <Download className="size-4" />
+                  </Button>
+                </CardAction>
               </CardHeader>
               <CardContent>
                 <div className="overflow-x-auto">
@@ -737,15 +766,8 @@ export function ExpensesApp() {
                   </table>
                 </div>
 
-                <div className="mt-4 flex items-center justify-between">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => downloadTransactions(transactions)}
-                  >
-                    Download loaded
-                  </Button>
-                  {nextCursor && (
+                {nextCursor && (
+                  <div className="mt-4 flex justify-end">
                     <Button
                       variant="outline"
                       size="sm"
@@ -755,8 +777,8 @@ export function ExpensesApp() {
                       {loadingMore && <Loader2 className="size-3.5 animate-spin" />}
                       Load more
                     </Button>
-                  )}
-                </div>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </>

@@ -66,6 +66,26 @@ export async function downloadDebugResponse(kind: DebugResponseKind): Promise<vo
   URL.revokeObjectURL(url);
 }
 
+// Unlike downloadDebugResponse above, this makes fresh live Enable Banking
+// calls for the caller's own connected accounts (ignoring last_synced_at),
+// bundling each account's info + full transaction history + current
+// balances into one file - the same shape Enable Banking's own reference
+// export tooling produces, rather than a replay of the last sync's raw
+// payload (see server/export.go).
+export async function downloadEnableBankingExport(): Promise<void> {
+  const res = await fetch(apiUrl("/admin/debug/export"), { credentials: "include" });
+  if (!res.ok) throw new Error("failed to export bank data");
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "enable-banking-export.json";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 // Merchant categorization patterns are defined in
 // server/merchant_categories_seed.go - a plain Go slice edited via pull
 // request, not a live-writable database table. These two calls are

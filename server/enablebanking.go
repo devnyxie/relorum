@@ -334,3 +334,19 @@ func (c *EnableBankingClient) GetTransactionsPage(accountUID, dateFrom, continua
 	}
 	return out.Transactions, out.ContinuationKey, raw, nil
 }
+
+type balancesResponse struct {
+	Balances []json.RawMessage `json:"balances"`
+}
+
+// GetAccountBalances fetches an account's current balances. Individual
+// balance objects are left undecoded for the same reason as
+// GetAccountDetails.
+func (c *EnableBankingClient) GetAccountBalances(accountUID string) ([]json.RawMessage, []byte, error) {
+	var out balancesResponse
+	raw, err := c.do(http.MethodGet, fmt.Sprintf("/accounts/%s/balances", accountUID), nil, &out)
+	if err != nil {
+		return nil, raw, err
+	}
+	return out.Balances, raw, nil
+}

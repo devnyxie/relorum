@@ -154,6 +154,7 @@ export interface ExpensesSummary {
   spend_change_percent: number | null;
   safe_to_spend: string;
   current_balance: string;
+  balance_change_this_month: string;
   avg_monthly_spend: string;
   avg_window_months: number;
   // Total across every savings goal (see lib/savings-api.ts) - per-goal
@@ -161,7 +162,6 @@ export interface ExpensesSummary {
   savings_reserve: string;
   currency: string;
   transaction_count: number;
-  uncategorized_count: number;
   by_category: CategoryAmount[];
   monthly_trend: MonthlyTrendPoint[];
   balance_history: BalancePoint[];

@@ -371,22 +371,22 @@ type balancePoint struct {
 }
 
 type expensesSummaryResponse struct {
-	ThisMonthSpend  string   `json:"this_month_spend"`
-	SpendChangePct  *float64 `json:"spend_change_percent"`
-	SafeToSpend     string   `json:"safe_to_spend"`
-	CurrentBalance  string   `json:"current_balance"`
-	AvgMonthlySpend string   `json:"avg_monthly_spend"`
-	AvgWindowMonths int      `json:"avg_window_months"`
+	ThisMonthSpend         string   `json:"this_month_spend"`
+	SpendChangePct         *float64 `json:"spend_change_percent"`
+	SafeToSpend            string   `json:"safe_to_spend"`
+	CurrentBalance         string   `json:"current_balance"`
+	BalanceChangeThisMonth string   `json:"balance_change_this_month"`
+	AvgMonthlySpend        string   `json:"avg_monthly_spend"`
+	AvgWindowMonths        int      `json:"avg_window_months"`
 	// SavingsReserve is the total across every savings goal (see
 	// server/savings_goals.go) - per-goal detail lives in
 	// GET /users/me/savings-goals, not here.
-	SavingsReserve     string              `json:"savings_reserve"`
-	Currency           string              `json:"currency"`
-	TransactionCount   int                 `json:"transaction_count"`
-	UncategorizedCount int                 `json:"uncategorized_count"`
-	ByCategory         []categoryAmount    `json:"by_category"`
-	MonthlyTrend       []monthlyTrendPoint `json:"monthly_trend"`
-	BalanceHistory     []balancePoint      `json:"balance_history"`
+	SavingsReserve   string              `json:"savings_reserve"`
+	Currency         string              `json:"currency"`
+	TransactionCount int                 `json:"transaction_count"`
+	ByCategory       []categoryAmount    `json:"by_category"`
+	MonthlyTrend     []monthlyTrendPoint `json:"monthly_trend"`
+	BalanceHistory   []balancePoint      `json:"balance_history"`
 }
 
 // currentBalance approximates a user's current balance from each account's
@@ -411,6 +411,49 @@ func (a *App) currentBalance(userID uuid.UUID) (float64, error) {
 		userID,
 	).Scan(&balance)
 	return balance.Float64, err
+}
+
+// balanceAtMonthStart approximates the summed balance across all of a
+// user's accounts as of the start of the current month, so getExpensesSummary
+// can report a "change this month" delta next to currentBalance. Per
+// account: the latest balance_after_amount strictly before the cutoff, or -
+// if the account has no snapshot that old (e.g. connected mid-month) - its
+// own earliest known balance, so a freshly connected account contributes 0
+// to the delta instead of registering as a fake swing equal to its whole
+// balance.
+func (a *App) balanceAtMonthStart(userID uuid.UUID, monthStart time.Time) (float64, error) {
+	rows, err := a.DB.Query(
+		`SELECT
+		   (SELECT t.balance_after_amount FROM bank_transactions t
+		    WHERE t.account_id = ba.id AND t.balance_after_amount IS NOT NULL
+		      AND t.booking_date < $2::date
+		    ORDER BY t.booking_date DESC, t.created_at DESC LIMIT 1) AS before_month,
+		   (SELECT t.balance_after_amount FROM bank_transactions t
+		    WHERE t.account_id = ba.id AND t.balance_after_amount IS NOT NULL
+		    ORDER BY t.booking_date ASC NULLS LAST, t.created_at ASC LIMIT 1) AS earliest
+		 FROM bank_accounts ba
+		 JOIN bank_connections bc ON bc.id = ba.connection_id
+		 WHERE bc.user_id = $1`,
+		userID, monthStart.Format("2006-01-02"),
+	)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var total float64
+	for rows.Next() {
+		var beforeMonth, earliest sql.NullFloat64
+		if err := rows.Scan(&beforeMonth, &earliest); err != nil {
+			return 0, err
+		}
+		switch {
+		case beforeMonth.Valid:
+			total += beforeMonth.Float64
+		case earliest.Valid:
+			total += earliest.Float64
+		}
+	}
+	return total, rows.Err()
 }
 
 // GET /bank/expenses/summary - wrapped in requireAuth (see main.go)
@@ -477,6 +520,13 @@ func (a *App) getExpensesSummary(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 
+	balanceStart, err := a.balanceAtMonthStart(userID, monthStart)
+	if err != nil {
+		log.Println("Error querying balance at start of month:", err)
+		return c.JSON(500, "internal server error")
+	}
+	balanceChangeThisMonth := fmt.Sprintf("%+.2f", currentBalance-balanceStart)
+
 	// Average of the last up to 6 complete months' spend (current month
 	// excluded - it's still in progress) so "safe to spend" reflects a
 	// typical month, not a partial one. avgWindowMonths is however many of
@@ -513,22 +563,6 @@ func (a *App) getExpensesSummary(c *echo.Context) error {
 	}
 
 	safeToSpend := currentBalance - avgMonthlySpend.Float64 - savingsReserve
-
-	var uncategorizedCount int
-	err = a.DB.QueryRow(
-		`SELECT COUNT(*)
-		 FROM bank_transactions t
-		 JOIN bank_accounts ba ON ba.id = t.account_id
-		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1 AND t.credit_debit = 'DBIT'
-		   AND COALESCE(t.category, 'Uncategorized') = 'Uncategorized'
-		   AND t.booking_date >= $2::date AND t.booking_date < $3::date`,
-		userID, monthStart.Format("2006-01-02"), monthEnd.Format("2006-01-02"),
-	).Scan(&uncategorizedCount)
-	if err != nil {
-		log.Println("Error querying uncategorized count:", err)
-		return c.JSON(500, "internal server error")
-	}
 
 	byCategory := []categoryAmount{}
 	catRows, err := a.DB.Query(
@@ -627,18 +661,18 @@ func (a *App) getExpensesSummary(c *echo.Context) error {
 	}
 
 	return c.JSON(200, expensesSummaryResponse{
-		ThisMonthSpend:     formatAmount(monthSpend),
-		SpendChangePct:     spendChangePct,
-		SafeToSpend:        formatAmount(safeToSpend),
-		CurrentBalance:     formatAmount(currentBalance),
-		AvgMonthlySpend:    formatAmount(avgMonthlySpend.Float64),
-		AvgWindowMonths:    avgWindowMonths,
-		SavingsReserve:     formatAmount(savingsReserve),
-		Currency:           currency,
-		TransactionCount:   transactionCount,
-		UncategorizedCount: uncategorizedCount,
-		ByCategory:         byCategory,
-		MonthlyTrend:       monthlyTrend,
-		BalanceHistory:     balanceHistory,
+		ThisMonthSpend:         formatAmount(monthSpend),
+		SpendChangePct:         spendChangePct,
+		SafeToSpend:            formatAmount(safeToSpend),
+		CurrentBalance:         formatAmount(currentBalance),
+		BalanceChangeThisMonth: balanceChangeThisMonth,
+		AvgMonthlySpend:        formatAmount(avgMonthlySpend.Float64),
+		AvgWindowMonths:        avgWindowMonths,
+		SavingsReserve:         formatAmount(savingsReserve),
+		Currency:               currency,
+		TransactionCount:       transactionCount,
+		ByCategory:             byCategory,
+		MonthlyTrend:           monthlyTrend,
+		BalanceHistory:         balanceHistory,
 	})
 }

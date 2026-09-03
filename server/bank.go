@@ -172,7 +172,17 @@ func (a *App) bankCallback(c *echo.Context) error {
 		return c.Redirect(http.StatusFound, frontendURL()+"/settings?bank=error")
 	}
 
-	for _, acc := range session.Accounts {
+	// Enable Banking only ever sends an account's full details (product,
+	// postal address, cash_account_type, identification hashes, ...) here,
+	// inline in this one-time session response - there's no endpoint to
+	// re-fetch them later (see 00019_bank_account_info.sql), so the raw
+	// per-account object is captured now for exportEnableBanking to use.
+	var rawSessionAccounts struct {
+		Accounts []json.RawMessage `json:"accounts"`
+	}
+	_ = json.Unmarshal(rawSession, &rawSessionAccounts)
+
+	for i, acc := range session.Accounts {
 		accID, err := uuid.NewRandom()
 		if err != nil {
 			continue
@@ -185,9 +195,13 @@ func (a *App) bankCallback(c *echo.Context) error {
 				iban = v
 			}
 		}
+		var info []byte
+		if i < len(rawSessionAccounts.Accounts) {
+			info = []byte(rawSessionAccounts.Accounts[i])
+		}
 		_, err = a.DB.Exec(
-			"INSERT INTO bank_accounts (id, connection_id, account_uid, iban, name, currency, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (account_uid) DO NOTHING",
-			accID, connID, acc.UID, iban, acc.Name, acc.Currency, time.Now().UTC(),
+			"INSERT INTO bank_accounts (id, connection_id, account_uid, iban, name, currency, info, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (account_uid) DO NOTHING",
+			accID, connID, acc.UID, iban, acc.Name, acc.Currency, info, time.Now().UTC(),
 		)
 		if err != nil {
 			log.Println("Error saving bank account:", err)
