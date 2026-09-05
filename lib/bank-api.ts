@@ -24,6 +24,12 @@ export interface BankConnection {
   accounts: BankAccount[];
 }
 
+export interface BankSyncStatus {
+  last_sync_triggered_at: string | null;
+  // null = a sync can be triggered right now.
+  next_sync_at: string | null;
+}
+
 export interface BankTransaction {
   id: string;
   account_name: string;
@@ -69,7 +75,10 @@ export async function connectBank(
   return res.json();
 }
 
-export async function getBankStatus(): Promise<{ connections: BankConnection[] }> {
+export async function getBankStatus(): Promise<{
+  connections: BankConnection[];
+  sync: BankSyncStatus;
+}> {
   const res = await fetch(apiUrl("/bank/status"), { credentials: "include" });
   if (!res.ok) throw new Error("failed to load bank status");
   return res.json();
@@ -83,7 +92,7 @@ export async function disconnectBank(connectionId: string): Promise<void> {
   if (!res.ok) throw new Error("failed to disconnect bank");
 }
 
-export async function syncBank(): Promise<{ new_transactions: number }> {
+export async function syncBank(): Promise<{ new_transactions: number; recategorized: number }> {
   const res = await fetch(apiUrl("/bank/sync"), {
     method: "POST",
     credentials: "include",
@@ -222,4 +231,49 @@ export async function reportTransaction(id: string): Promise<{ reported: boolean
   });
   if (!res.ok) throw new Error("failed to report transaction");
   return res.json();
+}
+
+// See docs/ideas/pattern-recognizer.md and server/payment_series_api.go.
+export interface PaymentSeries {
+  id: string;
+  displayName: string;
+  category: string;
+  currency: string;
+  amountMean: number;
+  amountVaries: boolean;
+  occurrenceCount: number;
+  firstSeen: string;
+  lastSeen: string;
+  avgIntervalDays: number | null;
+  confidence: number;
+  status: string;
+}
+
+export async function getPaymentSeries(status: string = "suggested"): Promise<PaymentSeries[]> {
+  const res = await fetch(apiUrl(`/payment-series?status=${encodeURIComponent(status)}`), {
+    credentials: "include",
+  });
+  if (!res.ok) throw new Error("failed to load recurring payment suggestions");
+  return res.json();
+}
+
+export async function dismissPaymentSeries(id: string): Promise<void> {
+  const res = await fetch(apiUrl(`/payment-series/${encodeURIComponent(id)}/dismiss`), {
+    method: "POST",
+    credentials: "include",
+  });
+  if (!res.ok) throw new Error("failed to dismiss suggestion");
+}
+
+export async function categorizePaymentSeries(
+  id: string,
+  patch: { category: string; cleanName?: string },
+): Promise<void> {
+  const res = await fetch(apiUrl(`/payment-series/${encodeURIComponent(id)}/categorize`), {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) throw new Error("failed to categorize");
 }

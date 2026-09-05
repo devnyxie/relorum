@@ -86,7 +86,7 @@ func (a *App) getCorrectionSuggestions(c *echo.Context) error {
 			log.Println("Error scanning correction suggestion:", err)
 			continue
 		}
-		if existingCategory, _ := categorize(patterns, s.CounterpartyName, "", ""); existingCategory == s.Category {
+		if existingCategory, _, _ := categorize(patterns, s.CounterpartyName, "", ""); existingCategory == s.Category {
 			continue
 		}
 		if sampleDescription.Valid {

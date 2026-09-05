@@ -72,9 +72,9 @@ func (a *App) exportEnableBanking(c *echo.Context) error {
 		uid := acct.uid
 		info := acct.info
 		if info == nil {
-			// Only possible for accounts connected before
-			// 00019_bank_account_info.sql started capturing this - Enable
-			// Banking has no way to hand it back after the fact.
+			// Only possible for accounts connected before the server
+			// started capturing this (see server/db/migrations/00005_bank_sync.sql) -
+			// Enable Banking has no way to hand it back after the fact.
 			info = []byte("null")
 		}
 

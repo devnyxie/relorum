@@ -44,6 +44,7 @@ export function HomeDashboard({
   onLog,
   onAdd,
   hasItems,
+  filtered,
 }: {
   items: Item[];
   selectedId?: string | null;
@@ -51,6 +52,7 @@ export function HomeDashboard({
   onLog: (id: string) => void;
   onAdd: () => void;
   hasItems: boolean;
+  filtered: boolean;
 }) {
   const stats = useHomeStats(items);
 
@@ -63,6 +65,7 @@ export function HomeDashboard({
       onLog={onLog}
       onAdd={onAdd}
       hasItems={hasItems}
+      filtered={filtered}
     />
   );
 }

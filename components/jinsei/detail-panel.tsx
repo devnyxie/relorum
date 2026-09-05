@@ -15,41 +15,44 @@ import {
   formatPrice,
   hasStockRange,
   stockPhase,
+  subscriptionRenewalLocked,
+  usesQuantityStock,
 } from "@/lib/jinsei";
 import {
-  getBankCounterparties,
+  getLinkablePaymentSeries,
   CUSTOM_INTERVAL_VALUE,
   SUBSCRIPTION_CADENCES,
   OBLIGATION_CADENCES,
-  MAX_BACKUP_COUNT,
-  type BankCounterparty,
+  MAX_STOCK_COUNT,
 } from "@/lib/items-api";
+import type { PaymentSeries } from "@/lib/bank-api";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 import { ItemIcon } from "./item-icon";
 import { StockGauge } from "./stock-gauge";
+import { QuantityGauge } from "./quantity-gauge";
 
 export function DetailPanel({
   item,
   onClose,
   onLog,
   onExtend,
-  onAddBackup,
-  onSetBackupCount,
+  onAddStock,
+  onAdjustStockCount,
   onEdit,
   onEditHistoryEvent,
   onRemoveHistoryEvent,
   onRemoveHistoryEvents,
   onDelete,
-  onAddBankLink,
-  onRemoveBankLink,
+  onLinkSeries,
+  onUnlinkSeries,
 }: {
   item: Item;
   onClose: () => void;
   onLog: () => void;
   onExtend: () => void;
-  onAddBackup: (quantity?: number, price?: number) => void;
-  onSetBackupCount: (count: number) => void;
+  onAddStock: (quantity?: number, price?: number) => void;
+  onAdjustStockCount: (count: number) => void;
   onEdit: (input: {
     name: string;
     category: string;
@@ -66,14 +69,14 @@ export function DetailPanel({
   onRemoveHistoryEvent: (eventId: string) => void;
   onRemoveHistoryEvents: (eventIds: string[]) => void;
   onDelete: () => void;
-  onAddBankLink: (input: { pattern: string; cleanName?: string }) => void;
-  onRemoveBankLink: (linkId: string) => void;
+  onLinkSeries: (seriesId: string) => void;
+  onUnlinkSeries: () => void;
 }) {
   const meta = TYPE_META[item.type];
   const [editing, setEditing] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
-  const [editingBackupCount, setEditingBackupCount] = useState(false);
-  const [addingBackup, setAddingBackup] = useState(false);
+  const [editingStockCount, setEditingStockCount] = useState(false);
+  const [addingStock, setAddingStock] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedEventIds, setSelectedEventIds] = useState<Set<string>>(new Set());
   const { user } = useAuth();
@@ -140,32 +143,63 @@ export function DetailPanel({
         )}
       </div>
 
-      {/* Stat cards - consumable/durable with a real stored range get a
-          stock gauge instead of the fixed-cadence "Avg interval"/
-          "Predicted" cards, which don't make sense for a learned range. */}
-      {hasStockRange(item) ? (
+      {/* Stat cards - consumable gets a real discrete-quantity gauge
+          (QuantityGauge), durable with a real stored range gets the
+          day-based StockGauge, everything else gets the fixed-cadence
+          "Avg interval"/"Predicted" cards. */}
+      {usesQuantityStock(item) ? (
+        <div className="flex flex-col gap-2.5 p-4">
+          <QuantityGauge
+            item={item}
+            footer={
+              editingStockCount ? (
+                <StockCountEditor
+                  item={item}
+                  onSave={(count) => {
+                    onAdjustStockCount(count);
+                    setEditingStockCount(false);
+                  }}
+                  onCancel={() => setEditingStockCount(false)}
+                />
+              ) : (
+                item.stockCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingStockCount(true)}
+                    aria-label="Correct stock count"
+                    className="shrink-0 rounded-full bg-accent/15 px-2 py-1 text-[10px] font-medium text-accent transition-opacity hover:opacity-80"
+                  >
+                    Correct count
+                  </button>
+                )
+              )
+            }
+          />
+          <Stat label="Last used" value={hasHistory ? agoLabel(item.lastLogged) : "No history yet"} />
+        </div>
+      ) : hasStockRange(item) ? (
         <div className="flex flex-col gap-2.5 p-4">
           <StockGauge
             item={item}
             footer={
-              editingBackupCount ? (
-                <BackupCountEditor
+              editingStockCount ? (
+                <StockCountEditor
                   item={item}
                   onSave={(count) => {
-                    onSetBackupCount(count);
-                    setEditingBackupCount(false);
+                    onAdjustStockCount(count);
+                    setEditingStockCount(false);
                   }}
-                  onCancel={() => setEditingBackupCount(false)}
+                  onCancel={() => setEditingStockCount(false)}
                 />
               ) : (
-                item.backupCount > 0 && (
+                item.stockCount > 0 && (
                   <button
                     type="button"
-                    onClick={() => setEditingBackupCount(true)}
+                    onClick={() => setEditingStockCount(true)}
                     aria-label="Edit backup count"
                     className="shrink-0 rounded-full bg-accent/15 px-2 py-1 text-[10px] font-medium text-accent transition-opacity hover:opacity-80"
                   >
-                    +{item.backupCount} spare{item.backupCount > 1 ? "s" : ""}
+                    +{item.stockCount} spare{item.stockCount > 1 ? "s" : ""}
                   </button>
                 )
               )
@@ -181,33 +215,40 @@ export function DetailPanel({
         </div>
       )}
 
-      {hasStockRange(item) && stockPhase(item) === "overrun" && !item.bankLinked && item.backupCount === 0 && (
-        <div className="mx-4 mb-2 flex flex-col gap-2 rounded-md border border-border bg-card p-3">
-          <p className="text-[12px] text-muted-foreground">Still have some left?</p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={onExtend}
-              className="flex-1 rounded-md border border-border py-1.5 text-[12px] text-foreground transition-colors hover:bg-popover"
-            >
-              Not yet
-            </button>
-            <button
-              type="button"
-              onClick={onLog}
-              className="flex-1 rounded-md bg-accent py-1.5 text-[12px] font-medium text-accent-foreground transition-opacity hover:opacity-90"
-            >
-              I&apos;m out
-            </button>
+      {/* Durable-only: with real stock now known exactly for consumable,
+          this ambiguity-resolution prompt is only needed where the gauge is
+          still a day-based guess. */}
+      {item.type === "durable" &&
+        hasStockRange(item) &&
+        stockPhase(item) === "overrun" &&
+        !item.bankLinked &&
+        item.stockCount === 0 && (
+          <div className="mx-4 mb-2 flex flex-col gap-2 rounded-md border border-border bg-card p-3">
+            <p className="text-[12px] text-muted-foreground">Still have some left?</p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={onExtend}
+                className="flex-1 rounded-md border border-border py-1.5 text-[12px] text-foreground transition-colors hover:bg-popover"
+              >
+                Not yet
+              </button>
+              <button
+                type="button"
+                onClick={onLog}
+                className="flex-1 rounded-md bg-accent py-1.5 text-[12px] font-medium text-accent-foreground transition-opacity hover:opacity-90"
+              >
+                I&apos;m out
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
       {item.notes && !editing && (
         <p className="px-4 pb-2 text-[12px] leading-relaxed text-muted-foreground">{item.notes}</p>
       )}
 
-      <BankLinksSection item={item} onAddBankLink={onAddBankLink} onRemoveBankLink={onRemoveBankLink} />
+      <BankLinksSection item={item} onLinkSeries={onLinkSeries} onUnlinkSeries={onUnlinkSeries} />
 
       {/* History */}
       <div className="min-h-0 flex-1 overflow-auto px-4">
@@ -353,31 +394,43 @@ export function DetailPanel({
             <button
               type="button"
               onClick={onLog}
-              className="flex w-full items-center justify-center gap-1.5 rounded-md bg-accent py-2.5 text-[13px] font-medium text-accent-foreground transition-opacity hover:opacity-90"
+              disabled={subscriptionRenewalLocked(item)}
+              title={
+                subscriptionRenewalLocked(item)
+                  ? `Next renewal available ${shortDate(item.predictedNext)}`
+                  : undefined
+              }
+              className="flex w-full items-center justify-center gap-1.5 rounded-md bg-accent py-2.5 text-[13px] font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              {LOG_ACTION_LABELS[item.type]}
+              {subscriptionRenewalLocked(item)
+                ? `Renewed - next ${shortDate(item.predictedNext)}`
+                : LOG_ACTION_LABELS[item.type]}
             </button>
             {hasStockRange(item) &&
-              (addingBackup ? (
-                <AddBackupForm
+              (addingStock ? (
+                <AddStockForm
                   item={item}
                   currency={currency}
                   onSave={(quantity, price) => {
-                    onAddBackup(quantity, price);
-                    setAddingBackup(false);
+                    onAddStock(quantity, price);
+                    setAddingStock(false);
                   }}
-                  onCancel={() => setAddingBackup(false)}
+                  onCancel={() => setAddingStock(false)}
                 />
               ) : (
                 <button
                   type="button"
-                  disabled={item.backupCount >= MAX_BACKUP_COUNT}
-                  onClick={() => setAddingBackup(true)}
+                  disabled={item.stockCount >= MAX_STOCK_COUNT}
+                  onClick={() => setAddingStock(true)}
                   className="flex w-full items-center justify-center gap-1.5 rounded-md border border-border py-2 text-[12px] text-muted-foreground transition-colors hover:bg-card hover:text-foreground disabled:opacity-40"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  {item.backupCount >= MAX_BACKUP_COUNT ? "Backup limit reached" : "Add backup"}
+                  {item.stockCount >= MAX_STOCK_COUNT
+                    ? "Stock limit reached"
+                    : item.type === "consumable"
+                      ? "Restock"
+                      : "Add backup"}
                 </button>
               ))}
           </>
@@ -454,7 +507,14 @@ function EditForm({
     item.intervalMaxDays != null ? String(item.intervalMaxDays) : String(item.avgIntervalDays),
   );
 
-  const showCadence = !isStockType;
+  // A bank-linked item's cadence/range/price come from its linked payment
+  // series (see server/items.go's enrichItems), not this form - the server
+  // now physically can't store a manually-edited value for them (see
+  // 00004_tracked_items.sql), so there's nothing here for
+  // these fields to do beyond confuse the user with edits that would be
+  // silently discarded.
+  const showCadence = !isStockType && !item.bankLinked;
+  const showRange = isStockType && !item.bankLinked;
   const resolvedIntervalDays =
     cadence === CUSTOM_INTERVAL_VALUE
       ? parseInt(customDays, 10)
@@ -464,14 +524,15 @@ function EditForm({
   const parsedMinDays = rangeMinDays.trim() === "" ? null : parseInt(rangeMinDays, 10);
   const parsedMaxDays = rangeMaxDays.trim() === "" ? null : parseInt(rangeMaxDays, 10);
   const rangeValid =
-    !isStockType ||
+    !showRange ||
     (parsedMinDays !== null && parsedMinDays > 0 && parsedMaxDays !== null && parsedMaxDays >= parsedMinDays);
 
   // Required for subscription/obligation, optional for consumable/durable -
   // same rule as add-item-modal.tsx at creation.
-  const priceRequired = item.type === "subscription" || item.type === "obligation";
+  const priceRequired = !item.bankLinked && (item.type === "subscription" || item.type === "obligation");
   const parsedPrice = price.trim() === "" ? null : Number(price);
   const priceValid =
+    item.bankLinked ||
     (!priceRequired && price.trim() === "") ||
     (parsedPrice !== null && !Number.isNaN(parsedPrice) && parsedPrice >= 0);
 
@@ -522,7 +583,7 @@ function EditForm({
           )}
         </div>
       )}
-      {isStockType && (
+      {showRange && (
         <div className="flex items-center gap-2">
           <input
             type="number"
@@ -544,20 +605,27 @@ function EditForm({
           <span className="shrink-0 text-[11px] text-faint">days</span>
         </div>
       )}
-      <div className="flex items-center gap-2 rounded-md border border-border bg-card pl-2.5 focus-within:border-accent">
-        <span className="shrink-0 rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent">
-          {currency}
-        </span>
-        <input
-          type="number"
-          min={0}
-          step="0.01"
-          value={price}
-          onChange={(e) => setPrice(e.target.value)}
-          placeholder={priceRequired ? "0.00" : "Price (optional)"}
-          className="w-full bg-transparent py-1.5 pr-2.5 text-[13px] text-foreground placeholder:text-faint focus:outline-none"
-        />
-      </div>
+      {item.bankLinked ? (
+        <p className="flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-2 text-[12px] text-muted-foreground">
+          <Link2 className="h-3.5 w-3.5 shrink-0" />
+          Tracked automatically from linked bank payments
+        </p>
+      ) : (
+        <div className="flex items-center gap-2 rounded-md border border-border bg-card pl-2.5 focus-within:border-accent">
+          <span className="shrink-0 rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent">
+            {currency}
+          </span>
+          <input
+            type="number"
+            min={0}
+            step="0.01"
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
+            placeholder={priceRequired ? "0.00" : "Price (optional)"}
+            className="w-full bg-transparent py-1.5 pr-2.5 text-[13px] text-foreground placeholder:text-faint focus:outline-none"
+          />
+        </div>
+      )}
       <textarea
         value={notes}
         onChange={(e) => setNotes(e.target.value)}
@@ -575,9 +643,9 @@ function EditForm({
               category,
               notes: notes.trim() || undefined,
               intervalDays: showCadence ? resolvedIntervalDays! : undefined,
-              intervalMinDays: isStockType ? parsedMinDays! : undefined,
-              intervalMaxDays: isStockType ? parsedMaxDays! : undefined,
-              price: parsedPrice ?? undefined,
+              intervalMinDays: showRange ? parsedMinDays! : undefined,
+              intervalMaxDays: showRange ? parsedMaxDays! : undefined,
+              price: item.bankLinked ? undefined : (parsedPrice ?? undefined),
             })
           }
           className="flex-1 rounded-md bg-accent py-1.5 text-[12px] font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
@@ -671,10 +739,11 @@ function HistoryEventEditForm({
   );
 }
 
-// Direct correction to backupCount (fix an over-click, remove a spare that
-// broke/was given away) - deliberately separate from AddBackupForm below:
-// this is pure bookkeeping, no price, no history row.
-function BackupCountEditor({
+// Direct correction to stockCount (fix a miscount, remove a unit that
+// broke/was given away) - deliberately separate from AddStockForm below:
+// this is pure bookkeeping (a recalibration-excluded 'adjustment' event,
+// see server/items.go), not a real purchase.
+function StockCountEditor({
   item,
   onSave,
   onCancel,
@@ -683,9 +752,9 @@ function BackupCountEditor({
   onSave: (count: number) => void;
   onCancel: () => void;
 }) {
-  const [count, setCount] = useState(String(item.backupCount));
+  const [count, setCount] = useState(String(item.stockCount));
   const parsed = count.trim() === "" ? null : parseInt(count, 10);
-  const valid = parsed !== null && parsed >= 0 && parsed <= MAX_BACKUP_COUNT;
+  const valid = parsed !== null && parsed >= 0 && parsed <= MAX_STOCK_COUNT;
 
   return (
     <div className="flex shrink-0 items-center gap-1">
@@ -693,7 +762,7 @@ function BackupCountEditor({
         autoFocus
         type="number"
         min={0}
-        max={MAX_BACKUP_COUNT}
+        max={MAX_STOCK_COUNT}
         value={count}
         onChange={(e) => setCount(e.target.value)}
         className="w-12 rounded-md border border-border bg-card px-1.5 py-1 text-[11px] text-foreground focus:border-accent focus:outline-none"
@@ -701,7 +770,7 @@ function BackupCountEditor({
       <button
         type="button"
         disabled={!valid}
-        aria-label="Save backup count"
+        aria-label="Save stock count"
         onClick={() => onSave(parsed!)}
         className="rounded-md bg-accent p-1 text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
       >
@@ -719,12 +788,12 @@ function BackupCountEditor({
   );
 }
 
-// Logs a real backup purchase (quantity + optional price) - unlike
-// BackupCountEditor above, this inserts item_events row(s) so it shows up
+// Logs a real stock purchase (quantity + optional price) - unlike
+// StockCountEditor above, this inserts item_events row(s) so it shows up
 // in History and, if priced, in spend totals (see server/items.go's
-// addBackupPurchase). maxAddable clamps quantity so the resulting total
-// can't exceed MAX_BACKUP_COUNT.
-function AddBackupForm({
+// addStockPurchase). maxAddable clamps quantity so the resulting total
+// can't exceed MAX_STOCK_COUNT.
+function AddStockForm({
   item,
   currency,
   onSave,
@@ -738,7 +807,7 @@ function AddBackupForm({
   const [quantity, setQuantity] = useState("1");
   const [price, setPrice] = useState("");
 
-  const maxAddable = MAX_BACKUP_COUNT - item.backupCount;
+  const maxAddable = MAX_STOCK_COUNT - item.stockCount;
   const parsedQuantity = quantity.trim() === "" ? null : parseInt(quantity, 10);
   const quantityValid = parsedQuantity !== null && parsedQuantity > 0 && parsedQuantity <= maxAddable;
 
@@ -793,108 +862,125 @@ function AddBackupForm({
   );
 }
 
+// passesLinkQualityBar decides what a candidate list shows *by default*
+// (before the user types a search query) - see "Item-linking picker
+// rework" in docs/ideas/pattern-recognizer.md. A subscription/obligation/
+// durable wants a real recurring cadence (payment_series only reaches a
+// non-'pending' status once it clears that bar - see
+// server/payment_series.go's promotionEligible). A consumable's whole
+// point is a fixed-price repurchase habit - a vending machine hitting the
+// same price every few days is exactly the case worth surfacing there,
+// not noise to filter out - so it's allowed through at 'pending' too once
+// occurrenceCount clears 3 (the old getBankCounterparties bar).
+function passesLinkQualityBar(s: PaymentSeries, itemType: ItemType): boolean {
+  if (s.status !== "pending") return true;
+  return itemType === "consumable" && s.occurrenceCount >= 3;
+}
+
 function BankLinksSection({
   item,
-  onAddBankLink,
-  onRemoveBankLink,
+  onLinkSeries,
+  onUnlinkSeries,
 }: {
   item: Item;
-  onAddBankLink: (input: { pattern: string; cleanName?: string }) => void;
-  onRemoveBankLink: (linkId: string) => void;
+  onLinkSeries: (seriesId: string) => void;
+  onUnlinkSeries: () => void;
 }) {
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState("");
-  const [suggestions, setSuggestions] = useState<BankCounterparty[] | null>(null);
+  const [candidates, setCandidates] = useState<PaymentSeries[] | null>(null);
 
   useEffect(() => {
-    if (!adding || suggestions !== null) return;
-    getBankCounterparties()
-      .then(setSuggestions)
-      .catch(() => setSuggestions([]));
-  }, [adding, suggestions]);
+    if (!adding || candidates !== null) return;
+    getLinkablePaymentSeries()
+      .then(setCandidates)
+      .catch(() => setCandidates([]));
+  }, [adding, candidates]);
 
-  const filtered = (suggestions ?? []).filter((s) =>
-    s.name.toLowerCase().includes(query.trim().toLowerCase()),
-  );
+  const trimmedQuery = query.trim().toLowerCase();
+  const searching = trimmedQuery.length > 0;
+  const filtered = (candidates ?? []).filter((s) => {
+    if (searching) return s.displayName.toLowerCase().includes(trimmedQuery);
+    return passesLinkQualityBar(s, item.type);
+  });
 
   return (
     <div className="border-t border-border px-4 py-3">
       <div className="flex items-center justify-between">
         <h3 className="text-[11px] font-medium uppercase tracking-widest text-faint">
-          Linked bank payments
+          Linked bank payment
         </h3>
-        <button
-          type="button"
-          onClick={() => setAdding((v) => !v)}
-          className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
-          aria-label="Add linked payment"
-        >
-          <Plus className="h-3.5 w-3.5" />
-        </button>
+        {!item.bankLink && (
+          <button
+            type="button"
+            onClick={() => setAdding((v) => !v)}
+            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+            aria-label="Link a payment"
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </button>
+        )}
       </div>
 
-      {item.bankLinks.length > 0 && (
-        <ul className="mt-2 flex flex-col gap-1.5">
-          {item.bankLinks.map((link) => (
-            <li
-              key={link.id}
-              className="flex items-center justify-between gap-2 rounded-md border border-border px-2.5 py-2"
-            >
-              <span className="min-w-0 flex-1 truncate text-[12px] text-foreground">
-                {link.cleanName || link.pattern}
-              </span>
-              <button
-                type="button"
-                aria-label="Remove link"
-                onClick={() => onRemoveBankLink(link.id)}
-                className="shrink-0 text-muted-foreground transition-colors hover:text-destructive"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </li>
-          ))}
-        </ul>
+      {item.bankLink && (
+        <div className="mt-2 flex items-center justify-between gap-2 rounded-md border border-border px-2.5 py-2">
+          <span className="min-w-0 flex-1 truncate text-[12px] text-foreground">
+            {item.bankLink.displayName}
+          </span>
+          <span className="shrink-0 text-[12px] tabular-nums text-muted-foreground">
+            {item.bankLink.amountVaries ? "~" : ""}
+            {formatPrice(item.bankLink.amountMean, item.bankLink.currency)}
+          </span>
+          <button
+            type="button"
+            aria-label="Remove link"
+            onClick={onUnlinkSeries}
+            className="shrink-0 text-muted-foreground transition-colors hover:text-destructive"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
       )}
 
-      {adding && (
+      {adding && !item.bankLink && (
         <div className="mt-2 flex flex-col gap-2">
           <input
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search or type a payee name…"
+            placeholder="Search a payee name…"
             className="w-full rounded-md border border-border bg-card px-2.5 py-1.5 text-[12px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
           />
-          <div className="flex max-h-32 flex-col gap-1 overflow-y-auto">
+          <div className="flex max-h-40 flex-col gap-1 overflow-y-auto">
             {filtered.map((s) => (
               <button
-                key={s.pattern}
+                key={s.id}
                 type="button"
                 onClick={() => {
-                  onAddBankLink({ pattern: s.pattern, cleanName: s.name });
+                  onLinkSeries(s.id);
                   setAdding(false);
                   setQuery("");
                 }}
-                className="flex items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] text-foreground transition-colors hover:bg-card"
+                className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12px] text-foreground transition-colors hover:bg-card"
               >
-                <span className="truncate">{s.name}</span>
-                <span className="shrink-0 text-faint">{s.count}×</span>
+                <span className="min-w-0 flex-1 truncate">{s.displayName}</span>
+                <span className="flex shrink-0 items-center gap-2 text-faint">
+                  <span>
+                    {s.occurrenceCount}× {shortDate(s.firstSeen)} – {shortDate(s.lastSeen)}
+                  </span>
+                  <span className="tabular-nums text-muted-foreground">
+                    {s.amountVaries ? "~" : ""}
+                    {formatPrice(s.amountMean, s.currency)}
+                  </span>
+                </span>
               </button>
             ))}
+            {filtered.length === 0 && (
+              <p className="px-2 py-1.5 text-[12px] text-faint">
+                {searching ? "No match." : "Nothing recurring enough yet - try searching."}
+              </p>
+            )}
           </div>
-          {query.trim().length > 0 && !filtered.some((s) => s.name.toLowerCase() === query.trim().toLowerCase()) && (
-            <button
-              type="button"
-              onClick={() => {
-                onAddBankLink({ pattern: query.trim() });
-                setAdding(false);
-                setQuery("");
-              }}
-              className="rounded-md border border-dashed border-border px-2 py-1.5 text-left text-[12px] text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
-            >
-              Add custom pattern &quot;{query.trim()}&quot;
-            </button>
-          )}
         </div>
       )}
     </div>

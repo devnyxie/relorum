@@ -35,6 +35,27 @@ const recentTransactionsDays = 90
 // constraint makes re-fetching the same transaction a harmless no-op.
 const syncOverlapDays = 3
 
+// syncCooldown is the minimum time between triggered syncs for a user, to
+// avoid burning through the bank's own PSD2 rate limit from repeated
+// manual clicks (see ErrASPSPRateLimited below). Bypassed automatically
+// when the user has an account that's never been synced (e.g. one just
+// connected) - see syncCooldownStatus. Disabled entirely in local dev via
+// DISABLE_BANK_SYNC_COOLDOWN (see server/main.go); never set that in prod.
+const syncCooldown = 24 * time.Hour
+
+// syncCooldownStatus returns when the next sync is allowed, or nil if one
+// can be triggered right now.
+func syncCooldownStatus(lastTriggered sql.NullTime, hasUnsyncedAccount bool) *time.Time {
+	if os.Getenv("DISABLE_BANK_SYNC_COOLDOWN") == "true" || hasUnsyncedAccount || !lastTriggered.Valid {
+		return nil
+	}
+	next := lastTriggered.Time.Add(syncCooldown)
+	if !time.Now().Before(next) {
+		return nil
+	}
+	return &next
+}
+
 func frontendURL() string {
 	if u := os.Getenv("FRONTEND_URL"); u != "" {
 		return u
@@ -175,7 +196,7 @@ func (a *App) bankCallback(c *echo.Context) error {
 	// Enable Banking only ever sends an account's full details (product,
 	// postal address, cash_account_type, identification hashes, ...) here,
 	// inline in this one-time session response - there's no endpoint to
-	// re-fetch them later (see 00019_bank_account_info.sql), so the raw
+	// re-fetch them later (see 00005_bank_sync.sql), so the raw
 	// per-account object is captured now for exportEnableBanking to use.
 	var rawSessionAccounts struct {
 		Accounts []json.RawMessage `json:"accounts"`
@@ -211,28 +232,27 @@ func (a *App) bankCallback(c *echo.Context) error {
 	_, _ = a.DB.Exec("DELETE FROM bank_auth_requests WHERE state=$1", state)
 
 	// Best-guess default: a connected account's own currency is a stronger
-	// signal than the USD the users table defaults new rows to (see
-	// server/db/migrations/00009_user_currency.sql) - only applied while
-	// still on that default, so it never clobbers an explicit choice made
-	// later in Settings -> Profile.
+	// signal than the PLN the users table defaults new rows to (see
+	// server/db/migrations/00001_users.sql) - only
+	// applied while still on that default, so it never clobbers an explicit
+	// choice made later in Settings -> Profile.
 	if len(session.Accounts) > 0 && allowedCurrencies[session.Accounts[0].Currency] {
 		if _, err := a.DB.Exec(
-			"UPDATE users SET currency=$1 WHERE id=$2 AND currency='USD'",
+			"UPDATE users SET currency=$1 WHERE id=$2 AND currency='PLN'",
 			session.Accounts[0].Currency, userID,
 		); err != nil {
 			log.Println("Error defaulting user currency from bank account:", err)
 		}
 	}
 
-	// Same "only while still unset" guard as currency above - aspspCountry
-	// (the bank market connected to, e.g. "AT") is a real, already-verified
-	// signal for where the user actually is, unlike currency, country has
-	// no default at all until this fires or Settings sets one explicitly
-	// (see 00025_user_country.sql), so the guard is "IS NULL" rather than
-	// "= a specific default value".
+	// Same "only while still on the default" guard as currency above -
+	// aspspCountry (the bank market connected to, e.g. "AT") is a real,
+	// already-verified signal for where the user actually is. country is
+	// NOT NULL with a 'PL' default (see 00001_users.sql),
+	// so the guard checks "= 'PL'" rather than "IS NULL".
 	if allowedCountries[aspspCountry] {
 		if _, err := a.DB.Exec(
-			"UPDATE users SET country=$1 WHERE id=$2 AND country IS NULL",
+			"UPDATE users SET country=$1 WHERE id=$2 AND country='PL'",
 			aspspCountry, userID,
 		); err != nil {
 			log.Println("Error defaulting user country from bank account:", err)
@@ -282,9 +302,10 @@ func (a *App) getBankStatus(c *echo.Context) error {
 		connections = append(connections, conn)
 	}
 
+	hasUnsyncedAccount := false
 	for i := range connections {
 		accRows, err := a.DB.Query(
-			"SELECT id, COALESCE(iban, ''), COALESCE(name, ''), COALESCE(currency, '') FROM bank_accounts WHERE connection_id=$1",
+			"SELECT id, COALESCE(iban, ''), COALESCE(name, ''), COALESCE(currency, ''), last_synced_at FROM bank_accounts WHERE connection_id=$1",
 			connections[i].ID,
 		)
 		if err != nil {
@@ -293,15 +314,33 @@ func (a *App) getBankStatus(c *echo.Context) error {
 		}
 		for accRows.Next() {
 			var acc bankAccountStatus
-			if err := accRows.Scan(&acc.ID, &acc.IBAN, &acc.Name, &acc.Currency); err != nil {
+			var lastSyncedAt sql.NullTime
+			if err := accRows.Scan(&acc.ID, &acc.IBAN, &acc.Name, &acc.Currency, &lastSyncedAt); err != nil {
 				continue
+			}
+			if !lastSyncedAt.Valid {
+				hasUnsyncedAccount = true
 			}
 			connections[i].Accounts = append(connections[i].Accounts, acc)
 		}
 		accRows.Close()
 	}
 
-	return c.JSON(200, map[string]any{"connections": connections})
+	var lastTriggered sql.NullTime
+	if err := a.DB.QueryRow("SELECT bank_sync_last_triggered_at FROM users WHERE id=$1", userID).Scan(&lastTriggered); err != nil {
+		log.Println("Error querying bank_sync_last_triggered_at:", err)
+	}
+	nextSyncAt := syncCooldownStatus(lastTriggered, hasUnsyncedAccount)
+
+	sync := map[string]any{"last_sync_triggered_at": nil, "next_sync_at": nil}
+	if lastTriggered.Valid {
+		sync["last_sync_triggered_at"] = lastTriggered.Time.UTC().Format(time.RFC3339)
+	}
+	if nextSyncAt != nil {
+		sync["next_sync_at"] = nextSyncAt.UTC().Format(time.RFC3339)
+	}
+
+	return c.JSON(200, map[string]any{"connections": connections, "sync": sync})
 }
 
 // transactionExternalID returns a stable id for de-duplication: Enable
@@ -367,8 +406,31 @@ func (a *App) syncBank(c *echo.Context) error {
 		return c.JSON(404, "no connected bank accounts for this user")
 	}
 
+	hasUnsynced := false
+	for _, acc := range accounts {
+		if !acc.lastSyncedAt.Valid {
+			hasUnsynced = true
+			break
+		}
+	}
+	var lastTriggered sql.NullTime
+	if err := a.DB.QueryRow("SELECT bank_sync_last_triggered_at FROM users WHERE id=$1", userID).Scan(&lastTriggered); err != nil {
+		log.Println("Error querying bank_sync_last_triggered_at:", err)
+	}
+	if nextSyncAt := syncCooldownStatus(lastTriggered, hasUnsynced); nextSyncAt != nil {
+		return c.JSON(429, map[string]any{
+			"error":        "sync_rate_limited",
+			"message":      "You can sync once a day - try again later.",
+			"next_sync_at": nextSyncAt.UTC().Format(time.RFC3339),
+		})
+	}
+	if _, err := a.DB.Exec("UPDATE users SET bank_sync_last_triggered_at=$1 WHERE id=$2", time.Now().UTC(), userID); err != nil {
+		log.Println("Error updating bank_sync_last_triggered_at:", err)
+	}
+
 	fullWindowStart := time.Now().AddDate(0, 0, -recentTransactionsDays)
 	newCount := 0
+	recategorizedCount := 0
 	// Every page across every account, raw - not just the first page of
 	// the first account. A single page only covers a couple weeks for an
 	// active account; the debug download is meant to show everything the
@@ -462,14 +524,31 @@ func (a *App) syncBank(c *echo.Context) error {
 				}
 
 				description := strings.Join(t.RemittanceInformation, " ")
-				category, cleanName := categorize(patterns, counterparty, description, t.CreditDebitIndicator)
+				category, cleanName, generic := a.categorizeWithFallback(patterns, counterparty, description, t.CreditDebitIndicator)
+				fp := fingerprint(counterparty, description)
 
-				res, err := a.DB.Exec(
-					`INSERT INTO bank_transactions
+				var actualID uuid.UUID
+				var existingSeriesID uuid.NullUUID
+				var inserted bool
+				var oldCategory sql.NullString
+				var persistedCategory string
+				err = a.DB.QueryRow(
+					// "existing" is evaluated once, before the INSERT runs,
+					// so it captures the row's category as it was prior to
+					// this upsert - the only way to tell "recategorized"
+					// from "just re-wrote the same category it already
+					// had" (RETURNING alone only ever sees the post-update
+					// row). NULL for a genuinely new row (existing has no
+					// match), which the Go side treats as "not a
+					// recategorization" rather than a false "changed".
+					`WITH existing AS (
+					   SELECT category FROM bank_transactions WHERE account_id = $2 AND external_id = $3
+					 )
+					 INSERT INTO bank_transactions
 					 (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, description, created_at,
 					  status, transaction_id, balance_after_amount, balance_after_currency, debtor_iban, creditor_iban,
-					  category, clean_merchant_name, merchant_category_code)
-					 VALUES ($1, $2, $3, NULLIF($4, '')::date, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NULLIF($19, ''))
+					  category, clean_merchant_name, merchant_category_code, fingerprint, category_generic)
+					 VALUES ($1, $2, $3, NULLIF($4, '')::date, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NULLIF($19, ''), $20, $21)
 					 ON CONFLICT (account_id, external_id) DO UPDATE SET
 					   status = EXCLUDED.status,
 					   transaction_id = EXCLUDED.transaction_id,
@@ -478,22 +557,45 @@ func (a *App) syncBank(c *echo.Context) error {
 					   debtor_iban = EXCLUDED.debtor_iban,
 					   creditor_iban = EXCLUDED.creditor_iban,
 					   counterparty_name = EXCLUDED.counterparty_name,
-					   category = CASE WHEN bank_transactions.category_manual THEN bank_transactions.category ELSE EXCLUDED.category END,
-					   clean_merchant_name = CASE WHEN bank_transactions.clean_merchant_name_manual THEN bank_transactions.clean_merchant_name ELSE EXCLUDED.clean_merchant_name END,
+					   category = EXCLUDED.category,
+					   category_generic = EXCLUDED.category_generic,
+					   clean_merchant_name = EXCLUDED.clean_merchant_name,
 					   merchant_category_code = EXCLUDED.merchant_category_code,
-					   booking_date = COALESCE(EXCLUDED.booking_date, bank_transactions.booking_date)`,
+					   booking_date = COALESCE(EXCLUDED.booking_date, bank_transactions.booking_date)
+					 RETURNING id, series_id, (xmax = 0), (SELECT category FROM existing), bank_transactions.category`,
+					// fingerprint is deliberately absent from DO UPDATE SET -
+					// see server/categorize.go's fingerprint() doc comment:
+					// it's a clustering identity key, computed once and never
+					// reassigned on resync.
 					txID, acc.id, transactionExternalID(t), t.BookingDate, amount,
 					t.TransactionAmount.Currency, t.CreditDebitIndicator, counterparty,
 					description, time.Now().UTC(),
 					t.Status, t.TransactionID, balanceAmount, balanceCurrency, debtorIBAN, creditorIBAN,
-					category, cleanName, t.MerchantCategoryCode,
-				)
+					category, cleanName, t.MerchantCategoryCode, fp, generic,
+				).Scan(&actualID, &existingSeriesID, &inserted, &oldCategory, &persistedCategory)
 				if err != nil {
 					log.Println("Error saving transaction:", err)
 					continue
 				}
-				if n, _ := res.RowsAffected(); n > 0 {
+				if inserted {
 					newCount++
+				} else if oldCategory.Valid && oldCategory.String != persistedCategory {
+					// persistedCategory, not the freshly computed category
+					// variable - a manually-categorized row's write is a
+					// no-op (preserve_manual_transaction_overrides, see
+					// server/db/migrations/00005_bank_sync.sql, clamps it
+					// straight back), so comparing against what actually
+					// landed avoids reporting a "recategorization" that a
+					// manual override silently blocked.
+					recategorizedCount++
+				}
+				if !existingSeriesID.Valid {
+					if bookingDate, perr := time.Parse("2006-01-02", t.BookingDate); perr == nil {
+						categoryEligible := category == uncategorized || generic
+						if attachErr := a.attachTransactionToSeries(actualID, userID, fp, t.TransactionAmount.Currency, t.CreditDebitIndicator, amount, bookingDate, creditorIBAN, categoryEligible); attachErr != nil {
+							log.Println("Error attaching transaction to payment series:", attachErr)
+						}
+					}
 				}
 			}
 			if next == "" {
@@ -531,7 +633,7 @@ func (a *App) syncBank(c *echo.Context) error {
 		return c.JSON(502, map[string]string{"error": "sync_failed", "message": "Couldn't reach your bank - try again shortly."})
 	}
 
-	return c.JSON(200, map[string]int{"new_transactions": newCount})
+	return c.JSON(200, map[string]int{"new_transactions": newCount, "recategorized": recategorizedCount})
 }
 
 type bankTransaction struct {
@@ -623,7 +725,7 @@ func (a *App) getBankTransactions(c *echo.Context) error {
 // "Sign out" of a bank connection: revokes the consent with Enable Banking
 // and deletes the local bank_connections row, which cascades to
 // bank_accounts and bank_transactions (see the ON DELETE CASCADE
-// constraints in 00002_bank_sync.sql) - so this is also how synced
+// constraints in 00005_bank_sync.sql) - so this is also how synced
 // transaction data gets cleared, not a separate step.
 func (a *App) disconnectBank(c *echo.Context) error {
 	userID := userIDFromContext(c)

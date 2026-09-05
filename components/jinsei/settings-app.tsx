@@ -9,6 +9,7 @@ import {
   Landmark,
   Loader2,
   LogOut,
+  Mail,
   Pencil,
   PiggyBank,
   RefreshCw,
@@ -30,6 +31,7 @@ import {
   type SavingsGoal,
 } from "@/lib/savings-api";
 import { SavingsBattery } from "@/components/jinsei/savings-battery";
+import { PaymentSeriesSuggestions } from "@/components/jinsei/payment-series-suggestions";
 import {
   Card,
   CardAction,
@@ -49,6 +51,7 @@ import {
   syncBank,
   type ASPSP,
   type BankConnection,
+  type BankSyncStatus,
   type BankTransaction,
 } from "@/lib/bank-api";
 
@@ -84,15 +87,32 @@ const CURRENCIES = [
 ];
 
 export function SettingsApp() {
-  const { user, refresh } = useAuth();
+  const { user, refresh, logout } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const [signingOut, setSigningOut] = useState(false);
+
+  async function handleSignOut() {
+    setSigningOut(true);
+    try {
+      await logout();
+      router.push("/marketing");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to sign out");
+      setSigningOut(false);
+    }
+  }
 
   const [connections, setConnections] = useState<BankConnection[]>([]);
   const [transactions, setTransactions] = useState<BankTransaction[]>([]);
   const [showTransactions, setShowTransactions] = useState(false);
   const [statusLoading, setStatusLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  // Bumped after a sync reports new_transactions > 0 - the only signal
+  // PaymentSeriesSuggestions needs to know it's worth refetching right
+  // now instead of waiting for the next page load.
+  const [paymentSeriesRefresh, setPaymentSeriesRefresh] = useState(0);
+  const [syncStatus, setSyncStatus] = useState<BankSyncStatus | null>(null);
   const [savingCurrency, setSavingCurrency] = useState(false);
   const [savingCountry, setSavingCountry] = useState(false);
   const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
@@ -349,8 +369,9 @@ export function SettingsApp() {
     if (!user) return;
     setStatusLoading(true);
     try {
-      const { connections } = await getBankStatus();
+      const { connections, sync } = await getBankStatus();
       setConnections(connections ?? []);
+      setSyncStatus(sync ?? null);
       setTransactions(connections?.length ? await getBankTransactions() : []);
     } catch {
       // Bank sync isn't configured on the server yet - leave the section
@@ -370,13 +391,40 @@ export function SettingsApp() {
     if (bank === "connected") {
       toast.success("Bank connected");
       refreshStatus();
+      // A newly connected account has never been synced, so this is
+      // allowed through the backend's once-a-day throttle regardless of
+      // any earlier sync today - see syncCooldownStatus in server/bank.go.
+      handleSync();
     } else if (bank === "denied") {
       toast.info("Bank connection cancelled");
     } else if (bank === "error") {
       toast.error("Couldn't connect to your bank");
     }
     router.replace("/settings");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, router, refreshStatus]);
+
+  // Keeps the "next sync available in..." hint counting down live without
+  // re-polling the backend - no date library or countdown pattern already
+  // exists in this codebase to reuse, so this is a minimal hand-rolled tick.
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (!syncStatus?.next_sync_at) return;
+    const id = setInterval(() => setNowTick(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, [syncStatus?.next_sync_at]);
+
+  const canSyncNow =
+    !syncStatus?.next_sync_at || new Date(syncStatus.next_sync_at).getTime() <= nowTick;
+
+  function formatRemaining(nextSyncAt: string): string {
+    const ms = new Date(nextSyncAt).getTime() - nowTick;
+    if (ms <= 0) return "now";
+    const totalMinutes = Math.ceil(ms / 60_000);
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+  }
 
   // Poland-only for now, per product decision - no cross-country search UI
   // yet, so we just load Poland's ASPSPs (including the sandbox's Mock PL)
@@ -409,13 +457,21 @@ export function SettingsApp() {
     if (!user) return;
     setSyncing(true);
     try {
-      const { new_transactions } = await syncBank();
-      toast.success(
-        new_transactions > 0
-          ? `Pulled ${new_transactions} new transaction${new_transactions === 1 ? "" : "s"}`
-          : "Already up to date",
-      );
-      setTransactions(await getBankTransactions());
+      const { new_transactions, recategorized } = await syncBank();
+      const parts: string[] = [];
+      if (new_transactions > 0) {
+        parts.push(`Pulled ${new_transactions} new transaction${new_transactions === 1 ? "" : "s"}`);
+      }
+      if (recategorized > 0) {
+        parts.push(`recategorized ${recategorized}`);
+      }
+      toast.success(parts.length > 0 ? parts.join(", ") : "Already up to date");
+      if (new_transactions > 0) {
+        setPaymentSeriesRefresh((n) => n + 1);
+      }
+      // Refreshes syncStatus too, so the cooldown hint/disabled state is
+      // current immediately after this sync (manual or automatic).
+      await refreshStatus();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Sync failed");
     } finally {
@@ -453,480 +509,549 @@ export function SettingsApp() {
       </div>
 
       <div className="mx-auto w-full max-w-2xl flex-1 p-6">
-        <Card className="mb-6">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <UserIcon className="size-4 text-muted-foreground" />
-              Profile
-            </CardTitle>
-            <CardDescription>
-              Currency sets what item prices are shown and totaled in
-              throughout the app - it doesn&apos;t convert your connected
-              bank account&apos;s own transactions, which stay in whatever
-              currency the bank itself reports. Country is used to work out
-              your local calendar day for recurring-item predictions, and to
-              default currency the first time you connect a bank.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <label className="flex flex-col gap-1.5 text-[13px]">
-              <span className="text-muted-foreground">Country</span>
-              <select
-                value={user?.country ?? ""}
-                onChange={(e) => handleCountryChange(e.target.value)}
-                disabled={savingCountry}
-                className="w-full max-w-xs rounded-md border border-border bg-card px-3 py-2 text-foreground focus:border-accent focus:outline-none disabled:opacity-60"
-              >
-                {!user?.country && (
-                  <option value="" disabled className="bg-popover">
-                    Not set
-                  </option>
+        <section className="mb-10 last:mb-0">
+          <h2 className="mb-3 text-[11px] font-medium uppercase tracking-widest text-faint">
+            Account
+          </h2>
+          <div className="flex flex-col gap-6">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <UserIcon className="size-4 text-muted-foreground" />
+                  Profile
+                </CardTitle>
+                {user?.email && (
+                  <CardDescription className="flex items-center gap-1.5">
+                    <Mail className="size-3.5 text-faint" />
+                    {user.email}
+                  </CardDescription>
                 )}
-                {COUNTRIES.map((c) => (
-                  <option key={c.code} value={c.code} className="bg-popover">
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1.5 text-[13px]">
-              <span className="text-muted-foreground">Currency</span>
-              <select
-                value={user?.currency ?? "USD"}
-                onChange={(e) => handleCurrencyChange(e.target.value)}
-                disabled={savingCurrency}
-                className="w-full max-w-xs rounded-md border border-border bg-card px-3 py-2 text-foreground focus:border-accent focus:outline-none disabled:opacity-60"
-              >
-                {CURRENCIES.map((c) => (
-                  <option key={c.code} value={c.code} className="bg-popover">
-                    {c.label} ({c.code})
-                  </option>
-                ))}
-              </select>
-            </label>
-          </CardContent>
-        </Card>
-
-        <Card className="mb-6">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <PiggyBank className="size-4 text-muted-foreground" />
-              Savings goals
-            </CardTitle>
-            <CardDescription>
-              Reserved from &quot;Safe to spend&quot; on the Expenses page, so
-              that number reflects money you actually want to spend rather than
-              everything left in the account.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            {!hasConnection ? (
-              <p className="text-[13px] text-muted-foreground">
-                Connect a bank above to enable savings goals — they reserve
-                money out of your real balance, so there&apos;s nothing to
-                reserve from until one&apos;s connected.
-              </p>
-            ) : (
-              <>
-                {goals.length === 0 && goalFormOpen === null && (
-                  <p className="text-[13px] text-muted-foreground">
-                    No savings goals yet.
-                  </p>
-                )}
-
-                {goals.length > 0 && (
-                  <ul className="flex flex-col gap-2">
-                    {goals.map((goal) => {
-                      const reserve = parseFloat(goal.reserve);
-                      const target = goal.target
-                        ? parseFloat(goal.target)
-                        : null;
-                      return (
-                        <li
-                          key={goal.id}
-                          className="rounded-md border border-border p-2.5"
-                        >
-                          {goalFormOpen === goal.id ? (
-                            renderGoalForm()
-                          ) : (
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex min-w-0 items-center gap-2.5">
-                                {target != null && (
-                                  <SavingsBattery
-                                    reserve={reserve}
-                                    target={target}
-                                  />
-                                )}
-                                <div className="flex min-w-0 flex-col">
-                                  <span className="truncate text-[13px] font-medium text-foreground">
-                                    {goal.name}
-                                  </span>
-                                  <span className="text-[12px] text-muted-foreground">
-                                    {goal.reserve}
-                                    {goal.target
-                                      ? ` of ${goal.target}`
-                                      : ""}{" "}
-                                    {user?.currency} reserved
-                                  </span>
-                                </div>
-                              </div>
-                              <div className="flex shrink-0 items-center gap-1">
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => {
-                                    setContributingGoalId(goal.id);
-                                    setContributeAmountInput("");
-                                  }}
-                                >
-                                  Add
-                                </Button>
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleResetGoal(goal)}
-                                  disabled={goalActionBusyId === goal.id}
-                                >
-                                  Reset
-                                </Button>
-                                <button
-                                  type="button"
-                                  onClick={() => openEditGoalForm(goal)}
-                                  aria-label="Edit"
-                                  className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
-                                >
-                                  <Pencil className="size-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteGoal(goal)}
-                                  aria-label="Delete"
-                                  disabled={goalActionBusyId === goal.id}
-                                  className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-card hover:text-destructive disabled:opacity-60"
-                                >
-                                  <Trash2 className="size-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                          )}
-
-                          {contributingGoalId === goal.id && (
-                            <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border pt-2">
-                              <input
-                                type="number"
-                                min={0}
-                                step="0.01"
-                                placeholder="Amount"
-                                value={contributeAmountInput}
-                                onChange={(e) =>
-                                  setContributeAmountInput(e.target.value)
-                                }
-                                disabled={contributeBusy}
-                                className="h-8 w-28 rounded-md border border-border bg-card px-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none disabled:opacity-60"
-                              />
-                              <Button
-                                size="sm"
-                                onClick={() => handleContribute(goal.id)}
-                                disabled={contributeBusy}
-                              >
-                                {contributeBusy && (
-                                  <Loader2 className="size-3.5 animate-spin" />
-                                )}
-                                Add
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => setContributingGoalId(null)}
-                              >
-                                Cancel
-                              </Button>
-                            </div>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-
-                {goalFormOpen === "add" ? (
-                  renderGoalForm()
-                ) : (
+                <CardAction>
                   <Button
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
-                    onClick={openAddGoalForm}
-                    className="self-start"
+                    onClick={handleSignOut}
+                    disabled={signingOut}
                   >
-                    Add goal
-                  </Button>
-                )}
-              </>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="mb-6">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Tag className="size-4 text-muted-foreground" />
-              Help improve categorization
-            </CardTitle>
-            <CardDescription>
-              Shares the merchant name and category you pick when you manually
-              correct a transaction on the Expenses page — never amounts — to
-              help improve auto-categorization.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <label className="flex items-center gap-2 text-[13px] text-foreground">
-              <input
-                type="checkbox"
-                checked={categorizationOptIn}
-                disabled={categorizationCheckboxDisabled}
-                onChange={(e) =>
-                  handleCategorizationOptInChange(e.target.checked)
-                }
-                className="size-4 rounded border-border accent-accent disabled:opacity-60"
-                // Same Firefox-only hydration mismatch as the Re-categorize
-                // button in expenses-app.tsx: Firefox restores a form
-                // control's disabled/focus DOM state from the previous page
-                // load across a refresh, racing ahead of the fresh SSR
-                // markup - harmless, not caused by our own state timing.
-                suppressHydrationWarning
-              />
-              Share my category corrections
-            </label>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Landmark className="size-4 text-muted-foreground" />
-              Bank connection
-            </CardTitle>
-            <CardDescription>
-              Connect your bank to pull in recent transactions automatically,
-              via Enable Banking (a licensed PSD2 provider — we never see your
-              bank login).
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            {statusLoading ? (
-              <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
-                <Loader2 className="size-3.5 animate-spin" />
-                Loading…
-              </div>
-            ) : hasConnection ? (
-              <div className="flex flex-col gap-3">
-                {connections.map((conn) => (
-                  <div
-                    key={conn.id}
-                    className="flex items-start justify-between gap-3 rounded-lg border border-border p-3 text-[13px]"
-                  >
-                    <div>
-                      <div className="font-medium text-foreground">
-                        {conn.aspsp_name}
-                      </div>
-                      <ul className="mt-1 flex flex-col gap-0.5 text-muted-foreground">
-                        {conn.accounts.map((acc) => (
-                          <li key={acc.id}>
-                            {acc.name || acc.iban || "Account"}{" "}
-                            {acc.currency && (
-                              <span className="text-faint">
-                                · {acc.currency}
-                              </span>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleDisconnect(conn.id)}
-                      disabled={disconnectingId !== null}
-                    >
-                      {disconnectingId === conn.id ? (
-                        <Loader2 className="size-3.5 animate-spin" />
-                      ) : (
-                        <LogOut className="size-3.5" />
-                      )}
-                      Sign out
-                    </Button>
-                  </div>
-                ))}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleSync}
-                  disabled={syncing || !user}
-                  className="self-start"
-                >
-                  {syncing ? (
-                    <Loader2 className="size-3.5 animate-spin" />
-                  ) : (
-                    <RefreshCw className="size-3.5" />
-                  )}
-                  Sync transactions
-                </Button>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-3">
-                <p className="text-[12px] text-faint">Poland</p>
-
-                {searching ? (
-                  <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
-                    <Loader2 className="size-3.5 animate-spin" />
-                    Loading banks…
-                  </div>
-                ) : (
-                  matches !== null &&
-                  (matches.length === 0 ? (
-                    <p className="text-[13px] text-muted-foreground">
-                      No banks available.
-                    </p>
-                  ) : (
-                    <ul className="flex flex-col gap-2">
-                      {matches.map((a) => (
-                        <li
-                          key={`${a.name}-${a.country}`}
-                          className="flex items-center justify-between rounded-lg border border-border p-3"
-                        >
-                          <span className="text-[13px] text-foreground">
-                            {a.name}{" "}
-                            <span className="text-faint">· {a.country}</span>
-                          </span>
-                          <Button
-                            size="sm"
-                            onClick={() => handleConnect(a)}
-                            disabled={connectingName !== null}
-                          >
-                            {connectingName === a.name && (
-                              <Loader2 className="size-3.5 animate-spin" />
-                            )}
-                            Connect
-                          </Button>
-                        </li>
-                      ))}
-                    </ul>
-                  ))
-                )}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {hasConnection && (
-          <Card className="mt-4">
-            <CardHeader>
-              <CardTitle>Recent transactions</CardTitle>
-              {transactions.length > 0 && (
-                <CardAction className="flex items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => downloadTransactions(transactions)}
-                    aria-label="Download transactions"
-                    title="Download as JSON - already loaded, no request sent"
-                  >
-                    <Download className="size-3.5" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => setShowTransactions((v) => !v)}
-                    aria-label={
-                      showTransactions
-                        ? "Hide transactions"
-                        : "Show transactions"
-                    }
-                    aria-expanded={showTransactions}
-                  >
-                    {showTransactions ? (
-                      <ChevronUp className="size-3.5" />
+                    {signingOut ? (
+                      <Loader2 className="size-3.5 animate-spin" />
                     ) : (
-                      <ChevronDown className="size-3.5" />
+                      <LogOut className="size-3.5" />
                     )}
+                    Sign out
                   </Button>
                 </CardAction>
-              )}
-            </CardHeader>
-            {transactions.length === 0 ? (
-              <CardContent>
-                <p className="text-[13px] text-muted-foreground">
-                  No transactions yet — hit Sync above.
-                </p>
+              </CardHeader>
+            </Card>
+          </div>
+        </section>
+
+        <section className="mb-10 last:mb-0">
+          <h2 className="mb-3 text-[11px] font-medium uppercase tracking-widest text-faint">
+            Preferences
+          </h2>
+          <div className="flex flex-col gap-6">
+            <Card>
+              <CardHeader>
+                <CardTitle>Regional</CardTitle>
+                <CardDescription>
+                  Currency sets what item prices are shown and totaled in
+                  throughout the app. Country is used to work out your local
+                  calendar day for recurring-item predictions.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4 sm:flex-row">
+                <label className="flex flex-1 flex-col gap-1.5 text-[13px]">
+                  <span className="text-muted-foreground">Country</span>
+                  <select
+                    value={user?.country ?? ""}
+                    onChange={(e) => handleCountryChange(e.target.value)}
+                    disabled={savingCountry}
+                    className="w-full rounded-md border border-border bg-card px-3 py-2 text-foreground focus:border-accent focus:outline-none disabled:opacity-60"
+                  >
+                    {COUNTRIES.map((c) => (
+                      <option key={c.code} value={c.code} className="bg-popover">
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-[11px] text-faint">
+                    Sets your local calendar day for recurring predictions.
+                  </span>
+                </label>
+                <label className="flex flex-1 flex-col gap-1.5 text-[13px]">
+                  <span className="text-muted-foreground">Currency</span>
+                  <select
+                    value={user?.currency ?? "USD"}
+                    onChange={(e) => handleCurrencyChange(e.target.value)}
+                    disabled={savingCurrency}
+                    className="w-full rounded-md border border-border bg-card px-3 py-2 text-foreground focus:border-accent focus:outline-none disabled:opacity-60"
+                  >
+                    {CURRENCIES.map((c) => (
+                      <option key={c.code} value={c.code} className="bg-popover">
+                        {c.label} ({c.code})
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-[11px] text-faint">
+                    Item prices are shown and totaled in this currency.
+                  </span>
+                </label>
               </CardContent>
-            ) : (
-              showTransactions && (
-                <CardContent>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-[13px]">
-                      <tbody>
-                        {transactions.map((tx) => (
-                          <tr key={tx.id} className="last:[&_td]:border-b-0">
-                            <td className="border-b border-border/50 py-1.5 pr-3 text-muted-foreground">
-                              {tx.booking_date ?? "—"}
-                            </td>
-                            <td className="border-b border-border/50 py-1.5 pr-3 text-foreground">
-                              <span
-                                className="block max-w-55 truncate"
-                                title={
-                                  tx.counterparty_name || tx.description || "—"
-                                }
-                              >
-                                {tx.counterparty_name || tx.description || "—"}
-                              </span>
-                            </td>
-                            <td
-                              className={`border-b border-border/50 py-1.5 text-right tabular-nums ${
-                                tx.credit_debit === "DBIT"
-                                  ? "text-foreground"
-                                  : "text-type-consumable"
-                              }`}
-                            >
-                              {tx.credit_debit === "DBIT" ? "-" : "+"}
-                              {tx.amount} {tx.currency}
-                            </td>
-                            <td
-                              className="border-b border-border/50 py-1.5 pl-3 text-right tabular-nums text-muted-foreground"
-                              title="Balance after this transaction"
-                            >
-                              {tx.balance_after_amount != null
-                                ? `${tx.balance_after_amount} ${tx.balance_after_currency ?? ""}`
-                                : "—"}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Tag className="size-4 text-muted-foreground" />
+                  Help improve categorization
+                </CardTitle>
+                <CardDescription>
+                  Shares the merchant name and category you pick when you
+                  manually correct a transaction on the Expenses page — never
+                  amounts — to help improve auto-categorization.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <label className="flex items-center gap-2 text-[13px] text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={categorizationOptIn}
+                    disabled={categorizationCheckboxDisabled}
+                    onChange={(e) =>
+                      handleCategorizationOptInChange(e.target.checked)
+                    }
+                    className="size-4 rounded border-border accent-accent disabled:opacity-60"
+                    // Same Firefox-only hydration mismatch as the Re-categorize
+                    // button in expenses-app.tsx: Firefox restores a form
+                    // control's disabled/focus DOM state from the previous page
+                    // load across a refresh, racing ahead of the fresh SSR
+                    // markup - harmless, not caused by our own state timing.
+                    suppressHydrationWarning
+                  />
+                  Share my category corrections
+                </label>
+              </CardContent>
+            </Card>
+          </div>
+        </section>
+
+        <section className="mb-10 last:mb-0">
+          <h2 className="mb-3 text-[11px] font-medium uppercase tracking-widest text-faint">
+            Money
+          </h2>
+          <div className="flex flex-col gap-6">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Landmark className="size-4 text-muted-foreground" />
+                  Bank connection
+                </CardTitle>
+                <CardDescription>
+                  Connect your bank to pull in recent transactions
+                  automatically, via Enable Banking (a licensed PSD2 provider
+                  — we never see your bank login).
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                {statusLoading ? (
+                  <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                    <Loader2 className="size-3.5 animate-spin" />
+                    Loading…
                   </div>
-                </CardContent>
-              )
-            )}
-          </Card>
-        )}
+                ) : hasConnection ? (
+                  <div className="flex flex-col gap-4">
+                    <div className="flex flex-col gap-3">
+                      {connections.map((conn) => (
+                        <div
+                          key={conn.id}
+                          className="flex items-start justify-between gap-3 rounded-lg border border-border p-3 text-[13px]"
+                        >
+                          <div>
+                            <div className="font-medium text-foreground">
+                              {conn.aspsp_name}
+                            </div>
+                            <ul className="mt-1 flex flex-col gap-0.5 text-muted-foreground">
+                              {conn.accounts.map((acc) => (
+                                <li key={acc.id}>
+                                  {acc.name || acc.iban || "Account"}{" "}
+                                  {acc.currency && (
+                                    <span className="text-faint">
+                                      · {acc.currency}
+                                    </span>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleDisconnect(conn.id)}
+                            disabled={disconnectingId !== null}
+                          >
+                            {disconnectingId === conn.id ? (
+                              <Loader2 className="size-3.5 animate-spin" />
+                            ) : (
+                              <LogOut className="size-3.5" />
+                            )}
+                            Sign out
+                          </Button>
+                        </div>
+                      ))}
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={handleSync}
+                          disabled={syncing || !user || !canSyncNow}
+                          className="self-start"
+                        >
+                          {syncing ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : (
+                            <RefreshCw className="size-3.5" />
+                          )}
+                          Sync transactions
+                        </Button>
+                        {!syncing && !canSyncNow && syncStatus?.next_sync_at && (
+                          <p className="text-[12px] text-faint">
+                            Next sync available in {formatRemaining(syncStatus.next_sync_at)}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <PaymentSeriesSuggestions refreshSignal={paymentSeriesRefresh} />
+
+                    <div className="flex flex-col gap-3 border-t border-border pt-4">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-[13px] font-medium text-foreground">
+                          Recent transactions
+                        </h3>
+                        {transactions.length > 0 && (
+                          <div className="flex items-center gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => downloadTransactions(transactions)}
+                              aria-label="Download transactions"
+                              title="Download as JSON - already loaded, no request sent"
+                            >
+                              <Download className="size-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => setShowTransactions((v) => !v)}
+                              aria-label={
+                                showTransactions
+                                  ? "Hide transactions"
+                                  : "Show transactions"
+                              }
+                              aria-expanded={showTransactions}
+                            >
+                              {showTransactions ? (
+                                <ChevronUp className="size-3.5" />
+                              ) : (
+                                <ChevronDown className="size-3.5" />
+                              )}
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                      {transactions.length === 0 ? (
+                        <p className="text-[13px] text-muted-foreground">
+                          No transactions yet — hit Sync above.
+                        </p>
+                      ) : (
+                        showTransactions && (
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-[13px]">
+                              <tbody>
+                                {transactions.map((tx) => (
+                                  <tr
+                                    key={tx.id}
+                                    className="last:[&_td]:border-b-0"
+                                  >
+                                    <td className="border-b border-border/50 py-1.5 pr-3 text-muted-foreground">
+                                      {tx.booking_date ?? "—"}
+                                    </td>
+                                    <td className="border-b border-border/50 py-1.5 pr-3 text-foreground">
+                                      <span
+                                        className="block max-w-55 truncate"
+                                        title={
+                                          tx.counterparty_name ||
+                                          tx.description ||
+                                          "—"
+                                        }
+                                      >
+                                        {tx.counterparty_name ||
+                                          tx.description ||
+                                          "—"}
+                                      </span>
+                                    </td>
+                                    <td
+                                      className={`border-b border-border/50 py-1.5 text-right tabular-nums ${
+                                        tx.credit_debit === "DBIT"
+                                          ? "text-foreground"
+                                          : "text-type-consumable"
+                                      }`}
+                                    >
+                                      {tx.credit_debit === "DBIT" ? "-" : "+"}
+                                      {tx.amount} {tx.currency}
+                                    </td>
+                                    <td
+                                      className="border-b border-border/50 py-1.5 pl-3 text-right tabular-nums text-muted-foreground"
+                                      title="Balance after this transaction"
+                                    >
+                                      {tx.balance_after_amount != null
+                                        ? `${tx.balance_after_amount} ${tx.balance_after_currency ?? ""}`
+                                        : "—"}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    <p className="text-[12px] text-faint">Poland</p>
+
+                    {searching ? (
+                      <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                        <Loader2 className="size-3.5 animate-spin" />
+                        Loading banks…
+                      </div>
+                    ) : (
+                      matches !== null &&
+                      (matches.length === 0 ? (
+                        <p className="text-[13px] text-muted-foreground">
+                          No banks available.
+                        </p>
+                      ) : (
+                        <ul className="flex flex-col gap-2">
+                          {matches.map((a) => (
+                            <li
+                              key={`${a.name}-${a.country}`}
+                              className="flex items-center justify-between rounded-lg border border-border p-3"
+                            >
+                              <span className="text-[13px] text-foreground">
+                                {a.name}{" "}
+                                <span className="text-faint">
+                                  · {a.country}
+                                </span>
+                              </span>
+                              <Button
+                                size="sm"
+                                onClick={() => handleConnect(a)}
+                                disabled={connectingName !== null}
+                              >
+                                {connectingName === a.name && (
+                                  <Loader2 className="size-3.5 animate-spin" />
+                                )}
+                                Connect
+                              </Button>
+                            </li>
+                          ))}
+                        </ul>
+                      ))
+                    )}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <PiggyBank className="size-4 text-muted-foreground" />
+                  Savings goals
+                </CardTitle>
+                <CardDescription>
+                  Reserved from &quot;Safe to spend&quot; on the Expenses
+                  page, so that number reflects money you actually want to
+                  spend rather than everything left in the account.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3">
+                {!hasConnection ? (
+                  <p className="text-[13px] text-muted-foreground">
+                    Connect a bank above to enable savings goals — they
+                    reserve money out of your real balance, so there&apos;s
+                    nothing to reserve from until one&apos;s connected.
+                  </p>
+                ) : (
+                  <>
+                    {goals.length === 0 && goalFormOpen === null && (
+                      <p className="text-[13px] text-muted-foreground">
+                        No savings goals yet.
+                      </p>
+                    )}
+
+                    {goals.length > 0 && (
+                      <ul className="flex flex-col gap-2">
+                        {goals.map((goal) => {
+                          const reserve = parseFloat(goal.reserve);
+                          const target = goal.target
+                            ? parseFloat(goal.target)
+                            : null;
+                          return (
+                            <li
+                              key={goal.id}
+                              className="rounded-md border border-border p-2.5"
+                            >
+                              {goalFormOpen === goal.id ? (
+                                renderGoalForm()
+                              ) : (
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex min-w-0 items-center gap-2.5">
+                                    {target != null && (
+                                      <SavingsBattery
+                                        reserve={reserve}
+                                        target={target}
+                                      />
+                                    )}
+                                    <div className="flex min-w-0 flex-col">
+                                      <span className="truncate text-[13px] font-medium text-foreground">
+                                        {goal.name}
+                                      </span>
+                                      <span className="text-[12px] text-muted-foreground">
+                                        {goal.reserve}
+                                        {goal.target
+                                          ? ` of ${goal.target}`
+                                          : ""}{" "}
+                                        {user?.currency} reserved
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <div className="flex shrink-0 items-center gap-1">
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => {
+                                        setContributingGoalId(goal.id);
+                                        setContributeAmountInput("");
+                                      }}
+                                    >
+                                      Add
+                                    </Button>
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => handleResetGoal(goal)}
+                                      disabled={goalActionBusyId === goal.id}
+                                    >
+                                      Reset
+                                    </Button>
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditGoalForm(goal)}
+                                      aria-label="Edit"
+                                      className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+                                    >
+                                      <Pencil className="size-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteGoal(goal)}
+                                      aria-label="Delete"
+                                      disabled={goalActionBusyId === goal.id}
+                                      className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-card hover:text-destructive disabled:opacity-60"
+                                    >
+                                      <Trash2 className="size-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+
+                              {contributingGoalId === goal.id && (
+                                <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border pt-2">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    step="0.01"
+                                    placeholder="Amount"
+                                    value={contributeAmountInput}
+                                    onChange={(e) =>
+                                      setContributeAmountInput(e.target.value)
+                                    }
+                                    disabled={contributeBusy}
+                                    className="h-8 w-28 rounded-md border border-border bg-card px-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none disabled:opacity-60"
+                                  />
+                                  <Button
+                                    size="sm"
+                                    onClick={() => handleContribute(goal.id)}
+                                    disabled={contributeBusy}
+                                  >
+                                    {contributeBusy && (
+                                      <Loader2 className="size-3.5 animate-spin" />
+                                    )}
+                                    Add
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => setContributingGoalId(null)}
+                                  >
+                                    Cancel
+                                  </Button>
+                                </div>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+
+                    {goalFormOpen === "add" ? (
+                      renderGoalForm()
+                    ) : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={openAddGoalForm}
+                        className="self-start"
+                      >
+                        Add goal
+                      </Button>
+                    )}
+                  </>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </section>
 
         {user?.is_admin && (
-          <Card className="mt-4">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <ShieldCheck className="size-4 text-muted-foreground" />
-                Admin
-              </CardTitle>
-              <CardDescription>
-                Manage waitlist signups, merchant categorization rules, reported
-                transactions, and developer tools.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Button size="sm" onClick={() => router.push("/admin")}>
-                Open Admin Panel
-              </Button>
-            </CardContent>
-          </Card>
+          <section className="mb-10 last:mb-0">
+            <h2 className="mb-3 text-[11px] font-medium uppercase tracking-widest text-faint">
+              Admin
+            </h2>
+            <div className="flex flex-col gap-6">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <ShieldCheck className="size-4 text-muted-foreground" />
+                    Admin
+                  </CardTitle>
+                  <CardDescription>
+                    Manage waitlist signups, merchant categorization rules,
+                    reported transactions, and developer tools.
+                  </CardDescription>
+                  <CardAction>
+                    <Button size="sm" onClick={() => router.push("/admin")}>
+                      Open Admin Panel
+                    </Button>
+                  </CardAction>
+                </CardHeader>
+              </Card>
+            </div>
+          </section>
         )}
       </div>
     </main>

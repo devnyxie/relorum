@@ -240,12 +240,11 @@ func (a *App) login(c *echo.Context) error {
 
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	var user User
-	var country sql.NullString
 	var hash sql.NullString
 	err := a.DB.QueryRow(
 		"SELECT id, name, username, email, currency, country, share_categorization_corrections, password_hash FROM users WHERE email=$1",
 		email,
-	).Scan(&user.ID, &user.Name, &user.Username, &user.Email, &user.Currency, &country, &user.ShareCategorizationCorrections, &hash)
+	).Scan(&user.ID, &user.Name, &user.Username, &user.Email, &user.Currency, &user.Country, &user.ShareCategorizationCorrections, &hash)
 	if err == sql.ErrNoRows || !hash.Valid {
 		return c.JSON(401, "invalid email or password")
 	}
@@ -256,7 +255,6 @@ func (a *App) login(c *echo.Context) error {
 	if bcrypt.CompareHashAndPassword([]byte(hash.String), []byte(req.Password)) != nil {
 		return c.JSON(401, "invalid email or password")
 	}
-	user.Country = nullStringPtr(country)
 	user.IsAdmin = isAdminEmail(user.Email)
 
 	token, err := a.createSession(user.ID)
@@ -280,16 +278,14 @@ func (a *App) logout(c *echo.Context) error {
 func (a *App) me(c *echo.Context) error {
 	userID := userIDFromContext(c)
 	var user User
-	var country sql.NullString
 	err := a.DB.QueryRow(
 		"SELECT id, name, username, email, currency, country, share_categorization_corrections FROM users WHERE id=$1",
 		userID,
-	).Scan(&user.ID, &user.Name, &user.Username, &user.Email, &user.Currency, &country, &user.ShareCategorizationCorrections)
+	).Scan(&user.ID, &user.Name, &user.Username, &user.Email, &user.Currency, &user.Country, &user.ShareCategorizationCorrections)
 	if err != nil {
 		log.Println("Error loading current user:", err)
 		return c.JSON(500, "internal server error")
 	}
-	user.Country = nullStringPtr(country)
 	user.IsAdmin = isAdminEmail(user.Email)
 	return c.JSON(200, user)
 }

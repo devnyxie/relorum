@@ -28,11 +28,14 @@ const maxGapSamples = 6
 // to show the story" framing used elsewhere in this app.
 const maxItemBankHistory = 12
 
-// maxBackupCount is a sanity cap on two-bin/kanban spare stock - nothing
-// deeper than "don't let this drift into tracking a warehouse," enforced
-// both when logging a new backup purchase and when directly correcting the
-// count (see addBackupPurchase/setBackupCount).
-const maxBackupCount = 10
+// maxStockCount is a sanity cap on real consumable/durable stock quantity -
+// nothing deeper than "don't let this drift into tracking a warehouse,"
+// enforced both when logging a new stock purchase and when directly
+// correcting the count (see addStockPurchase/adjustStockCount). Raised from
+// the old two-bin "spares in reserve" cap of 10 - this now counts total
+// units possessed (e.g. a 24-pack), not just spares ahead of the current
+// one.
+const maxStockCount = 50
 
 // --- JSON response shape -----------------------------------------------
 //
@@ -50,46 +53,60 @@ type itemHistoryEvent struct {
 }
 
 type item struct {
-	ID              uuid.UUID          `json:"id"`
-	Name            string             `json:"name"`
-	Type            string             `json:"type"`
-	Category        string             `json:"category"`
-	AvgIntervalDays int                `json:"avgIntervalDays"`
-	LastLogged      string             `json:"lastLogged"`
-	PredictedNext   string             `json:"predictedNext"`
+	ID              uuid.UUID `json:"id"`
+	Name            string    `json:"name"`
+	Type            string    `json:"type"`
+	Category        string    `json:"category"`
+	AvgIntervalDays int       `json:"avgIntervalDays"`
+	LastLogged      string    `json:"lastLogged"`
+	PredictedNext   string    `json:"predictedNext"`
 	// Only set for consumable/durable items with a real stored range - nil
 	// for subscription/obligation (fixed cadence, no range at all) and for
 	// bank-linked items with live-matched transactions (enrichItems has no
 	// sane way to derive a min/max band from a single averaged number).
 	// The frontend gates gauge rendering on presence of both fields, not on
 	// item type, so this one rule covers every case with no type branching.
-	IntervalMinDays *int               `json:"intervalMinDays,omitempty"`
-	IntervalMaxDays *int               `json:"intervalMaxDays,omitempty"`
-	// Number of spare units bought but not yet started - see POST
-	// /items/:id/backup and recomputeStockStats. Always 0 for
-	// subscription/obligation and for bank-linked items with live-matched
-	// transactions.
-	BackupCount     int                `json:"backupCount"`
-	Notes           *string            `json:"notes,omitempty"`
+	IntervalMinDays *int `json:"intervalMinDays,omitempty"`
+	IntervalMaxDays *int `json:"intervalMaxDays,omitempty"`
+	// Real current stock quantity, derived from item_events (see
+	// enrichItems): count(kind='purchase') - count(the type's cycle kind) -
+	// count('adjustment'), floored at 0. Always 0 for subscription/
+	// obligation and for bank-linked items with live-matched transactions.
+	StockCount int     `json:"stockCount"`
+	Notes      *string `json:"notes,omitempty"`
 	// A stable, explicitly-set price, separate from item_events' sparse
-	// per-log prices - see 00020_item_price.sql. What monthlyEquivalent
+	// per-log prices - see 00004_tracked_items.sql. What monthlyEquivalent
 	// (lib/jinsei.ts) reads for "Monthly recurring"; monthlySpendByType
 	// ("Vs. last month") deliberately keeps reading real logged prices only.
 	Price   *float64           `json:"price,omitempty"`
 	History []itemHistoryEvent `json:"history"`
-	// BankLinked/BankLinks are new (not in the original mock shape) - the
+	// BankLinked/BankLink are new (not in the original mock shape) - the
 	// frontend uses BankLinked to disable manual logging and show a
-	// "tracked from bank" indicator, and BankLinks to actually list/manage
-	// the individual links. Purely additive; nothing existing reads them,
-	// so this doesn't disturb the preserved-shape guarantee above.
-	BankLinked bool           `json:"bankLinked"`
-	BankLinks  []itemBankLink `json:"bankLinks"`
+	// "tracked from bank" indicator, and BankLink to show/manage the one
+	// linked payment_series (see docs/ideas/pattern-recognizer.md - an item
+	// links to at most one series, not a list of free-text patterns).
+	// Purely additive; nothing existing reads them, so this doesn't disturb
+	// the preserved-shape guarantee above.
+	BankLinked bool          `json:"bankLinked"`
+	BankLink   *itemBankLink `json:"bankLink,omitempty"`
 }
 
+// itemBankLink describes the one payment_series an item is tracked from -
+// display fields only (name/amount), not the matching identity itself
+// (that's the series' fingerprint, never exposed to the frontend).
 type itemBankLink struct {
-	ID        uuid.UUID `json:"id"`
-	Pattern   string    `json:"pattern"`
-	CleanName *string   `json:"cleanName,omitempty"`
+	SeriesID     uuid.UUID `json:"seriesId"`
+	DisplayName  string    `json:"displayName"`
+	Currency     string    `json:"currency"`
+	AmountMean   float64   `json:"amountMean"`
+	AmountVaries bool      `json:"amountVaries"`
+	// Unexported: the series' own cadence/recency, used only inside
+	// enrichItems as the second tier of the avgIntervalDays/lastLogged
+	// fallback below (fewer than 2 matched transactions yet). Never
+	// serialized - the frontend has no use for the series' raw stats, only
+	// the derived AvgIntervalDays/LastLogged on the item itself.
+	avgIntervalDays sql.NullFloat64
+	lastSeen        time.Time
 }
 
 func eventKindForType(itemType string) string {
@@ -100,19 +117,19 @@ func eventKindForType(itemType string) string {
 		return "replacement"
 	case "obligation":
 		return "payment"
+	case "consumable":
+		return "consumed"
 	default:
-		return "purchase"
+		return "consumed"
 	}
 }
 
 // averageGapDays returns the average gap in days between consecutive dates
-// in a newest-first slice, using at most maxGapSamples dates. With fewer
-// than 2 dates there's no gap to measure yet, so the caller's existing
-// interval is kept rather than computing a nonsensical 0.
-func averageGapDays(datesDesc []time.Time, fallback int) int {
-	if len(datesDesc) < 2 {
-		return fallback
-	}
+// in a newest-first slice, using at most maxGapSamples dates. Callers must
+// only call this with at least 2 dates - with fewer there's no gap to
+// measure, and the fallback lives in the caller's own tiered logic now (see
+// enrichItems), not baked in here.
+func averageGapDays(datesDesc []time.Time) int {
 	n := len(datesDesc)
 	if n > maxGapSamples {
 		n = maxGapSamples
@@ -162,20 +179,19 @@ var countryTimezones = map[string]string{
 
 // userToday returns the start of "today" (as a UTC-midnight time.Time, the
 // same shape every date-only column already uses) in the given user's own
-// timezone, derived from their stored country. Falls back to the server's
-// UTC day if the user has no country set, or it's not in countryTimezones
-// (e.g. "US") - a documented, narrow gap, not a silent wrong answer.
+// timezone, derived from their stored country (NOT NULL - see
+// server/db/migrations/00001_users.sql). Falls back to the server's UTC
+// day if the country isn't in countryTimezones (e.g. "US") - a documented,
+// narrow gap, not a silent wrong answer.
 func (a *App) userToday(userID uuid.UUID) time.Time {
-	var country sql.NullString
+	var country string
 	if err := a.DB.QueryRow(`SELECT country FROM users WHERE id=$1`, userID).Scan(&country); err != nil {
 		return startOfUTCDay(time.Now().UTC())
 	}
-	if country.Valid {
-		if tz, ok := countryTimezones[country.String]; ok {
-			if loc, err := time.LoadLocation(tz); err == nil {
-				now := time.Now().In(loc)
-				return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-			}
+	if tz, ok := countryTimezones[country]; ok {
+		if loc, err := time.LoadLocation(tz); err == nil {
+			now := time.Now().In(loc)
+			return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 		}
 	}
 	return startOfUTCDay(time.Now().UTC())
@@ -232,109 +248,179 @@ func nullIntPtr(i sql.NullInt64) *int {
 
 // --- loading + bank-link enrichment --------------------------------------
 
+// avgIntervalDays/lastLogged/predictedNext/price are nullable - see
+// server/db/migrations/00004_tracked_items.sql. A bank-linked row (seriesID
+// valid) always has them NULL: price is a plain nullable column with a
+// CHECK enforcing it stays NULL while bank-linked, and the interval/date
+// fields simply have no row in either subtype table at all, since
+// enrichItems derives all four live from the linked series instead of
+// trusting a stored value that could go stale or simply never get written
+// by some write path (see the CLAUDE.md-documented history of bugs that
+// came from exactly that). A non-bank-linked row always has them set, same
+// guarantee, so the manual-item tail of enrichItems can unwrap them
+// unconditionally.
+// trackedItemRow is a tracked_items row left-joined against both of its
+// possible 1:1 subtype tables (see server/db/migrations/00004_tracked_items.sql,
+// the tracked_items_full view) - at
+// most one side is ever populated for a given row: cadence* for a non-bank-
+// linked subscription/obligation, stock* for a non-bank-linked consumable/
+// durable, neither for a bank-linked row of any type (enrichItems derives
+// its interval/dates live from the linked series instead).
 type trackedItemRow struct {
-	id              uuid.UUID
-	name            string
-	itemType        string
-	category        string
-	avgIntervalDays int
-	intervalMinDays sql.NullInt64
-	intervalMaxDays sql.NullInt64
-	lastLogged      time.Time
-	predictedNext   time.Time
-	notes           sql.NullString
-	price           sql.NullFloat64
+	id       uuid.UUID
+	name     string
+	itemType string
+	category string
+	notes    sql.NullString
+	price    sql.NullFloat64
+	seriesID uuid.NullUUID
+
+	cadenceIntervalDays  sql.NullInt64
+	cadenceLastLogged    sql.NullTime
+	cadencePredictedNext sql.NullTime
+
+	stockMinDays       sql.NullInt64
+	stockMaxDays       sql.NullInt64
+	stockLastLogged    sql.NullTime
+	stockPredictedNext sql.NullTime
 }
 
-type bankTxnForMatch struct {
-	id           uuid.UUID
-	bookingDate  sql.NullTime
-	amount       float64
-	counterparty string
-	description  string
+// trackedItemColumns is the FROM/JOIN clause + column list shared by every
+// query that loads a full tracked_items row - centralized so the two
+// subtype joins are never accidentally added to one read path and
+// forgotten in another.
+const trackedItemColumns = `
+	SELECT ti.id, ti.name, ti.type, ti.category, ti.notes, ti.price, ti.series_id,
+	       ti.cadence_interval_days, ti.cadence_last_logged, ti.cadence_predicted_next,
+	       ti.interval_min_days, ti.interval_max_days, ti.stock_last_logged, ti.stock_predicted_next
+	FROM tracked_items_full ti`
+
+func scanTrackedItemRow(scan func(dest ...any) error) (trackedItemRow, error) {
+	var r trackedItemRow
+	err := scan(
+		&r.id, &r.name, &r.itemType, &r.category, &r.notes, &r.price, &r.seriesID,
+		&r.cadenceIntervalDays, &r.cadenceLastLogged, &r.cadencePredictedNext,
+		&r.stockMinDays, &r.stockMaxDays, &r.stockLastLogged, &r.stockPredictedNext,
+	)
+	return r, err
 }
 
-func matchBankTransactions(txns []bankTxnForMatch, patterns []string) []bankTxnForMatch {
-	var matched []bankTxnForMatch
-	for _, t := range txns {
-		haystack := strings.ToUpper(t.counterparty + " " + t.description)
-		for _, p := range patterns {
-			if strings.Contains(haystack, p) {
-				matched = append(matched, t)
-				break // don't add the same transaction twice if 2+ patterns match it
-			}
-		}
-	}
-	return matched
+// seriesMatchedTxn is one bank_transactions row already known to belong to
+// a given payment_series (via its series_id column, assigned once at sync
+// time - see server/payment_series.go) - no substring matching needed
+// here, unlike the old item_bank_links/matchBankTransactions approach this
+// replaces.
+type seriesMatchedTxn struct {
+	id          uuid.UUID
+	bookingDate sql.NullTime
+	amount      float64
 }
 
 // enrichItems turns raw tracked_items rows into the API response shape,
-// computing avgIntervalDays/lastLogged/predictedNext/history from matched
-// bank transactions for any item with bank links (see
-// server/db/migrations/00008_tracked_items.sql), falling back to
-// manually-logged item_events otherwise. Bank transactions are loaded once
-// for the whole batch, not per item - mirrors categorize.go's own
-// precedent that substring matching isn't indexable, so it's cheaper to
-// load once and match in Go than to run N per-item SQL joins.
+// computing avgIntervalDays/lastLogged/predictedNext/history from an
+// item's linked payment_series (see server/db/migrations/00004_tracked_items.sql)
+// for any item with one, falling back to manually-logged item_events
+// otherwise. Series transactions are loaded once for the whole batch via a
+// single `series_id IN (...)` query, not per item.
 func (a *App) enrichItems(userID uuid.UUID, rows []trackedItemRow) ([]item, error) {
 	if len(rows) == 0 {
 		return []item{}, nil
 	}
 
 	itemIDs := make([]uuid.UUID, len(rows))
+	itemTypeByID := make(map[uuid.UUID]string, len(rows))
 	for i, r := range rows {
 		itemIDs[i] = r.id
+		itemTypeByID[r.id] = r.itemType
 	}
 	placeholders, idArgs := uuidInClause(1, itemIDs)
 
-	linkRows, err := a.DB.Query(
-		fmt.Sprintf(`SELECT item_id, id, pattern, clean_name FROM item_bank_links WHERE item_id IN (%s)`, placeholders),
-		idArgs...,
-	)
-	if err != nil {
-		return nil, err
-	}
-	linksByItem := map[uuid.UUID][]itemBankLink{}
-	patternsByItem := map[uuid.UUID][]string{}
-	for linkRows.Next() {
-		var itemID uuid.UUID
-		var link itemBankLink
-		var cleanName sql.NullString
-		if err := linkRows.Scan(&itemID, &link.ID, &link.Pattern, &cleanName); err != nil {
-			continue
+	var seriesIDs []uuid.UUID
+	for _, r := range rows {
+		if r.seriesID.Valid {
+			seriesIDs = append(seriesIDs, r.seriesID.UUID)
 		}
-		link.CleanName = nullStringPtr(cleanName)
-		linksByItem[itemID] = append(linksByItem[itemID], link)
-		patternsByItem[itemID] = append(patternsByItem[itemID], link.Pattern)
 	}
-	linkRows.Close()
+
+	linkInfoBySeries := map[uuid.UUID]itemBankLink{}
+	txnsBySeries := map[uuid.UUID][]seriesMatchedTxn{}
+	if len(seriesIDs) > 0 {
+		seriesPlaceholders, seriesArgs := uuidInClause(1, seriesIDs)
+
+		metaRows, err := a.DB.Query(
+			fmt.Sprintf(
+				`SELECT id, currency, amount_mean, amount_stddev, avg_interval_days, last_seen, resolved_name
+				 FROM payment_series_resolved WHERE id IN (%s)`, seriesPlaceholders),
+			seriesArgs...,
+		)
+		if err != nil {
+			return nil, err
+		}
+		for metaRows.Next() {
+			var link itemBankLink
+			var amountStddev float64
+			if err := metaRows.Scan(
+				&link.SeriesID, &link.Currency, &link.AmountMean, &amountStddev,
+				&link.avgIntervalDays, &link.lastSeen, &link.DisplayName,
+			); err != nil {
+				metaRows.Close()
+				return nil, err
+			}
+			if link.AmountMean != 0 {
+				link.AmountVaries = amountStddev/link.AmountMean > amountVariesThreshold
+			}
+			link.lastSeen = link.lastSeen.UTC()
+			linkInfoBySeries[link.SeriesID] = link
+		}
+		metaRows.Close()
+
+		txnRows, err := a.DB.Query(
+			fmt.Sprintf(`SELECT id, series_id, booking_date, amount FROM bank_transactions WHERE series_id IN (%s)`, seriesPlaceholders),
+			seriesArgs...,
+		)
+		if err != nil {
+			return nil, err
+		}
+		for txnRows.Next() {
+			var seriesID uuid.UUID
+			var t seriesMatchedTxn
+			if err := txnRows.Scan(&t.id, &seriesID, &t.bookingDate, &t.amount); err != nil {
+				txnRows.Close()
+				return nil, err
+			}
+			txnsBySeries[seriesID] = append(txnsBySeries[seriesID], t)
+		}
+		txnRows.Close()
+	}
 
 	// created_at DESC is a tiebreaker, not the primary sort: several events
 	// can legitimately share an occurred_at date (multiple logs the same
 	// day), and without a secondary key their relative order is undefined -
 	// this pins same-day entries to the order they were actually logged in.
 	eventRows, err := a.DB.Query(
-		fmt.Sprintf(`SELECT item_id, id, occurred_at, kind, price, notes, consumed_at FROM item_events WHERE item_id IN (%s) ORDER BY occurred_at DESC, created_at DESC`, placeholders),
+		fmt.Sprintf(`SELECT item_id, id, occurred_at, kind, price, notes FROM item_events WHERE item_id IN (%s) ORDER BY occurred_at DESC, created_at DESC`, placeholders),
 		idArgs...,
 	)
 	if err != nil {
 		return nil, err
 	}
 	eventsByItem := map[uuid.UUID][]itemHistoryEvent{}
-	// backupCountByItem is the live "spares still in reserve" count - a
-	// derived query result, not stored state: a 'backup' event counts until
-	// it's marked consumed (see recomputeStockStats/setBackupCount), so
-	// deleting or editing an event is automatically reflected here with no
-	// special-casing needed anywhere else.
-	backupCountByItem := map[uuid.UUID]int{}
+	// stockCountByItem is the live current-stock count - a derived query
+	// result, not stored state (same principle as the old backup count):
+	// count(kind='purchase') - count(the item's cycle kind, e.g. 'consumed'
+	// for consumable) - count(kind='adjustment'), floored at 0 below. Any
+	// edit/delete of an item_events row is automatically reflected here
+	// with no special-casing needed anywhere else.
+	purchaseCountByItem := map[uuid.UUID]int{}
+	cycleCountByItem := map[uuid.UUID]int{}
+	adjustmentCountByItem := map[uuid.UUID]int{}
 	for eventRows.Next() {
 		var itemID, eventID uuid.UUID
 		var occurredAt time.Time
 		var kind string
 		var price sql.NullFloat64
 		var notes sql.NullString
-		var consumedAt sql.NullTime
-		if err := eventRows.Scan(&itemID, &eventID, &occurredAt, &kind, &price, &notes, &consumedAt); err != nil {
+		if err := eventRows.Scan(&itemID, &eventID, &occurredAt, &kind, &price, &notes); err != nil {
 			continue
 		}
 		occurredAt = occurredAt.UTC()
@@ -345,42 +431,16 @@ func (a *App) enrichItems(userID uuid.UUID, rows []trackedItemRow) ([]item, erro
 		}
 		he.Notes = nullStringPtr(notes)
 		eventsByItem[itemID] = append(eventsByItem[itemID], he)
-		if kind == "backup" && !consumedAt.Valid {
-			backupCountByItem[itemID]++
+		switch kind {
+		case "purchase":
+			purchaseCountByItem[itemID]++
+		case "adjustment":
+			adjustmentCountByItem[itemID]++
+		case eventKindForType(itemTypeByID[itemID]):
+			cycleCountByItem[itemID]++
 		}
 	}
 	eventRows.Close()
-
-	hasAnyLinks := false
-	for _, links := range linksByItem {
-		if len(links) > 0 {
-			hasAnyLinks = true
-			break
-		}
-	}
-
-	var bankTxns []bankTxnForMatch
-	if hasAnyLinks {
-		txnRows, err := a.DB.Query(
-			`SELECT t.id, t.booking_date, t.amount, COALESCE(t.counterparty_name,''), COALESCE(t.description,'')
-			 FROM bank_transactions t
-			 JOIN bank_accounts ba ON ba.id = t.account_id
-			 JOIN bank_connections bc ON bc.id = ba.connection_id
-			 WHERE bc.user_id = $1`,
-			userID,
-		)
-		if err != nil {
-			return nil, err
-		}
-		for txnRows.Next() {
-			var t bankTxnForMatch
-			if err := txnRows.Scan(&t.id, &t.bookingDate, &t.amount, &t.counterparty, &t.description); err != nil {
-				continue
-			}
-			bankTxns = append(bankTxns, t)
-		}
-		txnRows.Close()
-	}
 
 	result := make([]item, 0, len(rows))
 	for _, r := range rows {
@@ -393,15 +453,26 @@ func (a *App) enrichItems(userID uuid.UUID, rows []trackedItemRow) ([]item, erro
 			Price:    nullFloatPtr(r.price),
 		}
 
-		patterns := patternsByItem[r.id]
-		out.BankLinked = len(patterns) > 0
-		out.BankLinks = linksByItem[r.id]
-		if out.BankLinks == nil {
-			out.BankLinks = []itemBankLink{}
-		}
+		out.BankLinked = r.seriesID.Valid
+		if r.seriesID.Valid {
+			if link, ok := linkInfoBySeries[r.seriesID.UUID]; ok {
+				linkCopy := link
+				out.BankLink = &linkCopy
+				// A bank-linked item's real price is the series' own live
+				// amount_mean, not tracked_items.price - that column is
+				// either a snapshot frozen at track-time (see /track) or,
+				// for an item linked to a series after the fact (see
+				// /link-series), never touched at all, so it can silently
+				// diverge from what's actually being charged. Overriding
+				// it here keeps Price consistent with AvgIntervalDays/
+				// History below, which are already fully derived from live
+				// data for bank-linked items rather than trusted from the
+				// stored row.
+				amountMean := link.AmountMean
+				out.Price = &amountMean
+			}
 
-		if out.BankLinked {
-			matched := matchBankTransactions(bankTxns, patterns)
+			matched := txnsBySeries[r.seriesID.UUID]
 			sort.Slice(matched, func(i, j int) bool {
 				di, dj := matched[i].bookingDate, matched[j].bookingDate
 				if !di.Valid {
@@ -427,25 +498,76 @@ func (a *App) enrichItems(userID uuid.UUID, rows []trackedItemRow) ([]item, erro
 					})
 				}
 			}
-			if len(dates) > 0 {
-				out.AvgIntervalDays = averageGapDays(dates, r.avgIntervalDays)
-				out.LastLogged = dates[0].Format("2006-01-02")
-				out.PredictedNext = dates[0].AddDate(0, 0, out.AvgIntervalDays).Format("2006-01-02")
-				out.History = history
-				result = append(result, out)
-				continue
+			// Three-tier derivation of AvgIntervalDays/LastLogged, all from
+			// live series/transaction data - a bank-linked row's own stored
+			// columns are always NULL (enforced by the DB CHECK) precisely so
+			// there's nothing stale to fall back to here by accident.
+			var lastLogged time.Time
+			switch {
+			case len(dates) >= 2:
+				// Tier 1: enough real matched transactions to measure the
+				// actual gap ourselves.
+				out.AvgIntervalDays = averageGapDays(dates)
+				lastLogged = dates[0]
+			case linkInfoBySeries[r.seriesID.UUID].avgIntervalDays.Valid:
+				// Tier 2: fewer than 2 matches on this item's history yet
+				// (e.g. just linked), but the series itself already has
+				// enough occurrences elsewhere to know its own cadence.
+				out.AvgIntervalDays = int(math.Round(linkInfoBySeries[r.seriesID.UUID].avgIntervalDays.Float64))
+				if len(dates) > 0 {
+					lastLogged = dates[0]
+				} else {
+					lastLogged = linkInfoBySeries[r.seriesID.UUID].lastSeen
+				}
+			default:
+				// Tier 3: brand-new series, no cadence signal anywhere yet -
+				// same 30-day default /track used to seed manually before
+				// this became fully derived.
+				out.AvgIntervalDays = 30
+				if len(dates) > 0 {
+					lastLogged = dates[0]
+				} else {
+					lastLogged = linkInfoBySeries[r.seriesID.UUID].lastSeen
+				}
 			}
-			// Bank-linked but no matches yet - fall through to the item's
-			// own stored seed values so predictedNext/lastLogged are never
-			// left unset (the frontend type treats both as required).
+			if out.AvgIntervalDays < 1 {
+				out.AvgIntervalDays = 1
+			}
+			out.LastLogged = lastLogged.Format("2006-01-02")
+			// Unlike a raw AddDate, rollForward guarantees this is never in
+			// the past - the exact guarantee every manual mutation path
+			// already gets, which this branch used to skip (see the
+			// "vanishes from the homepage" bug this fixes: upcoming() in
+			// lib/jinsei.ts silently drops any item whose predictedNext has
+			// already passed).
+			out.PredictedNext = rollForward(
+				lastLogged.AddDate(0, 0, out.AvgIntervalDays), out.AvgIntervalDays, a.userToday(userID),
+			).Format("2006-01-02")
+			out.History = history
+			result = append(result, out)
+			continue
 		}
 
-		out.AvgIntervalDays = r.avgIntervalDays
-		out.IntervalMinDays = nullIntPtr(r.intervalMinDays)
-		out.IntervalMaxDays = nullIntPtr(r.intervalMaxDays)
-		out.BackupCount = backupCountByItem[r.id]
-		out.LastLogged = r.lastLogged.Format("2006-01-02")
-		out.PredictedNext = r.predictedNext.Format("2006-01-02")
+		// Non-bank-linked: exactly one of the two subtype joins has a row,
+		// chosen by type (see 00004_tracked_items.sql) - never
+		// both, never neither.
+		if r.itemType == "consumable" || r.itemType == "durable" {
+			minDays := int(r.stockMinDays.Int64)
+			maxDays := int(r.stockMaxDays.Int64)
+			out.AvgIntervalDays = (minDays + maxDays) / 2
+			out.IntervalMinDays = &minDays
+			out.IntervalMaxDays = &maxDays
+			out.LastLogged = r.stockLastLogged.Time.UTC().Format("2006-01-02")
+			out.PredictedNext = r.stockPredictedNext.Time.UTC().Format("2006-01-02")
+		} else {
+			out.AvgIntervalDays = int(r.cadenceIntervalDays.Int64)
+			out.LastLogged = r.cadenceLastLogged.Time.UTC().Format("2006-01-02")
+			out.PredictedNext = r.cadencePredictedNext.Time.UTC().Format("2006-01-02")
+		}
+		out.StockCount = purchaseCountByItem[r.id] - cycleCountByItem[r.id] - adjustmentCountByItem[r.id]
+		if out.StockCount < 0 {
+			out.StockCount = 0
+		}
 		out.History = eventsByItem[r.id]
 		if out.History == nil {
 			out.History = []itemHistoryEvent{}
@@ -457,40 +579,29 @@ func (a *App) enrichItems(userID uuid.UUID, rows []trackedItemRow) ([]item, erro
 }
 
 func (a *App) loadItemsForUser(userID uuid.UUID) ([]item, error) {
-	rows, err := a.DB.Query(
-		`SELECT id, name, type, category, avg_interval_days, interval_min_days, interval_max_days, last_logged, predicted_next, notes, price
-		 FROM tracked_items WHERE user_id=$1 ORDER BY created_at DESC`,
-		userID,
-	)
+	rows, err := a.DB.Query(trackedItemColumns+` WHERE ti.user_id=$1 ORDER BY ti.created_at DESC`, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var trackedRows []trackedItemRow
 	for rows.Next() {
-		var r trackedItemRow
-		if err := rows.Scan(&r.id, &r.name, &r.itemType, &r.category, &r.avgIntervalDays, &r.intervalMinDays, &r.intervalMaxDays, &r.lastLogged, &r.predictedNext, &r.notes, &r.price); err != nil {
+		r, err := scanTrackedItemRow(rows.Scan)
+		if err != nil {
 			continue
 		}
-		r.lastLogged = r.lastLogged.UTC()
-		r.predictedNext = r.predictedNext.UTC()
 		trackedRows = append(trackedRows, r)
 	}
 	return a.enrichItems(userID, trackedRows)
 }
 
 func (a *App) loadSingleItem(userID, itemID uuid.UUID) (*item, error) {
-	var r trackedItemRow
-	err := a.DB.QueryRow(
-		`SELECT id, name, type, category, avg_interval_days, interval_min_days, interval_max_days, last_logged, predicted_next, notes, price
-		 FROM tracked_items WHERE user_id=$1 AND id=$2`,
-		userID, itemID,
-	).Scan(&r.id, &r.name, &r.itemType, &r.category, &r.avgIntervalDays, &r.intervalMinDays, &r.intervalMaxDays, &r.lastLogged, &r.predictedNext, &r.notes, &r.price)
+	r, err := scanTrackedItemRow(
+		a.DB.QueryRow(trackedItemColumns+` WHERE ti.user_id=$1 AND ti.id=$2`, userID, itemID).Scan,
+	)
 	if err != nil {
 		return nil, err
 	}
-	r.lastLogged = r.lastLogged.UTC()
-	r.predictedNext = r.predictedNext.UTC()
 	items, err := a.enrichItems(userID, []trackedItemRow{r})
 	if err != nil {
 		return nil, err
@@ -642,22 +753,48 @@ func (a *App) createItem(c *echo.Context) error {
 	trimmedNotes := strings.TrimSpace(req.Notes)
 	notes := sql.NullString{String: trimmedNotes, Valid: trimmedNotes != ""}
 	_, err = tx.Exec(
-		`INSERT INTO tracked_items (id, user_id, name, type, category, avg_interval_days, interval_min_days, interval_max_days, last_logged, predicted_next, notes, price, created_at)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-		itemID, userID, req.Name, req.Type, req.Category, avgIntervalDays, intervalMinDays, intervalMaxDays, lastLogged, predictedNext, notes, req.Price, time.Now().UTC(),
+		`INSERT INTO tracked_items (id, user_id, name, type, category, notes, price, created_at)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		itemID, userID, req.Name, req.Type, req.Category, notes, req.Price, time.Now().UTC(),
 	)
 	if err != nil {
 		log.Println("Error creating item:", err)
 		return c.JSON(500, "internal server error")
+	}
+	if isStockType {
+		if _, err := tx.Exec(
+			`INSERT INTO item_stock_profiles (item_id, interval_min_days, interval_max_days, last_logged, predicted_next) VALUES ($1,$2,$3,$4,$5)`,
+			itemID, intervalMinDays, intervalMaxDays, lastLogged, predictedNext,
+		); err != nil {
+			log.Println("Error creating item stock profile:", err)
+			return c.JSON(500, "internal server error")
+		}
+	} else {
+		if _, err := tx.Exec(
+			`INSERT INTO item_cadence_schedules (item_id, interval_days, last_logged, predicted_next) VALUES ($1,$2,$3,$4)`,
+			itemID, avgIntervalDays, lastLogged, predictedNext,
+		); err != nil {
+			log.Println("Error creating item cadence schedule:", err)
+			return c.JSON(500, "internal server error")
+		}
 	}
 	if !forwardLooking {
 		eventID, err := uuid.NewRandom()
 		if err != nil {
 			return c.JSON(500, "failed to generate UUID")
 		}
+		// Consumable's seed event is a 'purchase', not eventKindForType's
+		// 'consumed' - the anchor date represents "1 unit on hand as of
+		// here," so a freshly created consumable starts at stockCount=1
+		// rather than 0/out-of-stock. Every other type's seed event is its
+		// real cycle kind, unchanged.
+		seedKind := eventKindForType(req.Type)
+		if req.Type == "consumable" {
+			seedKind = "purchase"
+		}
 		_, err = tx.Exec(
 			`INSERT INTO item_events (id, item_id, occurred_at, kind, price, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
-			eventID, itemID, anchorDate, eventKindForType(req.Type), req.Price, time.Now().UTC(),
+			eventID, itemID, anchorDate, seedKind, req.Price, time.Now().UTC(),
 		)
 		if err != nil {
 			log.Println("Error creating seed item event:", err)
@@ -709,12 +846,20 @@ func (a *App) logItemEvent(c *echo.Context) error {
 	}
 
 	var itemType string
-	var avgIntervalDays, intervalMinDays, intervalMaxDays int
+	var seriesID uuid.NullUUID
+	// Left-joined against both subtype tables (see trackedItemColumns) since
+	// the type isn't known until after the query - only one side is ever
+	// populated for a given row, and only the fields matching this item's
+	// own type get unwrapped below.
+	var nullAvgIntervalDays sql.NullInt64
+	var nullPredictedNext sql.NullTime
+	var nullIntervalMinDays, nullIntervalMaxDays sql.NullInt64
 	err = a.DB.QueryRow(
-		`SELECT type, avg_interval_days, COALESCE(interval_min_days, avg_interval_days), COALESCE(interval_max_days, avg_interval_days)
-		 FROM tracked_items WHERE id=$1 AND user_id=$2`,
+		`SELECT ti.type, ti.series_id, ti.cadence_interval_days, ti.cadence_predicted_next, ti.interval_min_days, ti.interval_max_days
+		 FROM tracked_items_full ti
+		 WHERE ti.id=$1 AND ti.user_id=$2`,
 		itemID, userID,
-	).Scan(&itemType, &avgIntervalDays, &intervalMinDays, &intervalMaxDays)
+	).Scan(&itemType, &seriesID, &nullAvgIntervalDays, &nullPredictedNext, &nullIntervalMinDays, &nullIntervalMaxDays)
 	if err == sql.ErrNoRows {
 		return c.JSON(404, "item not found")
 	}
@@ -723,13 +868,30 @@ func (a *App) logItemEvent(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 
-	var linkCount int
-	if err := a.DB.QueryRow(`SELECT count(*) FROM item_bank_links WHERE item_id=$1`, itemID).Scan(&linkCount); err != nil {
-		log.Println("Error checking item bank links:", err)
-		return c.JSON(500, "internal server error")
-	}
-	if linkCount > 0 {
+	if seriesID.Valid {
 		return c.JSON(409, "this item is tracked automatically from linked bank payments")
+	}
+	avgIntervalDays := int(nullAvgIntervalDays.Int64)
+	intervalMinDays := int(nullIntervalMinDays.Int64)
+	intervalMaxDays := int(nullIntervalMaxDays.Int64)
+	predictedNext := nullPredictedNext.Time
+
+	// Subscriptions renew on a fixed schedule - only one renewal should ever
+	// be logged per period. Once a renewal exists, block another until
+	// predicted_next actually arrives; correcting a wrongly-dated renewal
+	// goes through PATCH .../history/:eventId instead of a second log. The
+	// eventCount==0 carve-out lets a brand-new subscription log its very
+	// first renewal even though predicted_next is already set (see
+	// createItem's forwardLooking branch).
+	if itemType == "subscription" {
+		var eventCount int
+		if err := a.DB.QueryRow(`SELECT count(*) FROM item_events WHERE item_id=$1`, itemID).Scan(&eventCount); err != nil {
+			log.Println("Error checking existing renewal count:", err)
+			return c.JSON(500, "internal server error")
+		}
+		if eventCount > 0 && a.userToday(userID).Before(predictedNext) {
+			return c.JSON(409, fmt.Sprintf("next renewal isn't due until %s - edit the last entry instead if it needs correcting", predictedNext.Format("Jan 2, 2006")))
+		}
 	}
 
 	tx, err := a.DB.Begin()
@@ -755,16 +917,14 @@ func (a *App) logItemEvent(c *echo.Context) error {
 	}
 
 	if itemType == "consumable" || itemType == "durable" {
-		// consumeBackup=true: this is logItemEvent - a genuine new "Used"/
-		// "Replaced" press, exactly the event that consumes a spare.
-		if err := recomputeStockStats(tx, itemID, intervalMinDays, intervalMaxDays, true); err != nil {
+		if err := recomputeStockStats(tx, itemID, intervalMinDays, intervalMaxDays, eventKindForType(itemType)); err != nil {
 			log.Println("Error recomputing stock stats:", err)
 			return c.JSON(500, "internal server error")
 		}
 	} else {
 		predictedNext := rollForward(occurredAt.AddDate(0, 0, avgIntervalDays), avgIntervalDays, a.userToday(userID))
 		if _, err := tx.Exec(
-			`UPDATE tracked_items SET last_logged=$1, predicted_next=$2 WHERE id=$3`,
+			`UPDATE item_cadence_schedules SET last_logged=$1, predicted_next=$2 WHERE item_id=$3`,
 			occurredAt, predictedNext, itemID,
 		); err != nil {
 			log.Println("Error advancing item interval:", err)
@@ -791,22 +951,24 @@ func (a *App) logItemEvent(c *echo.Context) error {
 // ownership + bank-link guard (item_events for a bank-linked item aren't
 // real logs at all - see enrichItems - so there's nothing here to edit).
 func (a *App) loadItemForEventEdit(userID, itemID uuid.UUID) (itemType string, avgIntervalDays, intervalMinDays, intervalMaxDays int, err error) {
+	// Left-joined against both subtype tables (see trackedItemColumns) -
+	// only one side is ever populated, chosen by type once seriesID.Valid
+	// rules out a bank-linked row (neither side populated).
+	var nullAvgIntervalDays, nullIntervalMinDays, nullIntervalMaxDays sql.NullInt64
+	var seriesID uuid.NullUUID
 	err = a.DB.QueryRow(
-		`SELECT type, avg_interval_days, COALESCE(interval_min_days, avg_interval_days), COALESCE(interval_max_days, avg_interval_days)
-		 FROM tracked_items WHERE id=$1 AND user_id=$2`,
+		`SELECT ti.type, ti.cadence_interval_days, ti.interval_min_days, ti.interval_max_days, ti.series_id
+		 FROM tracked_items_full ti
+		 WHERE ti.id=$1 AND ti.user_id=$2`,
 		itemID, userID,
-	).Scan(&itemType, &avgIntervalDays, &intervalMinDays, &intervalMaxDays)
+	).Scan(&itemType, &nullAvgIntervalDays, &nullIntervalMinDays, &nullIntervalMaxDays, &seriesID)
 	if err != nil {
 		return "", 0, 0, 0, err
 	}
-	var linkCount int
-	if err := a.DB.QueryRow(`SELECT count(*) FROM item_bank_links WHERE item_id=$1`, itemID).Scan(&linkCount); err != nil {
-		return "", 0, 0, 0, err
-	}
-	if linkCount > 0 {
+	if seriesID.Valid {
 		return "", 0, 0, 0, errBankLinkedEvent
 	}
-	return itemType, avgIntervalDays, intervalMinDays, intervalMaxDays, nil
+	return itemType, int(nullAvgIntervalDays.Int64), int(nullIntervalMinDays.Int64), int(nullIntervalMaxDays.Int64), nil
 }
 
 var errBankLinkedEvent = errors.New("item is tracked automatically from linked bank payments")
@@ -829,7 +991,7 @@ func recomputeNonConsumableStats(tx *sql.Tx, itemID uuid.UUID, avgIntervalDays i
 	}
 	predictedNext := rollForward(lastLogged.Time.AddDate(0, 0, avgIntervalDays), avgIntervalDays, today)
 	_, err := tx.Exec(
-		`UPDATE tracked_items SET last_logged=$1, predicted_next=$2 WHERE id=$3`,
+		`UPDATE item_cadence_schedules SET last_logged=$1, predicted_next=$2 WHERE item_id=$3`,
 		lastLogged.Time, predictedNext, itemID,
 	)
 	return err
@@ -906,9 +1068,7 @@ func (a *App) updateItemEvent(c *echo.Context) error {
 	}
 
 	if itemType == "consumable" || itemType == "durable" {
-		// consumeBackup=false: editing an existing entry's date/price/notes
-		// isn't a new "Used"/"Replaced" press.
-		if err := recomputeStockStats(tx, itemID, intervalMinDays, intervalMaxDays, false); err != nil {
+		if err := recomputeStockStats(tx, itemID, intervalMinDays, intervalMaxDays, eventKindForType(itemType)); err != nil {
 			log.Println("Error recomputing stock stats:", err)
 			return c.JSON(500, "internal server error")
 		}
@@ -968,14 +1128,15 @@ func (a *App) deleteItemEvent(c *echo.Context) error {
 		return c.JSON(400, "can't delete an item's only history entry - delete the item instead")
 	}
 
-	// A 'backup' event is bookkeeping, not a real cycle - recomputeStockStats
-	// already excludes it from the last-logged/recalibration query (see
-	// there). But that means if every *non-backup* event got deleted, that
-	// query would find nothing and simply leave last_logged/predicted_next
-	// stale, pointing at a date nothing in history backs anymore. Block
-	// deleting the last real log entry while backup rows exist, rather than
-	// let the gauge silently orphan itself.
+	// 'purchase'/'adjustment' events are bookkeeping, not a real cycle -
+	// recomputeStockStats' recalibration query is scoped to just the type's
+	// cycle kind (see there). But that means if every cycle-kind event got
+	// deleted, that query would find nothing and simply leave
+	// last_logged/predicted_next stale, pointing at a date nothing in
+	// history backs anymore. Block deleting the last remaining cycle-kind
+	// entry, rather than let that estimate silently orphan itself.
 	if itemType == "consumable" || itemType == "durable" {
+		cycleKind := eventKindForType(itemType)
 		var deletingKind string
 		if err := a.DB.QueryRow(`SELECT kind FROM item_events WHERE id=$1 AND item_id=$2`, eventID, itemID).Scan(&deletingKind); err != nil {
 			if err == sql.ErrNoRows {
@@ -984,15 +1145,15 @@ func (a *App) deleteItemEvent(c *echo.Context) error {
 			log.Println("Error loading event to delete:", err)
 			return c.JSON(500, "internal server error")
 		}
-		if deletingKind != "backup" {
-			var nonBackupCount int
+		if deletingKind == cycleKind {
+			var cycleCount int
 			if err := a.DB.QueryRow(
-				`SELECT count(*) FROM item_events WHERE item_id=$1 AND kind != 'backup'`, itemID,
-			).Scan(&nonBackupCount); err != nil {
-				log.Println("Error counting non-backup events:", err)
+				`SELECT count(*) FROM item_events WHERE item_id=$1 AND kind=$2`, itemID, cycleKind,
+			).Scan(&cycleCount); err != nil {
+				log.Println("Error counting cycle-kind events:", err)
 				return c.JSON(500, "internal server error")
 			}
-			if nonBackupCount <= 1 {
+			if cycleCount <= 1 {
 				return c.JSON(400, "can't delete an item's last real log entry - it's what the stock estimate is based on")
 			}
 		}
@@ -1015,9 +1176,7 @@ func (a *App) deleteItemEvent(c *echo.Context) error {
 	}
 
 	if itemType == "consumable" || itemType == "durable" {
-		// consumeBackup=false: deleting an existing entry isn't a new
-		// "Used"/"Replaced" press either.
-		if err := recomputeStockStats(tx, itemID, intervalMinDays, intervalMaxDays, false); err != nil {
+		if err := recomputeStockStats(tx, itemID, intervalMinDays, intervalMaxDays, eventKindForType(itemType)); err != nil {
 			log.Println("Error recomputing stock stats:", err)
 			return c.JSON(500, "internal server error")
 		}
@@ -1041,32 +1200,29 @@ func (a *App) deleteItemEvent(c *echo.Context) error {
 	return c.JSON(200, updated)
 }
 
-// recomputeStockStats re-derives a consumable/durable item's stock range
-// after a log/edit/delete of an item_events row. Unlike the old flat
-// multi-sample average, this only needs the single most recent real gap:
-// pressing the log action always resets the gauge to full immediately (that
-// happens unconditionally below, via last_logged), and the range itself is
-// recalibrated by blending the observed elapsed time into the *existing*
-// range rather than overwriting it from scratch - one cycle nudges the
-// estimate, it doesn't freeze on it or get diluted by old history.
-// consumeBackup should be true only when this call represents a genuine new
-// "Used"/"Replaced" press (logItemEvent) - editing or deleting an existing
-// history row (updateItemEvent/deleteItemEvent) also calls this to recompute
-// last_logged/the range, but isn't a new consumption event and must NOT
-// also mark a backup consumed, or every unrelated history edit/delete would
-// silently eat a spare.
-func recomputeStockStats(tx *sql.Tx, itemID uuid.UUID, fallbackMinDays, fallbackMaxDays int, consumeBackup bool) error {
-	// DISTINCT occurred_at, not one row per event: buying multiple packages
-	// in one trip is legitimate multi-quantity stock (kept as separate
-	// item_events rows, not deduped away), but it's still a single restock
-	// *occasion* - counting it as a same-day data point would insert a
-	// spurious 0-day gap into the recalibration.
-	// kind != 'backup' - a backup purchase (POST /items/:id/backup) is
-	// recorded here for spend history but must never be mistaken for a real
-	// cycle event; it's excluded from the last-logged/recalibration signal.
+// recomputeStockStats re-derives a consumable/durable item's day-based
+// interval estimate (avg/min/max_days, last_logged, predicted_next) after a
+// log/edit/delete of a real cycle event. This no longer drives the primary
+// "how much stock is left" signal for consumable - that's StockCount now,
+// a real derived quantity (see enrichItems) - but it's still what feeds
+// monthlyEquivalent/cadenceBuckets and the "predicted next purchase"
+// calendar entry, so it stays: recalibrated by blending the observed
+// elapsed time into the *existing* range rather than overwriting it from
+// scratch, using only the single most recent real gap.
+// cycleKind scopes the date query to the type's real cycle event
+// (eventKindForType(itemType) - 'consumed' for consumable, 'replacement'
+// for durable) - 'purchase' (restock) and 'adjustment' (manual correction)
+// rows are deliberately excluded, or a restock/correction would masquerade
+// as a real usage-cadence data point.
+func recomputeStockStats(tx *sql.Tx, itemID uuid.UUID, fallbackMinDays, fallbackMaxDays int, cycleKind string) error {
+	// DISTINCT occurred_at, not one row per event: logging several units in
+	// one occasion is legitimate (kept as separate item_events rows, not
+	// deduped away), but it's still a single occasion - counting it as a
+	// same-day data point would insert a spurious 0-day gap into the
+	// recalibration.
 	rows, err := tx.Query(
-		`SELECT DISTINCT occurred_at FROM item_events WHERE item_id=$1 AND kind != 'backup' ORDER BY occurred_at DESC LIMIT 2`,
-		itemID,
+		`SELECT DISTINCT occurred_at FROM item_events WHERE item_id=$1 AND kind=$2 ORDER BY occurred_at DESC LIMIT 2`,
+		itemID, cycleKind,
 	)
 	if err != nil {
 		return err
@@ -1109,35 +1265,14 @@ func recomputeStockStats(tx *sql.Tx, itemID uuid.UUID, fallbackMinDays, fallback
 		}
 	}
 
-	avgIntervalDays := (minDays + maxDays) / 2
 	predictedNext := lastLogged.AddDate(0, 0, maxDays)
 	if _, err := tx.Exec(
-		`UPDATE tracked_items SET avg_interval_days=$1, interval_min_days=$2, interval_max_days=$3, last_logged=$4, predicted_next=$5 WHERE id=$6`,
-		avgIntervalDays, minDays, maxDays, lastLogged, predictedNext, itemID,
+		`UPDATE item_stock_profiles SET interval_min_days=$1, interval_max_days=$2, last_logged=$3, predicted_next=$4 WHERE item_id=$5`,
+		minDays, maxDays, lastLogged, predictedNext, itemID,
 	); err != nil {
 		return err
 	}
 
-	if consumeBackup {
-		// Mark the oldest still-unconsumed backup as used - this is what a
-		// real "Used"/"Replaced" press means when a spare exists. Stock
-		// count is never a stored number (see enrichItems); it's just
-		// COUNT(kind='backup' AND consumed_at IS NULL), so marking a row
-		// consumed here is the entire mechanism, no counter to keep in
-		// sync. created_at (not occurred_at) breaks ties, since occurred_at
-		// is date-only and several backups could share a purchase date.
-		if _, err := tx.Exec(
-			`UPDATE item_events SET consumed_at=$1
-			 WHERE id = (
-			     SELECT id FROM item_events
-			     WHERE item_id=$2 AND kind='backup' AND consumed_at IS NULL
-			     ORDER BY created_at ASC LIMIT 1
-			 )`,
-			time.Now().UTC(), itemID,
-		); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
@@ -1167,6 +1302,13 @@ type updateItemRequest struct {
 // IntervalDays - the edit form always shows and sends it, so nil genuinely
 // means "cleared to no price," same required-for-subscription/obligation
 // rule as createItem.
+//
+// None of the above applies to a bank-linked item: its price/interval/dates
+// come from the linked payment_series (enrichItems), are physically NULL in
+// tracked_items (see tracked_items_bank_link_derived_fields), and writing
+// to them here would be a CHECK-constraint violation, not just pointless -
+// see the seriesID.Valid branch below, which updates name/category/notes
+// only and returns before any of this recurrence/price logic runs.
 func (a *App) updateItem(c *echo.Context) error {
 	userID := userIDFromContext(c)
 	itemID, err := uuid.Parse(c.Param("id"))
@@ -1190,13 +1332,18 @@ func (a *App) updateItem(c *echo.Context) error {
 	notes := sql.NullString{String: trimmedNotes, Valid: trimmedNotes != ""}
 
 	var itemType string
-	var lastLogged time.Time
-	var avgIntervalDays, intervalMinDays, intervalMaxDays int
+	// Left-joined against both subtype tables (see trackedItemColumns) -
+	// NULL on both sides for a bank-linked row, which takes the
+	// name/category/notes-only branch below instead of unwrapping them.
+	var nullCadenceLastLogged, nullStockLastLogged sql.NullTime
+	var nullAvgIntervalDays, nullIntervalMinDays, nullIntervalMaxDays sql.NullInt64
+	var seriesID uuid.NullUUID
 	err = a.DB.QueryRow(
-		`SELECT type, last_logged, avg_interval_days, COALESCE(interval_min_days, avg_interval_days), COALESCE(interval_max_days, avg_interval_days)
-		 FROM tracked_items WHERE id=$1 AND user_id=$2`,
+		`SELECT ti.type, ti.cadence_last_logged, ti.cadence_interval_days, ti.stock_last_logged, ti.interval_min_days, ti.interval_max_days, ti.series_id
+		 FROM tracked_items_full ti
+		 WHERE ti.id=$1 AND ti.user_id=$2`,
 		itemID, userID,
-	).Scan(&itemType, &lastLogged, &avgIntervalDays, &intervalMinDays, &intervalMaxDays)
+	).Scan(&itemType, &nullCadenceLastLogged, &nullAvgIntervalDays, &nullStockLastLogged, &nullIntervalMinDays, &nullIntervalMaxDays, &seriesID)
 	if err == sql.ErrNoRows {
 		return c.JSON(404, "item not found")
 	}
@@ -1205,7 +1352,43 @@ func (a *App) updateItem(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 
+	// A bank-linked item's price/cadence come from its linked series, not
+	// this form - editing one used to be a silent no-op (the value was
+	// stored but always overridden at read time by enrichItems); now that
+	// those columns are physically NULL for a bank-linked row, writing to
+	// them here would be a CHECK-constraint violation, not just pointless.
+	// Only name/category/notes are genuinely editable regardless of link
+	// status.
+	if seriesID.Valid {
+		res, err := a.DB.Exec(
+			`UPDATE tracked_items SET name=$1, category=$2, notes=$3 WHERE id=$4 AND user_id=$5`,
+			req.Name, req.Category, notes, itemID, userID,
+		)
+		if err != nil {
+			log.Println("Error updating bank-linked item:", err)
+			return c.JSON(500, "internal server error")
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return c.JSON(404, "item not found")
+		}
+		updated, err := a.loadSingleItem(userID, itemID)
+		if err != nil {
+			log.Println("Error loading updated item:", err)
+			return c.JSON(500, "internal server error")
+		}
+		return c.JSON(200, updated)
+	}
+
 	isStockType := itemType == "consumable" || itemType == "durable"
+	var lastLogged time.Time
+	if isStockType {
+		lastLogged = nullStockLastLogged.Time
+	} else {
+		lastLogged = nullCadenceLastLogged.Time
+	}
+	avgIntervalDays := int(nullAvgIntervalDays.Int64)
+	intervalMinDays := int(nullIntervalMinDays.Int64)
+	intervalMaxDays := int(nullIntervalMaxDays.Int64)
 
 	if req.IntervalDays != nil {
 		if isStockType {
@@ -1246,14 +1429,16 @@ func (a *App) updateItem(c *echo.Context) error {
 		predictedNext = rollForward(lastLogged.AddDate(0, 0, avgIntervalDays), avgIntervalDays, a.userToday(userID))
 	}
 
-	var minDaysParam, maxDaysParam *int
-	if isStockType {
-		minDaysParam, maxDaysParam = &intervalMinDays, &intervalMaxDays
+	tx, err := a.DB.Begin()
+	if err != nil {
+		log.Println("Error starting transaction:", err)
+		return c.JSON(500, "internal server error")
 	}
+	defer tx.Rollback()
 
-	res, err := a.DB.Exec(
-		`UPDATE tracked_items SET name=$1, category=$2, notes=$3, avg_interval_days=$4, interval_min_days=$5, interval_max_days=$6, predicted_next=$7, price=$8 WHERE id=$9 AND user_id=$10`,
-		req.Name, req.Category, notes, avgIntervalDays, minDaysParam, maxDaysParam, predictedNext, req.Price, itemID, userID,
+	res, err := tx.Exec(
+		`UPDATE tracked_items SET name=$1, category=$2, notes=$3, price=$4 WHERE id=$5 AND user_id=$6`,
+		req.Name, req.Category, notes, req.Price, itemID, userID,
 	)
 	if err != nil {
 		log.Println("Error updating item:", err)
@@ -1261,6 +1446,27 @@ func (a *App) updateItem(c *echo.Context) error {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return c.JSON(404, "item not found")
+	}
+	if isStockType {
+		if _, err := tx.Exec(
+			`UPDATE item_stock_profiles SET interval_min_days=$1, interval_max_days=$2, predicted_next=$3 WHERE item_id=$4`,
+			intervalMinDays, intervalMaxDays, predictedNext, itemID,
+		); err != nil {
+			log.Println("Error updating item stock profile:", err)
+			return c.JSON(500, "internal server error")
+		}
+	} else {
+		if _, err := tx.Exec(
+			`UPDATE item_cadence_schedules SET interval_days=$1, predicted_next=$2 WHERE item_id=$3`,
+			avgIntervalDays, predictedNext, itemID,
+		); err != nil {
+			log.Println("Error updating item cadence schedule:", err)
+			return c.JSON(500, "internal server error")
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		log.Println("Error committing item update:", err)
+		return c.JSON(500, "internal server error")
 	}
 
 	updated, err := a.loadSingleItem(userID, itemID)
@@ -1297,12 +1503,19 @@ func (a *App) extendItemInterval(c *echo.Context) error {
 	}
 
 	var itemType string
-	var lastLogged time.Time
+	// item_stock_profiles has no row for a bank-linked item (a consumable/
+	// durable item can be bank-linked too - see validTrackItemTypes), so
+	// this must be a nullable scan target even though the guard below means
+	// it's only unwrapped once we know the item isn't bank-linked.
+	var nullLastLogged sql.NullTime
 	var intervalMinDays, intervalMaxDays sql.NullInt64
+	var seriesID uuid.NullUUID
 	err = a.DB.QueryRow(
-		`SELECT type, last_logged, interval_min_days, interval_max_days FROM tracked_items WHERE id=$1 AND user_id=$2`,
+		`SELECT ti.type, sp.last_logged, sp.interval_min_days, sp.interval_max_days, ti.series_id
+		 FROM tracked_items ti LEFT JOIN item_stock_profiles sp ON sp.item_id = ti.id
+		 WHERE ti.id=$1 AND ti.user_id=$2`,
 		itemID, userID,
-	).Scan(&itemType, &lastLogged, &intervalMinDays, &intervalMaxDays)
+	).Scan(&itemType, &nullLastLogged, &intervalMinDays, &intervalMaxDays, &seriesID)
 	if err == sql.ErrNoRows {
 		return c.JSON(404, "item not found")
 	}
@@ -1316,31 +1529,24 @@ func (a *App) extendItemInterval(c *echo.Context) error {
 	if !intervalMinDays.Valid || !intervalMaxDays.Valid {
 		return c.JSON(400, "item has no stock range set yet")
 	}
-
-	var linkCount int
-	if err := a.DB.QueryRow(`SELECT count(*) FROM item_bank_links WHERE item_id=$1`, itemID).Scan(&linkCount); err != nil {
-		log.Println("Error checking item bank links:", err)
-		return c.JSON(500, "internal server error")
-	}
-	if linkCount > 0 {
+	if seriesID.Valid {
 		return c.JSON(409, "this item is tracked automatically from linked bank payments")
 	}
+	lastLogged := nullLastLogged.Time
 
 	minDays := int(intervalMinDays.Int64)
 	newMaxDays := int(intervalMaxDays.Int64) + extendIntervalIncrement(minDays, int(intervalMaxDays.Int64))
-	avgIntervalDays := (minDays + newMaxDays) / 2
 	predictedNext := lastLogged.AddDate(0, 0, newMaxDays)
 
-	res, err := a.DB.Exec(
-		`UPDATE tracked_items SET avg_interval_days=$1, interval_max_days=$2, predicted_next=$3 WHERE id=$4 AND user_id=$5`,
-		avgIntervalDays, newMaxDays, predictedNext, itemID, userID,
-	)
-	if err != nil {
+	// Ownership already verified by the SELECT above (itemID belongs to
+	// userID or this would have 404'd already) - item_stock_profiles has no
+	// user_id of its own to re-check against.
+	if _, err := a.DB.Exec(
+		`UPDATE item_stock_profiles SET interval_max_days=$1, predicted_next=$2 WHERE item_id=$3`,
+		newMaxDays, predictedNext, itemID,
+	); err != nil {
 		log.Println("Error extending item interval:", err)
 		return c.JSON(500, "internal server error")
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return c.JSON(404, "item not found")
 	}
 
 	updated, err := a.loadSingleItem(userID, itemID)
@@ -1351,35 +1557,61 @@ func (a *App) extendItemInterval(c *echo.Context) error {
 	return c.JSON(200, updated)
 }
 
-type addBackupRequest struct {
+// currentStockCount computes an item's live derived stock count outside of
+// enrichItems' batch query - same formula, single-item, used by the two
+// stock-count-adjusting endpoints below to validate against the cap/floor
+// before writing.
+func currentStockCount(db *sql.DB, itemID uuid.UUID, cycleKind string) (int, error) {
+	var purchaseCount, cycleCount, adjustmentCount int
+	if err := db.QueryRow(
+		`SELECT
+		     count(*) FILTER (WHERE kind = 'purchase'),
+		     count(*) FILTER (WHERE kind = $2),
+		     count(*) FILTER (WHERE kind = 'adjustment')
+		 FROM item_events WHERE item_id=$1`,
+		itemID, cycleKind,
+	).Scan(&purchaseCount, &cycleCount, &adjustmentCount); err != nil {
+		return 0, err
+	}
+	count := purchaseCount - cycleCount - adjustmentCount
+	if count < 0 {
+		count = 0
+	}
+	return count, nil
+}
+
+type addStockRequest struct {
 	OccurredAt string   `json:"occurredAt"`
 	Price      *float64 `json:"price"`
 	Notes      string   `json:"notes"`
-	// How many units this purchase adds - defaults to 1. Bought 3 toothpastes
-	// in one trip? One call with quantity=3, same as repeating the call 3
-	// times (a click, effectively). Mirrors the existing "several item_events
-	// rows for one multi-unit purchase occasion" convention used elsewhere
-	// (see recomputeStockStats' DISTINCT-occurred_at comment).
+	// How many units this purchase adds - defaults to 1. Bought a 12-pack in
+	// one trip? One call with quantity=12, same as repeating the call 12
+	// times (a click, effectively). Mirrors the existing "several
+	// item_events rows for one multi-unit purchase occasion" convention
+	// used elsewhere (see recomputeStockStats' DISTINCT-occurred_at
+	// comment).
 	Quantity *int `json:"quantity"`
 }
 
-// POST /items/:id/backup - wrapped in requireAuth. Two-bin/kanban-style
-// stock: records that spare unit(s) have been bought before the current one
-// ran out, without touching the gauge at all. Each unit is a real
-// item_events row (kind='backup', consumed_at initially null) so it shows
-// up in History/spend totals; recomputeStockStats excludes that kind from
-// its last-logged/recalibration query, and marks one such row consumed the
-// next time "Used"/"Replaced" is pressed for real. The count itself is
-// never stored - see enrichItems, which derives it as COUNT(kind='backup'
-// AND consumed_at IS NULL) from the events it already loads.
-func (a *App) addBackupPurchase(c *echo.Context) error {
+// POST /items/:id/backup - wrapped in requireAuth. Restocking: records that
+// unit(s) have been bought, adding to real derived stock (see
+// currentStockCount/enrichItems - StockCount is never a stored number, it's
+// count(kind='purchase') - count(the type's cycle kind) - count('adjustment')
+// computed from the events already loaded). Each unit is its own
+// item_events row (kind='purchase') so it shows up in History/spend totals
+// individually. Route/handler name kept from the original two-bin "backup"
+// design this replaced (a boolean flag, then a count, then a consumed_at
+// timestamp - all superseded by pure event-derivation, see
+// server/db/migrations/00004_tracked_items.sql) - this is now the general
+// restock mechanism for real stock quantity, not just spares-in-reserve.
+func (a *App) addStockPurchase(c *echo.Context) error {
 	userID := userIDFromContext(c)
 	itemID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		return c.JSON(400, "invalid item id")
 	}
 
-	var req addBackupRequest
+	var req addStockRequest
 	body := c.Request().Body
 	defer body.Close()
 	decoder := json.NewDecoder(body)
@@ -1406,42 +1638,37 @@ func (a *App) addBackupPurchase(c *echo.Context) error {
 
 	var itemType string
 	var intervalMinDays, intervalMaxDays sql.NullInt64
+	var seriesID uuid.NullUUID
 	err = a.DB.QueryRow(
-		`SELECT type, interval_min_days, interval_max_days FROM tracked_items WHERE id=$1 AND user_id=$2`,
+		`SELECT ti.type, sp.interval_min_days, sp.interval_max_days, ti.series_id
+		 FROM tracked_items ti LEFT JOIN item_stock_profiles sp ON sp.item_id = ti.id
+		 WHERE ti.id=$1 AND ti.user_id=$2`,
 		itemID, userID,
-	).Scan(&itemType, &intervalMinDays, &intervalMaxDays)
+	).Scan(&itemType, &intervalMinDays, &intervalMaxDays, &seriesID)
 	if err == sql.ErrNoRows {
 		return c.JSON(404, "item not found")
 	}
 	if err != nil {
-		log.Println("Error loading item to add backup:", err)
+		log.Println("Error loading item to add stock:", err)
 		return c.JSON(500, "internal server error")
 	}
 	if itemType != "consumable" && itemType != "durable" {
-		return c.JSON(400, "only consumable/durable items track backup stock")
+		return c.JSON(400, "only consumable/durable items track stock")
 	}
 	if !intervalMinDays.Valid || !intervalMaxDays.Valid {
 		return c.JSON(400, "item has no stock range set yet")
 	}
-
-	var currentBackupCount int
-	if err := a.DB.QueryRow(
-		`SELECT count(*) FROM item_events WHERE item_id=$1 AND kind='backup' AND consumed_at IS NULL`, itemID,
-	).Scan(&currentBackupCount); err != nil {
-		log.Println("Error counting existing backups:", err)
-		return c.JSON(500, "internal server error")
-	}
-	if currentBackupCount+quantity > maxBackupCount {
-		return c.JSON(400, fmt.Sprintf("backup count can't exceed %d", maxBackupCount))
-	}
-
-	var linkCount int
-	if err := a.DB.QueryRow(`SELECT count(*) FROM item_bank_links WHERE item_id=$1`, itemID).Scan(&linkCount); err != nil {
-		log.Println("Error checking item bank links:", err)
-		return c.JSON(500, "internal server error")
-	}
-	if linkCount > 0 {
+	if seriesID.Valid {
 		return c.JSON(409, "this item is tracked automatically from linked bank payments")
+	}
+
+	currentCount, err := currentStockCount(a.DB, itemID, eventKindForType(itemType))
+	if err != nil {
+		log.Println("Error counting existing stock:", err)
+		return c.JSON(500, "internal server error")
+	}
+	if currentCount+quantity > maxStockCount {
+		return c.JSON(400, fmt.Sprintf("stock count can't exceed %d", maxStockCount))
 	}
 
 	tx, err := a.DB.Begin()
@@ -1467,48 +1694,50 @@ func (a *App) addBackupPurchase(c *echo.Context) error {
 			price = req.Price
 		}
 		if _, err := tx.Exec(
-			`INSERT INTO item_events (id, item_id, occurred_at, kind, price, notes, created_at) VALUES ($1,$2,$3,'backup',$4,$5,$6)`,
+			`INSERT INTO item_events (id, item_id, occurred_at, kind, price, notes, created_at) VALUES ($1,$2,$3,'purchase',$4,$5,$6)`,
 			eventID, itemID, occurredAt, price, eventNotes, time.Now().UTC(),
 		); err != nil {
-			log.Println("Error logging backup purchase:", err)
+			log.Println("Error logging stock purchase:", err)
 			return c.JSON(500, "internal server error")
 		}
 	}
 
 	if err := tx.Commit(); err != nil {
-		log.Println("Error committing backup purchase:", err)
+		log.Println("Error committing stock purchase:", err)
 		return c.JSON(500, "internal server error")
 	}
 
 	updated, err := a.loadSingleItem(userID, itemID)
 	if err != nil {
-		log.Println("Error loading item after backup purchase:", err)
+		log.Println("Error loading item after stock purchase:", err)
 		return c.JSON(500, "internal server error")
 	}
 	return c.JSON(200, updated)
 }
 
-type setBackupCountRequest struct {
+type adjustStockCountRequest struct {
 	Count int `json:"count"`
 }
 
 // PATCH /items/:id/backup - wrapped in requireAuth. A direct correction to
-// the unconsumed-backup count (fix an over-click, remove a spare that broke
-// or was given away) - deliberately separate from addBackupPurchase. Since
-// the count is derived (see enrichItems), "setting" it to a lower number
-// means marking that many of the oldest still-unconsumed backup rows as
-// consumed - their price/date stay in history, they just stop counting as
-// "in reserve". You can't set it *higher* this way: manufacturing a spare
-// without a real purchase would misrepresent spend history, so an increase
-// is rejected - go through POST /items/:id/backup for that instead.
-func (a *App) setBackupCount(c *echo.Context) error {
+// the derived stock count (fix a miscount, remove a unit that broke or was
+// given away) - deliberately separate from addStockPurchase/logItemEvent.
+// Since the count is derived (see currentStockCount/enrichItems), "setting"
+// it to a lower number inserts that many kind='adjustment' rows - a real
+// item_events row so the correction is visible in history, but explicitly
+// excluded from recomputeStockStats' recalibration query so a correction
+// never masquerades as real usage-cadence data. You can't set it *higher*
+// this way: manufacturing stock without a real purchase would misrepresent
+// spend history, so an increase is rejected - go through POST
+// /items/:id/backup for that instead.
+func (a *App) adjustStockCount(c *echo.Context) error {
 	userID := userIDFromContext(c)
 	itemID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		return c.JSON(400, "invalid item id")
 	}
 
-	var req setBackupCountRequest
+	var req adjustStockCountRequest
 	body := c.Request().Body
 	defer body.Close()
 	decoder := json.NewDecoder(body)
@@ -1516,69 +1745,77 @@ func (a *App) setBackupCount(c *echo.Context) error {
 	if err := decoder.Decode(&req); err != nil {
 		return c.JSON(400, "invalid JSON body")
 	}
-	if req.Count < 0 || req.Count > maxBackupCount {
-		return c.JSON(400, fmt.Sprintf("count must be between 0 and %d", maxBackupCount))
+	if req.Count < 0 || req.Count > maxStockCount {
+		return c.JSON(400, fmt.Sprintf("count must be between 0 and %d", maxStockCount))
 	}
 
 	var itemType string
 	var intervalMinDays, intervalMaxDays sql.NullInt64
+	var seriesID uuid.NullUUID
 	err = a.DB.QueryRow(
-		`SELECT type, interval_min_days, interval_max_days FROM tracked_items WHERE id=$1 AND user_id=$2`,
+		`SELECT ti.type, sp.interval_min_days, sp.interval_max_days, ti.series_id
+		 FROM tracked_items ti LEFT JOIN item_stock_profiles sp ON sp.item_id = ti.id
+		 WHERE ti.id=$1 AND ti.user_id=$2`,
 		itemID, userID,
-	).Scan(&itemType, &intervalMinDays, &intervalMaxDays)
+	).Scan(&itemType, &intervalMinDays, &intervalMaxDays, &seriesID)
 	if err == sql.ErrNoRows {
 		return c.JSON(404, "item not found")
 	}
 	if err != nil {
-		log.Println("Error loading item to set backup count:", err)
+		log.Println("Error loading item to adjust stock count:", err)
 		return c.JSON(500, "internal server error")
 	}
 	if itemType != "consumable" && itemType != "durable" {
-		return c.JSON(400, "only consumable/durable items track backup stock")
+		return c.JSON(400, "only consumable/durable items track stock")
 	}
 	if !intervalMinDays.Valid || !intervalMaxDays.Valid {
 		return c.JSON(400, "item has no stock range set yet")
 	}
-
-	var linkCount int
-	if err := a.DB.QueryRow(`SELECT count(*) FROM item_bank_links WHERE item_id=$1`, itemID).Scan(&linkCount); err != nil {
-		log.Println("Error checking item bank links:", err)
-		return c.JSON(500, "internal server error")
-	}
-	if linkCount > 0 {
+	if seriesID.Valid {
 		return c.JSON(409, "this item is tracked automatically from linked bank payments")
 	}
 
-	var currentBackupCount int
-	if err := a.DB.QueryRow(
-		`SELECT count(*) FROM item_events WHERE item_id=$1 AND kind='backup' AND consumed_at IS NULL`, itemID,
-	).Scan(&currentBackupCount); err != nil {
-		log.Println("Error counting existing backups:", err)
+	currentCount, err := currentStockCount(a.DB, itemID, eventKindForType(itemType))
+	if err != nil {
+		log.Println("Error counting existing stock:", err)
 		return c.JSON(500, "internal server error")
 	}
-	if req.Count > currentBackupCount {
-		return c.JSON(400, "count can't exceed the current number of unconsumed backups - log a real purchase instead")
+	if req.Count > currentCount {
+		return c.JSON(400, "count can't exceed the current stock count - log a real purchase instead")
 	}
 
-	toConsume := currentBackupCount - req.Count
-	if toConsume > 0 {
-		if _, err := a.DB.Exec(
-			`UPDATE item_events SET consumed_at=$1
-			 WHERE id IN (
-			     SELECT id FROM item_events
-			     WHERE item_id=$2 AND kind='backup' AND consumed_at IS NULL
-			     ORDER BY created_at ASC LIMIT $3
-			 )`,
-			time.Now().UTC(), itemID, toConsume,
-		); err != nil {
-			log.Println("Error correcting backup count:", err)
+	toAdjust := currentCount - req.Count
+	if toAdjust > 0 {
+		tx, err := a.DB.Begin()
+		if err != nil {
+			log.Println("Error starting transaction:", err)
+			return c.JSON(500, "internal server error")
+		}
+		defer tx.Rollback()
+
+		for i := 0; i < toAdjust; i++ {
+			eventID, err := uuid.NewRandom()
+			if err != nil {
+				return c.JSON(500, "failed to generate UUID")
+			}
+			if _, err := tx.Exec(
+				`INSERT INTO item_events (id, item_id, occurred_at, kind, created_at) VALUES ($1,$2,$3,'adjustment',$4)`,
+				eventID, itemID, a.userToday(userID), time.Now().UTC(),
+			); err != nil {
+				log.Println("Error correcting stock count:", err)
+				return c.JSON(500, "internal server error")
+			}
+		}
+
+		if err := tx.Commit(); err != nil {
+			log.Println("Error committing stock count correction:", err)
 			return c.JSON(500, "internal server error")
 		}
 	}
 
 	updated, err := a.loadSingleItem(userID, itemID)
 	if err != nil {
-		log.Println("Error loading item after setting backup count:", err)
+		log.Println("Error loading item after adjusting stock count:", err)
 		return c.JSON(500, "internal server error")
 	}
 	return c.JSON(200, updated)
@@ -1591,85 +1828,134 @@ func (a *App) deleteItem(c *echo.Context) error {
 	if err != nil {
 		return c.JSON(400, "invalid item id")
 	}
-	res, err := a.DB.Exec(`DELETE FROM tracked_items WHERE id=$1 AND user_id=$2`, itemID, userID)
+	var seriesID uuid.NullUUID
+	err = a.DB.QueryRow(`DELETE FROM tracked_items WHERE id=$1 AND user_id=$2 RETURNING series_id`, itemID, userID).Scan(&seriesID)
+	if err == sql.ErrNoRows {
+		return c.JSON(404, "item not found")
+	}
 	if err != nil {
 		log.Println("Error deleting item:", err)
 		return c.JSON(500, "internal server error")
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return c.JSON(404, "item not found")
+	if seriesID.Valid {
+		// The item row (and its series_id) is already gone via the DELETE
+		// above - detachSeriesFromItem recomputes the series' own status
+		// from scratch (back to 'suggested'/'pending'/'categorized' as
+		// appropriate, see its own doc comment) rather than a hardcoded
+		// 'dismissed', which would have permanently hidden this series from
+		// GET /items/linkable-payments and blocked ever re-linking the
+		// same real payment after a delete.
+		if err := a.detachSeriesFromItem(seriesID.UUID); err != nil {
+			log.Println("Error reverting payment series after item delete:", err)
+		}
 	}
 	return c.JSON(200, map[string]string{"status": "deleted"})
 }
 
-type bankCounterparty struct {
-	Pattern string `json:"pattern"`
-	Name    string `json:"name"`
-	Count   int    `json:"count"`
-}
-
-// GET /items/bank-counterparties - wrapped in requireAuth. Powers the
-// link-picker UI in the item detail panel. Pattern is always the raw
-// counterparty_name (what matchBankTransactions actually substring-matches
-// against) even when Name is a nicer display value (a curated
-// merchant_categories.clean_name, or a user's own manual title edit, see
-// PATCH /bank/transactions/:id) - otherwise linking against a renamed
-// display value would store a pattern that never matches the real
-// transaction text again.
-func (a *App) getBankCounterparties(c *echo.Context) error {
+// GET /items/linkable-payments - wrapped in requireAuth. Powers the
+// link-picker UI in the item detail panel - see "Item-linking picker
+// rework" in docs/ideas/pattern-recognizer.md. Replaces the old
+// getBankCounterparties (grouped by raw counterparty_name, no recurrence
+// bar at all) with a read against payment_series, which is already
+// amount-scoped and recurrence-aware by construction (see
+// server/payment_series.go). Deliberately returns the *full* linkable
+// candidate set (every series not already tracked or dismissed,
+// regardless of status/occurrence_count) rather than pre-filtering
+// server-side: the picker applies a type-aware quality bar itself
+// (subscription/obligation want a real recurring cadence -
+// status != 'pending'; a consumable's whole point is a fixed-price
+// repurchase habit like a vending machine, so it allows 'pending' too
+// once occurrence_count clears 3) - and, when the user actually searches
+// by name, shows anything matching regardless of that bar. That search
+// fallback is also what replaces the old "Add custom pattern" free-text
+// escape hatch entirely: every synced transaction, even a brand-new
+// merchant's first-ever charge, already has a real (if 1-occurrence)
+// payment_series row the moment it's synced, so there's never a case
+// with literally nothing to search for and pick - unlike the old
+// pattern-only picker, every result here is inherently amount-scoped.
+func (a *App) getLinkablePaymentSeries(c *echo.Context) error {
 	userID := userIDFromContext(c)
 	rows, err := a.DB.Query(
-		`SELECT t.counterparty_name AS pattern,
-		        COALESCE(NULLIF(MAX(t.clean_merchant_name), ''), t.counterparty_name) AS name,
-		        count(*)
-		 FROM bank_transactions t
-		 JOIN bank_accounts ba ON ba.id = t.account_id
-		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1 AND COALESCE(t.counterparty_name, '') <> ''
-		 GROUP BY t.counterparty_name
-		 ORDER BY max(t.booking_date) DESC NULLS LAST`,
+		`SELECT ps.id, ps.currency, ps.amount_mean, ps.amount_stddev, ps.occurrence_count,
+		        ps.first_seen, ps.last_seen, ps.avg_interval_days, ps.confidence, ps.status,
+		        ps.resolved_name, ps.resolved_category
+		 FROM payment_series_resolved ps
+		 WHERE ps.user_id = $1 AND ps.status <> 'dismissed'
+		   AND NOT EXISTS (SELECT 1 FROM tracked_items ti WHERE ti.series_id = ps.id)
+		 ORDER BY ps.confidence DESC`,
 		userID,
 	)
 	if err != nil {
-		log.Println("Error querying bank counterparties:", err)
+		log.Println("Error querying linkable payment series:", err)
 		return c.JSON(500, "internal server error")
 	}
 	defer rows.Close()
 
-	counterparties := []bankCounterparty{}
+	suggestions := []paymentSeriesSuggestion{}
 	for rows.Next() {
-		var bc bankCounterparty
-		if err := rows.Scan(&bc.Pattern, &bc.Name, &bc.Count); err != nil {
+		var s paymentSeriesSuggestion
+		var amountStddev float64
+		var avgIntervalDays sql.NullFloat64
+		var firstSeen, lastSeen sql.NullTime
+		if err := rows.Scan(&s.ID, &s.Currency, &s.AmountMean, &amountStddev, &s.OccurrenceCount,
+			&firstSeen, &lastSeen, &avgIntervalDays, &s.Confidence, &s.Status,
+			&s.DisplayName, &s.Category); err != nil {
+			log.Println("Error scanning linkable payment series:", err)
 			continue
 		}
-		counterparties = append(counterparties, bc)
+		if firstSeen.Valid {
+			s.FirstSeen = firstSeen.Time.Format("2006-01-02")
+		}
+		if lastSeen.Valid {
+			s.LastSeen = lastSeen.Time.Format("2006-01-02")
+		}
+		if avgIntervalDays.Valid {
+			v := avgIntervalDays.Float64
+			s.AvgIntervalDays = &v
+		}
+		if s.AmountMean != 0 {
+			s.AmountVaries = amountStddev/s.AmountMean > amountVariesThreshold
+		}
+		suggestions = append(suggestions, s)
 	}
-	return c.JSON(200, counterparties)
+	return c.JSON(200, suggestions)
 }
 
-type addBankLinkRequest struct {
-	Pattern   string `json:"pattern"`
-	CleanName string `json:"cleanName"`
+type trackPaymentSeriesRequest struct {
+	ItemName string `json:"itemName"`
+	ItemType string `json:"itemType"`
+	Category string `json:"category"`
 }
 
-// POST /items/:id/bank-links - wrapped in requireAuth
-func (a *App) addBankLink(c *echo.Context) error {
+var validTrackItemTypes = map[string]bool{"consumable": true, "subscription": true, "durable": true, "obligation": true}
+
+// POST /payment-series/:id/track - wrapped in requireAuth. The "track as
+// item" action from docs/ideas/pattern-recognizer.md: creates a real
+// tracked_items row already linked to this series (tracked_items.series_id,
+// see 00004_tracked_items.sql) instead of the old two-step "create
+// item, then separately add-bank-link" flow - there's no reason to split
+// those into two requests when the series already fully determines the
+// item's starting cadence/price. One series can back at most one item
+// (tracked_items.series_id is a plain column, not a join table) -
+// deliberate: it structurally rules out linking a second, different
+// series into an already-tracked item, which is what the design doc's
+// "aggregator cross-link" concern (two different Google Play subscriptions
+// accidentally merged into one item) was about - there's simply no second
+// slot to put it in.
+//
+// Only sets the item's own category (the small household/health/digital/
+// home/finance/transport taxonomy - see CATEGORIES in lib/jinsei.ts), not
+// the Expense-page category (Groceries/Bills & Subscriptions/...) - those
+// are two unrelated vocabularies. Use POST .../categorize separately (or
+// first) for the latter.
+func (a *App) trackPaymentSeries(c *echo.Context) error {
 	userID := userIDFromContext(c)
-	itemID, err := uuid.Parse(c.Param("id"))
+	seriesID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
-		return c.JSON(400, "invalid item id")
+		return c.JSON(400, "invalid payment series id")
 	}
 
-	var owned bool
-	if err := a.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM tracked_items WHERE id=$1 AND user_id=$2)`, itemID, userID).Scan(&owned); err != nil {
-		log.Println("Error checking item ownership:", err)
-		return c.JSON(500, "internal server error")
-	}
-	if !owned {
-		return c.JSON(404, "item not found")
-	}
-
-	var req addBankLinkRequest
+	var req trackPaymentSeriesRequest
 	body := c.Request().Body
 	defer body.Close()
 	decoder := json.NewDecoder(body)
@@ -1677,23 +1963,185 @@ func (a *App) addBankLink(c *echo.Context) error {
 	if err := decoder.Decode(&req); err != nil {
 		return c.JSON(400, "invalid JSON body")
 	}
-	pattern := strings.ToUpper(strings.TrimSpace(req.Pattern))
-	if pattern == "" {
-		return c.JSON(400, "pattern is required")
+	req.ItemName = strings.TrimSpace(req.ItemName)
+	if req.ItemName == "" {
+		return c.JSON(400, "itemName is required")
+	}
+	if !validTrackItemTypes[req.ItemType] {
+		return c.JSON(400, "invalid item type")
+	}
+	if req.Category == "" {
+		return c.JSON(400, "category is required")
 	}
 
-	linkID, err := uuid.NewRandom()
+	var seriesExists, alreadyTracked bool
+	err = a.DB.QueryRow(
+		`SELECT EXISTS(SELECT 1 FROM payment_series WHERE id=$1 AND user_id=$2),
+		        EXISTS(SELECT 1 FROM tracked_items WHERE series_id=$1 AND user_id=$2)`,
+		seriesID, userID,
+	).Scan(&seriesExists, &alreadyTracked)
+	if err != nil {
+		log.Println("Error loading payment series to track:", err)
+		return c.JSON(500, "internal server error")
+	}
+	if !seriesExists {
+		return c.JSON(404, "payment series not found")
+	}
+	if alreadyTracked {
+		return c.JSON(409, "this payment series is already tracked as an item")
+	}
+
+	itemID, err := uuid.NewRandom()
 	if err != nil {
 		return c.JSON(500, "failed to generate UUID")
 	}
-	trimmedClean := strings.TrimSpace(req.CleanName)
-	cleanName := sql.NullString{String: trimmedClean, Valid: trimmedClean != ""}
-	_, err = a.DB.Exec(
-		`INSERT INTO item_bank_links (id, item_id, pattern, clean_name, created_at) VALUES ($1,$2,$3,$4,$5)`,
-		linkID, itemID, pattern, cleanName, time.Now().UTC(),
-	)
+
+	tx, err := a.DB.Begin()
 	if err != nil {
-		log.Println("Error creating bank link:", err)
+		log.Println("Error starting transaction:", err)
+		return c.JSON(500, "internal server error")
+	}
+	defer tx.Rollback()
+
+	// No price/avg_interval_days/last_logged/predicted_next here - those
+	// columns are NULL for any bank-linked row (enforced by the
+	// tracked_items_bank_link_derived_fields CHECK) and are always computed
+	// live from the series + its matched transactions by enrichItems on the
+	// loadSingleItem call below, never seeded/snapshotted at creation.
+	if _, err := tx.Exec(
+		`INSERT INTO tracked_items (id, user_id, name, type, category, series_id, created_at)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		itemID, userID, req.ItemName, req.ItemType, req.Category, seriesID, time.Now().UTC(),
+	); err != nil {
+		log.Println("Error creating tracked item from payment series:", err)
+		return c.JSON(500, "internal server error")
+	}
+	if _, err := tx.Exec(
+		`UPDATE payment_series SET status='tracked', clean_name=$1, updated_at=now() WHERE id=$2`,
+		req.ItemName, seriesID,
+	); err != nil {
+		log.Println("Error linking payment series to item:", err)
+		return c.JSON(500, "internal server error")
+	}
+	if err := tx.Commit(); err != nil {
+		log.Println("Error committing track:", err)
+		return c.JSON(500, "internal server error")
+	}
+
+	created, err := a.loadSingleItem(userID, itemID)
+	if err != nil {
+		log.Println("Error loading item after track:", err)
+		return c.JSON(500, "internal server error")
+	}
+	return c.JSON(200, created)
+}
+
+type linkItemSeriesRequest struct {
+	SeriesID string `json:"seriesId"`
+}
+
+// POST /items/:id/link-series - wrapped in requireAuth. Companion to
+// /payment-series/:id/track: track creates a new item pre-linked to a
+// series in one step, this attaches a series to an item that already
+// exists (the "+" flow inside an already-open item's detail panel - see
+// docs/ideas/pattern-recognizer.md, "Item-linking picker rework"). Same
+// one-series-per-item rule as track: both sides must currently be
+// unlinked.
+func (a *App) linkItemSeries(c *echo.Context) error {
+	userID := userIDFromContext(c)
+	itemID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return c.JSON(400, "invalid item id")
+	}
+
+	var req linkItemSeriesRequest
+	body := c.Request().Body
+	defer body.Close()
+	decoder := json.NewDecoder(body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
+		return c.JSON(400, "invalid JSON body")
+	}
+	seriesID, err := uuid.Parse(req.SeriesID)
+	if err != nil {
+		return c.JSON(400, "invalid seriesId")
+	}
+
+	var itemName, itemType string
+	var itemSeriesID uuid.NullUUID
+	err = a.DB.QueryRow(`SELECT name, type, series_id FROM tracked_items WHERE id=$1 AND user_id=$2`, itemID, userID).
+		Scan(&itemName, &itemType, &itemSeriesID)
+	if err == sql.ErrNoRows {
+		return c.JSON(404, "item not found")
+	}
+	if err != nil {
+		log.Println("Error loading item to link series:", err)
+		return c.JSON(500, "internal server error")
+	}
+	if itemSeriesID.Valid {
+		return c.JSON(409, "item is already linked to a payment")
+	}
+
+	var seriesExists, seriesAlreadyTracked bool
+	err = a.DB.QueryRow(
+		`SELECT EXISTS(SELECT 1 FROM payment_series WHERE id=$1 AND user_id=$2),
+		        EXISTS(SELECT 1 FROM tracked_items WHERE series_id=$1 AND user_id=$2)`,
+		seriesID, userID,
+	).Scan(&seriesExists, &seriesAlreadyTracked)
+	if err != nil {
+		log.Println("Error loading payment series to link:", err)
+		return c.JSON(500, "internal server error")
+	}
+	if !seriesExists {
+		return c.JSON(404, "payment series not found")
+	}
+	if seriesAlreadyTracked {
+		return c.JSON(409, "this payment series is already tracked as an item")
+	}
+
+	tx, err := a.DB.Begin()
+	if err != nil {
+		log.Println("Error starting transaction:", err)
+		return c.JSON(500, "internal server error")
+	}
+	defer tx.Rollback()
+
+	// Wipe the item's manual price immediately, not just leave it to be
+	// overridden at read time - tracked_items_price_bank_link_chk enforces
+	// this from here on anyway (see 00004_tracked_items.sql), so
+	// there's no longer a stale copy for anything to leak. The interval/date
+	// row belongs to whichever subtype table this item's type uses - delete
+	// it rather than leave it behind: those columns are meaningless the
+	// moment the item is bank-linked (enrichItems derives them live from the
+	// series instead), and re-linking later would otherwise resurrect
+	// whatever stale row was left here.
+	if _, err := tx.Exec(
+		`UPDATE tracked_items SET series_id=$1, price=NULL WHERE id=$2`,
+		seriesID, itemID,
+	); err != nil {
+		log.Println("Error linking item to series:", err)
+		return c.JSON(500, "internal server error")
+	}
+	if itemType == "consumable" || itemType == "durable" {
+		if _, err := tx.Exec(`DELETE FROM item_stock_profiles WHERE item_id=$1`, itemID); err != nil {
+			log.Println("Error clearing item stock profile on link:", err)
+			return c.JSON(500, "internal server error")
+		}
+	} else {
+		if _, err := tx.Exec(`DELETE FROM item_cadence_schedules WHERE item_id=$1`, itemID); err != nil {
+			log.Println("Error clearing item cadence schedule on link:", err)
+			return c.JSON(500, "internal server error")
+		}
+	}
+	if _, err := tx.Exec(
+		`UPDATE payment_series SET status='tracked', clean_name=$1, updated_at=now() WHERE id=$2`,
+		itemName, seriesID,
+	); err != nil {
+		log.Println("Error linking series to item:", err)
+		return c.JSON(500, "internal server error")
+	}
+	if err := tx.Commit(); err != nil {
+		log.Println("Error committing link:", err)
 		return c.JSON(500, "internal server error")
 	}
 
@@ -1705,28 +2153,113 @@ func (a *App) addBankLink(c *echo.Context) error {
 	return c.JSON(200, updated)
 }
 
-// DELETE /items/:id/bank-links/:linkId - wrapped in requireAuth
-func (a *App) removeBankLink(c *echo.Context) error {
+// DELETE /items/:id/link-series - wrapped in requireAuth. Detaches the
+// item's linked series and reverts it to manual logging - the "remove
+// link" half of linkItemSeries, and the same revert-on-detach logic
+// deleteItem uses when the item itself (not just the link) goes away.
+func (a *App) unlinkItemSeries(c *echo.Context) error {
 	userID := userIDFromContext(c)
 	itemID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		return c.JSON(400, "invalid item id")
 	}
-	linkID, err := uuid.Parse(c.Param("linkId"))
-	if err != nil {
-		return c.JSON(400, "invalid link id")
-	}
 
-	res, err := a.DB.Exec(
-		`DELETE FROM item_bank_links WHERE id=$1 AND item_id IN (SELECT id FROM tracked_items WHERE id=$2 AND user_id=$3)`,
-		linkID, itemID, userID,
-	)
-	if err != nil {
-		log.Println("Error removing bank link:", err)
+	var seriesID uuid.NullUUID
+	var itemType string
+	if err := a.DB.QueryRow(`SELECT type, series_id FROM tracked_items WHERE id=$1 AND user_id=$2`, itemID, userID).Scan(&itemType, &seriesID); err != nil {
+		if err == sql.ErrNoRows {
+			return c.JSON(404, "item not found")
+		}
+		log.Println("Error loading item to unlink:", err)
 		return c.JSON(500, "internal server error")
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return c.JSON(404, "link not found")
+	if !seriesID.Valid {
+		return c.JSON(400, "item has no linked payment")
+	}
+
+	// The item needs a real row in whichever subtype table its type uses the
+	// moment series_id goes NULL, so it has something to fall back to for
+	// manual tracking (see 00004_tracked_items.sql - neither
+	// table allows a NULL interval). Snapshot whatever enrichItems is
+	// currently deriving for it (the same numbers the UI showed a second
+	// ago) rather than duplicating that derivation logic here.
+	current, err := a.loadSingleItem(userID, itemID)
+	if err != nil {
+		log.Println("Error loading item before unlink:", err)
+		return c.JSON(500, "internal server error")
+	}
+	lastLogged, err := time.Parse("2006-01-02", current.LastLogged)
+	if err != nil {
+		log.Println("Error parsing lastLogged before unlink:", err)
+		return c.JSON(500, "internal server error")
+	}
+	predictedNext, err := time.Parse("2006-01-02", current.PredictedNext)
+	if err != nil {
+		log.Println("Error parsing predictedNext before unlink:", err)
+		return c.JSON(500, "internal server error")
+	}
+
+	tx, err := a.DB.Begin()
+	if err != nil {
+		log.Println("Error starting transaction:", err)
+		return c.JSON(500, "internal server error")
+	}
+	defer tx.Rollback()
+
+	if itemType == "consumable" || itemType == "durable" {
+		// A bank-linked stock item never had a real min/max range - a series'
+		// cadence is a single derived number, not a band (enrichItems leaves
+		// IntervalMinDays/MaxDays nil for any bank-linked item). Synthesize a
+		// starting +-15% band around that number (the same tolerance ratio
+		// payment_series.go already uses for amount clustering) rather than
+		// leave the item without a profile row at all - the next real log
+		// recalibrates it via recomputeStockStats anyway, same as any other
+		// manually-tracked stock item's range.
+		avg := current.AvgIntervalDays
+		minDays := int(math.Round(float64(avg) * 0.85))
+		if minDays < 1 {
+			minDays = 1
+		}
+		maxDays := int(math.Round(float64(avg) * 1.15))
+		if maxDays < minDays {
+			maxDays = minDays
+		}
+		if _, err := tx.Exec(
+			`INSERT INTO item_stock_profiles (item_id, interval_min_days, interval_max_days, last_logged, predicted_next) VALUES ($1,$2,$3,$4,$5)`,
+			itemID, minDays, maxDays, lastLogged, predictedNext,
+		); err != nil {
+			log.Println("Error creating item stock profile on unlink:", err)
+			return c.JSON(500, "internal server error")
+		}
+	} else {
+		if _, err := tx.Exec(
+			`INSERT INTO item_cadence_schedules (item_id, interval_days, last_logged, predicted_next) VALUES ($1,$2,$3,$4)`,
+			itemID, current.AvgIntervalDays, lastLogged, predictedNext,
+		); err != nil {
+			log.Println("Error creating item cadence schedule on unlink:", err)
+			return c.JSON(500, "internal server error")
+		}
+	}
+
+	if _, err := tx.Exec(
+		`UPDATE tracked_items SET series_id=NULL, price=$1 WHERE id=$2`,
+		current.Price, itemID,
+	); err != nil {
+		log.Println("Error unlinking item series:", err)
+		return c.JSON(500, "internal server error")
+	}
+	if err := tx.Commit(); err != nil {
+		log.Println("Error committing unlink:", err)
+		return c.JSON(500, "internal server error")
+	}
+	// Same revert-on-detach as deleteItem - recomputes status
+	// ('suggested'/'pending'/'categorized') instead of a hardcoded
+	// 'dismissed', which would have permanently hidden this series from
+	// GET /items/linkable-payments. See detachSeriesFromItem's doc
+	// comment in server/payment_series.go.
+	if err := a.detachSeriesFromItem(seriesID.UUID); err != nil {
+		log.Println("Error reverting payment series on unlink:", err)
+		return c.JSON(500, "internal server error")
 	}
 
 	updated, err := a.loadSingleItem(userID, itemID)

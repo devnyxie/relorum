@@ -222,7 +222,7 @@ export function Sidebar({
                       type="button"
                       onClick={() => onFilter(active ? null : cat.name)}
                       className={cn(
-                        "flex w-full items-center gap-2 rounded-md border-l-2 py-1.5 pl-2 pr-2 text-left transition-colors hover:bg-card",
+                        "flex w-full items-center gap-2 rounded-r-md border-l-2 py-1.5 pl-2 pr-2 text-left transition-colors hover:bg-card",
                         active ? "border-accent bg-card" : "border-transparent",
                       )}
                     >

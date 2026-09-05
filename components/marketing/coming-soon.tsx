@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
 import {
   SiAirbnb,
@@ -117,12 +118,26 @@ export function ComingSoon() {
               JinseiLoop
             </span>
           </span>
-          <a
-            href="mailto:hello@jinseiloop.com"
-            className="rounded-full border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
-          >
-            Contact
-          </a>
+          <span className="flex items-center gap-2">
+            <Link
+              href="/signin"
+              className="rounded-full px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              Log in
+            </Link>
+            <a
+              href="mailto:hello@jinseiloop.com"
+              className="rounded-full border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
+            >
+              Contact
+            </a>
+            <Link
+              href="/signup"
+              className="rounded-full bg-foreground px-3 py-1.5 text-xs font-medium text-background transition-colors hover:opacity-90"
+            >
+              Sign up
+            </Link>
+          </span>
         </FadeUp>
       </div>
 

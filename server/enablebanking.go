@@ -304,7 +304,7 @@ type Transaction struct {
 	RemittanceInformation   []string               `json:"remittance_information"`
 	// Not currently populated by Erste (confirmed null across a real
 	// 50-transaction sample) - modeled ahead of use, see
-	// server/db/migrations/00010_merchant_category_code.sql.
+	// server/db/migrations/00005_bank_sync.sql.
 	MerchantCategoryCode string `json:"merchant_category_code"`
 }
 

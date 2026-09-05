@@ -15,9 +15,9 @@ import (
 // always-reserved amount is just a goal whose target equals its own
 // monthly step (it reaches that cap in month 1 and holds there forever,
 // see computeGoalReserve), and an uncapped goal is one with no target at
-// all. See server/db/migrations/00018_drop_savings_pillow.sql for why the
-// old "pillow" type was dropped - it was a degenerate case of this same
-// formula, not a genuinely different mechanic.
+// all - a "pillow" type would have been a degenerate case of this same
+// formula, not a genuinely different mechanic, so it was never modeled as
+// one (see server/db/migrations/00006_savings_goals.sql).
 
 type savingsGoal struct {
 	ID                 uuid.UUID `json:"id"`

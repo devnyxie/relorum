@@ -8,9 +8,16 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
-import { type Item, formatPrice, relativeLabel } from "@/lib/jinsei";
+import {
+  type Item,
+  formatPrice,
+  relativeLabel,
+  shortDate,
+  subscriptionRenewalLocked,
+} from "@/lib/jinsei";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
+import { InfoTooltip } from "@/components/ui/tooltip";
 import { ItemIcon } from "./item-icon";
 import type { HomeStats } from "./home-dashboard";
 
@@ -47,6 +54,7 @@ export function HomeCommandCenter({
   onLog,
   onAdd,
   hasItems,
+  filtered,
 }: {
   items: Item[];
   stats: HomeStats;
@@ -55,6 +63,7 @@ export function HomeCommandCenter({
   onLog: (id: string) => void;
   onAdd: () => void;
   hasItems: boolean;
+  filtered: boolean;
 }) {
   const { user } = useAuth();
   const currency = user?.currency || "USD";
@@ -69,12 +78,16 @@ export function HomeCommandCenter({
       </div>
 
       {!hasItems ? (
-        <EmptyState onAdd={onAdd} />
+        <EmptyState onAdd={onAdd} filtered={filtered} />
       ) : (
         <div className="flex flex-1 flex-col gap-6 p-6">
           {/* Stat tiles */}
           <div className="grid grid-cols-3 gap-3">
-            <StatTile label="Monthly recurring" value={formatPrice(stats.monthlySpend, currency)} />
+            <StatTile
+              label="Monthly recurring"
+              value={formatPrice(stats.monthlySpend, currency)}
+              info="Each item's real price normalized to a 30-day month - an item billed every 32 days shows a slightly lower figure here than its actual charge, and one billed every 28 shows slightly higher."
+            />
             <StatTile label="Due this week" value={String(stats.dueThisWeek)} />
             <StatTile
               label="Vs. last month"
@@ -133,7 +146,13 @@ export function HomeCommandCenter({
                       <button
                         type="button"
                         onClick={() => onLog(item.id)}
-                        className="shrink-0 rounded-md border border-border px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+                        disabled={subscriptionRenewalLocked(item)}
+                        title={
+                          subscriptionRenewalLocked(item)
+                            ? `Next renewal available ${shortDate(item.predictedNext)}`
+                            : undefined
+                        }
+                        className="shrink-0 rounded-md border border-border px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-card hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         Log
                       </button>
@@ -186,14 +205,19 @@ function StatTile({
   label,
   value,
   valueColor,
+  info,
 }: {
   label: string;
   value: string;
   valueColor?: string;
+  info?: string;
 }) {
   return (
     <div className="flex flex-col gap-1.5 rounded-xl border border-border p-4">
-      <span className="text-[11px] uppercase tracking-wide text-faint">{label}</span>
+      <span className="flex items-center gap-1 text-[11px] uppercase tracking-wide text-faint">
+        {label}
+        {info && <InfoTooltip content={info} />}
+      </span>
       <span
         className="text-[22px] font-medium tabular-nums text-foreground"
         style={valueColor ? { color: valueColor } : undefined}
@@ -204,20 +228,24 @@ function StatTile({
   );
 }
 
-function EmptyState({ onAdd }: { onAdd: () => void }) {
+function EmptyState({ onAdd, filtered }: { onAdd: () => void; filtered: boolean }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6">
       <span className="flex h-12 w-12 items-center justify-center rounded-full border border-border">
         <Repeat className="h-5 w-5 text-faint" />
       </span>
-      <p className="text-[14px] text-muted-foreground">Add your first item</p>
-      <button
-        type="button"
-        onClick={onAdd}
-        className="rounded-md bg-accent px-4 py-2 text-[13px] font-medium text-accent-foreground transition-opacity hover:opacity-90"
-      >
-        Add item
-      </button>
+      <p className="text-[14px] text-muted-foreground">
+        {filtered ? "Nothing in this category yet" : "Add your first item"}
+      </p>
+      {!filtered && (
+        <button
+          type="button"
+          onClick={onAdd}
+          className="rounded-md bg-accent px-4 py-2 text-[13px] font-medium text-accent-foreground transition-opacity hover:opacity-90"
+        >
+          Add item
+        </button>
+      )}
     </div>
   );
 }

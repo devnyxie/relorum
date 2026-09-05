@@ -7,6 +7,7 @@ import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { Sidebar, type Page } from "@/components/jinsei/sidebar";
 import { DetailPanel } from "@/components/jinsei/detail-panel";
 import { AddItemModal } from "@/components/jinsei/add-item-modal";
+import { LogEventModal } from "@/components/jinsei/log-event-modal";
 import { CommandPalette } from "@/components/jinsei/command-palette";
 
 function pageForPathname(pathname: string): Page {
@@ -32,6 +33,8 @@ function AppShell({ children }: { children: React.ReactNode }) {
     setFilter,
     addOpen,
     setAddOpen,
+    logModalItemId,
+    setLogModalItemId,
     logReplacement,
     addItem,
     editItem,
@@ -39,11 +42,11 @@ function AppShell({ children }: { children: React.ReactNode }) {
     removeHistoryEvent,
     removeHistoryEvents,
     removeItem,
-    addBankLink,
-    removeBankLink,
+    linkSeries,
+    unlinkSeries,
     extendInterval,
-    addBackup,
-    setBackupCount,
+    addStock,
+    adjustStockCount,
     cursor,
     setCursor,
     palette,
@@ -85,23 +88,38 @@ function AppShell({ children }: { children: React.ReactNode }) {
           key={selectedItem.id}
           item={selectedItem}
           onClose={() => setSelectedId(null)}
-          onLog={() => logReplacement(selectedItem.id)}
+          onLog={() => setLogModalItemId(selectedItem.id)}
           onEdit={(input) => editItem(selectedItem.id, input)}
           onEditHistoryEvent={(eventId, input) => editHistoryEvent(selectedItem.id, eventId, input)}
           onRemoveHistoryEvent={(eventId) => removeHistoryEvent(selectedItem.id, eventId)}
           onRemoveHistoryEvents={(eventIds) => removeHistoryEvents(selectedItem.id, eventIds)}
           onDelete={() => removeItem(selectedItem.id)}
-          onAddBankLink={(input) => addBankLink(selectedItem.id, input)}
-          onRemoveBankLink={(linkId) => removeBankLink(selectedItem.id, linkId)}
+          onLinkSeries={(seriesId) => linkSeries(selectedItem.id, seriesId)}
+          onUnlinkSeries={() => unlinkSeries(selectedItem.id)}
           onExtend={() => extendInterval(selectedItem.id)}
-          onAddBackup={(quantity, price) => addBackup(selectedItem.id, quantity, price)}
-          onSetBackupCount={(count) => setBackupCount(selectedItem.id, count)}
+          onAddStock={(quantity, price) => addStock(selectedItem.id, quantity, price)}
+          onAdjustStockCount={(count) => adjustStockCount(selectedItem.id, count)}
         />
       )}
 
       {addOpen && (
         <AddItemModal onClose={() => setAddOpen(false)} onSave={addItem} />
       )}
+
+      {logModalItemId && (() => {
+        const logItem = items.find((i) => i.id === logModalItemId);
+        if (!logItem) return null;
+        return (
+          <LogEventModal
+            item={logItem}
+            onClose={() => setLogModalItemId(null)}
+            onSave={(occurredAt) => {
+              logReplacement(logModalItemId, occurredAt);
+              setLogModalItemId(null);
+            }}
+          />
+        );
+      })()}
 
       <CommandPalette
         items={items}

@@ -10,7 +10,7 @@ import { downloadDebugResponse, downloadEnableBankingExport, type DebugResponseK
 type DownloadKind = DebugResponseKind | "export";
 
 // Relocated from Settings' old "Development" card - bank_debug_responses
-// is a global singleton per kind, not per-user (see 00004_bank_debug.sql),
+// is a global singleton per kind, not per-user (see 00005_bank_sync.sql),
 // so it never really belonged inside an individual user's Settings page.
 export function AdminDevelopment() {
   const [downloadingKind, setDownloadingKind] = useState<DownloadKind | null>(null);

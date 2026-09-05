@@ -1,6 +1,6 @@
 export type ItemType = "consumable" | "subscription" | "durable" | "obligation";
 
-export type EventKind = "purchase" | "replacement" | "renewal" | "payment" | "backup";
+export type EventKind = "purchase" | "consumed" | "replacement" | "renewal" | "payment" | "adjustment";
 
 export interface HistoryEvent {
   id: string;
@@ -10,10 +10,16 @@ export interface HistoryEvent {
   notes?: string;
 }
 
+// One payment_series an item is tracked from - see
+// docs/ideas/pattern-recognizer.md. An item links to at most one series
+// (not a list of free-text patterns like the old item_bank_links model),
+// so this is a single optional field on Item below, not an array.
 export interface BankLink {
-  id: string;
-  pattern: string;
-  cleanName?: string;
+  seriesId: string;
+  displayName: string;
+  currency: string;
+  amountMean: number;
+  amountVaries: boolean;
 }
 
 export interface Item {
@@ -28,11 +34,12 @@ export interface Item {
   // stockPhase below) gates on presence of both, not on item.type.
   intervalMinDays?: number;
   intervalMaxDays?: number;
-  // Number of spare units bought but not started yet - can be more than
-  // one (e.g. bought 3 toothpastes in one trip). Always 0 for
+  // Real current stock quantity, derived server-side from item_events
+  // (purchases minus real usage minus manual corrections - see
+  // server/items.go's currentStockCount/enrichItems). Always 0 for
   // subscription/obligation and for bank-linked items with live-matched
   // transactions, same as the interval fields above.
-  backupCount: number;
+  stockCount: number;
   lastLogged: string; // ISO yyyy-mm-dd
   predictedNext: string; // ISO yyyy-mm-dd
   notes?: string;
@@ -41,11 +48,12 @@ export interface Item {
   // deliberately keeps reading real logged prices only (see both below).
   price?: number;
   history: HistoryEvent[];
-  // True once the item has one or more linked bank-payment patterns - its
-  // recurrence/history is then tracked automatically from real bank
-  // transactions instead of manual logging (see lib/items-api.ts).
+  // True once the item is linked to a payment_series - its recurrence/
+  // history is then tracked automatically from real bank transactions
+  // instead of manual logging (see lib/items-api.ts). bankLink is only
+  // present when bankLinked is true.
   bankLinked: boolean;
-  bankLinks: BankLink[];
+  bankLink?: BankLink;
 }
 
 export const TYPE_META: Record<
@@ -230,6 +238,24 @@ export function formatPrice(p?: number, currency = "USD"): string {
 // creation/edit), not history[0]'s price - the most recent *log* often has
 // no price at all (the quick Log button never asks for one), which would
 // otherwise zero this out the moment an item's logged even once.
+//
+// For a bank-linked item, item.price/avgIntervalDays are guaranteed live -
+// always the linked payment_series' current amount_mean/real cadence, never
+// a stale snapshot (see server/items.go's enrichItems and
+// 00004_tracked_items.sql). Don't special-case
+// item.bankLink.amountMean here; that would just recreate a second,
+// independently-driftable source of truth for the same number.
+//
+// A bank-linked item's avgIntervalDays is a *measured* gap between real
+// transaction dates, so this is a literal extrapolation of that measurement,
+// not a claim that the item is "really" billed on some rounder cadence - a
+// item that happens to post every 25 days is shown at its true 25-day rate,
+// even though that reads higher than its raw per-charge amount. (A snap-to-
+// nearest-preset version of this was tried and reverted: it can't tell "32
+// days is noise around a real monthly bill" apart from "25 days is a
+// genuinely different cadence we've only seen twice" without also weighing
+// how far off the preset it is and how much history backs the measurement -
+// worth revisiting with that nuance, not as a blind nearest-neighbor snap.)
 export function monthlyEquivalent(item: Item): number {
   if (item.price == null) return 0;
   return item.price * (30 / item.avgIntervalDays);
@@ -312,24 +338,37 @@ export function cadenceBuckets(items: Item[]): CadenceBucket[] {
 
 export const EVENT_LABELS: Record<EventKind, string> = {
   purchase: "Purchased",
+  consumed: "Used",
   replacement: "Replaced",
   renewal: "Renewed",
   payment: "Paid",
-  backup: "Bought backup",
+  adjustment: "Stock corrected",
 };
 
 // "Log {noun}" button text on the detail panel, per type - mirrors
-// eventKindForType in server/items.go (consumable->purchase,
+// eventKindForType in server/items.go (consumable->consumed,
 // subscription->renewal, durable->replacement, obligation->payment).
-// Consumable/durable use the "Used"/"Replaced" framing that matches the
-// stock gauge - the action always resets the gauge to full, it isn't just
-// "logging" an entry.
 export const LOG_ACTION_LABELS: Record<ItemType, string> = {
   consumable: "Used",
   subscription: "Log renewal",
   durable: "Replaced",
   obligation: "Log payment",
 };
+
+// Subscriptions renew on a fixed schedule - only one renewal should ever be
+// logged per period. Locked once a renewal exists, until predictedNext
+// actually arrives; correcting a wrong date goes through editing the logged
+// history row instead of logging a second one (see server/items.go's
+// matching backend guard on POST /items/:id/log). Defaults to a live
+// `new Date()`, not the module-load-frozen TODAY above, so a long-lived tab
+// unlocks the button at the right moment instead of never.
+export function subscriptionRenewalLocked(item: Item, today: Date = new Date()): boolean {
+  return (
+    item.type === "subscription" &&
+    item.history.length > 0 &&
+    diffDays(fromISO(item.predictedNext), today) > 0
+  );
+}
 
 export interface Occurrence {
   item: Item;
@@ -362,6 +401,18 @@ export type StockPhase = "full" | "draining" | "overrun";
 // these unset for live-matched items), and any not-yet-touched legacy row.
 export function hasStockRange(item: Item): boolean {
   return item.intervalMinDays != null && item.intervalMaxDays != null;
+}
+
+// Consumable gets a real discrete stockCount-driven gauge (QuantityGauge)
+// instead of the day-based StockGauge below - durable keeps the day-based
+// gauge (see detail-panel.tsx's gauge branch and the plan doc's reasoning
+// for why durable's UI stays unchanged).
+export function usesQuantityStock(item: Item): boolean {
+  return item.type === "consumable" && hasStockRange(item);
+}
+
+export function isOutOfStock(item: Item): boolean {
+  return usesQuantityStock(item) && item.stockCount <= 0;
 }
 
 // Stock gauge model: full (100%) for [0, min] days since last logged, then

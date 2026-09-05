@@ -4,16 +4,18 @@ import { useAppState } from "@/lib/app-state";
 import { HomeDashboard } from "./home-dashboard";
 
 export function HomeApp() {
-  const { visibleItems, selectedId, selectItem, logReplacement, setAddOpen } = useAppState();
+  const { visibleItems, filter, selectedId, selectItem, setLogModalItemId, setAddOpen } =
+    useAppState();
 
   return (
     <HomeDashboard
       items={visibleItems}
       selectedId={selectedId}
       onSelectItem={selectItem}
-      onLog={logReplacement}
+      onLog={setLogModalItemId}
       onAdd={() => setAddOpen(true)}
       hasItems={visibleItems.length > 0}
+      filtered={Boolean(filter)}
     />
   );
 }

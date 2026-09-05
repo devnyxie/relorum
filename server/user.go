@@ -49,31 +49,30 @@ var allowedCountries = map[string]bool{
 // }
 
 // Savings config lives in its own table now (see server/savings_goals.go,
-// server/db/migrations/00017_savings_goals.sql) - a user can have several
+// server/db/migrations/00006_savings_goals.sql) - a user can have several
 // goals, so it's no longer a field on User, same as items aren't embedded
 // here either. Fetch goals via GET /users/me/savings-goals.
 type User struct {
-	ID                             uuid.UUID `json:"id"`
-	Name                           string    `json:"name"`
-	Username                       string    `json:"username"`
-	Email                          string    `json:"email"`
-	Currency                       string    `json:"currency"`
-	// Unset until the user picks one in Settings or a bank connection
-	// defaults it - unlike Currency, there's no DB-level default, so this
-	// is a real "do we know yet" nil rather than always being present.
-	Country                        *string `json:"country,omitempty"`
-	ShareCategorizationCorrections bool    `json:"share_categorization_corrections"`
-	IsAdmin                        bool    `json:"is_admin"`
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	Username string    `json:"username"`
+	Email    string    `json:"email"`
+	Currency string    `json:"currency"`
+	// NOT NULL, defaults to "PL" for new users (see
+	// server/db/migrations/00001_users.sql) - always present, never a real
+	// "do we know yet" nil.
+	Country                        string `json:"country"`
+	ShareCategorizationCorrections bool   `json:"share_categorization_corrections"`
+	IsAdmin                        bool   `json:"is_admin"`
 }
 
 func (a *App) getUser(c *echo.Context) error {
 	id := c.Param("id")
 	var user User
-	var country sql.NullString
 	err := a.DB.QueryRow(
 		"SELECT id, name, username, email, currency, country, share_categorization_corrections FROM users WHERE id=$1",
 		id,
-	).Scan(&user.ID, &user.Name, &user.Username, &user.Email, &user.Currency, &country, &user.ShareCategorizationCorrections)
+	).Scan(&user.ID, &user.Name, &user.Username, &user.Email, &user.Currency, &user.Country, &user.ShareCategorizationCorrections)
 	if err == sql.ErrNoRows {
 		return c.JSON(404, "user not found")
 	}
@@ -81,7 +80,6 @@ func (a *App) getUser(c *echo.Context) error {
 		log.Println("Error querying user:", err)
 		return c.JSON(500, "Internal Server Error")
 	}
-	user.Country = nullStringPtr(country)
 	return c.JSON(200, user)
 }
 

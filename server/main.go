@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -22,6 +23,24 @@ import (
 type App struct {
 	DB *sql.DB
 	EB *EnableBankingClient
+	// FSQFallbackEnabled gates categorizeWithFallback's Foursquare Places
+	// lookup (server/places_lookup.go) - false leaves the fallback fully
+	// inert (the dry-run admin endpoint can still be exercised) so match
+	// quality can be reviewed before it's ever allowed to write a real
+	// category. See docs/ideas/foursquare-places-categorization.md.
+	FSQFallbackEnabled bool
+	// fsqKnownLocalitiesOnce/fsqKnownLocalities: process-lifetime cache of
+	// fsq_places.locality values (unaccented, lower-cased), used by
+	// extractCity (server/places_extract.go) to validate a city candidate
+	// instead of trusting an extracted tail on faith - confirmed real case:
+	// "TK Maxx Wroclaw Magno" (a truncated mall name trailing the real
+	// city) would otherwise be taken whole as the city and never match.
+	// Loaded once ever, not once per sync batch - fsq_places only changes
+	// via autoLoadFSQPlacesIfEmpty (server/fsq_places_loader.go), which
+	// already requires a server restart's worth of staleness tolerance
+	// anyway (see docs/ideas/foursquare-places-categorization.md).
+	fsqKnownLocalitiesOnce sync.Once
+	fsqKnownLocalities     map[string]bool
 }
 
 func getDatabaseUrl() (string, error) {
@@ -73,6 +92,14 @@ func (a *App) init() error {
 	} else {
 		a.EB = eb
 	}
+
+	a.FSQFallbackEnabled = os.Getenv("FSQ_FALLBACK_ENABLED") == "true"
+
+	// Best-effort, idempotent (see server/fsq_places_loader.go) - only does
+	// real work the first time fsq_places is empty (typically right after a
+	// migration reset), and never fails init() if the local dataset or the
+	// load itself isn't available.
+	a.autoLoadFSQPlacesIfEmpty()
 
 	// Dev-only, idempotent (see server/devseed.go). Never set in
 	// production's env - absence is the safety gate.
@@ -141,19 +168,26 @@ func main() {
 	e.GET("/bank/expenses/summary", app.requireAuth(app.getExpensesSummary))
 	e.POST("/bank/expenses/recategorize", app.requireAuth(app.recategorizeHandler))
 
+	// See docs/ideas/pattern-recognizer.md - server/payment_series.go
+	// (clustering engine) + server/payment_series_api.go (these handlers).
+	e.GET("/payment-series", app.requireAuth(app.getPaymentSeries))
+	e.POST("/payment-series/:id/dismiss", app.requireAuth(app.dismissPaymentSeries))
+	e.POST("/payment-series/:id/categorize", app.requireAuth(app.categorizePaymentSeries))
+	e.POST("/payment-series/:id/track", app.requireAuth(app.trackPaymentSeries))
+
 	e.GET("/items", app.requireAuth(app.getItems))
 	e.POST("/items", app.requireAuth(app.createItem))
-	e.GET("/items/bank-counterparties", app.requireAuth(app.getBankCounterparties))
+	e.GET("/items/linkable-payments", app.requireAuth(app.getLinkablePaymentSeries))
+	e.POST("/items/:id/link-series", app.requireAuth(app.linkItemSeries))
+	e.DELETE("/items/:id/link-series", app.requireAuth(app.unlinkItemSeries))
 	e.POST("/items/:id/log", app.requireAuth(app.logItemEvent))
 	e.POST("/items/:id/extend", app.requireAuth(app.extendItemInterval))
-	e.POST("/items/:id/backup", app.requireAuth(app.addBackupPurchase))
-	e.PATCH("/items/:id/backup", app.requireAuth(app.setBackupCount))
+	e.POST("/items/:id/backup", app.requireAuth(app.addStockPurchase))
+	e.PATCH("/items/:id/backup", app.requireAuth(app.adjustStockCount))
 	e.PATCH("/items/:id/history/:eventId", app.requireAuth(app.updateItemEvent))
 	e.DELETE("/items/:id/history/:eventId", app.requireAuth(app.deleteItemEvent))
 	e.PATCH("/items/:id", app.requireAuth(app.updateItem))
 	e.DELETE("/items/:id", app.requireAuth(app.deleteItem))
-	e.POST("/items/:id/bank-links", app.requireAuth(app.addBankLink))
-	e.DELETE("/items/:id/bank-links/:linkId", app.requireAuth(app.removeBankLink))
 
 	// Admin panel - gated by ADMIN_EMAIL (see server/admin.go), not just
 	// requireAuth, since these routes read/write data shared across every
@@ -168,6 +202,7 @@ func main() {
 	e.GET("/admin/debug/export", app.requireAuth(app.requireAdmin(app.exportEnableBanking)))
 	e.GET("/admin/merchant-categories", app.requireAuth(app.requireAdmin(app.listMerchantCategories)))
 	e.GET("/admin/merchant-categories/suggestions", app.requireAuth(app.requireAdmin(app.getCorrectionSuggestions)))
+	e.GET("/admin/fsq-places/dry-run", app.requireAuth(app.requireAdmin(app.dryRunFSQMatches)))
 
 	port := os.Getenv("PORT")
 	if port == "" {

@@ -9,9 +9,10 @@ export interface AuthUser {
   username: string;
   email: string;
   currency: string;
-  // Unset (undefined) until the user picks one in Settings or a bank
-  // connection defaults it - independent of currency, see updateCountry.
-  country?: string;
+  // NOT NULL, defaults to "PL" for new users (see
+  // server/db/migrations/00001_users.sql) -
+  // independent of currency, see updateCountry.
+  country: string;
   share_categorization_corrections: boolean;
   is_admin: boolean;
 }

@@ -382,7 +382,11 @@ export function ExpensesApp() {
     setRecategorizing(true);
     try {
       const { recategorized } = await recategorizeExpenses();
-      toast.success(`Re-categorized ${recategorized} transaction${recategorized === 1 ? "" : "s"}`);
+      toast.success(
+        recategorized > 0
+          ? `Re-categorized ${recategorized} transaction${recategorized === 1 ? "" : "s"}`
+          : "Nothing to recategorize",
+      );
       await load();
     } catch {
       toast.error("Re-categorize failed");

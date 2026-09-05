@@ -1,4 +1,5 @@
 import type { Item, ItemType } from "./jinsei";
+import type { PaymentSeries } from "./bank-api";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
@@ -81,10 +82,9 @@ export function extendItemInterval(itemId: string): Promise<Item> {
   return request(`/items/${itemId}/extend`, { method: "POST" });
 }
 
-// Records a spare bought before the current unit ran out (two-bin stock) -
-// still logged for spend history, but never resets the gauge or feeds
-// recalibration. See server/items.go's addBackupPurchase.
-export function addBackupPurchase(
+// Records real stock bought (restock) - logged for spend history and adds
+// to the derived stockCount. See server/items.go's addStockPurchase.
+export function addStockPurchase(
   itemId: string,
   input?: { occurredAt?: string; price?: number; notes?: string; quantity?: number },
 ): Promise<Item> {
@@ -94,15 +94,16 @@ export function addBackupPurchase(
   });
 }
 
-// Sanity cap on two-bin/kanban spare stock - mirrors maxBackupCount in
+// Sanity cap on real stock quantity - mirrors maxStockCount in
 // server/items.go, enforced there too.
-export const MAX_BACKUP_COUNT = 10;
+export const MAX_STOCK_COUNT = 50;
 
-// Directly corrects backupCount (fix an over-click, remove a spare that
-// broke/was given away) - bookkeeping only, never touches item_events or
-// spend history. A real purchase should go through addBackupPurchase
-// instead. See server/items.go's setBackupCount.
-export function setBackupCount(itemId: string, count: number): Promise<Item> {
+// Directly corrects stockCount (fix a miscount, remove a unit that
+// broke/was given away) - logs a real (but recalibration-excluded)
+// 'adjustment' event, never a real purchase. A real purchase should go
+// through addStockPurchase instead. See server/items.go's
+// adjustStockCount.
+export function adjustStockCount(itemId: string, count: number): Promise<Item> {
   return request(`/items/${itemId}/backup`, {
     method: "PATCH",
     body: JSON.stringify({ count }),
@@ -132,25 +133,41 @@ export async function deleteItem(itemId: string): Promise<void> {
   await request(`/items/${itemId}`, { method: "DELETE" });
 }
 
-export interface BankCounterparty {
-  pattern: string;
-  name: string;
-  count: number;
+// See docs/ideas/pattern-recognizer.md ("Item-linking picker rework").
+// Returns the full linkable candidate set (every payment_series not
+// already tracked or dismissed) - the caller applies its own type-aware
+// quality bar (see detail-panel.tsx) rather than the server pre-filtering,
+// so a search box can still surface a low-confidence/brand-new series on
+// request. This is also what replaces the old free-text "Add custom
+// pattern" fallback entirely: every synced transaction already has a real,
+// amount-scoped series the moment it's synced, so there's never a case
+// with nothing to search for.
+export function getLinkablePaymentSeries(): Promise<PaymentSeries[]> {
+  return request("/items/linkable-payments");
 }
 
-export function getBankCounterparties(): Promise<BankCounterparty[]> {
-  return request("/items/bank-counterparties");
-}
-
-export function addBankLink(
-  itemId: string,
-  input: { pattern: string; cleanName?: string },
+// Creates a new item pre-linked to a payment_series in one step (the
+// proactive-suggestion "Track as item" action). category here is the
+// item's own small taxonomy (see CATEGORIES in lib/jinsei.ts), unrelated
+// to the Expense-page category - use categorizePaymentSeries
+// (lib/bank-api.ts) separately for that.
+export function trackPaymentSeries(
+  seriesId: string,
+  input: { itemName: string; itemType: ItemType; category: string },
 ): Promise<Item> {
-  return request(`/items/${itemId}/bank-links`, { method: "POST", body: JSON.stringify(input) });
+  return request(`/payment-series/${seriesId}/track`, { method: "POST", body: JSON.stringify(input) });
 }
 
-export function removeBankLink(itemId: string, linkId: string): Promise<Item> {
-  return request(`/items/${itemId}/bank-links/${linkId}`, { method: "DELETE" });
+// Links an *existing* item to a series - the "+" flow inside an
+// already-open item's detail panel, as opposed to trackPaymentSeries'
+// create-and-link-in-one-step flow from a suggestion card.
+export function linkItemSeries(itemId: string, seriesId: string): Promise<Item> {
+  return request(`/items/${itemId}/link-series`, { method: "POST", body: JSON.stringify({ seriesId }) });
+}
+
+// Detaches the item's linked series and reverts it to manual logging.
+export function unlinkItemSeries(itemId: string): Promise<Item> {
+  return request(`/items/${itemId}/link-series`, { method: "DELETE" });
 }
 
 // Shared by the cadence/preset <select> in both add-item-modal.tsx (create)

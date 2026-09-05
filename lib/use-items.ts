@@ -5,15 +5,15 @@ import { toast } from "sonner";
 import { toISO, type Item } from "./jinsei";
 import { useAuth } from "./auth-context";
 import {
-  addBackupPurchase as apiAddBackupPurchase,
-  addBankLink as apiAddBankLink,
+  addStockPurchase as apiAddStockPurchase,
+  linkItemSeries as apiLinkItemSeries,
   createItem as apiCreateItem,
   deleteItem as apiDeleteItem,
   deleteItemEvent as apiDeleteItemEvent,
   extendItemInterval as apiExtendItemInterval,
   logItemEvent as apiLogItemEvent,
-  removeBankLink as apiRemoveBankLink,
-  setBackupCount as apiSetBackupCount,
+  unlinkItemSeries as apiUnlinkItemSeries,
+  adjustStockCount as apiAdjustStockCount,
   updateItem as apiUpdateItem,
   updateItemEvent as apiUpdateItemEvent,
   getItems,
@@ -27,6 +27,7 @@ export function useItems() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filter, setFilter] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [logModalItemId, setLogModalItemId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user) {
@@ -63,15 +64,16 @@ export function useItems() {
     setSelectedId((current) => (current === id ? null : id));
   }, []);
 
-  // occurredAt is sent explicitly as the *local* calendar day (matching
-  // anchorDate's default in add-item-modal.tsx) rather than left for the
-  // server to default - the server falls back to time.Now().UTC(), which
-  // reads as yesterday for anyone east of UTC in the window right after
-  // local midnight before the UTC day has rolled over, producing a log
-  // dated a day earlier than the item's own creation event.
-  const logReplacement = useCallback(async (id: string) => {
+  // occurredAt is required and comes from LogEventModal (the sole caller,
+  // see logModalItemId above) - it defaults to the *local* calendar day
+  // (matching anchorDate's default in add-item-modal.tsx) rather than left
+  // for the server to default, since the server falls back to
+  // time.Now().UTC(), which reads as yesterday for anyone east of UTC in
+  // the window right after local midnight before the UTC day has rolled
+  // over. The modal also lets it be backdated within [lastLogged, today].
+  const logReplacement = useCallback(async (id: string, occurredAt: string) => {
     try {
-      const updated = await apiLogItemEvent(id, { occurredAt: toISO(new Date()) });
+      const updated = await apiLogItemEvent(id, { occurredAt });
       replaceItem(updated);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't log this item");
@@ -87,6 +89,16 @@ export function useItems() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't create item");
     }
+  }, []);
+
+  // For an item created somewhere other than this hook's own addItem - e.g.
+  // "Track as item" on a payment-series suggestion (settings-app.tsx), which
+  // calls trackPaymentSeries directly rather than going through addItem's
+  // create-item request shape. Folds the result into the same items list so
+  // Home/Items reflect it immediately instead of waiting for the next
+  // getItems() refetch.
+  const receiveItem = useCallback((created: Item) => {
+    setItems((prev) => [created, ...prev]);
   }, []);
 
   const editItem = useCallback(
@@ -167,21 +179,18 @@ export function useItems() {
     [],
   );
 
-  const addBankLink = useCallback(
-    async (id: string, input: { pattern: string; cleanName?: string }) => {
-      try {
-        const updated = await apiAddBankLink(id, input);
-        replaceItem(updated);
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Couldn't link payment");
-      }
-    },
-    [],
-  );
-
-  const removeBankLink = useCallback(async (id: string, linkId: string) => {
+  const linkSeries = useCallback(async (id: string, seriesId: string) => {
     try {
-      const updated = await apiRemoveBankLink(id, linkId);
+      const updated = await apiLinkItemSeries(id, seriesId);
+      replaceItem(updated);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't link payment");
+    }
+  }, []);
+
+  const unlinkSeries = useCallback(async (id: string) => {
+    try {
+      const updated = await apiUnlinkItemSeries(id);
       replaceItem(updated);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't remove link");
@@ -202,21 +211,21 @@ export function useItems() {
   // price is optional (same "not everyone wants to log it" rule as every
   // other quick action) but is what makes a backup purchase actually show
   // up in spend totals - see monthlySpendByType in lib/jinsei.ts.
-  const addBackup = useCallback(async (id: string, quantity?: number, price?: number) => {
+  const addStock = useCallback(async (id: string, quantity?: number, price?: number) => {
     try {
-      const updated = await apiAddBackupPurchase(id, { occurredAt: toISO(new Date()), quantity, price });
+      const updated = await apiAddStockPurchase(id, { occurredAt: toISO(new Date()), quantity, price });
       replaceItem(updated);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't add backup");
+      toast.error(err instanceof Error ? err.message : "Couldn't add stock");
     }
   }, []);
 
-  const setBackupCount = useCallback(async (id: string, count: number) => {
+  const adjustStockCount = useCallback(async (id: string, count: number) => {
     try {
-      const updated = await apiSetBackupCount(id, count);
+      const updated = await apiAdjustStockCount(id, count);
       replaceItem(updated);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't update backup count");
+      toast.error(err instanceof Error ? err.message : "Couldn't update stock count");
     }
   }, []);
 
@@ -232,17 +241,20 @@ export function useItems() {
     setFilter,
     addOpen,
     setAddOpen,
+    logModalItemId,
+    setLogModalItemId,
     logReplacement,
     addItem,
+    receiveItem,
     editItem,
     editHistoryEvent,
     removeHistoryEvent,
     removeHistoryEvents,
     removeItem,
-    addBankLink,
-    removeBankLink,
+    linkSeries,
+    unlinkSeries,
     extendInterval,
-    addBackup,
-    setBackupCount,
+    addStock,
+    adjustStockCount,
   };
 }

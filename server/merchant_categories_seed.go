@@ -2,10 +2,9 @@ package main
 
 // SeedMerchantPattern is one entry in merchantCategorySeed - the single,
 // version-controlled source of truth for merchant categorization (see
-// loadMerchantPatterns in categorize.go). This replaced a live-editable
-// Postgres table (originally seeded by
-// server/db/migrations/00007_merchant_categorization.sql, now dropped) -
-// the data itself is small, changes rarely, and a bad pattern silently
+// loadMerchantPatterns in categorize.go). This is deliberately Go code, not
+// a live-editable Postgres table - the data itself is small, changes
+// rarely, and a bad pattern silently
 // miscategorizes real money for every user, so it belongs behind a
 // reviewed PR rather than a live admin write path. Add/edit a pattern here
 // and open a PR; it's live for every user the moment the new binary is
@@ -31,6 +30,23 @@ type SeedMerchantPattern struct {
 	// substring) unless a pattern has actually caused a false-positive -
 	// some patterns (e.g. "CAKE" catching "CHEESECAKE") intentionally rely
 	// on substring matching and would lose coverage if flipped on.
+	// Generic marks a pattern whose Category/CleanName is a known
+	// placeholder for an opaque payment rail or a billing aggregator, not
+	// a real merchant identification - the transaction's own
+	// counterparty/description structurally cannot say more (see
+	// docs/payment-categorization-limits.md). A transaction that matches
+	// a Generic pattern still counts as "unresolved" for the per-user
+	// recurring-pattern recognizer (docs/ideas/pattern-recognizer.md)
+	// even though it already has a non-null category - e.g. a real rent
+	// payment routed through Autopay lands on the generic "Autopay
+	// (BLIK)" label here, and a real subscription billed via Google Play
+	// lands on "Google Play" - both need a per-user override to ever show
+	// their real name, no amount of pattern-matching can supply it.
+	// Scoped narrowly, on purpose: only flip this for a pattern that's
+	// been confirmed (against real synced data) to mask an otherwise-
+	// resolvable recurring payment, not spread preemptively across every
+	// pattern that merely feels "generic-ish".
+	Generic bool
 }
 
 var merchantCategorySeed = []SeedMerchantPattern{
@@ -63,43 +79,43 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	{Pattern: "CAKE", Category: "Dining", CleanName: "Dining"},
 
 	// Dining Chains
-	{Pattern: "MCDONALD'S", Category: "Dining", CleanName: "McDonald's", Priority: 5},
-	{Pattern: "BURGER KING", Category: "Dining", CleanName: "Burger King", Priority: 5},
-	{Pattern: "Popeyes", Category: "Dining", CleanName: "Popeyes", Priority: 5},
-	{Pattern: "Starbucks", Category: "Dining", CleanName: "Starbucks", Priority: 5},
-	{Pattern: "SUBWAY", Category: "Dining", CleanName: "Subway", Priority: 5},
-	{Pattern: "Pizza Hut", Category: "Dining", CleanName: "Pizza Hut", Priority: 5},
-	{Pattern: "DOMINOS PIZZA", Category: "Dining", CleanName: "Domino's Pizza", Priority: 5},
+	// {Pattern: "MCDONALD'S", Category: "Dining", CleanName: "McDonald's", Priority: 5},
+	// {Pattern: "BURGER KING", Category: "Dining", CleanName: "Burger King", Priority: 5},
+	// {Pattern: "Popeyes", Category: "Dining", CleanName: "Popeyes", Priority: 5},
+	// {Pattern: "Starbucks", Category: "Dining", CleanName: "Starbucks", Priority: 5},
+	// {Pattern: "SUBWAY", Category: "Dining", CleanName: "Subway", Priority: 5},
+	// {Pattern: "Pizza Hut", Category: "Dining", CleanName: "Pizza Hut", Priority: 5},
+	// {Pattern: "DOMINOS PIZZA", Category: "Dining", CleanName: "Domino's Pizza", Priority: 5},
 
 	// Wroclaw Specific Places
-	{Pattern: "13 Igiel", Category: "Dining", CleanName: "XIII Igieł Bar", Priority: 5},
-	{Pattern: "IZAKAYA WROCLAW", Category: "Dining", CleanName: "Izakaya Wrocław", Priority: 5},
-	{Pattern: "HINDUS FOOD", Category: "Dining", CleanName: "Hindus Food", Priority: 5},
+	// {Pattern: "13 Igiel", Category: "Dining", CleanName: "XIII Igieł Bar", Priority: 5},
+	// {Pattern: "IZAKAYA WROCLAW", Category: "Dining", CleanName: "Izakaya Wrocław", Priority: 5},
+	// {Pattern: "HINDUS FOOD", Category: "Dining", CleanName: "Hindus Food", Priority: 5},
 	// Wroclaw's Vending Machine
 	{Pattern: "AUTOMATY POL VENDING", Category: "Dining", CleanName: "Vending machine", Priority: 5},
 
 	// Shopping
-	{Pattern: "ROSSMAN", Category: "Shopping", CleanName: "Rossman"},
-	{Pattern: "WITTCHEN", Category: "Shopping", CleanName: "Wittchen"},
-	{Pattern: "IKEA", Category: "Shopping", CleanName: "IKEA"},
+	// {Pattern: "ROSSMAN", Category: "Shopping", CleanName: "Rossman"},
+	// {Pattern: "WITTCHEN", Category: "Shopping", CleanName: "Wittchen"},
+	// {Pattern: "IKEA", Category: "Shopping", CleanName: "IKEA"},
 	// "ME M02"/"ME M0x" is Media Expert's card-terminal descriptor
 	// (store/terminal code varies by branch) - confirmed by looking up the
 	// terminal code, not present as a spelled-out name anywhere in the
 	// transaction data.
 	{Pattern: "ME M0", Category: "Shopping", CleanName: "Media Expert", Priority: 5},
-	{Pattern: "PEPCO", Category: "Shopping", CleanName: "Pepco"},
+	// {Pattern: "PEPCO", Category: "Shopping", CleanName: "Pepco"},
 	{Pattern: "BUTIK OPTYCZNY", Category: "Shopping", CleanName: "Butik Optyczny Aurum", Priority: 5},
-	{Pattern: "HALF PRICE", Category: "Shopping", CleanName: "Half Price"},
+	// {Pattern: "HALF PRICE", Category: "Shopping", CleanName: "Half Price"},
 	{Pattern: "PPRO FINANCIAL", Category: "Shopping", CleanName: "PPRO Financial"},
 	{Pattern: "KWIATOMAT", Category: "Shopping", CleanName: "Kwiatomat (flowers)"},
-	{Pattern: "TK MAXX", Category: "Shopping", CleanName: "TK Maxx", Priority: 5},
-	{Pattern: "PULL & BEAR", Category: "Shopping", CleanName: "Pull & Bear", Priority: 5},
+	// {Pattern: "TK MAXX", Category: "Shopping", CleanName: "TK Maxx", Priority: 5},
+	// {Pattern: "PULL & BEAR", Category: "Shopping", CleanName: "Pull & Bear", Priority: 5},
 	{Pattern: "LPP HOUSE", Category: "Shopping", CleanName: "House (LPP)", Priority: 5},
-	{Pattern: "HOMLA", Category: "Shopping", CleanName: "Homla"},
-	{Pattern: "ZARA", Category: "Shopping", CleanName: "Zara"},
-	{Pattern: "EMPIK", Category: "Shopping", CleanName: "Empik"},
-	{Pattern: "X-KOM", Category: "Shopping", CleanName: "x-kom"},
-	{Pattern: "MEDIA MARKT", Category: "Shopping", CleanName: "Media Markt", Priority: 5},
+	// {Pattern: "HOMLA", Category: "Shopping", CleanName: "Homla"},
+	// {Pattern: "ZARA", Category: "Shopping", CleanName: "Zara"},
+	// {Pattern: "EMPIK", Category: "Shopping", CleanName: "Empik"},
+	// {Pattern: "X-KOM", Category: "Shopping", CleanName: "x-kom"},
+	// {Pattern: "MEDIA MARKT", Category: "Shopping", CleanName: "Media Markt", Priority: 5},
 	{Pattern: "ALLEGRO", Category: "Shopping", CleanName: "Allegro"},
 	{Pattern: "ALIEXPRESS", Category: "Shopping", CleanName: "AliExpress"},
 
@@ -131,7 +147,10 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	{Pattern: "SPOTIFY", Category: "Entertainment", CleanName: "Spotify"},
 	{Pattern: "STEAM", Category: "Entertainment", CleanName: "Steam"},
 	{Pattern: "GAMING", Category: "Entertainment", CleanName: ""},
-	{Pattern: "GOOGLE PLAY", Category: "Entertainment", CleanName: "Google Play"},
+	// Aggregator, not a merchant - Google Play froßnts payment for many
+	// unrelated apps/subscriptions at different price points. See Generic
+	// field doc above and docs/payment-categorization-limits.md.
+	{Pattern: "GOOGLE PLAY", Category: "Entertainment", CleanName: "Google Play", Generic: true},
 
 	// Universal Entertainment Places
 	{Pattern: "ZOO WROCLAW", Category: "Entertainment", CleanName: "Zoo Wrocław", Priority: 5},
@@ -142,7 +161,7 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	{Pattern: "ZOO KRAKOW", Category: "Entertainment", CleanName: "Zoo Kraków", Priority: 5},
 
 	// Health
-	{Pattern: "MEDICOVER", Category: "Health", CleanName: "Medicover"},
+	{Pattern: "MEDICOVER", Category: "Health", CleanName: ""},
 	{Pattern: "APTEKA", Category: "Health"},
 	{Pattern: "PHARMACY", Category: "Health"},
 	{Pattern: "SUPER-PHARM", Category: "Health", CleanName: "Super-Pharm", Priority: 5},
@@ -168,8 +187,10 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	{Pattern: "PRZELEW NA TELEFON", Category: "Transfer", Priority: 10},
 	{Pattern: "TRANSFER TO THE PHONE", Category: "Transfer", Priority: 10},
 	{Pattern: "TRANSAKCJA EFX", Category: "Transfer", CleanName: "Currency exchange", Priority: 5},
-	// Autopay Transfers (BLIK)
-	{Pattern: "AUTOPAY", Category: "Transfer", CleanName: "Autopay (BLIK)"},
+	// Autopay Transfers (BLIK) - opaque rail, not a merchant. See Generic
+	// field doc above and docs/payment-categorization-limits.md ("generic
+	// Autopay bank-transfer channel").
+	{Pattern: "AUTOPAY", Category: "Transfer", CleanName: "Autopay (BLIK)", Generic: true},
 
 	// ATM cash withdrawal/deposit and card currency-conversion fees carry no
 	// real merchant - counterparty_name is either blank or the ATM's street
