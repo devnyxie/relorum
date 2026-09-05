@@ -1,8 +1,8 @@
-package main
+package merchants
 
 // SeedMerchantPattern is one entry in merchantCategorySeed - the single,
 // version-controlled source of truth for merchant categorization (see
-// loadMerchantPatterns in categorize.go). This is deliberately Go code, not
+// LoadMerchantPatterns in patterns.go). This is deliberately Go code, not
 // a live-editable Postgres table - the data itself is small, changes
 // rarely, and a bad pattern silently
 // miscategorizes real money for every user, so it belongs behind a
@@ -11,7 +11,7 @@ package main
 // deployed - no separate sync step, no database involved.
 //
 // Grouped below by the Category each entry resolves to, purely for
-// readability - loadMerchantPatterns re-sorts by priority/length at load
+// readability - LoadMerchantPatterns re-sorts by priority/length at load
 // time regardless of source order, so this grouping has no effect on
 // matching, only on where a human finds a given pattern.
 //
@@ -24,7 +24,7 @@ type SeedMerchantPattern struct {
 	CleanName   string // "" = none, falls back to a cleaned-up raw name
 	Priority    int    // 0 = generic keyword, 5 = specific merchant, 10 = override/exception
 	CreditDebit string // "" = either direction, else "CRDT" or "DBIT"
-	WholeWord   bool   // true = only match Pattern as a whole word (see categorize.go);
+	WholeWord   bool   // true = only match Pattern as a whole word (see patterns.go);
 	// use for short dictionary-word patterns prone to matching inside an
 	// unrelated name (e.g. "PUB" inside "REPUBLIC"). Leave false (plain
 	// substring) unless a pattern has actually caused a false-positive -
@@ -154,17 +154,15 @@ var merchantCategorySeed = []SeedMerchantPattern{
 
 	// Universal Entertainment Places
 	{Pattern: "ZOO WROCLAW", Category: "Entertainment", CleanName: "Zoo Wrocław", Priority: 5},
-
 	{Pattern: "ZOO WARSZAWA", Category: "Entertainment", CleanName: "Zoo Warszawa", Priority: 5},
 	{Pattern: "ZOO Warsaw", Category: "Entertainment", CleanName: "Zoo Warsaw", Priority: 5},
-
 	{Pattern: "ZOO KRAKOW", Category: "Entertainment", CleanName: "Zoo Kraków", Priority: 5},
 
 	// Health
-	{Pattern: "MEDICOVER", Category: "Health", CleanName: ""},
+	// {Pattern: "MEDICOVER", Category: "Health", CleanName: ""},
 	{Pattern: "APTEKA", Category: "Health"},
 	{Pattern: "PHARMACY", Category: "Health"},
-	{Pattern: "SUPER-PHARM", Category: "Health", CleanName: "Super-Pharm", Priority: 5},
+	// {Pattern: "SUPER-PHARM", Category: "Health", CleanName: "Super-Pharm", Priority: 5},
 	{Pattern: "DOCTOR", Category: "Health"},
 	{Pattern: "LEKARZ", Category: "Health"},
 
@@ -195,7 +193,7 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	// ATM cash withdrawal/deposit and card currency-conversion fees carry no
 	// real merchant - counterparty_name is either blank or the ATM's street
 	// address (e.g. "UL LEGNICKA 51-53"), so without an explicit pattern the
-	// title fallback in categorize() shows that street address or the raw
+	// title fallback in Categorize() shows that street address or the raw
 	// fee sentence (card number included) verbatim. These phrases are a
 	// fixed part of Erste's remittance text regardless of which ATM/card,
 	// so match on them directly. Priority 10: must win over nothing else

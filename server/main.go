@@ -10,9 +10,20 @@ import (
 	"os/exec"
 	"os/signal"
 	"strings"
-	"sync"
 	"syscall"
 
+	"github.com/devnyxie/jinsei-loop/admin"
+	"github.com/devnyxie/jinsei-loop/auth"
+	"github.com/devnyxie/jinsei-loop/bank"
+	"github.com/devnyxie/jinsei-loop/config"
+	"github.com/devnyxie/jinsei-loop/debug"
+	"github.com/devnyxie/jinsei-loop/expenses"
+	"github.com/devnyxie/jinsei-loop/fsq"
+	"github.com/devnyxie/jinsei-loop/merchants"
+	"github.com/devnyxie/jinsei-loop/payments"
+	"github.com/devnyxie/jinsei-loop/savings"
+	"github.com/devnyxie/jinsei-loop/user"
+	"github.com/devnyxie/jinsei-loop/waitlist"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"
 	"github.com/labstack/echo/v5"
@@ -20,27 +31,23 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
+// App composes every domain package's service and holds the process-wide
+// DB handle - items.go and devseed.go both do their own raw SQL directly
+// against App.DB, so that field stays here rather than moving fully behind
+// a package boundary.
 type App struct {
-	DB *sql.DB
-	EB *EnableBankingClient
-	// FSQFallbackEnabled gates categorizeWithFallback's Foursquare Places
-	// lookup (server/places_lookup.go) - false leaves the fallback fully
-	// inert (the dry-run admin endpoint can still be exercised) so match
-	// quality can be reviewed before it's ever allowed to write a real
-	// category. See docs/ideas/foursquare-places-categorization.md.
-	FSQFallbackEnabled bool
-	// fsqKnownLocalitiesOnce/fsqKnownLocalities: process-lifetime cache of
-	// fsq_places.locality values (unaccented, lower-cased), used by
-	// extractCity (server/places_extract.go) to validate a city candidate
-	// instead of trusting an extracted tail on faith - confirmed real case:
-	// "TK Maxx Wroclaw Magno" (a truncated mall name trailing the real
-	// city) would otherwise be taken whole as the city and never match.
-	// Loaded once ever, not once per sync batch - fsq_places only changes
-	// via autoLoadFSQPlacesIfEmpty (server/fsq_places_loader.go), which
-	// already requires a server restart's worth of staleness tolerance
-	// anyway (see docs/ideas/foursquare-places-categorization.md).
-	fsqKnownLocalitiesOnce sync.Once
-	fsqKnownLocalities     map[string]bool
+	DB        *sql.DB
+	Auth      *auth.Service
+	User      *user.Service
+	Admin     *admin.Service
+	Debug     *debug.Service
+	Waitlist  *waitlist.Service
+	Savings   *savings.Service
+	Merchants *merchants.Service
+	FSQ       *fsq.Service
+	Payments  *payments.Service
+	Bank      *bank.Service
+	Expenses  *expenses.Service
 }
 
 func getDatabaseUrl() (string, error) {
@@ -82,24 +89,35 @@ func (a *App) init() error {
 	}
 	a.DB = db
 
+	a.Auth = auth.NewService(db)
+	a.User = user.NewService(db, a.Auth)
+	a.Admin = admin.NewService(db)
+	a.Debug = debug.NewService(db)
+	a.Waitlist = waitlist.NewService(db)
+	a.Savings = savings.NewService(db)
+	a.Merchants = merchants.NewService(db)
+
+	fsqFallbackEnabled := os.Getenv("FSQ_FALLBACK_ENABLED") == "true"
+	a.FSQ = fsq.NewService(db, fsqFallbackEnabled)
+	a.Payments = payments.NewService(db)
+
 	// Optional: bank sync only works once Enable Banking credentials are
 	// configured (see server/.env.example). Its absence shouldn't stop the
-	// rest of the app from booting - bank.go's handlers return 503 until
-	// it's set.
-	eb, err := NewEnableBankingClientFromEnv()
+	// rest of the app from booting - server/bank's handlers return 503
+	// until it's set.
+	eb, err := bank.NewEnableBankingClientFromEnv()
 	if err != nil {
 		log.Printf("Bank sync disabled: %v", err)
-	} else {
-		a.EB = eb
 	}
+	a.Bank = bank.NewService(db, eb, a.Merchants, a.FSQ, a.Payments, a.Debug)
 
-	a.FSQFallbackEnabled = os.Getenv("FSQ_FALLBACK_ENABLED") == "true"
+	a.Expenses = expenses.NewService(db, a.Savings, a.FSQ, a.Payments)
 
-	// Best-effort, idempotent (see server/fsq_places_loader.go) - only does
-	// real work the first time fsq_places is empty (typically right after a
-	// migration reset), and never fails init() if the local dataset or the
-	// load itself isn't available.
-	a.autoLoadFSQPlacesIfEmpty()
+	// Best-effort, idempotent (see server/fsq) - only does real work the
+	// first time fsq_places is empty (typically right after a migration
+	// reset), and never fails init() if the local dataset or the load
+	// itself isn't available.
+	a.FSQ.AutoLoadFSQPlacesIfEmpty()
 
 	// Dev-only, idempotent (see server/devseed.go). Never set in
 	// production's env - absence is the safety gate.
@@ -133,76 +151,76 @@ func main() {
 	// Cookies require an explicit origin - Echo panics at startup if
 	// AllowOrigins contains "*" together with AllowCredentials: true.
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
-		AllowOrigins:     []string{frontendURL()},
+		AllowOrigins:     []string{config.FrontendURL()},
 		AllowCredentials: true,
 	}))
 
-	e.GET("/users/:id", app.getUser)
-	e.POST("/waitlist", app.createWaitlistEntry)
+	e.GET("/users/:id", app.User.GetUser)
+	e.POST("/waitlist", app.Waitlist.CreateEntry)
 
-	e.POST("/auth/signup", app.signup)
-	e.POST("/auth/login", app.login)
-	e.POST("/auth/logout", app.logout)
-	e.GET("/auth/me", app.requireAuth(app.me))
-	e.PATCH("/users/me/currency", app.requireAuth(app.updateCurrency))
-	e.PATCH("/users/me/country", app.requireAuth(app.updateCountry))
-	e.GET("/users/me/savings-goals", app.requireAuth(app.getSavingsGoals))
-	e.POST("/users/me/savings-goals", app.requireAuth(app.createSavingsGoal))
-	e.PATCH("/users/me/savings-goals/:id", app.requireAuth(app.updateSavingsGoal))
-	e.DELETE("/users/me/savings-goals/:id", app.requireAuth(app.deleteSavingsGoal))
-	e.POST("/users/me/savings-goals/:id/reset", app.requireAuth(app.resetSavingsGoal))
-	e.POST("/users/me/savings-goals/:id/contribute", app.requireAuth(app.contributeSavingsGoal))
-	e.PATCH("/users/me/categorization-opt-in", app.requireAuth(app.updateCategorizationOptIn))
+	e.POST("/auth/signup", app.User.Signup)
+	e.POST("/auth/login", app.User.Login)
+	e.POST("/auth/logout", app.User.Logout)
+	e.GET("/auth/me", app.Auth.RequireAuth(app.User.Me))
+	e.PATCH("/users/me/currency", app.Auth.RequireAuth(app.User.UpdateCurrency))
+	e.PATCH("/users/me/country", app.Auth.RequireAuth(app.User.UpdateCountry))
+	e.GET("/users/me/savings-goals", app.Auth.RequireAuth(app.Savings.GetGoals))
+	e.POST("/users/me/savings-goals", app.Auth.RequireAuth(app.Savings.CreateGoal))
+	e.PATCH("/users/me/savings-goals/:id", app.Auth.RequireAuth(app.Savings.UpdateGoal))
+	e.DELETE("/users/me/savings-goals/:id", app.Auth.RequireAuth(app.Savings.DeleteGoal))
+	e.POST("/users/me/savings-goals/:id/reset", app.Auth.RequireAuth(app.Savings.ResetGoal))
+	e.POST("/users/me/savings-goals/:id/contribute", app.Auth.RequireAuth(app.Savings.ContributeGoal))
+	e.PATCH("/users/me/categorization-opt-in", app.Auth.RequireAuth(app.User.UpdateCategorizationOptIn))
 
-	e.GET("/bank/aspsps", app.listBankASPSPs)
-	e.POST("/bank/connect", app.requireAuth(app.connectBank))
-	e.GET("/bank/callback", app.bankCallback)
-	e.GET("/bank/status", app.requireAuth(app.getBankStatus))
-	e.DELETE("/bank/connections/:id", app.requireAuth(app.disconnectBank))
-	e.POST("/bank/sync", app.requireAuth(app.syncBank))
-	e.GET("/bank/transactions", app.requireAuth(app.getBankTransactions))
-	e.PATCH("/bank/transactions/:id", app.requireAuth(app.updateTransaction))
-	e.POST("/bank/transactions/:id/report", app.requireAuth(app.reportTransaction))
+	e.GET("/bank/aspsps", app.Bank.ListBankASPSPs)
+	e.POST("/bank/connect", app.Auth.RequireAuth(app.Bank.ConnectBank))
+	e.GET("/bank/callback", app.Bank.BankCallback)
+	e.GET("/bank/status", app.Auth.RequireAuth(app.Bank.GetBankStatus))
+	e.DELETE("/bank/connections/:id", app.Auth.RequireAuth(app.Bank.DisconnectBank))
+	e.POST("/bank/sync", app.Auth.RequireAuth(app.Bank.SyncBank))
+	e.GET("/bank/transactions", app.Auth.RequireAuth(app.Bank.GetBankTransactions))
+	e.PATCH("/bank/transactions/:id", app.Auth.RequireAuth(app.Expenses.UpdateTransaction))
+	e.POST("/bank/transactions/:id/report", app.Auth.RequireAuth(app.Expenses.ReportTransaction))
 
-	e.GET("/bank/expenses", app.requireAuth(app.getExpensesPage))
-	e.GET("/bank/expenses/summary", app.requireAuth(app.getExpensesSummary))
-	e.POST("/bank/expenses/recategorize", app.requireAuth(app.recategorizeHandler))
+	e.GET("/bank/expenses", app.Auth.RequireAuth(app.Expenses.GetExpensesPage))
+	e.GET("/bank/expenses/summary", app.Auth.RequireAuth(app.Expenses.GetExpensesSummary))
+	e.POST("/bank/expenses/recategorize", app.Auth.RequireAuth(app.Expenses.RecategorizeHandler))
 
-	// See docs/ideas/pattern-recognizer.md - server/payment_series.go
-	// (clustering engine) + server/payment_series_api.go (these handlers).
-	e.GET("/payment-series", app.requireAuth(app.getPaymentSeries))
-	e.POST("/payment-series/:id/dismiss", app.requireAuth(app.dismissPaymentSeries))
-	e.POST("/payment-series/:id/categorize", app.requireAuth(app.categorizePaymentSeries))
-	e.POST("/payment-series/:id/track", app.requireAuth(app.trackPaymentSeries))
+	// See docs/ideas/pattern-recognizer.md - server/payments (clustering
+	// engine + these handlers).
+	e.GET("/payment-series", app.Auth.RequireAuth(app.Payments.GetPaymentSeries))
+	e.POST("/payment-series/:id/dismiss", app.Auth.RequireAuth(app.Payments.DismissPaymentSeries))
+	e.POST("/payment-series/:id/categorize", app.Auth.RequireAuth(app.Payments.CategorizePaymentSeries))
+	e.POST("/payment-series/:id/track", app.Auth.RequireAuth(app.trackPaymentSeries))
 
-	e.GET("/items", app.requireAuth(app.getItems))
-	e.POST("/items", app.requireAuth(app.createItem))
-	e.GET("/items/linkable-payments", app.requireAuth(app.getLinkablePaymentSeries))
-	e.POST("/items/:id/link-series", app.requireAuth(app.linkItemSeries))
-	e.DELETE("/items/:id/link-series", app.requireAuth(app.unlinkItemSeries))
-	e.POST("/items/:id/log", app.requireAuth(app.logItemEvent))
-	e.POST("/items/:id/extend", app.requireAuth(app.extendItemInterval))
-	e.POST("/items/:id/backup", app.requireAuth(app.addStockPurchase))
-	e.PATCH("/items/:id/backup", app.requireAuth(app.adjustStockCount))
-	e.PATCH("/items/:id/history/:eventId", app.requireAuth(app.updateItemEvent))
-	e.DELETE("/items/:id/history/:eventId", app.requireAuth(app.deleteItemEvent))
-	e.PATCH("/items/:id", app.requireAuth(app.updateItem))
-	e.DELETE("/items/:id", app.requireAuth(app.deleteItem))
+	e.GET("/items", app.Auth.RequireAuth(app.getItems))
+	e.POST("/items", app.Auth.RequireAuth(app.createItem))
+	e.GET("/items/linkable-payments", app.Auth.RequireAuth(app.getLinkablePaymentSeries))
+	e.POST("/items/:id/link-series", app.Auth.RequireAuth(app.linkItemSeries))
+	e.DELETE("/items/:id/link-series", app.Auth.RequireAuth(app.unlinkItemSeries))
+	e.POST("/items/:id/log", app.Auth.RequireAuth(app.logItemEvent))
+	e.POST("/items/:id/extend", app.Auth.RequireAuth(app.extendItemInterval))
+	e.POST("/items/:id/backup", app.Auth.RequireAuth(app.addStockPurchase))
+	e.PATCH("/items/:id/backup", app.Auth.RequireAuth(app.adjustStockCount))
+	e.PATCH("/items/:id/history/:eventId", app.Auth.RequireAuth(app.updateItemEvent))
+	e.DELETE("/items/:id/history/:eventId", app.Auth.RequireAuth(app.deleteItemEvent))
+	e.PATCH("/items/:id", app.Auth.RequireAuth(app.updateItem))
+	e.DELETE("/items/:id", app.Auth.RequireAuth(app.deleteItem))
 
-	// Admin panel - gated by ADMIN_EMAIL (see server/admin.go), not just
-	// requireAuth, since these routes read/write data shared across every
-	// user or belong to every user (waitlist, reported transactions, debug
-	// captures), not just the caller's own. Merchant categories are
-	// read-only here - the pattern list lives in
-	// server/merchant_categories_seed.go, edited via pull request.
-	e.GET("/admin/waitlist", app.requireAuth(app.requireAdmin(app.listWaitlist)))
-	e.GET("/admin/reported-transactions", app.requireAuth(app.requireAdmin(app.listReportedTransactions)))
-	e.DELETE("/admin/reported-transactions/:id", app.requireAuth(app.requireAdmin(app.dismissReportedTransaction)))
-	e.GET("/admin/debug/:kind", app.requireAuth(app.requireAdmin(app.getDebugResponse)))
-	e.GET("/admin/debug/export", app.requireAuth(app.requireAdmin(app.exportEnableBanking)))
-	e.GET("/admin/merchant-categories", app.requireAuth(app.requireAdmin(app.listMerchantCategories)))
-	e.GET("/admin/merchant-categories/suggestions", app.requireAuth(app.requireAdmin(app.getCorrectionSuggestions)))
-	e.GET("/admin/fsq-places/dry-run", app.requireAuth(app.requireAdmin(app.dryRunFSQMatches)))
+	// Admin panel - gated by ADMIN_EMAIL (see server/auth.IsAdminEmail),
+	// not just requireAuth, since these routes read/write data shared
+	// across every user or belong to every user (waitlist, reported
+	// transactions, debug captures), not just the caller's own. Merchant
+	// categories are read-only here - the pattern list lives in
+	// server/merchants/seed.go, edited via pull request.
+	e.GET("/admin/waitlist", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.Admin.ListWaitlist)))
+	e.GET("/admin/reported-transactions", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.Admin.ListReportedTransactions)))
+	e.DELETE("/admin/reported-transactions/:id", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.Admin.DismissReportedTransaction)))
+	e.GET("/admin/debug/:kind", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.Debug.Get)))
+	e.GET("/admin/debug/export", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.Bank.ExportEnableBanking)))
+	e.GET("/admin/merchant-categories", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.Merchants.ListMerchantCategories)))
+	e.GET("/admin/merchant-categories/suggestions", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.Merchants.GetCorrectionSuggestions)))
+	e.GET("/admin/fsq-places/dry-run", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.FSQ.DryRunFSQMatches)))
 
 	port := os.Getenv("PORT")
 	if port == "" {

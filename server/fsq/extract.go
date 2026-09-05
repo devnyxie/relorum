@@ -1,6 +1,10 @@
-package main
+package fsq
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/devnyxie/jinsei-loop/merchants"
+)
 
 // aggregatorCounterparties lists billing aggregators where the
 // description's trailing "city" token is the aggregator's own billing
@@ -29,7 +33,7 @@ const cardTransactionMarker = "TRANSAKCJA KART"
 // extractCity returns the trailing city token(s) from a card/POS
 // transaction's description, given the transaction's own counterparty
 // name and the set of real locality values fsq_places actually has
-// (see (*App).knownLocalities, server/places_lookup.go). Confirmed
+// (see (*Service).knownLocalities, places_lookup.go). Confirmed
 // against a real captured Enable Banking export that counterparty_name
 // (Enable Banking's creditor.name for a DBIT card transaction) already
 // reliably equals the clean merchant name embedded in description,
@@ -158,16 +162,16 @@ const blikMaxCityWords = 2
 // Two real address-boundary signals were confirmed against real
 // examples: a comma separating name+town from the street address
 // ("IKEA Retail Sp. z o.o Janki, Pl.Szwedzki 3"), or (no comma present)
-// the existing stripStreetSuffix's "ul." marker ("WITTCHEN S.A. Palmiry
-// ul. Gdanska 60" -> "WITTCHEN S.A. Palmiry"). When neither signal is
-// present, there is no reliable way to tell where the merchant name
-// ends and the street address begins - confirmed real case "SOFORA ANNA
-// NAWARA Wojska Polskiego 2" has no comma and the street "Wojska
-// Polskiego" isn't written with "ul." at all, and "Wojska Polskiego" is
-// not itself a real locality (0 rows) - a common Polish street name
-// appearing across many cities, not a place to guess a boundary from.
-// Deliberately fails closed (ok=false) here rather than guess, same
-// posture as extractCity.
+// the existing merchants.StripStreetSuffix's "ul." marker ("WITTCHEN
+// S.A. Palmiry ul. Gdanska 60" -> "WITTCHEN S.A. Palmiry"). When neither
+// signal is present, there is no reliable way to tell where the
+// merchant name ends and the street address begins - confirmed real
+// case "SOFORA ANNA NAWARA Wojska Polskiego 2" has no comma and the
+// street "Wojska Polskiego" isn't written with "ul." at all, and "Wojska
+// Polskiego" is not itself a real locality (0 rows) - a common Polish
+// street name appearing across many cities, not a place to guess a
+// boundary from. Deliberately fails closed (ok=false) here rather than
+// guess, same posture as extractCity.
 func extractBlikCity(description string, knownLocalities map[string]bool) (name, city string, ok bool) {
 	desc := strings.ToUpper(normalizeWhitespace(description))
 	if !strings.HasPrefix(desc, blikPrefixMarker) {
@@ -184,7 +188,7 @@ func extractBlikCity(description string, knownLocalities map[string]bool) (name,
 	var chunk string
 	if idx := strings.Index(body, ","); idx != -1 {
 		chunk = strings.TrimSpace(body[:idx])
-	} else if stripped := stripStreetSuffix(body); stripped != body {
+	} else if stripped := merchants.StripStreetSuffix(body); stripped != body {
 		chunk = stripped
 	} else {
 		return "", "", false

@@ -1,10 +1,11 @@
-package main
+package bank
 
 import (
 	"encoding/json"
 	"log"
 	"time"
 
+	"github.com/devnyxie/jinsei-loop/auth"
 	"github.com/labstack/echo/v5"
 )
 
@@ -21,23 +22,24 @@ type exportAccount struct {
 
 var emptyExportRawData = json.RawMessage(`{"transactions": [], "balances": {}, "details": {}}`)
 
-// GET /admin/debug/export - wrapped in requireAuth(requireAdmin(...)) (see
-// main.go). The "session"/"transactions" debug downloads above only replay
-// whatever raw payload the *last* /bank/connect or /bank/sync call happened
-// to capture - useful for auditing that exact round trip, but often stale or
-// (for an incremental sync) only covering a few days. This instead makes
-// fresh live calls for the caller's own connected accounts, ignoring
+// ExportEnableBanking - GET /admin/debug/export - wrapped in
+// requireAuth(requireAdmin(...)) (see main.go). The "session"/
+// "transactions" debug downloads above only replay whatever raw payload
+// the *last* ConnectBank or SyncBank call happened to capture - useful
+// for auditing that exact round trip, but often stale or (for an
+// incremental sync) only covering a few days. This instead makes fresh
+// live calls for the caller's own connected accounts, ignoring
 // last_synced_at entirely, and bundles per-account info + full transaction
 // history + current balances into one file - the same shape Enable
 // Banking's own reference export scripts produce.
-func (a *App) exportEnableBanking(c *echo.Context) error {
-	if a.EB == nil {
+func (s *Service) ExportEnableBanking(c *echo.Context) error {
+	if s.EB == nil {
 		return c.JSON(503, "bank sync is not configured")
 	}
 
-	userID := userIDFromContext(c)
+	userID := auth.UserIDFromContext(c)
 
-	rows, err := a.DB.Query(
+	rows, err := s.DB.Query(
 		`SELECT ba.account_uid, ba.info FROM bank_accounts ba
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
 		 WHERE bc.user_id = $1 AND bc.status = 'active'`,
@@ -65,7 +67,7 @@ func (a *App) exportEnableBanking(c *echo.Context) error {
 		return c.JSON(404, "no connected bank accounts for this user")
 	}
 
-	dateFrom := time.Now().AddDate(0, 0, -recentTransactionsDays).Format("2006-01-02")
+	dateFrom := time.Now().AddDate(0, 0, -RecentTransactionsDays).Format("2006-01-02")
 	accounts := []exportAccount{}
 
 	for _, acct := range accts {
@@ -81,7 +83,7 @@ func (a *App) exportEnableBanking(c *echo.Context) error {
 		txRaw := []json.RawMessage{}
 		continuationKey := ""
 		for page := 0; page < 20; page++ {
-			_, next, raw, err := a.EB.GetTransactionsPage(uid, dateFrom, continuationKey)
+			_, next, raw, err := s.EB.GetTransactionsPage(uid, dateFrom, continuationKey)
 			if err != nil {
 				log.Println("Error fetching transactions for export:", err)
 				break
@@ -98,7 +100,7 @@ func (a *App) exportEnableBanking(c *echo.Context) error {
 			continuationKey = next
 		}
 
-		balances, _, err := a.EB.GetAccountBalances(uid)
+		balances, _, err := s.EB.GetAccountBalances(uid)
 		if err != nil {
 			log.Println("Error fetching balances for export:", err)
 			balances = []json.RawMessage{}

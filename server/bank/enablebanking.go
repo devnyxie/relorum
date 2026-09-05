@@ -1,4 +1,7 @@
-package main
+// Package bank is the Enable Banking integration: consent flow, sync, and
+// the transaction/status HTTP API, plus the raw-response export/debug
+// helpers built on top of the same client.
+package bank
 
 import (
 	"bytes"
@@ -22,7 +25,7 @@ import (
 // 36(6)) only guarantees AISPs a handful of account-information requests
 // per day (often as few as 4) when the ASPSP has no dedicated real-time
 // interface, and Erste enforces this directly. Retrying immediately just
-// spends more of the same daily budget - see syncBank, which checks this
+// spends more of the same daily budget - see SyncBank, which checks this
 // with errors.Is instead of the generic path so it can tell the user to
 // wait rather than implying the request itself was malformed.
 var ErrASPSPRateLimited = errors.New("aspsp rate limit exceeded")
@@ -113,7 +116,7 @@ func (c *EnableBankingClient) authToken() (string, error) {
 
 // do returns the raw response body alongside decoding it into out, so
 // callers that want to inspect exactly what the API sent (see
-// server/debug.go) can - decoding an unfamiliar ASPSP's exact JSON shape
+// server/debug) can - decoding an unfamiliar ASPSP's exact JSON shape
 // from a bug report is a lot slower than downloading the raw response.
 func (c *EnableBankingClient) do(method, path string, body any, out any) ([]byte, error) {
 	var reqBody io.Reader
@@ -256,7 +259,7 @@ type Session struct {
 // CreateSession exchanges the one-time `code` from the consent redirect for
 // a session, which carries the list of accounts the person granted access
 // to (their `uid` is what later transaction fetches use, not the IBAN).
-// Also returns the raw response body - see server/debug.go.
+// Also returns the raw response body - see server/debug.
 func (c *EnableBankingClient) CreateSession(code string) (*Session, []byte, error) {
 	var out Session
 	raw, err := c.do(http.MethodPost, "/sessions", createSessionRequest{Code: code}, &out)
@@ -316,7 +319,7 @@ type transactionsResponse struct {
 // GetTransactionsPage fetches one page of transactions for an account.
 // Pass the previous response's ContinuationKey to fetch the next page, or
 // "" for the first page. Also returns the raw response body - see
-// server/debug.go.
+// server/debug.
 func (c *EnableBankingClient) GetTransactionsPage(accountUID, dateFrom, continuationKey string) ([]Transaction, string, []byte, error) {
 	path := fmt.Sprintf("/accounts/%s/transactions", accountUID)
 	sep := "?"

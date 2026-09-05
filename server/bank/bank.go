@@ -1,4 +1,4 @@
-package main
+package bank
 
 import (
 	"crypto/sha256"
@@ -13,9 +13,34 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devnyxie/jinsei-loop/auth"
+	"github.com/devnyxie/jinsei-loop/config"
+	"github.com/devnyxie/jinsei-loop/debug"
+	"github.com/devnyxie/jinsei-loop/fsq"
+	"github.com/devnyxie/jinsei-loop/merchants"
+	"github.com/devnyxie/jinsei-loop/payments"
+	"github.com/devnyxie/jinsei-loop/user"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )
+
+// Service is the bank-sync domain: Enable Banking consent flow, sync, and
+// the transaction/status HTTP API. Depends on merchants+fsq+payments for
+// per-transaction categorization/clustering during sync, debug for raw-
+// response capture, auth for the authenticated user id, and user for the
+// currency/country default-on-connect vocabulary.
+type Service struct {
+	DB        *sql.DB
+	EB        *EnableBankingClient
+	Merchants *merchants.Service
+	FSQ       *fsq.Service
+	Payments  *payments.Service
+	Debug     *debug.Service
+}
+
+func NewService(db *sql.DB, eb *EnableBankingClient, merchantsSvc *merchants.Service, fsqSvc *fsq.Service, paymentsSvc *payments.Service, debugSvc *debug.Service) *Service {
+	return &Service{DB: db, EB: eb, Merchants: merchantsSvc, FSQ: fsqSvc, Payments: paymentsSvc, Debug: debugSvc}
+}
 
 // consentDays is how long we ask the bank to keep the connection alive
 // before the person has to re-consent. Enable Banking / the ASPSP may cap
@@ -23,10 +48,11 @@ import (
 // a validated shorter value in that case, no special handling needed here.
 const consentDays = 90
 
-// recentTransactionsDays bounds how far back a *first* sync looks (an
+// RecentTransactionsDays bounds how far back a *first* sync looks (an
 // account with no last_synced_at yet). Later syncs use last_synced_at
-// instead - see syncBank - so this only matters once per account.
-const recentTransactionsDays = 90
+// instead - see SyncBank - so this only matters once per account. Also
+// used by server/bank's own export.go.
+const RecentTransactionsDays = 90
 
 // syncOverlapDays re-covers a few days before an account's last successful
 // sync, in case a transaction was still pending/not yet booked at that
@@ -37,7 +63,7 @@ const syncOverlapDays = 3
 
 // syncCooldown is the minimum time between triggered syncs for a user, to
 // avoid burning through the bank's own PSD2 rate limit from repeated
-// manual clicks (see ErrASPSPRateLimited below). Bypassed automatically
+// manual clicks (see ErrASPSPRateLimited above). Bypassed automatically
 // when the user has an account that's never been synced (e.g. one just
 // connected) - see syncCooldownStatus. Disabled entirely in local dev via
 // DISABLE_BANK_SYNC_COOLDOWN (see server/main.go); never set that in prod.
@@ -56,30 +82,16 @@ func syncCooldownStatus(lastTriggered sql.NullTime, hasUnsyncedAccount bool) *ti
 	return &next
 }
 
-func frontendURL() string {
-	if u := os.Getenv("FRONTEND_URL"); u != "" {
-		return u
-	}
-	return "http://localhost:3000"
-}
-
-func apiPublicURL() string {
-	if u := os.Getenv("API_PUBLIC_URL"); u != "" {
-		return u
-	}
-	return "http://localhost:8090"
-}
-
 // GET /bank/aspsps?country=AT
 // Passthrough to Enable Banking so the frontend can look up the exact
 // ASPSP `name` for the person's bank/country (Erste Group uses a different
 // local brand name per market) instead of us hardcoding a guess.
-func (a *App) listBankASPSPs(c *echo.Context) error {
-	if a.EB == nil {
+func (s *Service) ListBankASPSPs(c *echo.Context) error {
+	if s.EB == nil {
 		return c.JSON(503, "bank sync is not configured")
 	}
 	country := c.QueryParam("country")
-	aspsps, err := a.EB.ListASPSPs(country)
+	aspsps, err := s.EB.ListASPSPs(country)
 	if err != nil {
 		log.Println("Error listing ASPSPs:", err)
 		return c.JSON(502, "failed to reach Enable Banking")
@@ -95,15 +107,15 @@ type connectBankRequest struct {
 	ASPSPCountry string `json:"aspsp_country"`
 }
 
-// POST /bank/connect
+// ConnectBank - POST /bank/connect
 // Starts a consent flow and returns the URL to send the browser to so the
 // person can log into their bank and approve access. Wrapped in requireAuth
 // (see main.go) - the user id comes from the session, not the request.
-func (a *App) connectBank(c *echo.Context) error {
-	if a.EB == nil {
+func (s *Service) ConnectBank(c *echo.Context) error {
+	if s.EB == nil {
 		return c.JSON(503, "bank sync is not configured")
 	}
-	userID := userIDFromContext(c)
+	userID := auth.UserIDFromContext(c)
 
 	var req connectBankRequest
 	body := c.Request().Body
@@ -120,7 +132,7 @@ func (a *App) connectBank(c *echo.Context) error {
 		return c.JSON(500, "failed to generate state")
 	}
 
-	_, err = a.DB.Exec(
+	_, err = s.DB.Exec(
 		"INSERT INTO bank_auth_requests (state, user_id, aspsp_name, aspsp_country, created_at) VALUES ($1, $2, $3, $4, $5)",
 		state, userID, req.ASPSPName, req.ASPSPCountry, time.Now().UTC(),
 	)
@@ -129,9 +141,9 @@ func (a *App) connectBank(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 
-	redirectURL := apiPublicURL() + "/bank/callback"
+	redirectURL := config.APIPublicURL() + "/bank/callback"
 	validUntil := time.Now().AddDate(0, 0, consentDays)
-	authURL, err := a.EB.StartAuth(req.ASPSPName, req.ASPSPCountry, redirectURL, state.String(), validUntil)
+	authURL, err := s.EB.StartAuth(req.ASPSPName, req.ASPSPCountry, redirectURL, state.String(), validUntil)
 	if err != nil {
 		log.Println("Error starting Enable Banking auth:", err)
 		return c.JSON(502, "failed to start bank authorization")
@@ -140,64 +152,64 @@ func (a *App) connectBank(c *echo.Context) error {
 	return c.JSON(200, map[string]string{"url": authURL})
 }
 
-// GET /bank/callback
+// BankCallback - GET /bank/callback
 // Enable Banking redirects the person's browser here after they approve
 // (or deny) access at their bank.
-func (a *App) bankCallback(c *echo.Context) error {
-	if a.EB == nil {
+func (s *Service) BankCallback(c *echo.Context) error {
+	if s.EB == nil {
 		return c.JSON(503, "bank sync is not configured")
 	}
 
 	if errParam := c.QueryParam("error"); errParam != "" {
-		return c.Redirect(http.StatusFound, frontendURL()+"/settings?bank=denied")
+		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings?bank=denied")
 	}
 
 	code := c.QueryParam("code")
 	stateStr := c.QueryParam("state")
 	state, err := uuid.Parse(stateStr)
 	if code == "" || err != nil {
-		return c.Redirect(http.StatusFound, frontendURL()+"/settings?bank=error")
+		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings?bank=error")
 	}
 
 	var userID uuid.UUID
 	var aspspName, aspspCountry string
-	err = a.DB.QueryRow(
+	err = s.DB.QueryRow(
 		"SELECT user_id, aspsp_name, aspsp_country FROM bank_auth_requests WHERE state=$1",
 		state,
 	).Scan(&userID, &aspspName, &aspspCountry)
 	if err != nil {
 		log.Println("Error looking up bank auth request:", err)
-		return c.Redirect(http.StatusFound, frontendURL()+"/settings?bank=error")
+		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings?bank=error")
 	}
 
-	session, rawSession, err := a.EB.CreateSession(code)
+	session, rawSession, err := s.EB.CreateSession(code)
 	// Saved even on error/decode failure - that's exactly when seeing the
-	// real raw response matters most (see server/debug.go).
-	a.saveDebugResponse("session", rawSession)
+	// real raw response matters most (see server/debug).
+	s.Debug.Save("session", rawSession)
 	if err != nil {
 		log.Println("Error creating Enable Banking session:", err)
-		return c.Redirect(http.StatusFound, frontendURL()+"/settings?bank=error")
+		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings?bank=error")
 	}
 
 	connID, err := uuid.NewRandom()
 	if err != nil {
-		return c.Redirect(http.StatusFound, frontendURL()+"/settings?bank=error")
+		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings?bank=error")
 	}
 	validUntil := time.Now().AddDate(0, 0, consentDays)
-	_, err = a.DB.Exec(
+	_, err = s.DB.Exec(
 		"INSERT INTO bank_connections (id, user_id, aspsp_name, aspsp_country, session_id, status, valid_until, created_at) VALUES ($1, $2, $3, $4, $5, 'active', $6, $7)",
 		connID, userID, aspspName, aspspCountry, session.SessionID, validUntil, time.Now().UTC(),
 	)
 	if err != nil {
 		log.Println("Error saving bank connection:", err)
-		return c.Redirect(http.StatusFound, frontendURL()+"/settings?bank=error")
+		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings?bank=error")
 	}
 
 	// Enable Banking only ever sends an account's full details (product,
 	// postal address, cash_account_type, identification hashes, ...) here,
 	// inline in this one-time session response - there's no endpoint to
 	// re-fetch them later (see 00005_bank_sync.sql), so the raw
-	// per-account object is captured now for exportEnableBanking to use.
+	// per-account object is captured now for ExportEnableBanking to use.
 	var rawSessionAccounts struct {
 		Accounts []json.RawMessage `json:"accounts"`
 	}
@@ -209,8 +221,8 @@ func (a *App) bankCallback(c *echo.Context) error {
 			continue
 		}
 		iban := ""
-		if s, ok := acc.AccountID.(string); ok {
-			iban = s
+		if sv, ok := acc.AccountID.(string); ok {
+			iban = sv
 		} else if m, ok := acc.AccountID.(map[string]any); ok {
 			if v, ok := m["iban"].(string); ok {
 				iban = v
@@ -220,7 +232,7 @@ func (a *App) bankCallback(c *echo.Context) error {
 		if i < len(rawSessionAccounts.Accounts) {
 			info = []byte(rawSessionAccounts.Accounts[i])
 		}
-		_, err = a.DB.Exec(
+		_, err = s.DB.Exec(
 			"INSERT INTO bank_accounts (id, connection_id, account_uid, iban, name, currency, info, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (account_uid) DO NOTHING",
 			accID, connID, acc.UID, iban, acc.Name, acc.Currency, info, time.Now().UTC(),
 		)
@@ -229,15 +241,15 @@ func (a *App) bankCallback(c *echo.Context) error {
 		}
 	}
 
-	_, _ = a.DB.Exec("DELETE FROM bank_auth_requests WHERE state=$1", state)
+	_, _ = s.DB.Exec("DELETE FROM bank_auth_requests WHERE state=$1", state)
 
 	// Best-guess default: a connected account's own currency is a stronger
 	// signal than the PLN the users table defaults new rows to (see
 	// server/db/migrations/00001_users.sql) - only
 	// applied while still on that default, so it never clobbers an explicit
 	// choice made later in Settings -> Profile.
-	if len(session.Accounts) > 0 && allowedCurrencies[session.Accounts[0].Currency] {
-		if _, err := a.DB.Exec(
+	if len(session.Accounts) > 0 && user.AllowedCurrencies[session.Accounts[0].Currency] {
+		if _, err := s.DB.Exec(
 			"UPDATE users SET currency=$1 WHERE id=$2 AND currency='PLN'",
 			session.Accounts[0].Currency, userID,
 		); err != nil {
@@ -250,8 +262,8 @@ func (a *App) bankCallback(c *echo.Context) error {
 	// already-verified signal for where the user actually is. country is
 	// NOT NULL with a 'PL' default (see 00001_users.sql),
 	// so the guard checks "= 'PL'" rather than "IS NULL".
-	if allowedCountries[aspspCountry] {
-		if _, err := a.DB.Exec(
+	if user.AllowedCountries[aspspCountry] {
+		if _, err := s.DB.Exec(
 			"UPDATE users SET country=$1 WHERE id=$2 AND country='PL'",
 			aspspCountry, userID,
 		); err != nil {
@@ -259,7 +271,7 @@ func (a *App) bankCallback(c *echo.Context) error {
 		}
 	}
 
-	return c.Redirect(http.StatusFound, frontendURL()+"/settings?bank=connected")
+	return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings?bank=connected")
 }
 
 type bankAccountStatus struct {
@@ -278,11 +290,11 @@ type bankConnectionStatus struct {
 	Accounts     []bankAccountStatus `json:"accounts"`
 }
 
-// GET /bank/status - wrapped in requireAuth (see main.go)
-func (a *App) getBankStatus(c *echo.Context) error {
-	userID := userIDFromContext(c)
+// GetBankStatus - GET /bank/status - wrapped in requireAuth (see main.go)
+func (s *Service) GetBankStatus(c *echo.Context) error {
+	userID := auth.UserIDFromContext(c)
 
-	rows, err := a.DB.Query(
+	rows, err := s.DB.Query(
 		"SELECT id, aspsp_name, aspsp_country, status, valid_until FROM bank_connections WHERE user_id=$1 AND status='active' ORDER BY created_at DESC",
 		userID,
 	)
@@ -304,7 +316,7 @@ func (a *App) getBankStatus(c *echo.Context) error {
 
 	hasUnsyncedAccount := false
 	for i := range connections {
-		accRows, err := a.DB.Query(
+		accRows, err := s.DB.Query(
 			"SELECT id, COALESCE(iban, ''), COALESCE(name, ''), COALESCE(currency, ''), last_synced_at FROM bank_accounts WHERE connection_id=$1",
 			connections[i].ID,
 		)
@@ -327,7 +339,7 @@ func (a *App) getBankStatus(c *echo.Context) error {
 	}
 
 	var lastTriggered sql.NullTime
-	if err := a.DB.QueryRow("SELECT bank_sync_last_triggered_at FROM users WHERE id=$1", userID).Scan(&lastTriggered); err != nil {
+	if err := s.DB.QueryRow("SELECT bank_sync_last_triggered_at FROM users WHERE id=$1", userID).Scan(&lastTriggered); err != nil {
 		log.Println("Error querying bank_sync_last_triggered_at:", err)
 	}
 	nextSyncAt := syncCooldownStatus(lastTriggered, hasUnsyncedAccount)
@@ -367,17 +379,17 @@ func transactionExternalID(t Transaction) string {
 	return hex.EncodeToString(h[:])
 }
 
-// POST /bank/sync - wrapped in requireAuth (see main.go)
+// SyncBank - POST /bank/sync - wrapped in requireAuth (see main.go)
 // Fetches recent transactions for every account under the person's active
 // bank connection(s) and stores new ones.
-func (a *App) syncBank(c *echo.Context) error {
-	if a.EB == nil {
+func (s *Service) SyncBank(c *echo.Context) error {
+	if s.EB == nil {
 		return c.JSON(503, "bank sync is not configured")
 	}
 
-	userID := userIDFromContext(c)
+	userID := auth.UserIDFromContext(c)
 
-	rows, err := a.DB.Query(
+	rows, err := s.DB.Query(
 		`SELECT ba.id, ba.account_uid, ba.last_synced_at FROM bank_accounts ba
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
 		 WHERE bc.user_id = $1 AND bc.status = 'active'`,
@@ -414,7 +426,7 @@ func (a *App) syncBank(c *echo.Context) error {
 		}
 	}
 	var lastTriggered sql.NullTime
-	if err := a.DB.QueryRow("SELECT bank_sync_last_triggered_at FROM users WHERE id=$1", userID).Scan(&lastTriggered); err != nil {
+	if err := s.DB.QueryRow("SELECT bank_sync_last_triggered_at FROM users WHERE id=$1", userID).Scan(&lastTriggered); err != nil {
 		log.Println("Error querying bank_sync_last_triggered_at:", err)
 	}
 	if nextSyncAt := syncCooldownStatus(lastTriggered, hasUnsynced); nextSyncAt != nil {
@@ -424,22 +436,22 @@ func (a *App) syncBank(c *echo.Context) error {
 			"next_sync_at": nextSyncAt.UTC().Format(time.RFC3339),
 		})
 	}
-	if _, err := a.DB.Exec("UPDATE users SET bank_sync_last_triggered_at=$1 WHERE id=$2", time.Now().UTC(), userID); err != nil {
+	if _, err := s.DB.Exec("UPDATE users SET bank_sync_last_triggered_at=$1 WHERE id=$2", time.Now().UTC(), userID); err != nil {
 		log.Println("Error updating bank_sync_last_triggered_at:", err)
 	}
 
-	fullWindowStart := time.Now().AddDate(0, 0, -recentTransactionsDays)
+	fullWindowStart := time.Now().AddDate(0, 0, -RecentTransactionsDays)
 	newCount := 0
 	recategorizedCount := 0
 	// Every page across every account, raw - not just the first page of
 	// the first account. A single page only covers a couple weeks for an
 	// active account; the debug download is meant to show everything the
-	// full recentTransactionsDays sync actually pulled.
+	// full RecentTransactionsDays sync actually pulled.
 	var debugPages []json.RawMessage
 
 	// Loaded once for the whole sync, not per transaction - see
-	// server/categorize.go.
-	patterns := loadMerchantPatterns()
+	// server/merchants.
+	patterns := merchants.LoadMerchantPatterns()
 
 	rateLimited := false
 	anyFailed := false
@@ -459,7 +471,7 @@ func (a *App) syncBank(c *echo.Context) error {
 		accountFailed := false
 		continuationKey := ""
 		for page := 0; page < 20; page++ {
-			txs, next, raw, err := a.EB.GetTransactionsPage(acc.uid, dateFrom, continuationKey)
+			txs, next, raw, err := s.EB.GetTransactionsPage(acc.uid, dateFrom, continuationKey)
 			if len(raw) > 0 {
 				// Saved even on error/decode failure - that's exactly when
 				// seeing the real raw response matters most.
@@ -524,15 +536,15 @@ func (a *App) syncBank(c *echo.Context) error {
 				}
 
 				description := strings.Join(t.RemittanceInformation, " ")
-				category, cleanName, generic := a.categorizeWithFallback(patterns, counterparty, description, t.CreditDebitIndicator)
-				fp := fingerprint(counterparty, description)
+				category, cleanName, generic := s.FSQ.CategorizeWithFallback(patterns, counterparty, description, t.CreditDebitIndicator)
+				fp := merchants.Fingerprint(counterparty, description)
 
 				var actualID uuid.UUID
 				var existingSeriesID uuid.NullUUID
 				var inserted bool
 				var oldCategory sql.NullString
 				var persistedCategory string
-				err = a.DB.QueryRow(
+				err = s.DB.QueryRow(
 					// "existing" is evaluated once, before the INSERT runs,
 					// so it captures the row's category as it was prior to
 					// this upsert - the only way to tell "recategorized"
@@ -564,8 +576,8 @@ func (a *App) syncBank(c *echo.Context) error {
 					   booking_date = COALESCE(EXCLUDED.booking_date, bank_transactions.booking_date)
 					 RETURNING id, series_id, (xmax = 0), (SELECT category FROM existing), bank_transactions.category`,
 					// fingerprint is deliberately absent from DO UPDATE SET -
-					// see server/categorize.go's fingerprint() doc comment:
-					// it's a clustering identity key, computed once and never
+					// see server/merchants' Fingerprint() doc comment: it's
+					// a clustering identity key, computed once and never
 					// reassigned on resync.
 					txID, acc.id, transactionExternalID(t), t.BookingDate, amount,
 					t.TransactionAmount.Currency, t.CreditDebitIndicator, counterparty,
@@ -591,8 +603,8 @@ func (a *App) syncBank(c *echo.Context) error {
 				}
 				if !existingSeriesID.Valid {
 					if bookingDate, perr := time.Parse("2006-01-02", t.BookingDate); perr == nil {
-						categoryEligible := category == uncategorized || generic
-						if attachErr := a.attachTransactionToSeries(actualID, userID, fp, t.TransactionAmount.Currency, t.CreditDebitIndicator, amount, bookingDate, creditorIBAN, categoryEligible); attachErr != nil {
+						categoryEligible := category == merchants.Uncategorized || generic
+						if attachErr := s.Payments.AttachTransactionToSeries(actualID, userID, fp, t.TransactionAmount.Currency, t.CreditDebitIndicator, amount, bookingDate, creditorIBAN, categoryEligible); attachErr != nil {
 							log.Println("Error attaching transaction to payment series:", attachErr)
 						}
 					}
@@ -609,14 +621,14 @@ func (a *App) syncBank(c *echo.Context) error {
 			// account errored (e.g. rate limited) partway through, the
 			// next sync should retry from the same starting point rather
 			// than silently skipping whatever wasn't fetched.
-			if _, err := a.DB.Exec("UPDATE bank_accounts SET last_synced_at=$1 WHERE id=$2", time.Now().UTC(), acc.id); err != nil {
+			if _, err := s.DB.Exec("UPDATE bank_accounts SET last_synced_at=$1 WHERE id=$2", time.Now().UTC(), acc.id); err != nil {
 				log.Println("Error updating last_synced_at:", err)
 			}
 		}
 	}
 
 	if combined, err := json.Marshal(map[string]any{"pages": debugPages}); err == nil {
-		a.saveDebugResponse("transactions", combined)
+		s.Debug.Save("transactions", combined)
 	}
 
 	// Reporting 200 here regardless of accountFailed used to tell the user
@@ -653,17 +665,17 @@ type bankTransaction struct {
 	CreditorIBAN         *string   `json:"creditor_iban"`
 }
 
-// GET /bank/transactions - wrapped in requireAuth (see main.go)
-func (a *App) getBankTransactions(c *echo.Context) error {
-	userID := userIDFromContext(c)
+// GetBankTransactions - GET /bank/transactions - wrapped in requireAuth (see main.go)
+func (s *Service) GetBankTransactions(c *echo.Context) error {
+	userID := auth.UserIDFromContext(c)
 
-	// No row-count LIMIT here - recentTransactionsDays (a sync-time date
+	// No row-count LIMIT here - RecentTransactionsDays (a sync-time date
 	// bound, not a read-time one) already keeps this from growing
 	// unbounded. An earlier LIMIT 200 silently truncated the visible
 	// window to well under the 90 days actually synced for an active
 	// account - showing everything that was actually fetched matters more
 	// here than guarding against a row count that isn't actually unbounded.
-	rows, err := a.DB.Query(
+	rows, err := s.DB.Query(
 		`SELECT t.id, COALESCE(ba.name, ''), t.booking_date, t.amount, t.currency,
 		        t.credit_debit, COALESCE(t.counterparty_name, ''), COALESCE(t.description, ''),
 		        t.status, t.transaction_id, t.balance_after_amount, t.balance_after_currency,
@@ -721,18 +733,18 @@ func (a *App) getBankTransactions(c *echo.Context) error {
 	return c.JSON(200, transactions)
 }
 
-// DELETE /bank/connections/:id - wrapped in requireAuth (see main.go)
+// DisconnectBank - DELETE /bank/connections/:id - wrapped in requireAuth (see main.go)
 // "Sign out" of a bank connection: revokes the consent with Enable Banking
 // and deletes the local bank_connections row, which cascades to
 // bank_accounts and bank_transactions (see the ON DELETE CASCADE
 // constraints in 00005_bank_sync.sql) - so this is also how synced
 // transaction data gets cleared, not a separate step.
-func (a *App) disconnectBank(c *echo.Context) error {
-	userID := userIDFromContext(c)
+func (s *Service) DisconnectBank(c *echo.Context) error {
+	userID := auth.UserIDFromContext(c)
 	connID := c.Param("id")
 
 	var sessionID string
-	err := a.DB.QueryRow(
+	err := s.DB.QueryRow(
 		"SELECT session_id FROM bank_connections WHERE id=$1 AND user_id=$2",
 		connID, userID,
 	).Scan(&sessionID)
@@ -748,13 +760,13 @@ func (a *App) disconnectBank(c *echo.Context) error {
 	// failure there (already expired, transient error, ...) block clearing
 	// our own local copy of the data, which is the part fully in our
 	// control.
-	if a.EB != nil {
-		if err := a.EB.DeleteSession(sessionID); err != nil {
+	if s.EB != nil {
+		if err := s.EB.DeleteSession(sessionID); err != nil {
 			log.Println("Error revoking Enable Banking session:", err)
 		}
 	}
 
-	if _, err := a.DB.Exec(
+	if _, err := s.DB.Exec(
 		"DELETE FROM bank_connections WHERE id=$1 AND user_id=$2", connID, userID,
 	); err != nil {
 		log.Println("Error deleting bank connection:", err)

@@ -1,15 +1,14 @@
-package main
+package fsq
 
 import "strings"
 
 // fsqCategoryTopLevelMap maps the first " > "-separated segment of an
 // fsq_places.category_label breadcrumb to this app's bank-transaction
-// category enum (allowedEditCategories, server/expenses.go). Hand-
-// reviewed, PR-gated Go data - mirrors merchant_categories_seed.go
-// deliberately (see that file's doc comment: this codebase already reverted
-// a live-writable categorization table in favor of a hand-reviewed Go
-// slice, for the same "a bad mapping silently miscategorizes real money"
-// reason).
+// category enum (merchants.AllowedEditCategories). Hand-reviewed,
+// PR-gated Go data - mirrors server/merchants/seed.go deliberately (see
+// that file's doc comment: this codebase already reverted a live-writable
+// categorization table in favor of a hand-reviewed Go slice, for the same
+// "a bad mapping silently miscategorizes real money" reason).
 //
 // The real top-level bucket list was pulled from the actual imported
 // Poland dataset (server/db/fsq_import/), not guessed: Retail, Business
@@ -56,9 +55,8 @@ var fsqCategoryTopLevelMap = map[string]string{
 //     generic "Shopping" instead of "Health" - found by comparing FSQ's
 //     independent category answer against the already-seeded category
 //     for every real synced merchant with a description
-//     (merchant_categories_seed.go already gets pharmacies right; this
-//     override is what makes an *unseeded* pharmacy resolve correctly
-//     too).
+//     (merchants/seed.go already gets pharmacies right; this override is
+//     what makes an *unseeded* pharmacy resolve correctly too).
 //   - "Retail > Convenience Store" (3,684 rows) is where Poland's
 //     dominant convenience-store chains (confirmed real case: "Zabka
 //     Nano") actually live in FSQ's taxonomy, distinct from "Food and

@@ -1,4 +1,11 @@
-package main
+// Package expenses is the transaction-editing and summary/dashboard API,
+// plus RecategorizeAll - the bulk "re-run categorization + series
+// reattachment" operation triggered by its own HTTP route. RecategorizeAll
+// depends on merchants+fsq+payments, so it lives here rather than inside
+// any of those three (which would create an import cycle back through
+// this package's own merchants/payments dependencies for
+// AllowedEditCategories/Uncategorized).
+package expenses
 
 import (
 	"database/sql"
@@ -6,50 +13,42 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/devnyxie/jinsei-loop/auth"
+	"github.com/devnyxie/jinsei-loop/fsq"
+	"github.com/devnyxie/jinsei-loop/merchants"
+	"github.com/devnyxie/jinsei-loop/moneyfmt"
+	"github.com/devnyxie/jinsei-loop/payments"
+	"github.com/devnyxie/jinsei-loop/savings"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )
 
-const expensesPageSize = 50
-
-// warsawLocation anchors month-boundary math to the bank's local calendar
-// (Erste Bank Polska) rather than the server's own timezone (likely UTC) -
-// otherwise a transaction near midnight could land in the wrong month.
-// Hardcoded for now (single bank, single country); revisit if a second
-// ASPSP in another timezone is ever connected.
-var warsawLocation = func() *time.Location {
-	loc, err := time.LoadLocation("Europe/Warsaw")
-	if err != nil {
-		return time.UTC
-	}
-	return loc
-}()
-
-func formatAmount(f float64) string {
-	return strconv.FormatFloat(f, 'f', 2, 64)
+type Service struct {
+	DB       *sql.DB
+	Savings  *savings.Service
+	FSQ      *fsq.Service
+	Payments *payments.Service
 }
 
-// POST /bank/expenses/recategorize - wrapped in requireAuth (see main.go)
-func (a *App) recategorizeHandler(c *echo.Context) error {
-	userID := userIDFromContext(c)
-	count, err := a.recategorizeAll(userID)
+func NewService(db *sql.DB, savingsSvc *savings.Service, fsqSvc *fsq.Service, paymentsSvc *payments.Service) *Service {
+	return &Service{DB: db, Savings: savingsSvc, FSQ: fsqSvc, Payments: paymentsSvc}
+}
+
+const expensesPageSize = 50
+
+// RecategorizeHandler - POST /bank/expenses/recategorize - wrapped in
+// requireAuth (see main.go)
+func (s *Service) RecategorizeHandler(c *echo.Context) error {
+	userID := auth.UserIDFromContext(c)
+	count, err := s.RecategorizeAll(userID)
 	if err != nil {
 		log.Println("Error recategorizing transactions:", err)
 		return c.JSON(500, "internal server error")
 	}
 	return c.JSON(200, map[string]int{"recategorized": count})
-}
-
-// allowedEditCategories mirrors EDITABLE_CATEGORIES in expenses-app.tsx -
-// keep the two lists in sync.
-var allowedEditCategories = map[string]bool{
-	"Groceries": true, "Dining": true, "Transport": true, "Shopping": true,
-	"Bills & Subscriptions": true, "Income": true, "Services": true,
-	"Health": true, "Entertainment": true, "Transfer": true,
 }
 
 const maxTransactionTitleLength = 120
@@ -59,18 +58,19 @@ type updateTransactionRequest struct {
 	Title    *string `json:"title"`
 }
 
-// PATCH /bank/transactions/:id - wrapped in requireAuth (see main.go). Sets
-// a transaction's category and/or display title manually - each gets its
-// own *_manual flag (category_manual, clean_merchant_name_manual) so future
-// syncs/recategorize runs (see server/bank.go, server/categorize.go) don't
-// silently overwrite either correction independently of the other. If the
-// user has opted in (users.share_categorization_corrections, default true),
-// a category correction is also recorded in category_corrections for future
-// review - it is NOT auto-promoted into the shared merchant_categories
-// table. A title edit is never shared anywhere - it's a personal label
-// (e.g. renaming an opaque BLIK payment), not reusable merchant data.
-func (a *App) updateTransaction(c *echo.Context) error {
-	userID := userIDFromContext(c)
+// UpdateTransaction - PATCH /bank/transactions/:id - wrapped in
+// requireAuth (see main.go). Sets a transaction's category and/or display
+// title manually - each gets its own *_manual flag (category_manual,
+// clean_merchant_name_manual) so future syncs/recategorize runs (see
+// server/bank, this package's RecategorizeAll) don't silently overwrite
+// either correction independently of the other. If the user has opted in
+// (users.share_categorization_corrections, default true), a category
+// correction is also recorded in category_corrections for future review -
+// it is NOT auto-promoted into the shared merchant patterns list. A title
+// edit is never shared anywhere - it's a personal label (e.g. renaming an
+// opaque BLIK payment), not reusable merchant data.
+func (s *Service) UpdateTransaction(c *echo.Context) error {
+	userID := auth.UserIDFromContext(c)
 	txID := c.Param("id")
 
 	var req updateTransactionRequest
@@ -80,7 +80,7 @@ func (a *App) updateTransaction(c *echo.Context) error {
 	if req.Category == nil && req.Title == nil {
 		return c.JSON(400, "category or title is required")
 	}
-	if req.Category != nil && !allowedEditCategories[*req.Category] {
+	if req.Category != nil && !merchants.AllowedEditCategories[*req.Category] {
 		return c.JSON(400, "unsupported category")
 	}
 	if req.Title != nil {
@@ -95,7 +95,7 @@ func (a *App) updateTransaction(c *echo.Context) error {
 	}
 
 	var counterparty, description sql.NullString
-	err := a.DB.QueryRow(
+	err := s.DB.QueryRow(
 		`UPDATE bank_transactions t SET
 		   category = COALESCE($1, t.category),
 		   category_manual = CASE WHEN $1::text IS NOT NULL THEN true ELSE t.category_manual END,
@@ -119,10 +119,10 @@ func (a *App) updateTransaction(c *echo.Context) error {
 
 	if req.Category != nil {
 		var shareCorrections bool
-		if err := a.DB.QueryRow("SELECT share_categorization_corrections FROM users WHERE id=$1", userID).Scan(&shareCorrections); err != nil {
+		if err := s.DB.QueryRow("SELECT share_categorization_corrections FROM users WHERE id=$1", userID).Scan(&shareCorrections); err != nil {
 			log.Println("Error checking categorization opt-in:", err)
 		} else if shareCorrections {
-			if _, err := a.DB.Exec(
+			if _, err := s.DB.Exec(
 				"INSERT INTO category_corrections (user_id, counterparty_name, description, category) VALUES ($1, $2, $3, $4)",
 				userID, counterparty.String, description, *req.Category,
 			); err != nil {
@@ -143,16 +143,17 @@ func (a *App) updateTransaction(c *echo.Context) error {
 	return c.JSON(200, resp)
 }
 
-// POST /bank/transactions/:id/report - wrapped in requireAuth. One-click
-// flag, no reason field (product decision) - snapshots the transaction's
-// current fields into transaction_reports for later manual review; this is
-// a dev aid like category_corrections/bank_debug_responses, not a support
-// ticket flow (no notification, no in-app resolution UI). Idempotent via
-// the transaction_id UNIQUE constraint - reporting twice is a no-op.
-func (a *App) reportTransaction(c *echo.Context) error {
-	userID := userIDFromContext(c)
+// ReportTransaction - POST /bank/transactions/:id/report - wrapped in
+// requireAuth. One-click flag, no reason field (product decision) -
+// snapshots the transaction's current fields into transaction_reports for
+// later manual review; this is a dev aid like category_corrections/
+// bank_debug_responses, not a support ticket flow (no notification, no
+// in-app resolution UI). Idempotent via the transaction_id UNIQUE
+// constraint - reporting twice is a no-op.
+func (s *Service) ReportTransaction(c *echo.Context) error {
+	userID := auth.UserIDFromContext(c)
 	txID := c.Param("id")
-	_, err := a.DB.Exec(
+	_, err := s.DB.Exec(
 		`INSERT INTO transaction_reports (user_id, transaction_id, counterparty_name, description, category, amount, currency)
 		 SELECT $1, t.id, t.counterparty_name, t.description, t.category, t.amount, t.currency
 		 FROM bank_transactions t
@@ -220,12 +221,12 @@ type expensesPageResponse struct {
 	NextCursor   *string              `json:"next_cursor"`
 }
 
-// GET /bank/expenses?cursor= - wrapped in requireAuth (see main.go)
-// Cursor-paginated full list, separate from the unpaginated
-// GET /bank/transactions used by the small Settings preview table (which
-// is untouched by this).
-func (a *App) getExpensesPage(c *echo.Context) error {
-	userID := userIDFromContext(c)
+// GetExpensesPage - GET /bank/expenses?cursor= - wrapped in requireAuth
+// (see main.go). Cursor-paginated full list, separate from the
+// unpaginated GET /bank/transactions used by the small Settings preview
+// table (which is untouched by this).
+func (s *Service) GetExpensesPage(c *echo.Context) error {
+	userID := auth.UserIDFromContext(c)
 
 	var cursor *expensesCursor
 	if raw := c.QueryParam("cursor"); raw != "" {
@@ -273,7 +274,7 @@ func (a *App) getExpensesPage(c *echo.Context) error {
 		ORDER BY t.booking_date DESC NULLS LAST, t.created_at DESC, t.id DESC
 		LIMIT $%d`, where, len(args))
 
-	rows, err := a.DB.Query(query, args...)
+	rows, err := s.DB.Query(query, args...)
 	if err != nil {
 		log.Println("Error querying expenses page:", err)
 		return c.JSON(500, "internal server error")
@@ -379,8 +380,8 @@ type expensesSummaryResponse struct {
 	AvgMonthlySpend        string   `json:"avg_monthly_spend"`
 	AvgWindowMonths        int      `json:"avg_window_months"`
 	// SavingsReserve is the total across every savings goal (see
-	// server/savings_goals.go) - per-goal detail lives in
-	// GET /users/me/savings-goals, not here.
+	// server/savings) - per-goal detail lives in GET /users/me/savings-goals,
+	// not here.
 	SavingsReserve   string              `json:"savings_reserve"`
 	Currency         string              `json:"currency"`
 	TransactionCount int                 `json:"transaction_count"`
@@ -392,13 +393,10 @@ type expensesSummaryResponse struct {
 // currentBalance approximates a user's current balance from each account's
 // most recent synced transaction's balance_after_amount (no live-balance
 // API call - see CLAUDE.md, only transactions are pulled), summed across
-// accounts in case of more than one. Shared by getExpensesSummary and the
-// savings-goal handlers in server/user.go, which both need "the balance
-// right now" - the goal handlers to anchor/re-anchor a baseline, the
-// summary to measure progress against it.
-func (a *App) currentBalance(userID uuid.UUID) (float64, error) {
+// accounts in case of more than one.
+func (s *Service) currentBalance(userID uuid.UUID) (float64, error) {
 	var balance sql.NullFloat64
-	err := a.DB.QueryRow(
+	err := s.DB.QueryRow(
 		`SELECT SUM(latest.balance_after_amount)
 		 FROM (
 		   SELECT DISTINCT ON (t.account_id) t.balance_after_amount
@@ -414,15 +412,15 @@ func (a *App) currentBalance(userID uuid.UUID) (float64, error) {
 }
 
 // balanceAtMonthStart approximates the summed balance across all of a
-// user's accounts as of the start of the current month, so getExpensesSummary
-// can report a "change this month" delta next to currentBalance. Per
-// account: the latest balance_after_amount strictly before the cutoff, or -
-// if the account has no snapshot that old (e.g. connected mid-month) - its
-// own earliest known balance, so a freshly connected account contributes 0
-// to the delta instead of registering as a fake swing equal to its whole
-// balance.
-func (a *App) balanceAtMonthStart(userID uuid.UUID, monthStart time.Time) (float64, error) {
-	rows, err := a.DB.Query(
+// user's accounts as of the start of the current month, so
+// GetExpensesSummary can report a "change this month" delta next to
+// currentBalance. Per account: the latest balance_after_amount strictly
+// before the cutoff, or - if the account has no snapshot that old (e.g.
+// connected mid-month) - its own earliest known balance, so a freshly
+// connected account contributes 0 to the delta instead of registering as
+// a fake swing equal to its whole balance.
+func (s *Service) balanceAtMonthStart(userID uuid.UUID, monthStart time.Time) (float64, error) {
+	rows, err := s.DB.Query(
 		`SELECT
 		   (SELECT t.balance_after_amount FROM bank_transactions t
 		    WHERE t.account_id = ba.id AND t.balance_after_amount IS NOT NULL
@@ -456,12 +454,13 @@ func (a *App) balanceAtMonthStart(userID uuid.UUID, monthStart time.Time) (float
 	return total, rows.Err()
 }
 
-// GET /bank/expenses/summary - wrapped in requireAuth (see main.go)
-func (a *App) getExpensesSummary(c *echo.Context) error {
-	userID := userIDFromContext(c)
+// GetExpensesSummary - GET /bank/expenses/summary - wrapped in requireAuth
+// (see main.go)
+func (s *Service) GetExpensesSummary(c *echo.Context) error {
+	userID := auth.UserIDFromContext(c)
 
-	now := time.Now().In(warsawLocation)
-	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, warsawLocation)
+	now := time.Now().In(moneyfmt.WarsawLocation)
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, moneyfmt.WarsawLocation)
 	monthEnd := monthStart.AddDate(0, 1, 0)
 	trendStart := monthStart.AddDate(0, -5, 0)
 	avgWindowStart := monthStart.AddDate(0, -6, 0)
@@ -475,7 +474,7 @@ func (a *App) getExpensesSummary(c *echo.Context) error {
 	var monthSpend float64
 	var currency string
 	var transactionCount int
-	err := a.DB.QueryRow(
+	err := s.DB.QueryRow(
 		`SELECT COALESCE(SUM(CASE WHEN t.credit_debit='DBIT' AND COALESCE(t.category,'Uncategorized')<>'Transfer' THEN t.amount ELSE 0 END), 0),
 		        COALESCE(MAX(t.currency), ''),
 		        COUNT(*)
@@ -494,7 +493,7 @@ func (a *App) getExpensesSummary(c *echo.Context) error {
 	// "vs last month" comparison rather than comparing a partial month
 	// against a full one (which would look artificially green all month).
 	var prevPartialSpend sql.NullFloat64
-	err = a.DB.QueryRow(
+	err = s.DB.QueryRow(
 		`SELECT SUM(t.amount)
 		 FROM bank_transactions t
 		 JOIN bank_accounts ba ON ba.id = t.account_id
@@ -514,13 +513,13 @@ func (a *App) getExpensesSummary(c *echo.Context) error {
 		spendChangePct = &pct
 	}
 
-	currentBalance, err := a.currentBalance(userID)
+	currentBalance, err := s.currentBalance(userID)
 	if err != nil {
 		log.Println("Error querying current balance:", err)
 		return c.JSON(500, "internal server error")
 	}
 
-	balanceStart, err := a.balanceAtMonthStart(userID, monthStart)
+	balanceStart, err := s.balanceAtMonthStart(userID, monthStart)
 	if err != nil {
 		log.Println("Error querying balance at start of month:", err)
 		return c.JSON(500, "internal server error")
@@ -535,7 +534,7 @@ func (a *App) getExpensesSummary(c *echo.Context) error {
 	// honest about the sample size instead of implying a full 6 months.
 	var avgMonthlySpend sql.NullFloat64
 	var avgWindowMonths int
-	err = a.DB.QueryRow(
+	err = s.DB.QueryRow(
 		`SELECT AVG(month_total), COUNT(*) FROM (
 		   SELECT SUM(t.amount) AS month_total
 		   FROM bank_transactions t
@@ -553,10 +552,10 @@ func (a *App) getExpensesSummary(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 
-	// Sum of every savings goal's reserve (see server/savings_goals.go) -
-	// per-goal detail lives in GET /users/me/savings-goals, this endpoint
-	// only needs the total to compute "safe to spend".
-	savingsReserve, err := a.totalSavingsReserve(userID)
+	// Sum of every savings goal's reserve (see server/savings) - per-goal
+	// detail lives in GET /users/me/savings-goals, this endpoint only
+	// needs the total to compute "safe to spend".
+	savingsReserve, err := s.Savings.TotalSavingsReserve(userID)
 	if err != nil {
 		log.Println("Error querying savings goals total:", err)
 		return c.JSON(500, "internal server error")
@@ -565,7 +564,7 @@ func (a *App) getExpensesSummary(c *echo.Context) error {
 	safeToSpend := currentBalance - avgMonthlySpend.Float64 - savingsReserve
 
 	byCategory := []categoryAmount{}
-	catRows, err := a.DB.Query(
+	catRows, err := s.DB.Query(
 		`SELECT COALESCE(t.category, 'Uncategorized'), SUM(t.amount)
 		 FROM bank_transactions t
 		 JOIN bank_accounts ba ON ba.id = t.account_id
@@ -586,11 +585,11 @@ func (a *App) getExpensesSummary(c *echo.Context) error {
 		if err := catRows.Scan(&cat, &amt); err != nil {
 			continue
 		}
-		byCategory = append(byCategory, categoryAmount{Category: cat, Amount: formatAmount(amt)})
+		byCategory = append(byCategory, categoryAmount{Category: cat, Amount: moneyfmt.FormatAmount(amt)})
 	}
 	catRows.Close()
 
-	trendRows, err := a.DB.Query(
+	trendRows, err := s.DB.Query(
 		`SELECT date_trunc('month', t.booking_date)::date, COALESCE(t.category, 'Uncategorized'), SUM(t.amount)
 		 FROM bank_transactions t
 		 JOIN bank_accounts ba ON ba.id = t.account_id
@@ -623,7 +622,7 @@ func (a *App) getExpensesSummary(c *echo.Context) error {
 			trendByMonth[key] = point
 			trendOrder = append(trendOrder, key)
 		}
-		point.ByCategory = append(point.ByCategory, categoryAmount{Category: cat, Amount: formatAmount(amt)})
+		point.ByCategory = append(point.ByCategory, categoryAmount{Category: cat, Amount: moneyfmt.FormatAmount(amt)})
 	}
 	monthlyTrend := make([]monthlyTrendPoint, 0, len(trendOrder))
 	for _, key := range trendOrder {
@@ -634,7 +633,7 @@ func (a *App) getExpensesSummary(c *echo.Context) error {
 	// it's cheap and more informative to show everything that's synced),
 	// one point per transaction that actually carries a balance snapshot.
 	balanceHistory := []balancePoint{}
-	balRows, err := a.DB.Query(
+	balRows, err := s.DB.Query(
 		`SELECT t.booking_date, t.balance_after_amount
 		 FROM bank_transactions t
 		 JOIN bank_accounts ba ON ba.id = t.account_id
@@ -656,19 +655,19 @@ func (a *App) getExpensesSummary(c *echo.Context) error {
 		}
 		balanceHistory = append(balanceHistory, balancePoint{
 			Date:    date.Format("2006-01-02"),
-			Balance: formatAmount(balance),
+			Balance: moneyfmt.FormatAmount(balance),
 		})
 	}
 
 	return c.JSON(200, expensesSummaryResponse{
-		ThisMonthSpend:         formatAmount(monthSpend),
+		ThisMonthSpend:         moneyfmt.FormatAmount(monthSpend),
 		SpendChangePct:         spendChangePct,
-		SafeToSpend:            formatAmount(safeToSpend),
-		CurrentBalance:         formatAmount(currentBalance),
+		SafeToSpend:            moneyfmt.FormatAmount(safeToSpend),
+		CurrentBalance:         moneyfmt.FormatAmount(currentBalance),
 		BalanceChangeThisMonth: balanceChangeThisMonth,
-		AvgMonthlySpend:        formatAmount(avgMonthlySpend.Float64),
+		AvgMonthlySpend:        moneyfmt.FormatAmount(avgMonthlySpend.Float64),
 		AvgWindowMonths:        avgWindowMonths,
-		SavingsReserve:         formatAmount(savingsReserve),
+		SavingsReserve:         moneyfmt.FormatAmount(savingsReserve),
 		Currency:               currency,
 		TransactionCount:       transactionCount,
 		ByCategory:             byCategory,

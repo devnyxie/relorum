@@ -1,4 +1,4 @@
-package main
+package fsq
 
 import (
 	"context"
@@ -38,7 +38,7 @@ type fsqPlaceParquetRow struct {
 	CategoryLabel *string `parquet:"category_label,optional"`
 }
 
-// autoLoadFSQPlacesIfEmpty populates fsq_places from the local Parquet
+// AutoLoadFSQPlacesIfEmpty populates fsq_places from the local Parquet
 // extract the first time the server boots against a database where it's
 // empty - most commonly right after a migration reset, since fsq_places is
 // bulk reference data no migration seeds. Every subsequent restart is a
@@ -46,17 +46,16 @@ type fsqPlaceParquetRow struct {
 // hot-reload cycle. Entirely best-effort: any failure (missing file,
 // corrupt Parquet, DB error) logs a warning and leaves the server running
 // exactly as it would have before this existed - the Foursquare fallback
-// (server/places_lookup.go) just returns no matches until a maintainer
-// re-runs extract.sql and restarts, same posture as
-// NewEnableBankingClientFromEnv's own optional-init failure a few lines up
-// in this same App.init().
-func (a *App) autoLoadFSQPlacesIfEmpty() {
-	if !a.FSQFallbackEnabled {
+// (places_lookup.go) just returns no matches until a maintainer re-runs
+// extract.sql and restarts, same posture as
+// NewEnableBankingClientFromEnv's own optional-init failure in App.init().
+func (s *Service) AutoLoadFSQPlacesIfEmpty() {
+	if !s.FallbackEnabled {
 		return
 	}
 
 	var count int
-	if err := a.DB.QueryRow(`SELECT count(*) FROM fsq_places`).Scan(&count); err != nil {
+	if err := s.DB.QueryRow(`SELECT count(*) FROM fsq_places`).Scan(&count); err != nil {
 		log.Printf("fsq_places auto-load: could not check row count: %v", err)
 		return
 	}
@@ -78,7 +77,7 @@ func (a *App) autoLoadFSQPlacesIfEmpty() {
 	}
 	defer f.Close()
 
-	rowCount, err := loadFSQPlacesFromParquet(a.DB, f)
+	rowCount, err := loadFSQPlacesFromParquet(s.DB, f)
 	if err != nil {
 		log.Printf("fsq_places auto-load: %v", err)
 		return

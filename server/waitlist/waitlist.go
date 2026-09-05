@@ -1,6 +1,9 @@
-package main
+// Package waitlist is the pre-signup email capture endpoint - standalone,
+// no dependency on any other domain package.
+package waitlist
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log"
@@ -12,12 +15,20 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-type WaitlistRequest struct {
+type Service struct {
+	DB *sql.DB
+}
+
+func NewService(db *sql.DB) *Service {
+	return &Service{DB: db}
+}
+
+type Request struct {
 	Email string `json:"email"`
 }
 
-func (a *App) createWaitlistEntry(c *echo.Context) error {
-	var req WaitlistRequest
+func (s *Service) CreateEntry(c *echo.Context) error {
+	var req Request
 	body := c.Request().Body
 	defer body.Close()
 	decoder := json.NewDecoder(body)
@@ -36,7 +47,7 @@ func (a *App) createWaitlistEntry(c *echo.Context) error {
 		return c.JSON(500, "failed to generate UUID")
 	}
 
-	_, err = a.DB.Exec(
+	_, err = s.DB.Exec(
 		"INSERT INTO waitlist_emails (id, email, created_at) VALUES ($1, $2, $3)",
 		id, email, time.Now().UTC(),
 	)

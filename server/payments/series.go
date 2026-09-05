@@ -1,12 +1,30 @@
-package main
+// Package payments is the recurring-payment clustering engine
+// (payment_series) plus its HTTP API. See docs/ideas/pattern-recognizer.md
+// for the full design.
+package payments
 
 import (
 	"database/sql"
 	"math"
 	"time"
 
+	"github.com/devnyxie/jinsei-loop/merchants"
 	"github.com/google/uuid"
 )
+
+// Service is the payment_series clustering + API layer. Depends only on
+// server/merchants (for the Uncategorized/AllowedEditCategories category
+// vocabulary) - never on server/fsq or server/bank, so items.go (which
+// calls DetachSeriesFromItem/PaymentSeriesSuggestion/AmountVariesThreshold
+// via the compatibility shim in server/app_compat.go) can reach this
+// package without pulling in the whole Enable Banking client.
+type Service struct {
+	DB *sql.DB
+}
+
+func NewService(db *sql.DB) *Service {
+	return &Service{DB: db}
+}
 
 // amountToleranceRatio is how far a transaction's amount may drift from a
 // series' running mean and still count as "the same recurring payment" -
@@ -88,7 +106,7 @@ func promotionEligible(occurrenceCount int, avgIntervalDaysValid bool, avgInterv
 	return false
 }
 
-// attachTransactionToSeries is the sync-time clustering step: given a
+// AttachTransactionToSeries is the sync-time clustering step: given a
 // transaction's already-computed fingerprint/category signals, find an
 // existing payment_series it belongs to (same user+fingerprint+currency+
 // direction, amount within amountToleranceRatio of the series' running
@@ -103,7 +121,7 @@ func promotionEligible(occurrenceCount int, avgIntervalDaysValid bool, avgInterv
 // than true per-gap stddev, which would need per-occurrence dates stored
 // separately - revisit if that coarser proxy proves insufficient once
 // there's real usage to check it against.
-func (a *App) attachTransactionToSeries(txID, userID uuid.UUID, fp, currency, direction string, amount float64, bookingDate time.Time, creditorIBAN *string, categoryEligible bool) error {
+func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency, direction string, amount float64, bookingDate time.Time, creditorIBAN *string, categoryEligible bool) error {
 	if fp == "" {
 		// No usable identity signal (blank counterparty and description) -
 		// nothing to cluster this transaction against.
@@ -123,7 +141,7 @@ func (a *App) attachTransactionToSeries(txID, userID uuid.UUID, fp, currency, di
 		cleanName       sql.NullString
 	}
 
-	rows, err := a.DB.Query(
+	rows, err := s.DB.Query(
 		`SELECT id, occurrence_count, amount_mean, amount_stddev, first_seen, last_seen, status, representative_creditor_iban, category, clean_name
 		 FROM payment_series
 		 WHERE user_id = $1 AND fingerprint = $2 AND currency = $3 AND direction = $4`,
@@ -166,7 +184,7 @@ func (a *App) attachTransactionToSeries(txID, userID uuid.UUID, fp, currency, di
 			return err
 		}
 		confidence := seriesConfidence(1, 0, 0, false)
-		if _, err := a.DB.Exec(
+		if _, err := s.DB.Exec(
 			`INSERT INTO payment_series
 			 (id, user_id, fingerprint, direction, currency, amount_mean, amount_stddev,
 			  occurrence_count, first_seen, last_seen, confidence, status, representative_creditor_iban)
@@ -175,7 +193,7 @@ func (a *App) attachTransactionToSeries(txID, userID uuid.UUID, fp, currency, di
 		); err != nil {
 			return err
 		}
-		_, err = a.DB.Exec(`UPDATE bank_transactions SET series_id=$1 WHERE id=$2`, seriesID, txID)
+		_, err = s.DB.Exec(`UPDATE bank_transactions SET series_id=$1 WHERE id=$2`, seriesID, txID)
 		return err
 	}
 
@@ -219,7 +237,7 @@ func (a *App) attachTransactionToSeries(txID, userID uuid.UUID, fp, currency, di
 		status = "suggested"
 	}
 
-	if _, err := a.DB.Exec(
+	if _, err := s.DB.Exec(
 		`UPDATE payment_series SET
 		   amount_mean=$1, amount_stddev=$2, occurrence_count=$3,
 		   first_seen=$4, last_seen=$5, avg_interval_days=$6, confidence=$7,
@@ -233,16 +251,16 @@ func (a *App) attachTransactionToSeries(txID, userID uuid.UUID, fp, currency, di
 	}
 
 	// A series the user already resolved (POST /payment-series/:id/categorize
-	// - server/payment_series_api.go) carries its own category/clean_name;
-	// propagate it onto this newly-attached transaction too, with the same
-	// *_manual flags syncBank's own per-transaction override uses, so it
-	// stays put through a later resync/recategorize rather than reverting
-	// to the generic seed-pattern label. This is what makes "future syncs
-	// land pre-categorized" (docs/ideas/pattern-recognizer.md) actually
-	// true, rather than only fixing the transactions that existed at the
-	// moment the user resolved the series.
+	// - api.go) carries its own category/clean_name; propagate it onto this
+	// newly-attached transaction too, with the same *_manual flags syncBank's
+	// own per-transaction override uses, so it stays put through a later
+	// resync/recategorize rather than reverting to the generic seed-pattern
+	// label. This is what makes "future syncs land pre-categorized"
+	// (docs/ideas/pattern-recognizer.md) actually true, rather than only
+	// fixing the transactions that existed at the moment the user resolved
+	// the series.
 	if match.category.Valid {
-		_, err = a.DB.Exec(
+		_, err = s.DB.Exec(
 			`UPDATE bank_transactions SET series_id=$1, category=$2, category_manual=true,
 			 clean_merchant_name=COALESCE($3, clean_merchant_name), clean_merchant_name_manual=true
 			 WHERE id=$4`,
@@ -251,18 +269,18 @@ func (a *App) attachTransactionToSeries(txID, userID uuid.UUID, fp, currency, di
 		return err
 	}
 
-	_, err = a.DB.Exec(`UPDATE bank_transactions SET series_id=$1 WHERE id=$2`, match.id, txID)
+	_, err = s.DB.Exec(`UPDATE bank_transactions SET series_id=$1 WHERE id=$2`, match.id, txID)
 	return err
 }
 
-// detachSeriesFromItem is called once the item's own series_id has already
+// DetachSeriesFromItem is called once the item's own series_id has already
 // been cleared/deleted (deleteItem/unlinkItemSeries in server/items.go) and
 // recomputes the series' status from scratch, rather than
 // setting a hardcoded value - a status of 'dismissed' here would remove the
 // series from GET /items/linkable-payments entirely (it filters out
 // dismissed), permanently blocking the user from ever re-linking the exact
 // same real recurring payment after an accidental delete or a deliberate
-// unlink. The recomputation mirrors attachTransactionToSeries's own
+// unlink. The recomputation mirrors AttachTransactionToSeries's own
 // promotion logic:
 //   - if the series already has its own `category` (independently resolved
 //     via POST .../categorize, unrelated to being tracked as an item),
@@ -276,11 +294,11 @@ func (a *App) attachTransactionToSeries(txID, userID uuid.UUID, fp, currency, di
 //     consumable-picker's looser rule (see passesLinkQualityBar in
 //     detail-panel.tsx). Either way it stays visible in the linkable
 //     picker; only 'suggested' also re-enters the proactive feed.
-func (a *App) detachSeriesFromItem(seriesID uuid.UUID) error {
+func (s *Service) DetachSeriesFromItem(seriesID uuid.UUID) error {
 	var category sql.NullString
 	var occurrenceCount int
 	var avgIntervalDays sql.NullFloat64
-	if err := a.DB.QueryRow(
+	if err := s.DB.QueryRow(
 		`SELECT category, occurrence_count, avg_interval_days FROM payment_series WHERE id=$1`,
 		seriesID,
 	).Scan(&category, &occurrenceCount, &avgIntervalDays); err != nil {
@@ -299,18 +317,18 @@ func (a *App) detachSeriesFromItem(seriesID uuid.UUID) error {
 		// somehow vanished), categoryEligible just defaults false and this
 		// falls back to 'pending' - never an error worth failing the
 		// detach over.
-		_ = a.DB.QueryRow(
+		_ = s.DB.QueryRow(
 			`SELECT category, category_generic FROM bank_transactions
 			 WHERE series_id = $1 ORDER BY booking_date DESC NULLS LAST LIMIT 1`,
 			seriesID,
 		).Scan(&repCategory, &repGeneric)
-		categoryEligible := repCategory == uncategorized || repGeneric
+		categoryEligible := repCategory == merchants.Uncategorized || repGeneric
 		if promotionEligible(occurrenceCount, avgIntervalDays.Valid, avgIntervalDays.Float64, categoryEligible) {
 			newStatus = "suggested"
 		}
 	}
 
-	_, err := a.DB.Exec(
+	_, err := s.DB.Exec(
 		`UPDATE payment_series SET status=$1,
 		 clean_name = CASE WHEN $2 THEN NULL ELSE clean_name END,
 		 updated_at=now() WHERE id=$3`,

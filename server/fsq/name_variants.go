@@ -1,4 +1,4 @@
-package main
+package fsq
 
 import (
 	"regexp"
@@ -7,18 +7,18 @@ import (
 )
 
 // nameVariants is an extensible list of normalization strategies tried
-// against fsq_places (via bestPlaceMatch, server/places_lookup.go) when
-// the primary lookupPlace call on a merchant's raw name finds no
-// confident match. Add a new function here for a new confirmed real
-// mismatch pattern between bank descriptors and Foursquare's canonical
-// place names - same discipline as aggregatorCounterparties
-// (server/places_extract.go): grow this from a real, verified case
-// (check the real word_similarity score before and after in a live
-// query), never speculatively.
+// against fsq_places (via bestPlaceMatch, places_lookup.go) when the
+// primary lookupPlace call on a merchant's raw name finds no confident
+// match. Add a new function here for a new confirmed real mismatch pattern
+// between bank descriptors and Foursquare's canonical place names - same
+// discipline as aggregatorCounterparties (extract.go): grow this from a
+// real, verified case (check the real word_similarity score before and
+// after in a live query), never speculatively.
 var nameVariants = []func(name string) (variant string, ok bool){
 	arabicNumeralToRomanVariant,
 	stripGatewayPrefixVariant,
 	stripCorporateSuffixVariant,
+	stripLeadingStoreCodeVariant,
 }
 
 var standaloneDigitsRe = regexp.MustCompile(`\b\d{1,4}\b`)
@@ -60,8 +60,8 @@ func stripGatewayPrefixVariant(name string) (variant string, ok bool) {
 // "WITTCHEN S.A.". Tolerant of the "."/spacing variance already observed
 // (e.g. "Sp. z o.o" without a final period). Deliberately just these
 // confirmed forms, not a broader guessed list - same discipline as
-// aggregatorCounterparties (server/places_extract.go): grow only from a
-// new confirmed real case.
+// aggregatorCounterparties (extract.go): grow only from a new confirmed
+// real case.
 var corporateSuffixRe = regexp.MustCompile(`(?i)\s+(retail\s+)?(sp\.?\s*z\s*o\.?\s*o\.?|s\.a\.?)\s*$`)
 
 // stripCorporateSuffixVariant strips a trailing corporate suffix, if
@@ -124,14 +124,14 @@ func intToRoman(n int) string {
 // cityAwareVariants mirrors nameVariants but also takes the already-
 // extracted, already-validated city, for normalization strategies that
 // need to know it - unlike nameVariants' pure name->name transforms.
-// Tried by bestPlaceMatch (server/places_lookup.go) via
-// applyCityAwareVariants, which applies every entry repeatedly until
-// none of them change anything, since a real case needs more than one:
-// counterparty "PEPCO 110652 WROCLAW 1" needs both the trailing
-// duplicate city AND the trailing store-code digits stripped before it
-// scores against the real "Pepco" place - the raw string returns zero
-// rows at all (below the <% operator's own similarity threshold), while
-// the fully cleaned "PEPCO" scores a clean 1.0.
+// Tried by bestPlaceMatch (places_lookup.go) via applyCityAwareVariants,
+// which applies every entry repeatedly until none of them change
+// anything, since a real case needs more than one: counterparty "PEPCO
+// 110652 WROCLAW 1" needs both the trailing duplicate city AND the
+// trailing store-code digits stripped before it scores against the real
+// "Pepco" place - the raw string returns zero rows at all (below the <%
+// operator's own similarity threshold), while the fully cleaned "PEPCO"
+// scores a clean 1.0.
 var cityAwareVariants = []func(name, city string) (variant string, ok bool){
 	stripDuplicateCitySuffixVariant,
 	stripTrailingStoreCodeVariant,
@@ -187,6 +187,29 @@ func stripTrailingStoreCodeVariant(name, city string) (variant string, ok bool) 
 	return stripped, true
 }
 
+// leadingStoreCodeRe mirrors trailingStoreCodeRe but anchored to the
+// front - confirmed real case: "017 SUPER-PHARM POLAND" (real Wrocław
+// pharmacy transactions), where "017" is a leading store/branch code,
+// not part of the registered business name "Super-Pharm". Distinct from
+// arabicNumeralToRomanVariant (which assumes a leading number IS part of
+// the real name, like "13 Igieł" -> "XIII Igieł") - this one discards it
+// instead. Both are tried as independent candidates (see nameVariants),
+// so whichever interpretation is actually correct for a given real name
+// gets its own chance without the two interfering with each other.
+var leadingStoreCodeRe = regexp.MustCompile(`^(\d+\s+)+`)
+
+func stripLeadingStoreCodeVariant(name string) (variant string, ok bool) {
+	loc := leadingStoreCodeRe.FindStringIndex(name)
+	if loc == nil {
+		return "", false
+	}
+	stripped := strings.TrimSpace(name[loc[1]:])
+	if stripped == "" {
+		return "", false
+	}
+	return stripped, true
+}
+
 // applyCityAwareVariants repeatedly applies every cityAwareVariants entry
 // until a full pass changes nothing - needed because real cases (PEPCO)
 // require more than one strip to compose. Each strip only ever shortens
@@ -213,11 +236,11 @@ func applyCityAwareVariants(name, city string) string {
 // progressiveTrailingWordDrops returns name with its trailing word
 // dropped, then the word before that too, and so on down to a single
 // remaining word - longest (most specific) candidate first. A last-resort
-// strategy in bestPlaceMatch (server/places_lookup.go), tried only after
-// every specific variant (corporate suffix, duplicate city, digit store
-// code) has already had its shot, for a trailing token that doesn't fit
-// any of them and never reliably will - there's always another store-
-// format-code or shopping-mall-name shape. Confirmed real cases:
+// strategy in bestPlaceMatch (places_lookup.go), tried only after every
+// specific variant (corporate suffix, duplicate city, digit store code)
+// has already had its shot, for a trailing token that doesn't fit any of
+// them and never reliably will - there's always another store-format-code
+// or shopping-mall-name shape. Confirmed real cases:
 // "EMPIK S.A. SCO" - "SCO" (a store-format code) sits after "S.A.", so
 // the corporate-suffix strip's end-of-string anchor never fires, but
 // dropping trailing words twice reaches "EMPIK" (word_sim 1.0, correct);
@@ -239,7 +262,7 @@ func applyCityAwareVariants(name, city string) string {
 // it under a naive "keep the global max" rule). Trying longest-first and
 // stopping at the first success avoids ever reaching that fragment at
 // all once a good answer is already found - the same shape as
-// trimToKnownLocality/trimSuffixToKnownLocality (server/places_extract.go).
+// trimToKnownLocality/trimSuffixToKnownLocality (extract.go).
 func progressiveTrailingWordDrops(name string) []string {
 	words := strings.Fields(name)
 	var out []string
@@ -250,8 +273,8 @@ func progressiveTrailingWordDrops(name string) []string {
 		// "JMP S.A. BIEDRONKA 111" dropped all the way down) matches
 		// three entirely unrelated "JMP Elektronika Przemysłowa..."
 		// businesses at word_sim 1.0, real local Wrocław coverage and
-		// all - see hasEnoughDistinctiveLetters (server/places_lookup.go)
-		// for the full reasoning and the country-wide case that first
+		// all - see hasEnoughDistinctiveLetters (places_lookup.go) for
+		// the full reasoning and the country-wide case that first
 		// motivated this guard.
 		if !hasEnoughDistinctiveLetters(candidate) {
 			continue

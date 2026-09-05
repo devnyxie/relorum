@@ -1,4 +1,4 @@
-package main
+package fsq
 
 import (
 	"database/sql"
@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/devnyxie/jinsei-loop/merchants"
 	"github.com/labstack/echo/v5"
 )
 
@@ -72,14 +73,13 @@ const minDistinctiveNameLetters = 4
 // businesses), which is exactly what caused the raw string's real
 // false-positive match at 0.909 against completely unrelated national
 // companies - the actual distinctive content is just "P-V", 2 letters.
-// Stripping the same way stripCorporateSuffixVariant
-// (server/fsq_name_variants.go) does before counting catches this
-// whether the guard is applied to the raw string or an
-// already-corporate-suffix-stripped candidate. Used both for the
-// country-wide fallback (lookupPlace) and for progressiveTrailingWordDrops
-// (server/fsq_name_variants.go), which is where the JMP case above was
-// actually found - it's a general "is this candidate too short to trust"
-// check, not a country-wide-specific one.
+// Stripping the same way stripCorporateSuffixVariant (name_variants.go)
+// does before counting catches this whether the guard is applied to the
+// raw string or an already-corporate-suffix-stripped candidate. Used
+// both for the country-wide fallback (lookupPlace) and for
+// progressiveTrailingWordDrops (name_variants.go), which is where the
+// JMP case above was actually found - it's a general "is this candidate
+// too short to trust" check, not a country-wide-specific one.
 func hasEnoughDistinctiveLetters(name string) bool {
 	core := name
 	if stripped, ok := stripCorporateSuffixVariant(core); ok {
@@ -149,8 +149,8 @@ type fsqPlaceMatch struct {
 // never claimed to include, while word_similarity() is built for
 // exactly this "does this fragment match well against some word-
 // boundary-aligned substring of a longer name" shape.
-func (a *App) lookupPlace(name, city string) (*fsqPlaceMatch, error) {
-	matches, err := a.queryPlaceCandidates(name, city, true)
+func (s *Service) lookupPlace(name, city string) (*fsqPlaceMatch, error) {
+	matches, err := s.queryPlaceCandidates(name, city, true)
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +172,7 @@ func (a *App) lookupPlace(name, city string) (*fsqPlaceMatch, error) {
 		if !hasEnoughDistinctiveLetters(name) {
 			return nil, nil
 		}
-		matches, err = a.queryPlaceCandidates(name, city, false)
+		matches, err = s.queryPlaceCandidates(name, city, false)
 		if err != nil {
 			return nil, err
 		}
@@ -180,7 +180,7 @@ func (a *App) lookupPlace(name, city string) (*fsqPlaceMatch, error) {
 			return nil, nil
 		}
 	}
-	return a.selectBestPlaceMatch(name, matches)
+	return s.selectBestPlaceMatch(name, matches)
 }
 
 // queryPlaceCandidates runs the word_similarity/<% lookup, either scoped
@@ -203,7 +203,7 @@ func (a *App) lookupPlace(name, city string) (*fsqPlaceMatch, error) {
 // that a tie never spans more rows - the confirmed real case (IKEA in
 // Janki) ties five ways, so 2 was already known to be too few for the
 // category check.
-func (a *App) queryPlaceCandidates(name, city string, scopedToCity bool) ([]fsqPlaceMatch, error) {
+func (s *Service) queryPlaceCandidates(name, city string, scopedToCity bool) ([]fsqPlaceMatch, error) {
 	query := `SELECT fsq_place_id, name, category_label,
 	                 word_similarity(lower($1), lower(name)) AS word_sim
 	          FROM fsq_places
@@ -215,7 +215,7 @@ func (a *App) queryPlaceCandidates(name, city string, scopedToCity bool) ([]fsqP
 	}
 	query += ` ORDER BY word_sim DESC LIMIT 5`
 
-	rows, err := a.DB.Query(query, args...)
+	rows, err := s.DB.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -241,9 +241,9 @@ func (a *App) queryPlaceCandidates(name, city string, scopedToCity bool) ([]fsqP
 // against every candidate within fsqAmbiguityMargin of the top score -
 // a tie can span more than two candidates (the IKEA case), so this
 // always walks the full near-tied group, not just the runner-up. A
-// method on *App (not a free function) because the no-local-majority
+// method on *Service (not a free function) because the no-local-majority
 // branch below needs a further DB query (countryWideCategoryPlurality).
-func (a *App) selectBestPlaceMatch(name string, matches []fsqPlaceMatch) (*fsqPlaceMatch, error) {
+func (s *Service) selectBestPlaceMatch(name string, matches []fsqPlaceMatch) (*fsqPlaceMatch, error) {
 	best := matches[0]
 	topScore := best.WordSim
 
@@ -318,7 +318,7 @@ func (a *App) selectBestPlaceMatch(name string, matches []fsqPlaceMatch) (*fsqPl
 
 		usedCountryWide := false
 		if !strong {
-			pluralityCategory, ok, err := a.countryWideCategoryPlurality(name)
+			pluralityCategory, ok, err := s.countryWideCategoryPlurality(name)
 			if err != nil {
 				return nil, err
 			}
@@ -394,11 +394,11 @@ func (a *App) selectBestPlaceMatch(name string, matches []fsqPlaceMatch) (*fsqPl
 // categories. Guarded by minDistinctiveNameLetters, same as the
 // country-wide fallback in lookupPlace - a name too short to search
 // country-wide safely is also too short to vote on a category from.
-func (a *App) countryWideCategoryPlurality(name string) (category string, ok bool, err error) {
+func (s *Service) countryWideCategoryPlurality(name string) (category string, ok bool, err error) {
 	if !hasEnoughDistinctiveLetters(name) {
 		return "", false, nil
 	}
-	rows, err := a.DB.Query(
+	rows, err := s.DB.Query(
 		`SELECT category_label FROM fsq_places
 		 WHERE lower($1) <% lower(name) AND word_similarity(lower($1), lower(name)) >= $2`,
 		name, fsqWordSimThreshold,
@@ -447,18 +447,17 @@ func (a *App) countryWideCategoryPlurality(name string) (category string, ok boo
 // once for the SQL-side locality comparison in lookupPlace via
 // fsq_immutable_unaccent, reused here via the same DB function so both
 // sides of every locality comparison in this codebase stay consistent).
-// Used by extractCity (server/places_extract.go) to validate a candidate
-// city instead of trusting an extracted tail on faith. Loaded once ever,
-// not once per sync batch - fsq_places only changes via
-// autoLoadFSQPlacesIfEmpty (server/fsq_places_loader.go, see
-// App.fsqKnownLocalitiesOnce doc comment, server/main.go).
-func (a *App) knownLocalities() map[string]bool {
-	a.fsqKnownLocalitiesOnce.Do(func() {
+// Used by extractCity (extract.go) to validate a candidate city instead
+// of trusting an extracted tail on faith. Loaded once ever, not once per
+// sync batch - fsq_places only changes via AutoLoadFSQPlacesIfEmpty (see
+// Service.knownLocalitiesOnce doc comment, service.go).
+func (s *Service) knownLocalities() map[string]bool {
+	s.knownLocalitiesOnce.Do(func() {
 		localities := map[string]bool{}
-		rows, err := a.DB.Query(`SELECT DISTINCT fsq_immutable_unaccent(lower(locality)) FROM fsq_places WHERE locality IS NOT NULL`)
+		rows, err := s.DB.Query(`SELECT DISTINCT fsq_immutable_unaccent(lower(locality)) FROM fsq_places WHERE locality IS NOT NULL`)
 		if err != nil {
 			log.Println("Error loading known fsq_places localities:", err)
-			a.fsqKnownLocalities = localities
+			s.knownLocalitiesMap = localities
 			return
 		}
 		defer rows.Close()
@@ -469,37 +468,36 @@ func (a *App) knownLocalities() map[string]bool {
 			}
 			localities[strings.ToUpper(locality)] = true
 		}
-		a.fsqKnownLocalities = localities
+		s.knownLocalitiesMap = localities
 	})
-	return a.fsqKnownLocalities
+	return s.knownLocalitiesMap
 }
 
 // bestPlaceMatch tries lookupPlace against the merchant's raw name
 // first, and only if that comes back nil, below fsqWordSimThreshold, or
 // CountryWide (see fsqPlaceMatch.CountryWide) also tries every strategy
-// in nameVariants (server/fsq_name_variants.go) - e.g. converting a
-// leading Arabic numeral to Roman ("13 IGIEL" -> "XIII IGIEL"),
-// confirmed against real data to turn a 0.33 miss into a 0.64 hit for a
-// real bank/Foursquare name mismatch - plus the city-aware cleanup
-// (applyCityAwareVariants, same file) for names that have the extracted
-// city or a store/till code baked in (confirmed real cases: "DINGTEA
-// WROCLAW", "PEPCO 110652 WROCLAW 1" - both return zero rows raw, both
-// score 1.0 once cleaned), plus progressiveTrailingWordDrops (below) for
-// a trailing token that doesn't fit any of those specific patterns
-// (confirmed real cases: "EMPIK S.A. SCO" - "SCO", a store-format code,
-// sits after "S.A." so the corporate-suffix strip's end-of-string anchor
-// never fires; "ZARA HOME MAGNOLIA 124" - "Magnolia" is a real Wrocław
-// mall name baked into the POS label, not a suffix/city/digit-code any
-// specific variant recognizes). nameVariants is also tried against the
-// cleaned name, not just the raw one, so a future case needing both
-// kinds of normalization together still works. The CountryWide
-// exception to the early-return is deliberate: a raw name's
-// country-wide match is a structurally weaker, less-trusted signal (see
-// fsqPlaceMatch.CountryWide's doc comment for the confirmed real "P-V
-// Sp. z o.o." false-positive this prevents) - always give the cleaned-up
-// candidates a chance to out-score it rather than trusting the very
-// first country-wide hit just because it happened to clear the
-// threshold. The early-return (and the stopping point for
+// in nameVariants (name_variants.go) - e.g. converting a leading Arabic
+// numeral to Roman ("13 IGIEL" -> "XIII IGIEL"), confirmed against real
+// data to turn a 0.33 miss into a 0.64 hit for a real bank/Foursquare
+// name mismatch - plus the city-aware cleanup (applyCityAwareVariants,
+// same file) for names that have the extracted city or a store/till
+// code baked in (confirmed real cases: "DINGTEA WROCLAW", "PEPCO 110652
+// WROCLAW 1" - both return zero rows raw, both score 1.0 once cleaned),
+// plus progressiveTrailingWordDrops (below) for a trailing token that
+// doesn't fit any of those specific patterns (confirmed real cases:
+// "EMPIK S.A. SCO" - "SCO", a store-format code, sits after "S.A." so
+// the corporate-suffix strip's end-of-string anchor never fires; "ZARA
+// HOME MAGNOLIA 124" - "Magnolia" is a real Wrocław mall name baked into
+// the POS label, not a suffix/city/digit-code any specific variant
+// recognizes). nameVariants is also tried against the cleaned name, not
+// just the raw one, so a future case needing both kinds of normalization
+// together still works. The CountryWide exception to the early-return is
+// deliberate: a raw name's country-wide match is a structurally weaker,
+// less-trusted signal (see fsqPlaceMatch.CountryWide's doc comment for
+// the confirmed real "P-V Sp. z o.o." false-positive this prevents) -
+// always give the cleaned-up candidates a chance to out-score it rather
+// than trusting the very first country-wide hit just because it happened
+// to clear the threshold. The early-return (and the stopping point for
 // progressiveTrailingWordDrops) is gated on isSatisfyingMatch, not just
 // WordSim - confirmed real case: raw "EMPIK S.A. SCO" clears
 // fsqWordSimThreshold (0.615) matching "Empik School", but that
@@ -509,13 +507,13 @@ func (a *App) knownLocalities() map[string]bool {
 // attempt, primary included, except progressiveTrailingWordDrops (see
 // its own doc comment for why that one stops at the first satisfying
 // candidate instead of searching further). Threshold gating stays the
-// caller's job too (categorizeWithFallback and dryRunFSQMatches re-check
+// caller's job too (CategorizeWithFallback and DryRunFSQMatches re-check
 // isSatisfyingMatch's same conditions) - this only picks the best
 // candidate, it doesn't decide whether that candidate is good enough to
 // act on.
 //
-// isSatisfyingMatch mirrors the acceptance criteria categorizeWithFallback
-// and dryRunFSQMatches apply to a final result - used here only to decide
+// isSatisfyingMatch mirrors the acceptance criteria CategorizeWithFallback
+// and DryRunFSQMatches apply to a final result - used here only to decide
 // when it's safe to stop searching for a better candidate, not to gate
 // whether bestPlaceMatch's return value gets acted on (callers still
 // re-check it themselves).
@@ -678,8 +676,9 @@ func candidateWordSpans(candidateName string) map[string]bool {
 	}
 	return spans
 }
-func (a *App) bestPlaceMatch(name, city string) (*fsqPlaceMatch, error) {
-	best, err := a.lookupPlace(name, city)
+
+func (s *Service) bestPlaceMatch(name, city string) (*fsqPlaceMatch, error) {
+	best, err := s.lookupPlace(name, city)
 	if err != nil {
 		return nil, err
 	}
@@ -688,7 +687,7 @@ func (a *App) bestPlaceMatch(name, city string) (*fsqPlaceMatch, error) {
 	}
 
 	tryCandidate := func(candidate string) {
-		m, err := a.lookupPlace(candidate, city)
+		m, err := s.lookupPlace(candidate, city)
 		if err != nil {
 			return // one candidate failing shouldn't sink the whole lookup
 		}
@@ -709,6 +708,16 @@ func (a *App) bestPlaceMatch(name, city string) (*fsqPlaceMatch, error) {
 				continue
 			}
 			tryCandidate(altName)
+			// Also feed into bases so the progressive-word-drop stage
+			// below can refine it further - confirmed real case needing
+			// this: "017 SUPER-PHARM POLAND" needs stripLeadingStoreCodeVariant
+			// to drop the leading "017" *and then* a trailing word drop
+			// to drop "Poland" (which has no counterpart in the real
+			// place "Super-Pharm") before it resolves - neither step
+			// alone is enough, and previously a nameVariants output was
+			// only ever tried once, standalone, never handed on to the
+			// word-drop stage.
+			bases = append(bases, altName)
 		}
 	}
 
@@ -719,11 +728,11 @@ func (a *App) bestPlaceMatch(name, city string) (*fsqPlaceMatch, error) {
 	// policy) is unsafe here specifically.
 	if !isSatisfyingMatch(best) {
 		tryCandidateCityScoped := func(candidate string) {
-			matches, err := a.queryPlaceCandidates(candidate, city, true)
+			matches, err := s.queryPlaceCandidates(candidate, city, true)
 			if err != nil || len(matches) == 0 {
 				return
 			}
-			m, err := a.selectBestPlaceMatch(candidate, matches)
+			m, err := s.selectBestPlaceMatch(candidate, matches)
 			if err != nil {
 				return
 			}
@@ -760,43 +769,43 @@ func (a *App) bestPlaceMatch(name, city string) (*fsqPlaceMatch, error) {
 	return best, nil
 }
 
-// categorizeWithFallback wraps categorize(): only when the seed patterns
-// leave a transaction Uncategorized does it try the local Foursquare
-// Places fallback (server/places_extract.go + lookupPlace above +
-// mapFSQCategoryToAppCategory, server/fsq_category_map.go) before giving
-// up. Gated on a.FSQFallbackEnabled (env var FSQ_FALLBACK_ENABLED, see
+// CategorizeWithFallback wraps merchants.Categorize(): only when the seed
+// patterns leave a transaction Uncategorized does it try the local
+// Foursquare Places fallback (extract.go + lookupPlace above +
+// mapFSQCategoryToAppCategory, category_map.go) before giving up. Gated
+// on Service.FallbackEnabled (env var FSQ_FALLBACK_ENABLED, see
 // server/main.go) so the dry-run endpoint can be exercised in production
 // while the fallback stays fully inert until match quality is confirmed.
 //
 // Any failure along the way (fallback disabled, extraction fails, no DB
 // match, low confidence, unmapped category) just means the seed's
 // Uncategorized result stands - this never blocks or corrupts the base
-// categorize() result, matching how a DB error is handled everywhere
-// else in this design.
+// merchants.Categorize() result, matching how a DB error is handled
+// everywhere else in this design.
 //
-// Deliberately not folded into categorize() itself: categorize() is
-// pure (no DB, no I/O) and is also called directly from
-// server/merchant_categories.go's getCorrectionSuggestions, inside a
-// loop over query results - giving categorize() itself a DB dependency
-// would turn that into a query fired per loop iteration, for a caller
-// that has nothing to do with Places lookups (it only checks whether an
-// existing seed pattern already covers a correction).
-func (a *App) categorizeWithFallback(patterns []MerchantPattern, counterparty, description, creditDebit string) (category string, cleanName *string, generic bool) {
-	category, cleanName, generic = categorize(patterns, counterparty, description, creditDebit)
-	if category != uncategorized || !a.FSQFallbackEnabled {
+// Deliberately not folded into merchants.Categorize() itself:
+// merchants.Categorize() is pure (no DB, no I/O) and is also called
+// directly from server/merchants' GetCorrectionSuggestions, inside a loop
+// over query results - giving Categorize() itself a DB dependency would
+// turn that into a query fired per loop iteration, for a caller that has
+// nothing to do with Places lookups (it only checks whether an existing
+// seed pattern already covers a correction).
+func (s *Service) CategorizeWithFallback(patterns []merchants.MerchantPattern, counterparty, description, creditDebit string) (category string, cleanName *string, generic bool) {
+	category, cleanName, generic = merchants.Categorize(patterns, counterparty, description, creditDebit)
+	if category != merchants.Uncategorized || !s.FallbackEnabled {
 		return category, cleanName, generic
 	}
 
 	name := counterparty
-	city, ok := extractCity(counterparty, description, a.knownLocalities())
+	city, ok := extractCity(counterparty, description, s.knownLocalities())
 	if !ok {
-		name, city, ok = extractBlikCity(description, a.knownLocalities())
+		name, city, ok = extractBlikCity(description, s.knownLocalities())
 		if !ok {
 			return category, cleanName, generic
 		}
 	}
 
-	match, err := a.bestPlaceMatch(name, city)
+	match, err := s.bestPlaceMatch(name, city)
 	if err != nil || !isSatisfyingMatch(match) {
 		return category, cleanName, generic
 	}
@@ -825,8 +834,9 @@ func (a *App) categorizeWithFallback(patterns []MerchantPattern, counterparty, d
 }
 
 // dryRunFSQMatchesLimit caps the admin dry-run scan - a review sample,
-// not a full backfill (see recategorizeAll/POST /bank/expenses/recategorize
-// for the real backfill path, run only after FSQ_FALLBACK_ENABLED is on).
+// not a full backfill (see server/expenses' RecategorizeAll/POST
+// /bank/expenses/recategorize for the real backfill path, run only after
+// FSQ_FALLBACK_ENABLED is on).
 const dryRunFSQMatchesLimit = 200
 
 type fsqDryRunResult struct {
@@ -845,23 +855,23 @@ type fsqDryRunResult struct {
 	WouldRename       bool    `json:"would_rename"`
 }
 
-// dryRunFSQMatches - GET /admin/fsq-places/dry-run, wrapped in
+// DryRunFSQMatches - GET /admin/fsq-places/dry-run, wrapped in
 // requireAuth+requireAdmin (see main.go). Runs the same extraction +
-// lookupPlace + mapFSQCategoryToAppCategory logic categorizeWithFallback
+// lookupPlace + mapFSQCategoryToAppCategory logic CategorizeWithFallback
 // uses, over currently-Uncategorized transactions across all users, but
 // only reports what *would* happen - never writes anything. Mirrors the
 // existing "informational, review-before-acting" posture of
-// getCorrectionSuggestions (server/merchant_categories.go). Works
-// regardless of FSQFallbackEnabled, so match quality can be reviewed
-// before the fallback is ever turned on for real.
-func (a *App) dryRunFSQMatches(c *echo.Context) error {
-	rows, err := a.DB.Query(
+// server/merchants' GetCorrectionSuggestions. Works regardless of
+// FallbackEnabled, so match quality can be reviewed before the fallback
+// is ever turned on for real.
+func (s *Service) DryRunFSQMatches(c *echo.Context) error {
+	rows, err := s.DB.Query(
 		`SELECT id, COALESCE(counterparty_name, ''), COALESCE(description, '')
 		 FROM bank_transactions
 		 WHERE category = $1
 		 ORDER BY created_at DESC
 		 LIMIT $2`,
-		uncategorized, dryRunFSQMatchesLimit,
+		merchants.Uncategorized, dryRunFSQMatchesLimit,
 	)
 	if err != nil {
 		log.Println("Error querying uncategorized transactions for FSQ dry-run:", err)
@@ -877,14 +887,14 @@ func (a *App) dryRunFSQMatches(c *echo.Context) error {
 		}
 
 		name := counterparty
-		city, ok := extractCity(counterparty, description, a.knownLocalities())
+		city, ok := extractCity(counterparty, description, s.knownLocalities())
 		if !ok {
-			name, city, ok = extractBlikCity(description, a.knownLocalities())
+			name, city, ok = extractBlikCity(description, s.knownLocalities())
 			if !ok {
 				continue
 			}
 		}
-		match, err := a.bestPlaceMatch(name, city)
+		match, err := s.bestPlaceMatch(name, city)
 		if err != nil || match == nil {
 			continue
 		}

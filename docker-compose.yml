@@ -57,3 +57,23 @@ services:
       - COOKIE_DOMAIN=${COOKIE_DOMAIN:-}
     restart: unless-stopped
     container_name: jinsei-loop-api
+
+  # Linux DuckDB environment for testing server/db/fsq_import/extract.sql -
+  # profiled out of the default `docker compose up` (production) path,
+  # only starts when explicitly requested. Exists to rule out anything
+  # macOS/host-specific when a query against Foursquare's Iceberg REST
+  # catalog behaves differently here than on a real Linux box - mounts
+  # the fsq_import directory directly so extract.sql's relative output
+  # path (fsq_places_pl.parquet) lands back on the host unchanged.
+  #
+  # Usage:
+  #   docker compose --profile tools build duckdb
+  #   docker compose --profile tools run --rm -T duckdb < server/db/fsq_import/extract.sql
+  duckdb:
+    profiles: ["tools"]
+    build:
+      context: ./server/db/fsq_import
+    volumes:
+      - ./server/db/fsq_import:/work
+    env_file:
+      - ./server/.env

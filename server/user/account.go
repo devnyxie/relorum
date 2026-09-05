@@ -1,111 +1,24 @@
-package main
+package user
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log"
-	"net/http"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/devnyxie/jinsei-loop/auth"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/labstack/echo/v5"
 	"golang.org/x/crypto/bcrypt"
 )
 
-const sessionCookieName = "jinsei_session"
-const sessionDuration = 30 * 24 * time.Hour
 const minPasswordLength = 8
-
-// cookieDomain is empty for local dev (host-only cookie, works over plain
-// http://localhost) and ".jinseiloop.com" in production, so the cookie set
-// by api.jinseiloop.com is also sent back on requests to jinseiloop.com.
-func cookieDomain() string {
-	return os.Getenv("COOKIE_DOMAIN")
-}
-
-func cookieSecure() bool {
-	return strings.HasPrefix(apiPublicURL(), "https://")
-}
-
-func newSessionToken() (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(b), nil
-}
-
-// hashToken is what's actually stored in the sessions table - the cookie
-// carries the raw token, so a read-only leak of the DB (e.g. a backup)
-// doesn't hand over live bearer credentials directly.
-func hashToken(token string) string {
-	h := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(h[:])
-}
-
-func sessionCookie(token string, maxAge int) *http.Cookie {
-	return &http.Cookie{
-		Name:     sessionCookieName,
-		Value:    token,
-		Path:     "/",
-		Domain:   cookieDomain(),
-		HttpOnly: true,
-		Secure:   cookieSecure(),
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   maxAge,
-	}
-}
-
-func (a *App) createSession(userID uuid.UUID) (string, error) {
-	token, err := newSessionToken()
-	if err != nil {
-		return "", err
-	}
-	now := time.Now().UTC()
-	_, err = a.DB.Exec(
-		"INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ($1, $2, $3, $4)",
-		hashToken(token), userID, now, now.Add(sessionDuration),
-	)
-	if err != nil {
-		return "", err
-	}
-	return token, nil
-}
-
-// requireAuth wraps a handler the same way the CORS middleware wraps the
-// whole app, rather than using an echo.Group - main.go registers routes
-// flatly, so this keeps that same style for the handful of routes that
-// need a signed-in user.
-func (a *App) requireAuth(next echo.HandlerFunc) echo.HandlerFunc {
-	return func(c *echo.Context) error {
-		cookie, err := c.Cookie(sessionCookieName)
-		if err != nil || cookie.Value == "" {
-			return c.JSON(401, "not signed in")
-		}
-		var userID uuid.UUID
-		err = a.DB.QueryRow(
-			"SELECT user_id FROM sessions WHERE token_hash=$1 AND expires_at > now()",
-			hashToken(cookie.Value),
-		).Scan(&userID)
-		if err != nil {
-			return c.JSON(401, "not signed in")
-		}
-		c.Set("userID", userID)
-		return next(c)
-	}
-}
-
-func userIDFromContext(c *echo.Context) uuid.UUID {
-	return c.Get("userID").(uuid.UUID)
-}
 
 // deriveUsername turns an email local-part into a username - username has
 // no user-facing purpose today (it's an existing NOT NULL column nothing
@@ -145,7 +58,7 @@ type signupRequest struct {
 	InviteCode string `json:"invite_code"`
 }
 
-func (a *App) signup(c *echo.Context) error {
+func (s *Service) Signup(c *echo.Context) error {
 	var req signupRequest
 	body := c.Request().Body
 	defer body.Close()
@@ -183,7 +96,7 @@ func (a *App) signup(c *echo.Context) error {
 	base := deriveUsername(email)
 	username := base
 	for attempt := 0; ; attempt++ {
-		_, err = a.DB.Exec(
+		_, err = s.DB.Exec(
 			"INSERT INTO users (id, username, email, name, password_hash, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
 			id, username, email, req.Name, string(hash), time.Now().UTC(),
 		)
@@ -210,16 +123,16 @@ func (a *App) signup(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 
-	token, err := a.createSession(id)
+	token, err := s.Auth.CreateSession(id)
 	if err != nil {
 		log.Println("Error creating session:", err)
 		return c.JSON(500, "internal server error")
 	}
-	c.SetCookie(sessionCookie(token, int(sessionDuration.Seconds())))
+	c.SetCookie(auth.SessionCookie(token, int(auth.SessionDuration.Seconds())))
 
 	return c.JSON(200, User{
 		ID: id, Name: req.Name, Username: username, Email: email, Currency: "USD",
-		ShareCategorizationCorrections: true, IsAdmin: isAdminEmail(email),
+		ShareCategorizationCorrections: true, IsAdmin: auth.IsAdminEmail(email),
 	})
 }
 
@@ -228,7 +141,7 @@ type loginRequest struct {
 	Password string `json:"password"`
 }
 
-func (a *App) login(c *echo.Context) error {
+func (s *Service) Login(c *echo.Context) error {
 	var req loginRequest
 	body := c.Request().Body
 	defer body.Close()
@@ -239,12 +152,12 @@ func (a *App) login(c *echo.Context) error {
 	}
 
 	email := strings.ToLower(strings.TrimSpace(req.Email))
-	var user User
+	var u User
 	var hash sql.NullString
-	err := a.DB.QueryRow(
+	err := s.DB.QueryRow(
 		"SELECT id, name, username, email, currency, country, share_categorization_corrections, password_hash FROM users WHERE email=$1",
 		email,
-	).Scan(&user.ID, &user.Name, &user.Username, &user.Email, &user.Currency, &user.Country, &user.ShareCategorizationCorrections, &hash)
+	).Scan(&u.ID, &u.Name, &u.Username, &u.Email, &u.Currency, &u.Country, &u.ShareCategorizationCorrections, &hash)
 	if err == sql.ErrNoRows || !hash.Valid {
 		return c.JSON(401, "invalid email or password")
 	}
@@ -255,37 +168,37 @@ func (a *App) login(c *echo.Context) error {
 	if bcrypt.CompareHashAndPassword([]byte(hash.String), []byte(req.Password)) != nil {
 		return c.JSON(401, "invalid email or password")
 	}
-	user.IsAdmin = isAdminEmail(user.Email)
+	u.IsAdmin = auth.IsAdminEmail(u.Email)
 
-	token, err := a.createSession(user.ID)
+	token, err := s.Auth.CreateSession(u.ID)
 	if err != nil {
 		log.Println("Error creating session:", err)
 		return c.JSON(500, "internal server error")
 	}
-	c.SetCookie(sessionCookie(token, int(sessionDuration.Seconds())))
+	c.SetCookie(auth.SessionCookie(token, int(auth.SessionDuration.Seconds())))
 
-	return c.JSON(200, user)
+	return c.JSON(200, u)
 }
 
-func (a *App) logout(c *echo.Context) error {
-	if cookie, err := c.Cookie(sessionCookieName); err == nil && cookie.Value != "" {
-		_, _ = a.DB.Exec("DELETE FROM sessions WHERE token_hash=$1", hashToken(cookie.Value))
+func (s *Service) Logout(c *echo.Context) error {
+	if cookie, err := c.Cookie(auth.CookieName()); err == nil && cookie.Value != "" {
+		_ = s.Auth.DeleteSession(cookie.Value)
 	}
-	c.SetCookie(sessionCookie("", -1))
+	c.SetCookie(auth.SessionCookie("", -1))
 	return c.JSON(200, map[string]string{"status": "signed out"})
 }
 
-func (a *App) me(c *echo.Context) error {
-	userID := userIDFromContext(c)
-	var user User
-	err := a.DB.QueryRow(
+func (s *Service) Me(c *echo.Context) error {
+	userID := auth.UserIDFromContext(c)
+	var u User
+	err := s.DB.QueryRow(
 		"SELECT id, name, username, email, currency, country, share_categorization_corrections FROM users WHERE id=$1",
 		userID,
-	).Scan(&user.ID, &user.Name, &user.Username, &user.Email, &user.Currency, &user.Country, &user.ShareCategorizationCorrections)
+	).Scan(&u.ID, &u.Name, &u.Username, &u.Email, &u.Currency, &u.Country, &u.ShareCategorizationCorrections)
 	if err != nil {
 		log.Println("Error loading current user:", err)
 		return c.JSON(500, "internal server error")
 	}
-	user.IsAdmin = isAdminEmail(user.Email)
-	return c.JSON(200, user)
+	u.IsAdmin = auth.IsAdminEmail(u.Email)
+	return c.JSON(200, u)
 }

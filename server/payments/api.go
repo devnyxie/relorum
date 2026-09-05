@@ -1,4 +1,4 @@
-package main
+package payments
 
 import (
 	"database/sql"
@@ -6,11 +6,17 @@ import (
 	"log"
 	"strings"
 
+	"github.com/devnyxie/jinsei-loop/auth"
+	"github.com/devnyxie/jinsei-loop/merchants"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )
 
-type paymentSeriesSuggestion struct {
+// PaymentSeriesSuggestion is also reused verbatim by items.go's
+// GET /items/linkable-payments (via the compatibility type alias in
+// server/app_compat.go) - see that file for why items.go, frozen by
+// another in-flight refactor, still refers to it unqualified.
+type PaymentSeriesSuggestion struct {
 	ID              uuid.UUID `json:"id"`
 	DisplayName     string    `json:"displayName"`
 	Category        string    `json:"category"`
@@ -25,26 +31,27 @@ type paymentSeriesSuggestion struct {
 	Status          string    `json:"status"`
 }
 
-// amountVariesThreshold: a series' amount is shown as "~varies" once its
+// AmountVariesThreshold: a series' amount is shown as "~varies" once its
 // coefficient of variation (stddev/mean) crosses this - below it, floating
-// -point noise from Welford's incremental update (payment_series.go)
-// shouldn't read as a real "this bill isn't fixed-price" signal to the
-// user.
-const amountVariesThreshold = 0.01
+// -point noise from Welford's incremental update (series.go) shouldn't
+// read as a real "this bill isn't fixed-price" signal to the user. Also
+// used verbatim by items.go (see PaymentSeriesSuggestion's doc comment).
+const AmountVariesThreshold = 0.01
 
-// GET /payment-series?status=suggested|dismissed|categorized|tracked|all -
-// wrapped in requireAuth. Default `suggested` is the proactive feed this
-// was built for; `all` returns every non-pending series (still excludes
-// `pending` - see "Item-linking picker rework" in
-// docs/ideas/pattern-recognizer.md for why a raw, unfiltered view would
-// just reintroduce the vending-machine/grocery noise the promotion rule
-// exists to keep out). displayName/category are resolved from the most
-// recent member transaction's own already-computed fields whenever the
-// series itself hasn't been given an override yet (see the "Resolution
-// priority chain" in the design doc), so a still-`suggested` series shows
-// exactly what the transaction list already shows today, not a blank.
-func (a *App) getPaymentSeries(c *echo.Context) error {
-	userID := userIDFromContext(c)
+// GetPaymentSeries - GET /payment-series?status=suggested|dismissed|
+// categorized|tracked|all - wrapped in requireAuth. Default `suggested`
+// is the proactive feed this was built for; `all` returns every
+// non-pending series (still excludes `pending` - see "Item-linking
+// picker rework" in docs/ideas/pattern-recognizer.md for why a raw,
+// unfiltered view would just reintroduce the vending-machine/grocery
+// noise the promotion rule exists to keep out). displayName/category are
+// resolved from the most recent member transaction's own already-computed
+// fields whenever the series itself hasn't been given an override yet
+// (see the "Resolution priority chain" in the design doc), so a
+// still-`suggested` series shows exactly what the transaction list already
+// shows today, not a blank.
+func (s *Service) GetPaymentSeries(c *echo.Context) error {
+	userID := auth.UserIDFromContext(c)
 	status := c.QueryParam("status")
 	if status == "" {
 		status = "suggested"
@@ -53,7 +60,7 @@ func (a *App) getPaymentSeries(c *echo.Context) error {
 	var rows *sql.Rows
 	var err error
 	if status == "all" {
-		rows, err = a.DB.Query(
+		rows, err = s.DB.Query(
 			`SELECT ps.id, ps.currency, ps.amount_mean, ps.amount_stddev, ps.occurrence_count,
 			        ps.first_seen, ps.last_seen, ps.avg_interval_days, ps.confidence, ps.status,
 			        ps.resolved_name, ps.resolved_category
@@ -63,7 +70,7 @@ func (a *App) getPaymentSeries(c *echo.Context) error {
 			userID,
 		)
 	} else {
-		rows, err = a.DB.Query(
+		rows, err = s.DB.Query(
 			`SELECT ps.id, ps.currency, ps.amount_mean, ps.amount_stddev, ps.occurrence_count,
 			        ps.first_seen, ps.last_seen, ps.avg_interval_days, ps.confidence, ps.status,
 			        ps.resolved_name, ps.resolved_category
@@ -79,57 +86,57 @@ func (a *App) getPaymentSeries(c *echo.Context) error {
 	}
 	defer rows.Close()
 
-	suggestions := []paymentSeriesSuggestion{}
+	suggestions := []PaymentSeriesSuggestion{}
 	for rows.Next() {
-		var s paymentSeriesSuggestion
+		var sug PaymentSeriesSuggestion
 		var amountStddev float64
 		var avgIntervalDays sql.NullFloat64
 		var firstSeen, lastSeen sql.NullTime
-		if err := rows.Scan(&s.ID, &s.Currency, &s.AmountMean, &amountStddev, &s.OccurrenceCount,
-			&firstSeen, &lastSeen, &avgIntervalDays, &s.Confidence, &s.Status,
-			&s.DisplayName, &s.Category); err != nil {
+		if err := rows.Scan(&sug.ID, &sug.Currency, &sug.AmountMean, &amountStddev, &sug.OccurrenceCount,
+			&firstSeen, &lastSeen, &avgIntervalDays, &sug.Confidence, &sug.Status,
+			&sug.DisplayName, &sug.Category); err != nil {
 			log.Println("Error scanning payment series:", err)
 			continue
 		}
 		if firstSeen.Valid {
-			s.FirstSeen = firstSeen.Time.Format("2006-01-02")
+			sug.FirstSeen = firstSeen.Time.Format("2006-01-02")
 		}
 		if lastSeen.Valid {
-			s.LastSeen = lastSeen.Time.Format("2006-01-02")
+			sug.LastSeen = lastSeen.Time.Format("2006-01-02")
 		}
 		if avgIntervalDays.Valid {
 			v := avgIntervalDays.Float64
-			s.AvgIntervalDays = &v
+			sug.AvgIntervalDays = &v
 		}
-		if s.AmountMean != 0 {
-			s.AmountVaries = amountStddev/s.AmountMean > amountVariesThreshold
+		if sug.AmountMean != 0 {
+			sug.AmountVaries = amountStddev/sug.AmountMean > AmountVariesThreshold
 		}
-		suggestions = append(suggestions, s)
+		suggestions = append(suggestions, sug)
 	}
 	return c.JSON(200, suggestions)
 }
 
 // paymentSeriesOwned checks the series belongs to userID before any
 // mutation - the :id path param alone doesn't prove that.
-func (a *App) paymentSeriesOwned(userID, id uuid.UUID) (bool, error) {
+func (s *Service) paymentSeriesOwned(userID, id uuid.UUID) (bool, error) {
 	var owned bool
-	err := a.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM payment_series WHERE id=$1 AND user_id=$2)`, id, userID).Scan(&owned)
+	err := s.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM payment_series WHERE id=$1 AND user_id=$2)`, id, userID).Scan(&owned)
 	return owned, err
 }
 
-// POST /payment-series/:id/dismiss - wrapped in requireAuth. Sticky: a
-// dismissed series never re-promotes itself as more occurrences land
-// (promotionEligible in server/payment_series.go only fires from
+// DismissPaymentSeries - POST /payment-series/:id/dismiss - wrapped in
+// requireAuth. Sticky: a dismissed series never re-promotes itself as
+// more occurrences land (promotionEligible in series.go only fires from
 // 'pending'), and dismissal is nothing more than this one status value -
 // no separate negative table to keep in sync, see
 // docs/ideas/pattern-recognizer.md.
-func (a *App) dismissPaymentSeries(c *echo.Context) error {
-	userID := userIDFromContext(c)
+func (s *Service) DismissPaymentSeries(c *echo.Context) error {
+	userID := auth.UserIDFromContext(c)
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		return c.JSON(400, "invalid payment series id")
 	}
-	owned, err := a.paymentSeriesOwned(userID, id)
+	owned, err := s.paymentSeriesOwned(userID, id)
 	if err != nil {
 		log.Println("Error checking payment series ownership:", err)
 		return c.JSON(500, "internal server error")
@@ -137,7 +144,7 @@ func (a *App) dismissPaymentSeries(c *echo.Context) error {
 	if !owned {
 		return c.JSON(404, "payment series not found")
 	}
-	if _, err := a.DB.Exec(`UPDATE payment_series SET status='dismissed', updated_at=now() WHERE id=$1`, id); err != nil {
+	if _, err := s.DB.Exec(`UPDATE payment_series SET status='dismissed', updated_at=now() WHERE id=$1`, id); err != nil {
 		log.Println("Error dismissing payment series:", err)
 		return c.JSON(500, "internal server error")
 	}
@@ -149,25 +156,25 @@ type categorizePaymentSeriesRequest struct {
 	CleanName string `json:"cleanName"`
 }
 
-// POST /payment-series/:id/categorize - wrapped in requireAuth. The
-// "just categorize, don't track as an item" action from
-// docs/ideas/pattern-recognizer.md: resolves the series itself (so
-// GET /payment-series stops showing it as an open suggestion) and
+// CategorizePaymentSeries - POST /payment-series/:id/categorize - wrapped
+// in requireAuth. The "just categorize, don't track as an item" action
+// from docs/ideas/pattern-recognizer.md: resolves the series itself (so
+// GetPaymentSeries stops showing it as an open suggestion) and
 // retroactively applies the same category/name to every transaction
 // already clustered into it - the "durable per-user record beats one-off
 // PATCH /bank/transactions/:id edits for anything recurring" requirement
 // carried forward from docs/ideas/payment-rules.md. category_manual=true
 // on those rows (same flag a single-transaction manual edit uses) is
 // what keeps a later resync/recategorize from reverting them - see
-// attachTransactionToSeries in server/payment_series.go for how a
-// *future* transaction joining this series gets the same treatment.
-func (a *App) categorizePaymentSeries(c *echo.Context) error {
-	userID := userIDFromContext(c)
+// AttachTransactionToSeries in series.go for how a *future* transaction
+// joining this series gets the same treatment.
+func (s *Service) CategorizePaymentSeries(c *echo.Context) error {
+	userID := auth.UserIDFromContext(c)
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		return c.JSON(400, "invalid payment series id")
 	}
-	owned, err := a.paymentSeriesOwned(userID, id)
+	owned, err := s.paymentSeriesOwned(userID, id)
 	if err != nil {
 		log.Println("Error checking payment series ownership:", err)
 		return c.JSON(500, "internal server error")
@@ -185,7 +192,7 @@ func (a *App) categorizePaymentSeries(c *echo.Context) error {
 		return c.JSON(400, "invalid JSON body")
 	}
 	category := strings.TrimSpace(req.Category)
-	if !allowedEditCategories[category] {
+	if !merchants.AllowedEditCategories[category] {
 		return c.JSON(400, "invalid category")
 	}
 	cleanName := sql.NullString{}
@@ -193,7 +200,7 @@ func (a *App) categorizePaymentSeries(c *echo.Context) error {
 		cleanName = sql.NullString{String: trimmed, Valid: true}
 	}
 
-	tx, err := a.DB.Begin()
+	tx, err := s.DB.Begin()
 	if err != nil {
 		log.Println("Error starting transaction:", err)
 		return c.JSON(500, "internal server error")

@@ -22,6 +22,14 @@
 
 INSTALL httpfs; LOAD httpfs;
 
+-- Drop any existing iceberg secret first, persistent or session-scoped -
+-- confirmed the hard way that a stale one from an earlier run can shadow
+-- a freshly-issued token otherwise (DuckDB's secret manager persists
+-- "PERSISTENT" secrets to ~/.duckdb/stored_secrets/ across sessions, so
+-- CREATE OR REPLACE alone isn't always enough to guarantee only today's
+-- token is in play).
+DROP SECRET IF EXISTS iceberg_secret;
+
 CREATE OR REPLACE PERSISTENT SECRET iceberg_secret (
   TYPE ICEBERG,
   TOKEN getenv('FSQ_PLACES_TOKEN')

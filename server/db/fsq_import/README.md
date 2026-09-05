@@ -1,99 +1,73 @@
 # Foursquare Places import
 
 Populates `fsq_places` (schema: `server/db/migrations/00007_fsq_places.sql`)
-from Foursquare's open-sourced "FSQ OS Places" dataset, filtered to
-Poland. See `docs/ideas/foursquare-places-categorization.md` for the full
-design and how this fits into categorization.
+from Foursquare's "FSQ OS Places" dataset, filtered to Poland. The running
+server never talks to Foursquare - it only reads `fsq_places_pl.parquet` in
+this directory once, automatically, the first time it boots against an
+empty `fsq_places` table (see `server/fsq_places_loader.go`).
 
-The running server never talks to Foursquare at runtime - it only reads
-the local `fsq_places_pl.parquet` file in this directory
-(`server/fsq_places_loader.go`), and only does that once, automatically,
-the first time it boots against a database where `fsq_places` is empty
-(typically right after a migration reset). There is no separate load
-script or `psql`/`duckdb` step required to get data into Postgres anymore
+## Known issue: run extract.sql from Linux, not this Mac/Docker
 
-- just make sure the Parquet file below is present and restart the server.
+`duckdb < extract.sql` reliably **hangs** on this Mac (both the host and the
+`duckdb` Docker service below) partway through the real data read, even
+with a valid token. Caught it with `lsof` mid-hang: DuckDB opens a
+connection to `s3-us-east-1-r-w.amazonaws.com` - a hostname that doesn't
+exist (`NXDOMAIN` on every resolver tried, including this Mac's DNS,
+Ubuntu's, and Foursquare's own). That's DuckDB's Iceberg extension
+mis-resolving a vended-credentials S3 location, not a token/network/OS
+config issue here - same family as the known upstream bug
+[duckdb/duckdb-iceberg#792](https://github.com/duckdb/duckdb-iceberg/issues/792).
+It's non-deterministic (depends which data file gets picked), so a plain
+Linux box isn't guaranteed to work either, but it's the only environment
+that's actually worked so far.
 
-## Refreshing the dataset (maintainer-only)
-
-The one step that's still a manual, offline, maintainer-run operation is
-pulling a _fresh_ extract from Foursquare - that needs `duckdb` and a
-network-gated personal access token, neither of which the deployed server
-should depend on.
-
-### Prerequisites
-
-- `duckdb` CLI installed (`brew install duckdb`), with its `httpfs`
-  extension (auto-installed by `extract.sql` on first run).
-- A Foursquare Places Portal (places.foursquare.com) personal access
-  token, with the **OS Places** dataset enabled on the account -
-  confirmed the hard way that "OS Categories" and "OS Places" are gated
-  independently, so a token can authenticate fine and still show zero
-  tables if only Categories was ever enabled.
-
-### Run it
+**Working approach: run it over SSH on any Linux machine with DuckDB
+installed** (confirmed working against a home Ubuntu server):
 
 ```bash
-cd server/db/fsq_import
-FSQ_PLACES_TOKEN=<your places portal token> duckdb < extract.sql
+# 1. Push the token-filled query to the remote box and run it there.
+TOKEN=$(grep '^FSQ_PLACES_TOKEN=' server/.env | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//')
+sed "s|TOKEN getenv('FSQ_PLACES_TOKEN')|TOKEN '$TOKEN'|" server/db/fsq_import/extract.sql \
+  | ssh user@linux-host "cd /tmp && duckdb" > /tmp/fsq_extract.log 2>&1
+
+# 2. Pull the result back into the repo.
+scp user@linux-host:/tmp/fsq_extract/fsq_places_pl.parquet \
+  server/db/fsq_import/fsq_places_pl.parquet
+ssh user@linux-host "rm -f /tmp/fsq_places_pl.parquet"
+
+# 3. Verify.
+duckdb -c "SELECT count(*) FROM read_parquet('server/db/fsq_import/fsq_places_pl.parquet');"
+# expect ~1.5M rows for country='PL'
 ```
 
-This overwrites `fsq_places_pl.parquet` in place (slow - full remote scan,
-tens of seconds to a few minutes). The next time the server restarts with
-`fsq_places` empty, it loads the new file automatically.
-
-### Forcing a reload without a full DB wipe
-
-The server only auto-loads when `fsq_places` is empty, so refreshing an
-already-populated table needs one manual step first:
+Then restart the local dev server - it auto-loads the new file the next
+time `fsq_places` is empty. To force a reload without a full DB wipe:
 
 ```bash
 docker exec -i postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "TRUNCATE fsq_places;"
 ```
 
-then restart the server - the next boot's empty-table check picks up the
-new Parquet file exactly like a post-wipe first load.
+`extract.sql` itself already `DROP SECRET IF EXISTS iceberg_secret` before
+creating a fresh one - a stale persisted DuckDB secret
+(`~/.duckdb/stored_secrets/`) can otherwise shadow a newly-issued token.
 
-### Verify
+## Optional: Linux DuckDB container for local testing
+
+`docker-compose.yml` has a profiled `duckdb` service (Debian + DuckDB CLI)
+for ruling out host-specific weirdness - but per the known issue above, it
+hits the same hang as this Mac, so it doesn't currently help with a real
+extract. Useful mainly to confirm "yes, still hangs here too":
 
 ```bash
-# Row count sanity check - confirmed real number for country='PL' is
-# ~1.5M rows. Off by an order of magnitude usually means the country
-# filter or source table is wrong. The server also logs the row count it
-# loaded on startup (server/fsq_places_loader.go).
-docker exec -i postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
-  -c "SELECT count(*) FROM fsq_places;"
-
-# Spot-check known chains for encoding correctness (Polish diacritics
-# surviving the Parquet round-trip).
-docker exec -i postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
-  -c "SELECT name, locality FROM fsq_places WHERE lower(name) LIKE '%zabka%' OR lower(name) LIKE '%biedronka%' LIMIT 10;"
+docker-compose --profile tools build duckdb
+docker-compose --profile tools run --rm -T duckdb < server/db/fsq_import/extract.sql
 ```
 
 ## Notes
 
 - `locality` is normalized at extract time (strip leading postal codes,
-  trailing "Polska"/"POLAND" country-name noise) - the raw dataset is
-  otherwise very messy for this field (confirmed real duplicated
-  spellings for the same city). This is a conservative first pass, not
-  full normalization - if match quality on a specific city looks off,
-  check `SELECT DISTINCT locality FROM fsq_places WHERE locality ILIKE
-'%<city>%'` first before assuming the name-matching logic is at fault.
-- **Diacritics are a separate, already-handled concern from the above**:
-  `locality` legitimately carries real Polish diacritics ("Wrocław"),
-  while city tokens extracted from bank descriptions are plain ASCII
-  ("Wroclaw") - the matching query (`server/places_lookup.go`) compares
-  both sides through `fsq_immutable_unaccent()` (defined in
-  `00007_fsq_places.sql`) specifically so this isn't a silent zero-match
-  bug. Don't "fix" this by transliterating `locality` at import time -
-  the unaccent-at-query-time approach is deliberate and already correct.
-- `server/fsq_places_loader.go` drops both indexes before the bulk copy
-  and rebuilds them after - inserting 1.5M rows with the `pg_trgm` GIN
-  index already live is dramatically slower than index-free copy +
-  rebuild (the difference between "looks hung after a minute" and "done
-  in seconds").
-- A full local DB wipe (exactly what the migration squash in
-  `server/db/migrations/` required) leaves `fsq_places` at 0 rows -
-  this is expected and self-heals on the next server start as long as
-  `fsq_places_pl.parquet` is still present in this directory, which it is
-  by default (checked into the repo).
+  trailing "Polska"/"POLAND" noise) - conservative, not full normalization.
+- `fsq_immutable_unaccent()` (defined in `00007_fsq_places.sql`) handles
+  Polish diacritics at query time - don't transliterate at import time.
+- A full local DB wipe leaves `fsq_places` at 0 rows until the server next
+  boots with `fsq_places_pl.parquet` present - expected, self-heals.
