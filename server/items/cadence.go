@@ -98,11 +98,9 @@ func RecomputeCadenceStats(q Querier, itemID uuid.UUID, intervalDays int, today 
 	return err
 }
 
-// CadenceCreate inserts a new subscription/obligation item. anchorDate's
-// meaning depends on whether it's in the past: a today-or-future anchor is
-// forward-looking (nothing has happened yet - the anchor becomes
-// predictedNext directly, no event is fabricated); a past anchor describes
-// something that already happened, seeding a real item_events row with
+// CadenceCreate inserts a new subscription/obligation item. A today-or-
+// future anchorDate is forward-looking (becomes predictedNext directly, no
+// event fabricated); a past anchorDate seeds a real item_events row with
 // predictedNext rolled forward from it.
 func CadenceCreate(q Querier, userID uuid.UUID, itemType, name, category string, notes sql.NullString, price *float64, intervalDays int, anchorDate, today time.Time) (uuid.UUID, error) {
 	forwardLooking := !anchorDate.Before(today)
@@ -143,11 +141,9 @@ func CadenceCreate(q Querier, userID uuid.UUID, itemType, name, category string,
 
 // CadenceUpdate edits a manually-tracked subscription/obligation's
 // name/category/notes/price/interval, recomputing predictedNext
-// unconditionally (a no-op when the interval didn't change). intervalDays
-// is optional: nil means "leave the current interval unchanged" (a partial
-// PATCH). Price is required regardless - the edit form always shows and
-// sends it for these types, so nil genuinely means "cleared to no price,"
-// which isn't allowed here.
+// unconditionally (a no-op if unchanged). intervalDays nil means "leave
+// unchanged" (partial PATCH); price is always required since the edit
+// form always sends it for these types.
 func CadenceUpdate(q Querier, userID, itemID uuid.UUID, name, category string, notes sql.NullString, price *float64, intervalDays *int, today time.Time) error {
 	row, err := LoadOwnedCadence(q, userID, itemID)
 	if err != nil {
@@ -183,17 +179,15 @@ func CadenceUpdate(q Querier, userID, itemID uuid.UUID, name, category string, n
 }
 
 // CadenceLogEvent appends a real cadence event (renewal/payment) and
-// advances the schedule. today is the caller's own already-computed "now"
-// (see the server's per-user timezone logic), passed in rather than looked
-// up here, so this package never needs to know about the users table.
+// advances the schedule. today is the caller's own already-computed "now",
+// passed in so this package never needs to know about the users table.
 //
 // Applies the once-per-cycle guard to both subscription AND obligation -
-// both are the identical fixed-cadence shape (one due date, bank-payment-
-// like), so both should be blocked from a second log before the next cycle
-// is due. Previously this only checked "subscription", so an obligation
-// like Rent could be logged as paid any number of times before its due
-// date with no guard at all - fixed here, now that the rule lives in one
-// place instead of a stray `itemType == "subscription"` inside a handler.
+// both are the identical fixed-cadence shape, so both must be blocked
+// from a second log before the next cycle is due. A past bug only checked
+// "subscription", letting an obligation like Rent be logged as paid any
+// number of times before its due date; fixed by centralizing the rule
+// here instead of a stray type check inside a handler.
 func CadenceLogEvent(q Querier, userID, itemID uuid.UUID, occurredAt time.Time, price *float64, notes sql.NullString, today time.Time) (uuid.UUID, error) {
 	row, err := LoadOwnedCadence(q, userID, itemID)
 	if err != nil {

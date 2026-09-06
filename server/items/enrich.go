@@ -20,20 +20,17 @@ const maxGapSamples = 6
 // as an item's history.
 const maxItemBankHistory = 12
 
-// amountVariesThreshold mirrors payment_series_api.go's constant of the
-// same name and value - the two packages can't share it directly without a
-// larger refactor (see the architecture review's Candidate C), so this is a
-// deliberate, matching duplicate rather than an oversight.
+// amountVariesThreshold mirrors payments.AmountVariesThreshold - a
+// deliberate matching duplicate, not an oversight (this package can't
+// import payments without an architecture change).
 const amountVariesThreshold = 0.01
 
 // --- JSON response shape -----------------------------------------------
 //
 // Field names here are camelCase, not this codebase's usual snake_case,
-// because they must match lib/jinsei.ts's Item type exactly - preserving
-// that shape is what keeps existing frontend components (calendar views,
-// dashboard, insights) working unchanged. Both CadenceRow and StockRow feed
-// into this one unified shape, since the frontend's Item type doesn't
-// distinguish between them at all.
+// to match lib/jinsei.ts's Item type exactly. Both CadenceRow and StockRow
+// feed into this one unified shape - the frontend's Item type doesn't
+// distinguish between them.
 
 type HistoryEvent struct {
 	ID    uuid.UUID `json:"id"`
@@ -52,16 +49,13 @@ type Item struct {
 	LastLogged      string    `json:"lastLogged"`
 	PredictedNext   string    `json:"predictedNext"`
 	// Only set for consumable/durable items with a real stored range - nil
-	// for subscription/obligation (fixed cadence, no range at all) and for
-	// bank-linked items (EnrichItems has no sane way to derive a min/max
-	// band from a single averaged number). The frontend gates gauge
-	// rendering on presence of both fields, not on item type.
+	// for cadence items and bank-linked items (no min/max to derive from a
+	// single averaged number). Frontend gates gauge rendering on presence
+	// of both fields, not item type.
 	IntervalMinDays *int `json:"intervalMinDays,omitempty"`
 	IntervalMaxDays *int `json:"intervalMaxDays,omitempty"`
-	// Real current stock quantity, derived from item_events: count(kind=
-	// 'purchase') - count(the type's cycle kind) - count('adjustment'),
-	// floored at 0. Always 0 for subscription/obligation and for
-	// bank-linked items.
+	// Derived stock quantity: count(purchase) - count(cycle kind) -
+	// count(adjustment), floored at 0. Always 0 for cadence/bank-linked items.
 	StockCount int     `json:"stockCount"`
 	Notes      *string `json:"notes,omitempty"`
 	// A stable, explicitly-set price, separate from item_events' sparse
@@ -90,16 +84,13 @@ type BankLink struct {
 	lastSeen        time.Time
 }
 
-// RawRow is a tracked_items row left-joined against both of its possible
-// 1:1 subtype tables - used only by the list/enrich read path (LoadItemsForUser/
-// LoadSingleItem), which genuinely needs to handle both groups together in
-// one batch. At most one side is ever populated for a given row: cadence*
-// for a non-bank-linked subscription/obligation, stock* for a non-bank-
-// linked consumable/durable, neither for a bank-linked row of any type
-// (EnrichItems derives its interval/dates live from the linked series
-// instead). Mutation paths use the narrower, type-safe CadenceRow/StockRow
-// instead - this type exists only because a heterogeneous list of items
-// can't know each row's shape until it looks at Type.
+// RawRow is a tracked_items row left-joined against both possible 1:1
+// subtype tables - used only by the list/enrich read path, which needs to
+// handle both groups together in one batch. At most one side is ever
+// populated: cadence* for subscription/obligation, stock* for
+// consumable/durable, neither for a bank-linked row (EnrichItems derives
+// those live from the series). Mutation paths use the narrower, type-safe
+// CadenceRow/StockRow instead.
 type RawRow struct {
 	Core
 	Type string
@@ -165,12 +156,10 @@ func averageGapDays(datesDesc []time.Time) int {
 }
 
 // EnrichItems turns raw tracked_items rows into the API response shape,
-// computing avgIntervalDays/lastLogged/predictedNext/history from an item's
-// linked payment_series for any item with one, falling back to manually-
-// logged item_events otherwise. Series transactions are loaded once for the
-// whole batch via a single series_id IN (...) query, not per item. today is
-// the caller's own already-computed "now" - this package has no dependency
-// on the users table at all.
+// computing avgIntervalDays/lastLogged/predictedNext/history from an
+// item's linked payment_series where it has one, else from item_events.
+// Series transactions load once for the whole batch, not per item. today
+// is the caller's own already-computed "now".
 func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 	if len(rows) == 0 {
 		return []Item{}, nil
@@ -301,10 +290,7 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 				linkCopy := link
 				out.BankLink = &linkCopy
 				// A bank-linked item's real price is the series' own live
-				// amount_mean, not tracked_items.price - that column is
-				// either a snapshot frozen at track-time or, for an item
-				// linked after the fact, never touched at all, so it can
-				// silently diverge from what's actually being charged.
+				// amount_mean, not tracked_items.price, which can go stale.
 				amountMean := link.AmountMean
 				out.Price = &amountMean
 			}
@@ -336,9 +322,8 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 				}
 			}
 			// Three-tier derivation of AvgIntervalDays/LastLogged, all from
-			// live series/transaction data - a bank-linked row's own
-			// stored columns are always NULL precisely so there's nothing
-			// stale to fall back to here by accident.
+			// live series/transaction data - a bank-linked row's stored
+			// columns are always NULL, nothing stale to fall back to.
 			var lastLogged time.Time
 			switch {
 			case len(dates) >= 2:

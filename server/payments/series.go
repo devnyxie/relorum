@@ -13,11 +13,9 @@ import (
 )
 
 // Service is the payment_series clustering + API layer. Depends only on
-// server/merchants (for the Uncategorized/AllowedEditCategories category
-// vocabulary) - never on server/fsq or server/bank, so items.go (which
-// calls DetachSeriesFromItem/PaymentSeriesSuggestion/AmountVariesThreshold
-// via the compatibility shim in server/app_compat.go) can reach this
-// package without pulling in the whole Enable Banking client.
+// server/merchants (for the category vocabulary) - never on server/fsq or
+// server/bank, so items.go (which reaches this package via the
+// server/app_compat.go shim) doesn't pull in the whole Enable Banking client.
 type Service struct {
 	DB *sql.DB
 }
@@ -27,36 +25,21 @@ func NewService(db *sql.DB) *Service {
 }
 
 // amountToleranceRatio is how far a transaction's amount may drift from a
-// series' running mean and still count as "the same recurring payment" -
-// this is what lets a legitimately variable-amount bill (the documented
-// 3437/3454/3486 PLN rent case in payment-categorization-limits.md)
-// cluster into one series instead of three independent non-qualifying
-// singletons under exact-amount grouping. Starting value, not tuned
-// against real usage yet - see "Open questions" in
-// docs/ideas/pattern-recognizer.md.
+// series' running mean and still count as the same recurring payment -
+// lets a legitimately variable-amount bill (e.g. rent that ticks up over
+// time) cluster into one series instead of independent singletons. Not
+// tuned against real usage yet.
 const amountToleranceRatio = 0.15
 
 // minRecurringIntervalDays is the floor a 2-occurrence series must clear
-// (average gap between first and last hit) before it's confident enough
-// to interrupt the user. Two payments to the same payee at the same
-// price a few days apart look exactly like a fixed-price vending machine
-// or kiosk (see the c+c DELIKOMAT case in pattern-recognizer.md, 11
-// occurrences at 5.00 PLN averaging ~4.6 days apart) rather than a real
-// recurring bill; a genuine monthly bill clears this floor by a wide
-// margin on just its second occurrence.
+// (avg gap between first/last hit) before it's confident enough to
+// interrupt the user - otherwise a fixed-price vending machine hit twice
+// in a week looks identical to a real recurring bill.
 const minRecurringIntervalDays = 20.0
 
-// seriesConfidence combines the signals pattern-recognizer.md's design
-// calls for into a single 0..1 score used only for ranking/display, never
-// for gating - the promotion rule (promotionEligible) is what decides
-// whether a series is shown at all. occurrenceCount saturates around 4+
-// hits; avgIntervalDays only contributes once it clears the same floor
-// promotion uses (a tight cadence is a negative signal, not a smaller
-// positive one, so it's simply excluded rather than scored down);
-// amountCV (coefficient of variation - stddev/mean) rewards a tight,
-// stable amount; ibanAgrees is a small bonus for a corroborating
-// creditor_iban match, never a substitute for the fingerprint match that
-// got the transaction here in the first place.
+// seriesConfidence combines occurrence count, interval, amount stability,
+// and a corroborating IBAN into a single 0..1 display score - used only
+// for ranking, never for gating (see promotionEligible for that).
 func seriesConfidence(occurrenceCount int, avgIntervalDays float64, amountCV float64, ibanAgrees bool) float64 {
 	occurrenceSignal := min(1, float64(occurrenceCount-1)/3.0)
 
@@ -77,22 +60,13 @@ func seriesConfidence(occurrenceCount int, avgIntervalDays float64, amountCV flo
 }
 
 // promotionEligible decides whether a series may leave 'pending' and
-// become a real suggestion. Two independent gates, both required:
-//   - categoryEligible: the series' payments still need a per-user
-//     answer - either genuinely Uncategorized, or resolved only to a
-//     known aggregator/opaque-rail placeholder (MerchantPattern.Generic,
-//     e.g. "Autopay (BLIK)", "Google Play"). A series that already
-//     resolves to a specific, correct merchant (Netflix, a real named
-//     shop, ...) never promotes no matter how often it recurs - there's
-//     nothing left to ask about. See "Eligibility guardrail" in
-//     docs/ideas/pattern-recognizer.md.
-//   - recurrence: 3+ occurrences on their own are enough (matches the
-//     bar the old getBankCounterparties picker used); at exactly 2,
-//     the interval floor above has to substitute for the confidence a
-//     third hit would otherwise supply - this is the direct fix for "two
-//     repeating payments to the same destination should count as a
-//     pattern" without also admitting every fixed-price vending-machine
-//     habit on its second hit.
+// become a real suggestion. Two gates, both required: categoryEligible
+// (the series is genuinely Uncategorized, or only resolved to a known
+// aggregator/opaque-rail placeholder - a series already resolved to a
+// specific correct merchant never promotes, there's nothing left to ask),
+// and recurrence (3+ occurrences on their own are enough; at exactly 2,
+// the interval floor has to substitute for the confidence a third hit
+// would supply).
 func promotionEligible(occurrenceCount int, avgIntervalDaysValid bool, avgIntervalDays float64, categoryEligible bool) bool {
 	if !categoryEligible {
 		return false
@@ -107,24 +81,14 @@ func promotionEligible(occurrenceCount int, avgIntervalDaysValid bool, avgInterv
 }
 
 // AttachTransactionToSeries is the sync-time clustering step: given a
-// transaction's already-computed fingerprint/category signals, find an
-// existing payment_series it belongs to (same user+fingerprint+currency+
-// direction, amount within amountToleranceRatio of the series' running
-// mean) or start a new one, then point bank_transactions.series_id at
-// it. Called once per transaction, right after it's first assigned a
-// series_id - never re-run against a transaction that already has one,
-// so a resync can't double-count it into the running stats. See
-// docs/ideas/pattern-recognizer.md for the full design; this is the
-// "Clustering" section translated to Go, with the confidence formula's
-// gap-variance ("regularity_signal") simplified for this first pass to
-// avg gap over the series' full span (last_seen-first_seen)/(n-1) rather
-// than true per-gap stddev, which would need per-occurrence dates stored
-// separately - revisit if that coarser proxy proves insufficient once
-// there's real usage to check it against.
+// transaction's fingerprint/category, find an existing payment_series it
+// belongs to (same user+fingerprint+currency+direction, amount within
+// amountToleranceRatio of the running mean) or start a new one. Called
+// once per transaction, right after it's first assigned a series_id -
+// never re-run against one that already has one, so a resync can't
+// double-count it into the running stats.
 func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency, direction string, amount float64, bookingDate time.Time, creditorIBAN *string, categoryEligible bool) error {
 	if fp == "" {
-		// No usable identity signal (blank counterparty and description) -
-		// nothing to cluster this transaction against.
 		return nil
 	}
 
@@ -197,12 +161,10 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 		return err
 	}
 
-	// Welford's online algorithm for amount_mean/amount_stddev - avoids
-	// re-scanning every prior member transaction on each new one. M2 (the
-	// running sum of squared deviations Welford's algorithm actually
-	// needs) isn't persisted separately; it's cheap to recover from the
-	// stored population stddev (stddev^2 * n) and the tiny floating-point
-	// drift that introduces doesn't matter at this scale.
+	// Welford's online algorithm for amount_mean/amount_stddev, avoiding a
+	// rescan of every prior member transaction. M2 isn't persisted
+	// separately; it's cheap to recover from the stored population
+	// stddev, and the tiny float drift doesn't matter at this scale.
 	n := match.occurrenceCount
 	newN := n + 1
 	delta := amount - match.amountMean
@@ -250,15 +212,10 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 		return err
 	}
 
-	// A series the user already resolved (POST /payment-series/:id/categorize
-	// - api.go) carries its own category/clean_name; propagate it onto this
-	// newly-attached transaction too, with the same *_manual flags syncBank's
-	// own per-transaction override uses, so it stays put through a later
-	// resync/recategorize rather than reverting to the generic seed-pattern
-	// label. This is what makes "future syncs land pre-categorized"
-	// (docs/ideas/pattern-recognizer.md) actually true, rather than only
-	// fixing the transactions that existed at the moment the user resolved
-	// the series.
+	// A series the user already resolved (POST /payment-series/:id/categorize)
+	// carries its own category/clean_name - propagate it onto this newly-
+	// attached transaction too (same *_manual flags a manual edit uses), so
+	// it stays resolved through a later resync rather than reverting.
 	if match.category.Valid {
 		_, err = s.DB.Exec(
 			`UPDATE bank_transactions SET series_id=$1, category=$2, category_manual=true,
@@ -273,27 +230,15 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 	return err
 }
 
-// DetachSeriesFromItem is called once the item's own series_id has already
-// been cleared/deleted (deleteItem/unlinkItemSeries in server/items.go) and
-// recomputes the series' status from scratch, rather than
-// setting a hardcoded value - a status of 'dismissed' here would remove the
-// series from GET /items/linkable-payments entirely (it filters out
-// dismissed), permanently blocking the user from ever re-linking the exact
-// same real recurring payment after an accidental delete or a deliberate
-// unlink. The recomputation mirrors AttachTransactionToSeries's own
-// promotion logic:
-//   - if the series already has its own `category` (independently resolved
-//     via POST .../categorize, unrelated to being tracked as an item),
-//     that resolution is kept - status goes back to 'categorized', not
-//     lost just because the item link is gone.
-//   - otherwise, re-run the same occurrence/interval/categoryEligible
-//     check a fresh transaction attach would use, against the series' own
-//     current stats and one representative member transaction's
-//     category/category_generic - 'suggested' if it still clears that
-//     bar, 'pending' if it only ever qualified for linking via the
-//     consumable-picker's looser rule (see passesLinkQualityBar in
-//     detail-panel.tsx). Either way it stays visible in the linkable
-//     picker; only 'suggested' also re-enters the proactive feed.
+// DetachSeriesFromItem is called once the item's own series_id has
+// already been cleared/deleted (items.go) and recomputes the series'
+// status from scratch rather than hardcoding one - setting 'dismissed'
+// here would remove the series from linkable-payments entirely,
+// permanently blocking a re-link after an accidental delete. Mirrors
+// AttachTransactionToSeries's own promotion logic: keeps 'categorized' if
+// the series already has its own resolved category, otherwise re-runs the
+// occurrence/interval/categoryEligible check against one representative
+// member transaction.
 func (s *Service) DetachSeriesFromItem(seriesID uuid.UUID) error {
 	var category sql.NullString
 	var occurrenceCount int
@@ -313,10 +258,8 @@ func (s *Service) DetachSeriesFromItem(seriesID uuid.UUID) error {
 	} else {
 		var repCategory string
 		var repGeneric bool
-		// Best-effort: if this scan fails (e.g. every member transaction
-		// somehow vanished), categoryEligible just defaults false and this
-		// falls back to 'pending' - never an error worth failing the
-		// detach over.
+		// Best-effort: if this scan fails, categoryEligible defaults false
+		// and this falls back to 'pending' - never worth failing over.
 		_ = s.DB.QueryRow(
 			`SELECT category, category_generic FROM bank_transactions
 			 WHERE series_id = $1 ORDER BY booking_date DESC NULLS LAST LIMIT 1`,

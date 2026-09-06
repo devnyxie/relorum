@@ -23,15 +23,11 @@ type exportAccount struct {
 var emptyExportRawData = json.RawMessage(`{"transactions": [], "balances": {}, "details": {}}`)
 
 // ExportEnableBanking - GET /admin/debug/export - wrapped in
-// requireAuth(requireAdmin(...)) (see main.go). The "session"/
-// "transactions" debug downloads above only replay whatever raw payload
-// the *last* ConnectBank or SyncBank call happened to capture - useful
-// for auditing that exact round trip, but often stale or (for an
-// incremental sync) only covering a few days. This instead makes fresh
-// live calls for the caller's own connected accounts, ignoring
-// last_synced_at entirely, and bundles per-account info + full transaction
-// history + current balances into one file - the same shape Enable
-// Banking's own reference export scripts produce.
+// requireAuth(requireAdmin(...)). Unlike the "session"/"transactions"
+// debug downloads (which only replay the last captured payload), this
+// makes fresh live calls ignoring last_synced_at, bundling per-account
+// info + full transaction history + current balances into one file - the
+// same shape Enable Banking's own reference export scripts produce.
 func (s *Service) ExportEnableBanking(c *echo.Context) error {
 	if s.EB == nil {
 		return c.JSON(503, "bank sync is not configured")
@@ -74,9 +70,8 @@ func (s *Service) ExportEnableBanking(c *echo.Context) error {
 		uid := acct.uid
 		info := acct.info
 		if info == nil {
-			// Only possible for accounts connected before the server
-			// started capturing this (see server/db/migrations/00005_bank_sync.sql) -
-			// Enable Banking has no way to hand it back after the fact.
+			// Only possible for accounts connected before this was
+			// captured - Enable Banking can't hand it back after the fact.
 			info = []byte("null")
 		}
 

@@ -81,14 +81,11 @@ func ExtendIntervalIncrement(minDays, maxDays int) int {
 }
 
 // RecomputeStockStats re-derives a consumable/durable item's day-based
-// interval estimate (min/max days, last_logged, predicted_next) after a
-// log/edit/delete of a real cycle event. Recalibrates by blending the
-// observed elapsed time into the *existing* range rather than overwriting
-// it from scratch, using only the single most recent real gap. cycleKind
-// scopes the date query to the type's real cycle event
-// (EventKindForType(itemType)) - 'purchase'/'adjustment' rows are
-// deliberately excluded, or a restock/correction would masquerade as a
-// real usage-cadence data point.
+// interval estimate after a log/edit/delete of a real cycle event, by
+// blending the observed elapsed time into the *existing* range rather
+// than overwriting it. cycleKind scopes the query to the type's real
+// cycle event - 'purchase'/'adjustment' rows are excluded, or a restock/
+// correction would masquerade as a real usage-cadence data point.
 func RecomputeStockStats(q Querier, itemID uuid.UUID, fallbackMinDays, fallbackMaxDays int, cycleKind string) error {
 	// DISTINCT occurred_at, not one row per event: logging several units in
 	// one occasion is legitimate but still a single occasion - counting it
@@ -168,11 +165,6 @@ func stockMidpoint(minDays, maxDays int) int {
 	return (minDays + maxDays) / 2
 }
 
-// StockUpdate edits a manually-tracked consumable/durable item.
-// name/category/price are always applied; minDays/maxDays are optional -
-// nil means "leave the current range unchanged" (a partial PATCH), and
-// providing either one requires both to validate together.
-
 // StockCreate inserts a new consumable/durable item. anchorDate always
 // represents a real past event ("First logged"/"Last replaced"), so it
 // always seeds last_logged and a real item_events row; predictedNext is
@@ -214,13 +206,10 @@ func StockCreate(q Querier, userID uuid.UUID, itemType, name, category string, n
 }
 
 // StockUpdate edits a manually-tracked consumable/durable's
-// name/category/notes/price/range, recomputing predictedNext
-// unconditionally from the (unchanged) last_logged date and the new max
-// bound - a direct manual edit of the range itself, not a logged event, so
-// it doesn't go through RecomputeStockStats' usage-derived blending.
-// minDays/maxDays are optional: nil means "leave the current range
-// unchanged" (a partial PATCH); providing either one validates both
-// together.
+// name/category/notes/price/range - a direct manual edit, so it doesn't
+// go through RecomputeStockStats' usage-derived blending. minDays/maxDays
+// nil means "leave unchanged" (partial PATCH); providing either validates
+// both together.
 func StockUpdate(q Querier, userID, itemID uuid.UUID, name, category string, notes sql.NullString, price *float64, minDays, maxDays *int) error {
 	row, err := LoadOwnedStock(q, userID, itemID)
 	if err != nil {
@@ -294,12 +283,10 @@ func StockUpdateEvent(q Querier, userID, itemID, eventID uuid.UUID, occurredAt t
 	return RecomputeStockStats(q, itemID, row.MinDays, row.MaxDays, EventKindForType(row.Type))
 }
 
-// StockDeleteEvent removes a logged event and recalibrates the range from
-// what remains. Refuses to delete an item's only remaining history entry,
-// and separately refuses to delete the last remaining real cycle-kind
-// entry (purchase/adjustment rows are excluded from recalibration, so
-// deleting the last consumed/replacement row would leave the estimate
-// stale with nothing to derive from).
+// StockDeleteEvent removes a logged event and recalibrates from what
+// remains. Refuses to delete an item's only remaining history entry, and
+// separately refuses to delete the last real cycle-kind entry (deleting
+// the last consumed/replacement row would leave nothing to recalibrate from).
 func StockDeleteEvent(q Querier, userID, itemID, eventID uuid.UUID) error {
 	row, err := LoadOwnedStock(q, userID, itemID)
 	if err != nil {
@@ -400,13 +387,10 @@ func StockAddPurchase(q Querier, userID, itemID uuid.UUID, occurredAt time.Time,
 	return nil
 }
 
-// StockAdjustCount directly corrects the derived stock count downward
-// (fix a miscount, remove a unit that broke or was given away) by
-// inserting that many kind='adjustment' rows - real item_events rows so
-// the correction is visible in history, but excluded from
-// RecomputeStockStats so a correction never masquerades as real usage.
-// Rejects an increase - that would manufacture stock without a real
-// purchase and misrepresent spend history; StockAddPurchase is for that.
+// StockAdjustCount directly corrects the derived stock count downward by
+// inserting kind='adjustment' rows - visible in history but excluded from
+// RecomputeStockStats. Rejects an increase, which would manufacture stock
+// without a real purchase; StockAddPurchase is for that.
 func StockAdjustCount(q Querier, userID, itemID uuid.UUID, count int, today time.Time) error {
 	row, err := LoadOwnedStock(q, userID, itemID)
 	if err != nil {

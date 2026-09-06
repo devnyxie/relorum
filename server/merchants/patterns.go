@@ -28,13 +28,10 @@ type MerchantPattern struct {
 	Generic     bool // see SeedMerchantPattern.Generic in seed.go
 }
 
-// LoadMerchantPatterns builds the pattern list directly from
-// merchantCategorySeed (seed.go) - a plain Go slice, not a database table,
-// so this can't fail and never touches the DB. Tens of rows, not thousands,
-// so matching in Go against an in-memory slice is simpler and faster than a
-// per-transaction SQL ILIKE anyway. Sorted so the first match wins: an
-// explicit priority can override, and otherwise the longest (most specific)
-// pattern wins over a shorter, more generic one.
+// LoadMerchantPatterns builds the pattern list from merchantCategorySeed -
+// an in-memory slice, so this can't fail and never touches the DB. Sorted
+// so the first match wins: explicit priority overrides, then the longest
+// (most specific) pattern wins over a shorter, more generic one.
 func LoadMerchantPatterns() []MerchantPattern {
 	patterns := make([]MerchantPattern, len(merchantCategorySeed))
 	for i, s := range merchantCategorySeed {
@@ -70,25 +67,17 @@ var AllowedEditCategories = map[string]bool{
 }
 
 // streetSuffixRe strips the trailing street-address fragment Polish
-// domestic (Elixir) interbank messages glue onto a counterparty name (see
-// StripStreetSuffix) - e.g. "TATIANA AFANASYEVA UL. DZIECI" -> "TATIANA
-// AFANASYEVA". Ported from the frontend's lib/bank-api.ts (now removed
-// there) so it can run once at categorization time instead of on every
-// render, and so it never runs over a user's own manually-typed title.
+// domestic (Elixir) interbank messages glue onto a counterparty name
+// (e.g. "TATIANA AFANASYEVA UL. DZIECI" -> "TATIANA AFANASYEVA").
 var streetSuffixRe = regexp.MustCompile(`(?i),?\s*\bul\.?\b.*$`)
 
 func StripStreetSuffix(name string) string {
 	return strings.TrimSpace(streetSuffixRe.ReplaceAllString(name, ""))
 }
 
-// toDisplayCase Title-Cases a name only if it's fully uppercase (anything
-// already mixed-case passes through untouched) - bank-sourced counterparty
-// names routinely arrive ALL CAPS. Rune-based (not byte-indexed) so it
-// doesn't mangle a non-ASCII first letter.
-// isWordBoundary reports whether r is not a letter/digit - i.e. a valid
-// edge for a whole-word match. Deliberately broader than whitespace: "." in
-// "CAKE.JP" or "-" in "CAKE-SHOP" must still count as a boundary, only
-// another letter/digit (as in "CHEESECAKE") should not.
+// isWordBoundary reports whether r is a valid edge for a whole-word
+// match - broader than whitespace, since "." in "CAKE.JP" must still
+// count as a boundary but another letter/digit (as in "CHEESECAKE") must not.
 func isWordBoundary(r rune) bool {
 	return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 }
@@ -130,15 +119,11 @@ func toDisplayCase(name string) string {
 }
 
 // Categorize matches counterparty+description (uppercased, concatenated -
-// some patterns only ever appear in one field or the other) against the
-// loaded patterns. Falls back to "Uncategorized" rather than leaving the
-// field blank, so coverage gaps are visible instead of hidden. Whenever no
-// pattern supplies a clean_name, cleanName falls back to a cleaned-up
-// version of the raw counterparty/description instead of staying nil, so
-// the frontend never needs to clean anything up itself. generic reports
-// whether the matched pattern (if any) is a known aggregator/opaque-rail
-// placeholder (see MerchantPattern.Generic) - false whenever nothing
-// matched, same as an Uncategorized transaction.
+// some patterns only appear in one field or the other) against the loaded
+// patterns, falling back to "Uncategorized" rather than blank so coverage
+// gaps stay visible. cleanName falls back to a cleaned-up raw name when
+// no pattern supplies one. generic reports whether the matched pattern is
+// a known aggregator/opaque-rail placeholder (see MerchantPattern.Generic).
 func Categorize(patterns []MerchantPattern, counterparty, description, creditDebit string) (category string, cleanName *string, generic bool) {
 	haystack := strings.ToUpper(counterparty + " " + description)
 	category = Uncategorized
@@ -175,28 +160,20 @@ func Categorize(patterns []MerchantPattern, counterparty, description, creditDeb
 	return category, cleanName, generic
 }
 
-// refFragmentRe/longDigitRunRe strip the two flavors of per-transaction
-// noise payment-categorization-limits.md catalogued as non-identity-
-// bearing: an explicit "ref:"/"id:"/"BPID:" tag plus its value (BLIK
-// purchase refs, Autopay BPID codes - confirmed to change every month
-// for the same real biller, so they can never be part of a stable
-// identity key), and bare long digit runs (order/account numbers) that
-// show the same pattern without an explicit label.
+// refFragmentRe/longDigitRunRe strip non-identity-bearing per-transaction
+// noise: an explicit "ref:"/"id:"/"BPID:" tag (values change every month
+// for the same real biller), and bare long digit runs (order/account
+// numbers) with the same shape but no label.
 var refFragmentRe = regexp.MustCompile(`(?i)\b(?:ref|id|bpid)\s*:\s*\S+`)
 var longDigitRunRe = regexp.MustCompile(`\b\d{6,}\b`)
 
-// Fingerprint computes the per-user recurring-payment identity key used by
-// the payment_series clustering pass (see server/payments and
-// docs/ideas/pattern-recognizer.md) - deliberately a separate concern from
-// Categorize()'s category/cleanName: those are what a human sees, this is
-// what the system uses to decide "same payee as before". Same
-// source-selection as Categorize()'s cleanName fallback (counterparty_name,
-// else description) so the two stay comparable, but normalized further:
-// uppercased, street-address suffix and reference/ID noise stripped,
-// whitespace collapsed. Computed once at sync time and stored on
-// bank_transactions.fingerprint - never recomputed against a transaction's
-// later-edited display fields, so a user's own renaming never perturbs
-// clustering identity.
+// Fingerprint computes the per-user recurring-payment identity key used
+// by payment_series clustering (see server/payments) - a separate
+// concern from Categorize()'s category/cleanName, which are what a human
+// sees. Same source as cleanName's fallback (counterparty, else
+// description), normalized further: uppercased, street suffix and
+// reference/ID noise stripped. Computed once at sync time and never
+// recomputed, so a user's own renaming never perturbs clustering identity.
 func Fingerprint(counterparty, description string) string {
 	source := strings.TrimSpace(counterparty)
 	if source == "" {

@@ -3,8 +3,9 @@
 // app, so the waitlist page never drifts from what the product actually looks
 // like. Builds a production bundle into its own dist dir (so it never touches
 // the `.next` a `next dev` session might be using) and boots it on its own
-// port with COMING_SOON unset, so it always renders the real dashboard rather
-// than the coming-soon gate. Safe to run while `next dev` is up.
+// port, logging in as a real user first (see below) since middleware.ts now
+// gates every app route on a session cookie, not an env var. Safe to run
+// while `next dev` is up.
 //
 // Usage: pnpm screenshots
 
@@ -17,18 +18,45 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nextBin = path.join(root, "node_modules", ".bin", "next");
-const port = process.env.SCREENSHOT_PORT ?? "4767";
+
+// The Go API's CORS only allows one origin - config.FrontendURL(), i.e.
+// FRONTEND_URL from server/.env (server/main.go's CORSWithConfig) - so the
+// browser's client-side fetch("/auth/me", { credentials: "include" }) calls
+// get silently CORS-blocked unless this server's own origin matches it
+// exactly, port included. The app then just renders its logged-out state
+// (the marketing page) instead of erroring, which is what made this so easy
+// to miss: the login step above succeeds, the cookie is real and correctly
+// attached, and the page still shows /marketing. Default the screenshot
+// port to FRONTEND_URL's own port for that reason - override with
+// SCREENSHOT_PORT only if you've also changed FRONTEND_URL to match.
+const defaultPort = (() => {
+  try {
+    return new URL(process.env.FRONTEND_URL ?? "http://localhost:3000").port || "80";
+  } catch {
+    return "3000";
+  }
+})();
+const port = process.env.SCREENSHOT_PORT ?? defaultPort;
 const baseUrl = `http://localhost:${port}`;
 const buildEnv = {
   ...process.env,
-  COMING_SOON: "false",
   SCREENSHOT_DIST_DIR: ".next-screenshots",
 };
+
+// middleware.ts redirects any request without a jinsei_session cookie to
+// /marketing - so every target below needs a real logged-in session.
+// Defaults to the seeded demo account (server/devseed.go, SEED_DEV_DATA=true)
+// but both the account and the API it logs into are overridable, same
+// pattern as SCREENSHOT_PORT above.
+const apiUrl = process.env.SCREENSHOT_API_URL ?? "http://localhost:8090";
+const loginEmail = process.env.SCREENSHOT_EMAIL ?? "demo@jinseiloop.local";
+const loginPassword = process.env.SCREENSHOT_PASSWORD ?? "devpassword123";
 
 const targets = [
   { route: "/", file: "home.png" },
   { route: "/items", file: "items.png" },
   { route: "/calendar", file: "calendar.png" },
+  { route: "/expenses", file: "expenses.png" },
 ];
 
 // `next build`/`next start` rewrite these to point at whatever dist dir was
@@ -118,6 +146,21 @@ async function main() {
       deviceScaleFactor: 2, // matches the existing 2880x1800 retina screenshots
     });
 
+    console.log(`Logging in as ${loginEmail} against ${apiUrl}...`);
+    const loginRes = await page.request.post(`${apiUrl}/auth/login`, {
+      data: { email: loginEmail, password: loginPassword },
+    });
+    if (!loginRes.ok()) {
+      throw new Error(
+        `Login failed (${loginRes.status()}) - is the Go API running at ${apiUrl} with SEED_DEV_DATA=true, ` +
+          `or did you need to set SCREENSHOT_EMAIL/SCREENSHOT_PASSWORD/SCREENSHOT_API_URL?`,
+      );
+    }
+    // page.request shares the browser context's cookie jar, so the
+    // jinsei_session cookie set by /auth/login above is already attached
+    // to `page` - cookies match by host, not port, so it's sent to both
+    // the API (this request) and the Next.js app (below) on localhost.
+
     for (const { route, file } of targets) {
       const url = `${baseUrl}${route}`;
       const outPath = path.join(root, "public", "screenshots", file);
@@ -128,7 +171,7 @@ async function main() {
     }
 
     await browser.close();
-    console.log("\nDone. Updated public/screenshots/{home,items,calendar}.png");
+    console.log("\nDone. Updated public/screenshots/{home,items,calendar,expenses}.png");
   } finally {
     cleanup();
   }

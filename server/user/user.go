@@ -25,33 +25,27 @@ func NewService(db *sql.DB, authService *auth.Service) *Service {
 }
 
 // AllowedCurrencies gates PATCH /users/me/currency against typos/garbage -
-// deliberately just the currencies of countries this app's bank sync
-// already supports (see PROFILE_COUNTRIES in settings-app.tsx) plus
-// USD/GBP as common non-Erste-market defaults, not an exhaustive ISO 4217
-// list. Also read directly by server/bank when defaulting a user's
-// currency from a newly connected account.
+// just the currencies this app's bank sync supports plus USD/GBP, not an
+// exhaustive ISO 4217 list. Also read by server/bank when defaulting a
+// user's currency from a newly connected account.
 var AllowedCurrencies = map[string]bool{
 	"USD": true, "EUR": true, "GBP": true,
 	"PLN": true, "CZK": true, "HUF": true, "RON": true, "DKK": true,
 }
 
 // AllowedCountries gates PATCH /users/me/country - the same list Settings'
-// country picker offers (see PROFILE_COUNTRIES in settings-app.tsx), kept
-// in sync by hand since there's no shared source of truth between the two
-// codebases. Note countryTimezones in items.go doesn't cover "US" (spans
-// several zones) - it's still a valid country choice here, just one that
-// falls back to UTC for the roll-forward "today" computation. Also read
-// directly by server/bank when defaulting a user's country from a newly
-// connected account.
+// country picker offers, kept in sync by hand. items.go's countryTimezones
+// doesn't cover "US" (spans several zones); still valid here, just falls
+// back to UTC for the roll-forward "today" computation. Also read by
+// server/bank when defaulting a user's country from a newly connected account.
 var AllowedCountries = map[string]bool{
 	"US": true, "GB": true, "PL": true, "AT": true, "CZ": true,
 	"SK": true, "RO": true, "HU": true, "HR": true, "DK": true,
 }
 
-// Savings config lives in its own table now (see server/savings,
-// server/db/migrations/00006_savings_goals.sql) - a user can have several
-// goals, so it's no longer a field on User, same as items aren't embedded
-// here either. Fetch goals via GET /users/me/savings-goals.
+// Savings config lives in its own table (server/savings) - a user can
+// have several goals, so it's not a field here. Fetch via
+// GET /users/me/savings-goals.
 type User struct {
 	ID       uuid.UUID `json:"id"`
 	Name     string    `json:"name"`
@@ -87,11 +81,9 @@ type updateCurrencyRequest struct {
 	Currency string `json:"currency"`
 }
 
-// UpdateCurrency - PATCH /users/me/currency - wrapped in requireAuth (see
-// main.go). Only touches the display currency used for tracked-item
-// prices (see lib/jinsei.ts's formatPrice) - it's not a real conversion,
-// bank transaction amounts stay in whatever currency the connected
-// account actually reports (see server/bank).
+// UpdateCurrency - PATCH /users/me/currency - wrapped in requireAuth.
+// Only touches the display currency for tracked-item prices - not a real
+// conversion, bank transactions stay in whatever currency the account reports.
 func (s *Service) UpdateCurrency(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 	var req updateCurrencyRequest
@@ -112,13 +104,10 @@ type updateCountryRequest struct {
 	Country string `json:"country"`
 }
 
-// UpdateCountry - PATCH /users/me/country - wrapped in requireAuth (see
-// main.go). Independent of currency (see the User struct comment - this
-// used to be conflated into a single "Country" select that actually only
-// ever touched currency). Also feeds server/items.go's userToday, which
-// uses the stored country to compute "today" for fixed-cadence
-// predicted_next roll-forward decisions - the server's own clock can't
-// know a user's local calendar day on its own.
+// UpdateCountry - PATCH /users/me/country - wrapped in requireAuth.
+// Independent of currency (used to be conflated into one "Country" select
+// that actually only touched currency). Also feeds items.go's userToday
+// for fixed-cadence predicted_next roll-forward.
 func (s *Service) UpdateCountry(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 	var req updateCountryRequest
@@ -140,11 +129,9 @@ type updateCategorizationOptInRequest struct {
 }
 
 // UpdateCategorizationOptIn - PATCH /users/me/categorization-opt-in -
-// wrapped in requireAuth (see main.go). Gates whether a manual category
-// correction (see PATCH /bank/transactions/:id in server/expenses) also
-// gets recorded into category_corrections for future review - it never
-// affects whether the correction itself is saved to the user's own
-// transaction.
+// wrapped in requireAuth. Gates whether a manual category correction also
+// gets recorded into category_corrections for review - never affects
+// whether the correction itself saves.
 func (s *Service) UpdateCategorizationOptIn(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 	var req updateCategorizationOptInRequest

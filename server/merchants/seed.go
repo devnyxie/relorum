@@ -1,51 +1,29 @@
 package merchants
 
-// SeedMerchantPattern is one entry in merchantCategorySeed - the single,
-// version-controlled source of truth for merchant categorization (see
-// LoadMerchantPatterns in patterns.go). This is deliberately Go code, not
-// a live-editable Postgres table - the data itself is small, changes
-// rarely, and a bad pattern silently
-// miscategorizes real money for every user, so it belongs behind a
-// reviewed PR rather than a live admin write path. Add/edit a pattern here
-// and open a PR; it's live for every user the moment the new binary is
-// deployed - no separate sync step, no database involved.
-//
-// Grouped below by the Category each entry resolves to, purely for
-// readability - LoadMerchantPatterns re-sorts by priority/length at load
-// time regardless of source order, so this grouping has no effect on
-// matching, only on where a human finds a given pattern.
-//
-// Entries use keyed fields so zero-value fields (CleanName, CreditDebit,
-// WholeWord) can be omitted entirely rather than every row needing to spell
-// out "" / false.
+// SeedMerchantPattern is one entry in merchantCategorySeed - the single
+// source of truth for merchant categorization (see LoadMerchantPatterns).
+// Deliberately Go code, not a live-editable table: a bad pattern silently
+// miscategorizes real money, so it goes through a reviewed PR instead.
+// Grouped below by Category for readability only - LoadMerchantPatterns
+// re-sorts by priority/length regardless of source order.
 type SeedMerchantPattern struct {
 	Pattern     string
 	Category    string
 	CleanName   string // "" = none, falls back to a cleaned-up raw name
 	Priority    int    // 0 = generic keyword, 5 = specific merchant, 10 = override/exception
 	CreditDebit string // "" = either direction, else "CRDT" or "DBIT"
-	WholeWord   bool   // true = only match Pattern as a whole word (see patterns.go);
-	// use for short dictionary-word patterns prone to matching inside an
-	// unrelated name (e.g. "PUB" inside "REPUBLIC"). Leave false (plain
-	// substring) unless a pattern has actually caused a false-positive -
-	// some patterns (e.g. "CAKE" catching "CHEESECAKE") intentionally rely
-	// on substring matching and would lose coverage if flipped on.
+	// WholeWord: only match Pattern as a whole word - for short
+	// dictionary-word patterns prone to matching inside an unrelated name
+	// (e.g. "PUB" inside "REPUBLIC"). Leave false unless a pattern has
+	// actually caused a false-positive.
+	WholeWord bool
 	// Generic marks a pattern whose Category/CleanName is a known
-	// placeholder for an opaque payment rail or a billing aggregator, not
-	// a real merchant identification - the transaction's own
-	// counterparty/description structurally cannot say more (see
-	// docs/payment-categorization-limits.md). A transaction that matches
-	// a Generic pattern still counts as "unresolved" for the per-user
-	// recurring-pattern recognizer (docs/ideas/pattern-recognizer.md)
-	// even though it already has a non-null category - e.g. a real rent
-	// payment routed through Autopay lands on the generic "Autopay
-	// (BLIK)" label here, and a real subscription billed via Google Play
-	// lands on "Google Play" - both need a per-user override to ever show
-	// their real name, no amount of pattern-matching can supply it.
-	// Scoped narrowly, on purpose: only flip this for a pattern that's
-	// been confirmed (against real synced data) to mask an otherwise-
-	// resolvable recurring payment, not spread preemptively across every
-	// pattern that merely feels "generic-ish".
+	// placeholder for an opaque payment rail or billing aggregator (e.g.
+	// "Autopay (BLIK)", "Google Play") - the transaction can't say more.
+	// Still counts as "unresolved" for the recurring-pattern recognizer
+	// even though it has a non-null category. Only flip this for a
+	// pattern confirmed (against real data) to mask a resolvable
+	// recurring payment, not preemptively.
 	Generic bool
 }
 

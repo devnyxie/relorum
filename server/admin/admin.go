@@ -83,11 +83,9 @@ type reportedTransaction struct {
 	CreatedAt        time.Time `json:"created_at"`
 }
 
-// ListReportedTransactions - GET /admin/reported-transactions - wrapped in
-// requireAuth + requireAdmin. Lists every flagged transaction across every
-// user (see reportTransaction in server/expenses) - currently the only
-// way this data was visible at all was the "reported" boolean on an
-// individual transaction row.
+// ListReportedTransactions - GET /admin/reported-transactions - wrapped
+// in requireAuth + requireAdmin. Lists every flagged transaction across
+// every user (see server/expenses' ReportTransaction).
 func (s *Service) ListReportedTransactions(c *echo.Context) error {
 	rows, err := s.DB.Query(
 		`SELECT r.id, u.email, r.counterparty_name, r.description, r.category, r.amount, r.currency, r.created_at

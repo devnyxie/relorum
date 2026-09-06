@@ -8,21 +8,15 @@ import (
 )
 
 // This file owns the one piece of item-side logic that linkItemSeries,
-// unlinkItemSeries, and trackPaymentSeries (server/items.go,
-// server/payment_series_api.go) all need: which subtype table
-// (item_cadence_schedules vs item_stock_profiles) to create/drop when an
-// item's bank-link state changes. The payment_series-side checks
-// (existence, collision, status transitions) and the
-// server/payment_series.go call to revert a detached series' status stay
-// in package main - they're genuinely a different entity's concern, not
-// item-side state, and items can't import package main to share that DTO
-// without a cycle.
+// unlinkItemSeries, and trackPaymentSeries (server/items.go) all need:
+// which subtype table (item_cadence_schedules vs item_stock_profiles) to
+// create/drop when an item's bank-link state changes. The payment_series-
+// side checks and status transitions stay in server/payments - a
+// different entity's concern, not item-side state.
 
 // CreateFromSeries inserts a new item pre-linked to seriesID - no
-// price/interval fields, since those columns are NULL for any bank-linked
-// row (see tracked_items_price_bank_link_chk) and are always computed live
-// by EnrichItems, never seeded at creation. No subtype row is created
-// either, for the same reason.
+// price/interval fields (NULL for any bank-linked row, always computed
+// live by EnrichItems) and no subtype row, for the same reason.
 func CreateFromSeries(q Querier, userID, seriesID uuid.UUID, itemType, name, category string) (uuid.UUID, error) {
 	itemID, err := uuid.NewRandom()
 	if err != nil {
@@ -40,11 +34,9 @@ func CreateFromSeries(q Querier, userID, seriesID uuid.UUID, itemType, name, cat
 }
 
 // AttachSeries links an existing item to seriesID: wipes the item's manual
-// price immediately (tracked_items_price_bank_link_chk enforces this from
-// here on anyway) and deletes whichever subtype row the item's type used -
-// those columns are meaningless the moment the item is bank-linked
-// (EnrichItems derives them live from the series instead), and leaving a
-// stale row behind would resurrect it on a later unlink.
+// price and deletes whichever subtype row the item's type used - those
+// columns are meaningless once bank-linked (EnrichItems derives them live
+// instead), and a stale row would resurrect on a later unlink.
 func AttachSeries(q Querier, itemID uuid.UUID, itemType string, seriesID uuid.UUID) error {
 	if _, err := q.Exec(`UPDATE tracked_items SET series_id=$1, price=NULL WHERE id=$2`, seriesID, itemID); err != nil {
 		return err
@@ -58,21 +50,17 @@ func AttachSeries(q Querier, itemID uuid.UUID, itemType string, seriesID uuid.UU
 }
 
 // DetachSeries reverts an item to manual tracking: clears series_id,
-// restores price from the given snapshot, and inserts a fresh subtype row
-// for whichever type the item is - both subtype tables forbid a NULL
-// interval, so the item needs a real row the moment series_id goes NULL.
-// avgIntervalDays/lastLogged/predictedNext/price should be whatever
-// EnrichItems was deriving for the item a moment ago (the caller snapshots
-// this before detaching, rather than this function duplicating that
-// derivation).
+// restores price, and inserts a fresh subtype row - both subtype tables
+// forbid a NULL interval, so the item needs a real row the moment
+// series_id goes NULL. avgIntervalDays/lastLogged/predictedNext/price
+// should be whatever EnrichItems was deriving a moment ago (the caller
+// snapshots this before detaching).
 func DetachSeries(q Querier, itemID uuid.UUID, itemType string, avgIntervalDays int, lastLogged, predictedNext time.Time, price *float64) error {
 	if IsStockType(itemType) {
 		// A bank-linked stock item never had a real min/max range - a
-		// series' cadence is a single derived number, not a band.
-		// Synthesize a starting +-15% band around it (the same tolerance
-		// ratio payment_series.go uses for amount clustering) rather than
-		// leave the item without a profile row at all - the next real log
-		// recalibrates it via RecomputeStockStats anyway.
+		// series' cadence is a single derived number. Synthesize a
+		// starting +-15% band around it rather than leave no profile row;
+		// the next real log recalibrates it via RecomputeStockStats.
 		minDays := int(math.Round(float64(avgIntervalDays) * 0.85))
 		if minDays < 1 {
 			minDays = 1

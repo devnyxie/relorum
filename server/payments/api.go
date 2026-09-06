@@ -12,10 +12,8 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-// PaymentSeriesSuggestion is also reused verbatim by items.go's
-// GET /items/linkable-payments (via the compatibility type alias in
-// server/app_compat.go) - see that file for why items.go, frozen by
-// another in-flight refactor, still refers to it unqualified.
+// PaymentSeriesSuggestion is also reused by items.go's
+// GET /items/linkable-payments via the compat alias in server/app_compat.go.
 type PaymentSeriesSuggestion struct {
 	ID              uuid.UUID `json:"id"`
 	DisplayName     string    `json:"displayName"`
@@ -31,25 +29,18 @@ type PaymentSeriesSuggestion struct {
 	Status          string    `json:"status"`
 }
 
-// AmountVariesThreshold: a series' amount is shown as "~varies" once its
-// coefficient of variation (stddev/mean) crosses this - below it, floating
-// -point noise from Welford's incremental update (series.go) shouldn't
-// read as a real "this bill isn't fixed-price" signal to the user. Also
-// used verbatim by items.go (see PaymentSeriesSuggestion's doc comment).
+// AmountVariesThreshold: a series' amount shows as "~varies" once its
+// coefficient of variation (stddev/mean) crosses this - below it, float
+// noise from Welford's incremental update shouldn't read as a real
+// signal. Also used by items.go, see PaymentSeriesSuggestion.
 const AmountVariesThreshold = 0.01
 
 // GetPaymentSeries - GET /payment-series?status=suggested|dismissed|
-// categorized|tracked|all - wrapped in requireAuth. Default `suggested`
-// is the proactive feed this was built for; `all` returns every
-// non-pending series (still excludes `pending` - see "Item-linking
-// picker rework" in docs/ideas/pattern-recognizer.md for why a raw,
-// unfiltered view would just reintroduce the vending-machine/grocery
-// noise the promotion rule exists to keep out). displayName/category are
-// resolved from the most recent member transaction's own already-computed
-// fields whenever the series itself hasn't been given an override yet
-// (see the "Resolution priority chain" in the design doc), so a
-// still-`suggested` series shows exactly what the transaction list already
-// shows today, not a blank.
+// categorized|tracked|all - wrapped in requireAuth. `all` still excludes
+// `pending` (the promotion rule's noise floor). displayName/category fall
+// back to the most recent member transaction's own fields whenever the
+// series has no override yet, so a still-`suggested` series shows exactly
+// what the transaction list already shows.
 func (s *Service) GetPaymentSeries(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 	status := c.QueryParam("status")
@@ -125,11 +116,8 @@ func (s *Service) paymentSeriesOwned(userID, id uuid.UUID) (bool, error) {
 }
 
 // DismissPaymentSeries - POST /payment-series/:id/dismiss - wrapped in
-// requireAuth. Sticky: a dismissed series never re-promotes itself as
-// more occurrences land (promotionEligible in series.go only fires from
-// 'pending'), and dismissal is nothing more than this one status value -
-// no separate negative table to keep in sync, see
-// docs/ideas/pattern-recognizer.md.
+// requireAuth. Sticky: promotionEligible only fires from 'pending', so a
+// dismissed series never re-promotes as more occurrences land.
 func (s *Service) DismissPaymentSeries(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 	id, err := uuid.Parse(c.Param("id"))
@@ -157,17 +145,12 @@ type categorizePaymentSeriesRequest struct {
 }
 
 // CategorizePaymentSeries - POST /payment-series/:id/categorize - wrapped
-// in requireAuth. The "just categorize, don't track as an item" action
-// from docs/ideas/pattern-recognizer.md: resolves the series itself (so
-// GetPaymentSeries stops showing it as an open suggestion) and
-// retroactively applies the same category/name to every transaction
-// already clustered into it - the "durable per-user record beats one-off
-// PATCH /bank/transactions/:id edits for anything recurring" requirement
-// carried forward from docs/ideas/payment-rules.md. category_manual=true
-// on those rows (same flag a single-transaction manual edit uses) is
-// what keeps a later resync/recategorize from reverting them - see
-// AttachTransactionToSeries in series.go for how a *future* transaction
-// joining this series gets the same treatment.
+// in requireAuth. The "just categorize, don't track as an item" action:
+// resolves the series and retroactively applies the category/name to
+// every already-clustered transaction, with category_manual=true so a
+// later resync/recategorize doesn't revert them (see
+// AttachTransactionToSeries for how a future transaction gets the same
+// treatment).
 func (s *Service) CategorizePaymentSeries(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 	id, err := uuid.Parse(c.Param("id"))

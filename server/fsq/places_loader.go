@@ -14,23 +14,18 @@ import (
 	"github.com/parquet-go/parquet-go"
 )
 
-// fsqPlacesParquetPath is where server/db/fsq_import/extract.sql writes its
-// output - relative to the server binary's working directory, the same
-// CWD-relative convention goose.Up(db, "db/migrations") already uses (see
-// App.init in server/main.go).
+// fsqPlacesParquetPath is where server/db/fsq_import/extract.sql writes
+// its output, relative to the server binary's working directory (same
+// CWD-relative convention as goose.Up(db, "db/migrations") in main.go).
 const fsqPlacesParquetPath = "db/fsq_import/fsq_places_pl.parquet"
 
-// fsqPlacesBatchSize bounds how many rows are held in memory at once while
-// streaming the ~1.5M-row Parquet file into Postgres - small enough that
-// memory use stays flat regardless of file size, large enough to keep the
-// number of Read calls reasonable.
+// fsqPlacesBatchSize bounds how many rows are held in memory at once
+// while streaming the ~1.5M-row Parquet file into Postgres.
 const fsqPlacesBatchSize = 2000
 
 // fsqPlaceParquetRow mirrors the four columns server/db/fsq_import/extract.sql
-// writes (see that file) - a locality/category_label that's a real Parquet
-// NULL (not just an empty string) becomes a nil pointer here, which maps to
-// SQL NULL below, matching the nullable columns in
-// server/db/migrations/00007_fsq_places.sql.
+// writes - a real Parquet NULL becomes a nil pointer here, mapping to SQL
+// NULL for the nullable columns in 00007_fsq_places.sql.
 type fsqPlaceParquetRow struct {
 	FsqPlaceID    string  `parquet:"fsq_place_id"`
 	Name          string  `parquet:"name"`
@@ -39,16 +34,11 @@ type fsqPlaceParquetRow struct {
 }
 
 // AutoLoadFSQPlacesIfEmpty populates fsq_places from the local Parquet
-// extract the first time the server boots against a database where it's
-// empty - most commonly right after a migration reset, since fsq_places is
-// bulk reference data no migration seeds. Every subsequent restart is a
-// single COUNT(*) and a no-op, so this never slows down a normal air
-// hot-reload cycle. Entirely best-effort: any failure (missing file,
-// corrupt Parquet, DB error) logs a warning and leaves the server running
-// exactly as it would have before this existed - the Foursquare fallback
-// (places_lookup.go) just returns no matches until a maintainer re-runs
-// extract.sql and restarts, same posture as
-// NewEnableBankingClientFromEnv's own optional-init failure in App.init().
+// extract the first time the server boots against an empty table (usually
+// right after a migration reset - fsq_places is bulk reference data no
+// migration seeds). Every later restart is a single COUNT(*) no-op.
+// Entirely best-effort: any failure just logs and leaves the Foursquare
+// fallback returning no matches until a maintainer re-runs extract.sql.
 func (s *Service) AutoLoadFSQPlacesIfEmpty() {
 	if !s.FallbackEnabled {
 		return
@@ -86,14 +76,11 @@ func (s *Service) AutoLoadFSQPlacesIfEmpty() {
 }
 
 // loadFSQPlacesFromParquet drops fsq_places' two indexes, truncates it,
-// bulk-copies every row from the Parquet file via Postgres' binary copy
-// protocol (pgx.Conn.CopyFrom - dramatically faster than row-by-row INSERT
-// for a table this size), then rebuilds the indexes. The index
-// rebuild happens in a deferred step regardless of whether the copy itself
-// succeeds, so a failed load never permanently leaves the table without
-// them. Recovers from a panic (parquet.NewGenericReader panics rather than
-// returning an error on a malformed file) and reports it as a normal error
-// instead, so a corrupt dataset can never take the caller down with it.
+// bulk-copies every row via Postgres' binary copy protocol (far faster
+// than row-by-row INSERT at this size), then rebuilds the indexes in a
+// deferred step regardless of whether the copy succeeded. Recovers from a
+// panic (parquet.NewGenericReader panics rather than erroring on a
+// malformed file) and reports it as a normal error instead.
 func loadFSQPlacesFromParquet(db *sql.DB, f *os.File) (rowCount int64, err error) {
 	defer func() {
 		if r := recover(); r != nil {

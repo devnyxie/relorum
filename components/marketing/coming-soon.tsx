@@ -48,6 +48,13 @@ const heroScreenshotViews: ScreenshotView[] = [
     alt: "JinseiLoop calendar view",
     cursor: { xPct: 5.5, yPct: 15.8 },
   },
+  {
+    id: "expenses",
+    label: "Expenses",
+    image: "/screenshots/expenses.png",
+    alt: "JinseiLoop expenses view",
+    cursor: { xPct: 5.5, yPct: 19.5 },
+  },
 ];
 
 const subscriptionLogos = [

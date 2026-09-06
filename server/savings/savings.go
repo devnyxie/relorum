@@ -1,11 +1,9 @@
 // Package savings is the savings-goals domain: a user can hold any number
 // of named goals, each accruing independently. There's no separate
 // "pillow" or "bank" type - a flat, always-reserved amount is just a goal
-// whose target equals its own monthly step (it reaches that cap in month 1
-// and holds there forever, see computeGoalReserve), and an uncapped goal is
-// one with no target at all - a "pillow" type would have been a degenerate
-// case of this same formula, not a genuinely different mechanic, so it was
-// never modeled as one (see server/db/migrations/00006_savings_goals.sql).
+// whose target equals its own monthly step (reaches its cap in month 1
+// and holds there, see computeGoalReserve); an uncapped goal simply has no
+// target. Both are the same formula, not a separate mechanic.
 package savings
 
 import (
@@ -50,14 +48,9 @@ type savingsGoalRow struct {
 //
 //	reserve = value * monthsElapsed(startedAt) + extraContributions, clamped to target if set
 //
-// monthsElapsed counts calendar months (1st-of-month boundaries, in
-// moneyfmt.WarsawLocation - see server/expenses' own month-boundary math
-// for the same reasoning), and the month a goal starts in always counts
-// as month 1 immediately - starting a plan mid-month reserves one step
-// right away rather than requiring a 30-day wait before anything visibly
-// happens. A goal with target == value reaches its cap in month 1 and
-// holds there forever - a flat, always-reserved amount, same as the old
-// "pillow" type used to behave.
+// monthsElapsed counts calendar months in moneyfmt.WarsawLocation, and the
+// start month always counts as month 1 immediately - a mid-month start
+// reserves one step right away rather than waiting 30 days.
 func computeGoalReserve(value float64, target sql.NullFloat64, extra float64, startedAt sql.NullTime) float64 {
 	monthsElapsed := 0
 	if startedAt.Valid {

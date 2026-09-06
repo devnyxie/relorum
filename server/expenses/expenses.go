@@ -1,10 +1,8 @@
 // Package expenses is the transaction-editing and summary/dashboard API,
-// plus RecategorizeAll - the bulk "re-run categorization + series
-// reattachment" operation triggered by its own HTTP route. RecategorizeAll
-// depends on merchants+fsq+payments, so it lives here rather than inside
-// any of those three (which would create an import cycle back through
-// this package's own merchants/payments dependencies for
-// AllowedEditCategories/Uncategorized).
+// plus RecategorizeAll (bulk re-categorize + series reattachment).
+// RecategorizeAll depends on merchants+fsq+payments, so it lives here
+// rather than in any of those three, which would cycle back through this
+// package's own dependency on them.
 package expenses
 
 import (
@@ -59,16 +57,11 @@ type updateTransactionRequest struct {
 }
 
 // UpdateTransaction - PATCH /bank/transactions/:id - wrapped in
-// requireAuth (see main.go). Sets a transaction's category and/or display
-// title manually - each gets its own *_manual flag (category_manual,
-// clean_merchant_name_manual) so future syncs/recategorize runs (see
-// server/bank, this package's RecategorizeAll) don't silently overwrite
-// either correction independently of the other. If the user has opted in
-// (users.share_categorization_corrections, default true), a category
-// correction is also recorded in category_corrections for future review -
-// it is NOT auto-promoted into the shared merchant patterns list. A title
-// edit is never shared anywhere - it's a personal label (e.g. renaming an
-// opaque BLIK payment), not reusable merchant data.
+// requireAuth. Sets category and/or display title manually, each with its
+// own *_manual flag so a later sync/recategorize doesn't overwrite it. A
+// category correction is recorded in category_corrections for review (if
+// opted in) but never auto-promoted into the shared pattern list; a title
+// edit is a personal label, never shared.
 func (s *Service) UpdateTransaction(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 	txID := c.Param("id")
@@ -144,12 +137,9 @@ func (s *Service) UpdateTransaction(c *echo.Context) error {
 }
 
 // ReportTransaction - POST /bank/transactions/:id/report - wrapped in
-// requireAuth. One-click flag, no reason field (product decision) -
-// snapshots the transaction's current fields into transaction_reports for
-// later manual review; this is a dev aid like category_corrections/
-// bank_debug_responses, not a support ticket flow (no notification, no
-// in-app resolution UI). Idempotent via the transaction_id UNIQUE
-// constraint - reporting twice is a no-op.
+// requireAuth. One-click flag (no reason field): snapshots the
+// transaction into transaction_reports for manual review, not a support
+// ticket flow. Idempotent via a UNIQUE constraint on transaction_id.
 func (s *Service) ReportTransaction(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 	txID := c.Param("id")
@@ -221,10 +211,9 @@ type expensesPageResponse struct {
 	NextCursor   *string              `json:"next_cursor"`
 }
 
-// GetExpensesPage - GET /bank/expenses?cursor= - wrapped in requireAuth
-// (see main.go). Cursor-paginated full list, separate from the
-// unpaginated GET /bank/transactions used by the small Settings preview
-// table (which is untouched by this).
+// GetExpensesPage - GET /bank/expenses?cursor= - wrapped in requireAuth.
+// Cursor-paginated full list, separate from the unpaginated
+// GET /bank/transactions used by the small Settings preview table.
 func (s *Service) GetExpensesPage(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 
@@ -390,10 +379,9 @@ type expensesSummaryResponse struct {
 	BalanceHistory   []balancePoint      `json:"balance_history"`
 }
 
-// currentBalance approximates a user's current balance from each account's
-// most recent synced transaction's balance_after_amount (no live-balance
-// API call - see CLAUDE.md, only transactions are pulled), summed across
-// accounts in case of more than one.
+// currentBalance approximates a user's balance from each account's most
+// recent synced balance_after_amount (no live-balance API call, only
+// transactions are pulled), summed across accounts.
 func (s *Service) currentBalance(userID uuid.UUID) (float64, error) {
 	var balance sql.NullFloat64
 	err := s.DB.QueryRow(
@@ -411,14 +399,11 @@ func (s *Service) currentBalance(userID uuid.UUID) (float64, error) {
 	return balance.Float64, err
 }
 
-// balanceAtMonthStart approximates the summed balance across all of a
-// user's accounts as of the start of the current month, so
-// GetExpensesSummary can report a "change this month" delta next to
-// currentBalance. Per account: the latest balance_after_amount strictly
-// before the cutoff, or - if the account has no snapshot that old (e.g.
-// connected mid-month) - its own earliest known balance, so a freshly
-// connected account contributes 0 to the delta instead of registering as
-// a fake swing equal to its whole balance.
+// balanceAtMonthStart approximates the summed balance as of the start of
+// the current month, for GetExpensesSummary's "change this month" delta.
+// Per account: the latest balance strictly before the cutoff, or - if the
+// account has no snapshot that old - its earliest known balance, so a
+// freshly connected account contributes 0 rather than a fake swing.
 func (s *Service) balanceAtMonthStart(userID uuid.UUID, monthStart time.Time) (float64, error) {
 	rows, err := s.DB.Query(
 		`SELECT
@@ -490,8 +475,7 @@ func (s *Service) GetExpensesSummary(c *echo.Context) error {
 	}
 
 	// Same-number-of-days-into-last-month spend, for an apples-to-apples
-	// "vs last month" comparison rather than comparing a partial month
-	// against a full one (which would look artificially green all month).
+	// comparison instead of a partial month vs. a full one.
 	var prevPartialSpend sql.NullFloat64
 	err = s.DB.QueryRow(
 		`SELECT SUM(t.amount)
@@ -526,12 +510,10 @@ func (s *Service) GetExpensesSummary(c *echo.Context) error {
 	}
 	balanceChangeThisMonth := fmt.Sprintf("%+.2f", currentBalance-balanceStart)
 
-	// Average of the last up to 6 complete months' spend (current month
-	// excluded - it's still in progress) so "safe to spend" reflects a
-	// typical month, not a partial one. avgWindowMonths is however many of
-	// those months actually have data (e.g. 2 right now, bounded by the
-	// 90-day sync window) - surfaced to the frontend so the tooltip can be
-	// honest about the sample size instead of implying a full 6 months.
+	// Average of the last up to 6 complete months (current month excluded)
+	// so "safe to spend" reflects a typical month. avgWindowMonths is how
+	// many actually have data, surfaced so the tooltip is honest about
+	// the sample size.
 	var avgMonthlySpend sql.NullFloat64
 	var avgWindowMonths int
 	err = s.DB.QueryRow(
@@ -629,9 +611,8 @@ func (s *Service) GetExpensesSummary(c *echo.Context) error {
 		monthlyTrend = append(monthlyTrend, *trendByMonth[key])
 	}
 
-	// Full available balance history (not windowed like the spend trend -
-	// it's cheap and more informative to show everything that's synced),
-	// one point per transaction that actually carries a balance snapshot.
+	// Full balance history, not windowed like the spend trend - cheap and
+	// more informative to show everything synced.
 	balanceHistory := []balancePoint{}
 	balRows, err := s.DB.Query(
 		`SELECT t.booking_date, t.balance_after_amount

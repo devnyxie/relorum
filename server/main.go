@@ -32,9 +32,9 @@ import (
 )
 
 // App composes every domain package's service and holds the process-wide
-// DB handle - items.go and devseed.go both do their own raw SQL directly
-// against App.DB, so that field stays here rather than moving fully behind
-// a package boundary.
+// DB handle - items.go and devseed.go both run raw SQL directly against
+// App.DB, so that field stays here rather than moving behind a package
+// boundary.
 type App struct {
 	DB        *sql.DB
 	Auth      *auth.Service
@@ -207,11 +207,9 @@ func main() {
 	e.PATCH("/items/:id", app.Auth.RequireAuth(app.updateItem))
 	e.DELETE("/items/:id", app.Auth.RequireAuth(app.deleteItem))
 
-	// Admin panel - gated by ADMIN_EMAIL (see server/auth.IsAdminEmail),
-	// not just requireAuth, since these routes read/write data shared
-	// across every user or belong to every user (waitlist, reported
-	// transactions, debug captures), not just the caller's own. Merchant
-	// categories are read-only here - the pattern list lives in
+	// Admin panel - gated by ADMIN_EMAIL (auth.IsAdminEmail), since these
+	// routes touch data across every user, not just the caller's own.
+	// Merchant categories are read-only; the pattern list lives in
 	// server/merchants/seed.go, edited via pull request.
 	e.GET("/admin/waitlist", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.Admin.ListWaitlist)))
 	e.GET("/admin/reported-transactions", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.Admin.ListReportedTransactions)))
@@ -238,12 +236,10 @@ func main() {
 	}
 }
 
-// printPortInUseHelp turns the raw "address already in use" bind error into
-// something actually actionable during local dev - who's holding the port,
-// and the exact command to free it - instead of a bare error a developer
-// then has to go look up lsof for themselves. Best-effort: lsof isn't
-// guaranteed to exist (e.g. a minimal prod container), so this always
-// falls back to a manual pointer rather than ever panicking on its own.
+// printPortInUseHelp turns "address already in use" into something
+// actionable during local dev - who's holding the port, and the command
+// to free it. Best-effort: falls back to a manual pointer if lsof isn't
+// available (e.g. a minimal prod container).
 func printPortInUseHelp(port string) {
 	type listener struct {
 		pid, command string

@@ -20,14 +20,10 @@ import (
 // instead of one generic "Item" routing on type internally), and encode
 // the result. All cadence/stock math, guards, and persistence live there.
 
-// countryTimezones maps a user's stored country (see users.country,
-// Settings' Country select) to the IANA timezone used to compute "today"
-// for fixed-cadence roll-forward decisions - the server's own clock only
-// knows the current instant, not which calendar day that is for a specific
-// human. Deliberately just the countries already offered in the Settings
-// country picker (see PROFILE_COUNTRIES in settings-app.tsx) - every one of
-// them maps to exactly one timezone except "US", left unmapped on purpose
-// since a single country code can't pick one of several US zones.
+// countryTimezones maps a user's stored country to the IANA timezone used
+// to compute "today" for fixed-cadence roll-forward decisions. Just the
+// countries offered in Settings' country picker - all map to exactly one
+// timezone except "US", left unmapped since it spans several.
 var countryTimezones = map[string]string{
 	"GB": "Europe/London",
 	"PL": "Europe/Warsaw",
@@ -44,13 +40,11 @@ func startOfUTCDay(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 }
 
-// userToday returns the start of "today" (as a UTC-midnight time.Time, the
-// same shape every date-only column already uses) in the given user's own
-// timezone, derived from their stored country. Falls back to the server's
-// UTC day if the country isn't in countryTimezones (e.g. "US") - a
-// documented, narrow gap, not a silent wrong answer. Passed explicitly into
-// every server/items function that needs "now" as a calendar day, rather
-// than that package querying the users table itself.
+// userToday returns the start of "today" (UTC-midnight) in the user's own
+// timezone, derived from their stored country, falling back to the
+// server's UTC day if the country isn't in countryTimezones. Passed
+// explicitly into every server/items function that needs "now" as a
+// calendar day, rather than that package querying users itself.
 func (a *App) userToday(userID uuid.UUID) time.Time {
 	var country string
 	if err := a.DB.QueryRow(`SELECT country FROM users WHERE id=$1`, userID).Scan(&country); err != nil {
@@ -126,13 +120,11 @@ type createItemRequest struct {
 	Price           *float64 `json:"price"`
 }
 
-// POST /items - wrapped in requireAuth. Recurrence differs genuinely by
-// type: consumable/durable take a min/max day range - a "stock depletion"
-// estimate learned/recalibrated over time from logged history; subscription/
-// obligation take an explicit intervalDays computed client-side from
-// whatever cadence preset the user picked (weekly/monthly/yearly/custom) -
-// keeping that preset-to-days mapping in one place (the frontend) instead
-// of duplicating it here.
+// POST /items - wrapped in requireAuth. Recurrence differs by type:
+// consumable/durable take a min/max day range (a learned stock-depletion
+// estimate); subscription/obligation take an explicit intervalDays
+// computed client-side from the chosen cadence preset, keeping that
+// mapping in one place (the frontend).
 func (a *App) createItem(c *echo.Context) error {
 	userID := userIDFromContext(c)
 
@@ -409,13 +401,10 @@ type updateItemRequest struct {
 }
 
 // PATCH /items/:id - wrapped in requireAuth. Name/category/notes always
-// editable. Recurrence editing differs by type, same split as createItem:
-// subscription/obligation take intervalDays (rejected for consumable/
-// durable, which use the min/max range fields instead - rejected for
-// subscription/obligation in turn). type itself stays locked after
-// creation. A bank-linked item's price/interval/dates come from its linked
-// payment_series instead - only name/category/notes are genuinely editable
-// regardless of link status.
+// editable. Recurrence editing differs by type, same split as createItem
+// (intervalDays for subscription/obligation, min/max range for consumable/
+// durable); type itself stays locked. A bank-linked item's price/interval/
+// dates come from its series - only name/category/notes are editable.
 func (a *App) updateItem(c *echo.Context) error {
 	userID := userIDFromContext(c)
 	itemID, err := uuid.Parse(c.Param("id"))
@@ -632,11 +621,9 @@ func (a *App) deleteItem(c *echo.Context) error {
 		return mapItemError(c, err)
 	}
 	if seriesID.Valid {
-		// detachSeriesFromItem (server/payment_series.go) recomputes the
-		// series' own status from scratch rather than a hardcoded
-		// 'dismissed', which would have permanently hidden it from
-		// GET /items/linkable-payments and blocked ever re-linking the
-		// same real payment after a delete.
+		// detachSeriesFromItem recomputes the series' own status from
+		// scratch rather than a hardcoded 'dismissed', which would hide it
+		// from GET /items/linkable-payments and block re-linking later.
 		if err := a.detachSeriesFromItem(seriesID.UUID); err != nil {
 			log.Println("Error reverting payment series after item delete:", err)
 		}
@@ -646,10 +633,8 @@ func (a *App) deleteItem(c *echo.Context) error {
 
 // GET /items/linkable-payments - wrapped in requireAuth. Powers the
 // link-picker UI in the item detail panel. Reads directly against
-// payment_series (not the items package - this is a PaymentSeries-domain
-// read with no item-side mutation or type branching at all), the same
-// duplicated-with-payment_series_api.go's getPaymentSeries shape flagged
-// as its own separate cleanup (see the architecture review's Candidate C).
+// payment_series (a PaymentSeries-domain read, not items-package logic) -
+// its shape duplicates payments.GetPaymentSeries, a known separate cleanup.
 func (a *App) getLinkablePaymentSeries(c *echo.Context) error {
 	userID := userIDFromContext(c)
 	rows, err := a.DB.Query(
@@ -707,12 +692,9 @@ type trackPaymentSeriesRequest struct {
 var validTrackItemTypes = map[string]bool{"consumable": true, "subscription": true, "durable": true, "obligation": true}
 
 // POST /payment-series/:id/track - wrapped in requireAuth. Creates a real
-// tracked_items row already linked to this series - the series already
-// fully determines the item's starting cadence/price, so there's no reason
-// to split this into "create item, then separately add-bank-link". Only
-// sets the item's own category (the household/health/digital/home/
-// finance/transport taxonomy), not the Expense-page category - those are
-// two unrelated vocabularies.
+// tracked_items row already linked to this series, which fully determines
+// its starting cadence/price. Only sets the item's own category taxonomy,
+// not the unrelated Expense-page category vocabulary.
 func (a *App) trackPaymentSeries(c *echo.Context) error {
 	userID := userIDFromContext(c)
 	seriesID, err := uuid.Parse(c.Param("id"))

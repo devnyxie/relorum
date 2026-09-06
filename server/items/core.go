@@ -2,13 +2,11 @@
 // shapes (fixed-cadence subscription/obligation items in cadence.go, and
 // learned-range consumable/durable items in stock.go) sharing a small
 // supertype core (this file), the item-series linking cluster
-// (linking.go), and the unified read/response shape both groups feed into
-// (enrich.go).
+// (linking.go), and the unified response shape both feed into (enrich.go).
 //
-// Pure domain logic - no echo import anywhere in this package. server/items.go
-// (package main) owns HTTP parsing/auth/encoding and calls into this
-// package; that seam is what makes the functions here callable directly
-// from a test, against a real Postgres, with no HTTP involved at all.
+// Pure domain logic, no echo import - server/items.go owns HTTP parsing/
+// auth/encoding and calls into this package, which is what makes these
+// functions callable directly from a test against a real Postgres.
 package items
 
 import (
@@ -103,12 +101,9 @@ type Row struct {
 }
 
 // LoadOwned loads an item's supertype fields and type, scoped to userID.
-// Applies no bank-link guard - the item-series linking flow needs the raw
-// link state itself as its guard condition (reject if already linked, or
-// reject if not linked, depending which direction), not a blanket
-// rejection, so guarding is left to callers that need one (see
-// Core.RequireNotBankLinked, used directly by LoadOwnedCadence/
-// LoadOwnedStock for the mutation paths that do want it automatically).
+// Applies no bank-link guard - linking needs the raw link state itself as
+// its guard condition, so guarding is left to callers that want it (see
+// Core.RequireNotBankLinked, used by LoadOwnedCadence/LoadOwnedStock).
 func LoadOwned(q Querier, userID, itemID uuid.UUID) (*Row, error) {
 	var r Row
 	err := q.QueryRow(
@@ -126,10 +121,9 @@ func LoadOwned(q Querier, userID, itemID uuid.UUID) (*Row, error) {
 }
 
 // UpdateBasicFields updates the name/category/notes fields every item type
-// shares, regardless of bank-link status - used directly for a bank-linked
-// item's update (its cadence/price are derived live from the linked
-// series, so there's nothing else to write) and, via each type's own
-// fuller update, for a manually-tracked item's update too.
+// shares, regardless of bank-link status - a bank-linked item's cadence/
+// price are derived live from its series, so this is its whole update;
+// each type's fuller update also calls this for a manually-tracked item.
 func UpdateBasicFields(q Querier, userID, itemID uuid.UUID, name, category string, notes sql.NullString) error {
 	res, err := q.Exec(
 		`UPDATE tracked_items SET name=$1, category=$2, notes=$3 WHERE id=$4 AND user_id=$5`,

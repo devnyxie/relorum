@@ -9,23 +9,17 @@ import (
 )
 
 // RecategorizeAll re-applies categorization to every transaction already
-// stored for a user, using only already-stored data - no Enable Banking
-// calls, so it's free to run any time, including right after a
-// merchants/seed.go deploy (SyncBank's upsert alone can't retroactively
-// fix rows outside its fetch window). Doubles as the one-time backfill
-// path for two things SyncBank now also does for transactions synced
-// going forward: computing fingerprint/category_generic, and running
-// payment_series clustering (see server/payments) - a transaction synced
-// before this feature existed would otherwise never get either. Ordered
-// by booking_date so historical rows feed the incremental clustering pass
-// in the same chronological order a fresh sync would have produced.
+// stored for a user, using only already-stored data (no Enable Banking
+// calls), so it's free to run any time - e.g. after a merchants/seed.go
+// deploy. Also backfills fingerprint/category_generic and payment_series
+// clustering for transactions synced before those existed. Ordered by
+// booking_date so historical rows feed clustering in the same order a
+// fresh sync would.
 //
 // Returns the number of transactions whose category actually changed,
-// not the number written - every non-manual row gets a fresh UPDATE
-// every run (fingerprint/category_generic/payment_series backfill still
-// needs to happen for all of them), but the vast majority already have
-// the right category, so counting every write made "Re-categorized 294
-// transactions" a meaningless number dominated by no-ops.
+// not the number written - every row gets a fresh UPDATE, but most
+// already have the right category, so counting writes would be a
+// meaningless number dominated by no-ops.
 func (s *Service) RecategorizeAll(userID uuid.UUID) (int, error) {
 	patterns := merchants.LoadMerchantPatterns()
 
@@ -68,12 +62,9 @@ func (s *Service) RecategorizeAll(userID uuid.UUID) (int, error) {
 	for _, r := range toUpdate {
 		category, cleanName, generic := s.FSQ.CategorizeWithFallback(patterns, r.counterparty, r.desc, r.cd)
 		fp := merchants.Fingerprint(r.counterparty, r.desc)
-		// clean_merchant_name is written unconditionally here (even for a row
-		// with clean_merchant_name_manual=true) - the DB-level
-		// preserve_manual_transaction_overrides trigger (see
-		// server/db/migrations/00005_bank_sync.sql) clamps it back to the
-		// existing manual value, so every write site doesn't need its own
-		// copy of that rule.
+		// clean_merchant_name is written unconditionally, even for a
+		// manually-named row - a DB trigger clamps it back to the manual
+		// value, so this doesn't need its own copy of that rule.
 		_, err := s.DB.Exec(
 			`UPDATE bank_transactions SET category=$1, category_generic=$2, fingerprint=$3, clean_merchant_name=$4
 			 WHERE id=$5`,

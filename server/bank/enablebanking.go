@@ -20,20 +20,17 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// ErrASPSPRateLimited marks a response as the bank itself (not Enable
-// Banking's own platform) refusing the request - PSD2's RTS on SCA (Art.
-// 36(6)) only guarantees AISPs a handful of account-information requests
-// per day (often as few as 4) when the ASPSP has no dedicated real-time
-// interface, and Erste enforces this directly. Retrying immediately just
-// spends more of the same daily budget - see SyncBank, which checks this
-// with errors.Is instead of the generic path so it can tell the user to
-// wait rather than implying the request itself was malformed.
+// ErrASPSPRateLimited marks the bank itself (not Enable Banking) refusing
+// the request - PSD2 only guarantees a handful of account-info requests
+// per day when the ASPSP has no real-time interface. SyncBank checks this
+// with errors.Is to tell the user to wait rather than that the request
+// was malformed.
 var ErrASPSPRateLimited = errors.New("aspsp rate limit exceeded")
 
-// EnableBankingClient talks to Enable Banking (enablebanking.com), a licensed
-// PSD2 account information service provider that aggregates bank APIs
-// (including Erste Group's) behind one REST API + hosted consent flow, so
-// this app never needs its own PSD2/TPP registration or eIDAS certificates.
+// EnableBankingClient talks to Enable Banking (enablebanking.com), a
+// licensed PSD2 account information service provider aggregating bank
+// APIs behind one REST API + hosted consent flow, so this app never needs
+// its own PSD2/TPP registration or eIDAS certificates.
 type EnableBankingClient struct {
 	AppID      string
 	PrivateKey *rsa.PrivateKey
@@ -97,11 +94,9 @@ func parseRSAPrivateKey(pemStr string) (*rsa.PrivateKey, error) {
 	return key, nil
 }
 
-// authToken signs a short-lived RS256 JWT per Enable Banking's auth scheme:
-// https://enablebanking.com/docs/api/reference/ - the `kid` header carries
-// the application ID issued when the app's certificate was registered with
-// them, and the token itself (not an API key) is what authenticates each
-// request.
+// authToken signs a short-lived RS256 JWT per Enable Banking's auth scheme
+// - the `kid` header carries the registered application ID; this token,
+// not an API key, authenticates each request.
 func (c *EnableBankingClient) authToken() (string, error) {
 	now := time.Now()
 	token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
@@ -115,9 +110,7 @@ func (c *EnableBankingClient) authToken() (string, error) {
 }
 
 // do returns the raw response body alongside decoding it into out, so
-// callers that want to inspect exactly what the API sent (see
-// server/debug) can - decoding an unfamiliar ASPSP's exact JSON shape
-// from a bug report is a lot slower than downloading the raw response.
+// callers that need the exact raw shape (see server/debug) can get it.
 func (c *EnableBankingClient) do(method, path string, body any, out any) ([]byte, error) {
 	var reqBody io.Reader
 	if body != nil {
@@ -179,11 +172,9 @@ type listASPSPsResponse struct {
 	ASPSPs []ASPSP `json:"aspsps"`
 }
 
-// ListASPSPs looks up the exact ASPSP `name` Enable Banking uses for a bank
-// in a given country - Erste Group operates under a different local brand
-// per market (e.g. Erste Bank Oesterreich in AT, Česká spořitelna in CZ,
-// Slovenská sporiteľňa in SK), so this is looked up live rather than
-// hardcoded.
+// ListASPSPs looks up the exact ASPSP `name` for a country - Erste Group
+// uses a different local brand per market, so this is looked up live
+// rather than hardcoded.
 func (c *EnableBankingClient) ListASPSPs(country string) ([]ASPSP, error) {
 	path := "/aspsps"
 	if country != "" {

@@ -1,10 +1,8 @@
 // Package auth is pure session/cookie mechanics: creating and validating a
 // session, the RequireAuth middleware, and reading the authenticated user
 // id back out of an echo.Context. Deliberately has no notion of a User
-// domain type - server/user (signup/login/logout/me, profile) depends on
-// this package for session primitives, never the other way around, which
-// is what keeps this package free of the auth<->user import cycle a
-// naive split would otherwise create.
+// domain type - server/user depends on this package for session
+// primitives, never the reverse, keeping the two acyclic.
 package auth
 
 import (
@@ -133,14 +131,10 @@ func UserIDFromContext(c *echo.Context) uuid.UUID {
 	return c.Get("userID").(uuid.UUID)
 }
 
-// IsAdminEmail compares against ADMIN_EMAIL the same way INVITE_CODE gates
-// signup (server/user) - a single shared-secret env var, not a
-// users.is_admin column, since this app has no broader role system yet.
-// An unset env var means nobody is admin, mirroring INVITE_CODE's "unset
-// disables" behavior. Lives here (rather than server/admin, its original
-// home) because server/user's Me/Signup/Login handlers also need it to
-// compute User.IsAdmin, and server/user must not depend on server/admin
-// while server/admin depends on this package for UserIDFromContext.
+// IsAdminEmail compares against ADMIN_EMAIL - a single shared-secret env
+// var, not a users.is_admin column, since there's no broader role system
+// yet. Lives here rather than server/admin because server/user's Me/
+// Signup/Login also need it, and user must not depend on admin.
 func IsAdminEmail(email string) bool {
 	adminEmail := strings.TrimSpace(os.Getenv("ADMIN_EMAIL"))
 	return adminEmail != "" && strings.EqualFold(strings.TrimSpace(email), adminEmail)
