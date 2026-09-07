@@ -5,6 +5,7 @@
   "packageManager": "pnpm@11.9.0",
   "scripts": {
     "dev": "next dev",
+    "dev:fresh": "lsof -ti:3000 -sTCP:LISTEN | xargs -r kill; rm -rf .next; next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",

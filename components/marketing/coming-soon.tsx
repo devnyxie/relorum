@@ -2,26 +2,13 @@
 
 import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
-import {
-  SiAirbnb,
-  SiHbo,
-  SiIcloud,
-  SiNetflix,
-  SiPlaystation,
-  SiSpotify,
-  SiYoutube,
-  SiAppletv,
-  SiUbereats,
-} from "@icons-pack/react-simple-icons";
 import { ScreenshotShowcase, type ScreenshotView } from "./screenshot-showcase";
 import { RoadmapSection } from "./roadmap-section";
 import { WaitlistForm } from "./waitlist-form";
-import {
-  SubscriptionArt,
-  ConsumableArt,
-  DurableArt,
-  ObligationArt,
-} from "./bento-art";
+import { ReceiptConcept } from "./concept-drafts/receipt";
+import { EvidenceBoardConcept } from "./concept-drafts/evidence-board";
+import { PhilosopherConcept } from "./concept-drafts/philosopher";
+import { TornCalendarPageConcept } from "./concept-drafts/torn-calendar-page";
 
 // Nav-item positions (% of the screenshot image) are stable across every
 // view since they share the same sidebar chrome — add a new view here (plus
@@ -57,16 +44,45 @@ const heroScreenshotViews: ScreenshotView[] = [
   },
 ];
 
-const subscriptionLogos = [
-  { Icon: SiNetflix, name: "Netflix" },
-  { Icon: SiSpotify, name: "Spotify" },
-  { Icon: SiYoutube, name: "YouTube" },
-  { Icon: SiUbereats, name: "Uber", color: "#ffffff" },
-  { Icon: SiAirbnb, name: "Airbnb" },
-  { Icon: SiIcloud, name: "iCloud" },
-  { Icon: SiPlaystation, name: "PlayStation" },
-  { Icon: SiAppletv, name: "Apple", color: "#ffffff" },
+// A sample statement, not a features grid — the point is to show the four
+// item types (subscription/obligation/consumable/durable) the way Relorum
+// itself would actually total them, not as four disconnected feature cards.
+const ledgerItems = [
+  {
+    name: "Netflix",
+    type: "Subscription",
+    color: "var(--type-subscription)",
+    amount: "$15.49",
+    note: "renews in 12 days",
+  },
+  {
+    name: "Rent",
+    type: "Obligation",
+    color: "var(--type-obligation)",
+    amount: "$1,850.00",
+    note: "due in 3 weeks",
+  },
+  {
+    name: "Coffee beans",
+    type: "Consumable",
+    color: "var(--type-consumable)",
+    amount: null,
+    note: "runs out in 2 days",
+  },
+  {
+    name: "Running shoes",
+    type: "Durable",
+    color: "var(--type-durable)",
+    amount: null,
+    note: "~340 mi logged, replace soon",
+  },
 ];
+
+const ledgerTotal = ledgerItems.reduce(
+  (sum, item) =>
+    item.amount ? sum + Number(item.amount.replace(/[^0-9.]/g, "")) : sum,
+  0,
+);
 
 function FadeUp({
   children,
@@ -211,171 +227,16 @@ export function ComingSoon() {
       </section>
 
       <div className="relative mx-auto w-full max-w-5xl flex-1 flex-col px-6">
-        {/* bento — real things, not abstractions */}
-        <div className="py-24">
-          <FadeUp className="mb-8 max-w-xl">
-            <h2 className="font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
-              Everything that quietly repeats.
-            </h2>
-          </FadeUp>
+        {/* <ReceiptConcept items={ledgerItems} total={ledgerTotal} />
+        <TornCalendarPageConcept items={ledgerItems} /> */}
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {/* Subscriptions — hero tile, real brand logos */}
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{
-                duration: 0.6,
-                delay: 0.5,
-                ease: [0.16, 1, 0.3, 1],
-              }}
-              className="relative overflow-hidden rounded-xl border p-6 sm:col-span-3"
-              style={
-                {
-                  "--card-accent": "var(--type-subscription)",
-                  borderColor:
-                    "color-mix(in oklab, var(--card-accent) 20%, var(--border))",
-                  backgroundColor:
-                    "color-mix(in oklab, var(--card-accent) 10%, var(--card))",
-                } as React.CSSProperties
-              }
-            >
-              <SubscriptionArt />
-              <div className="relative z-10">
-                <h3 className="font-heading text-lg font-semibold">
-                  Every subscription, tracked.
-                </h3>
-                <p className="mt-1 max-w-md text-sm text-muted-foreground">
-                  Netflix, Spotify, the gym, the cloud storage you forgot about.
-                  If it renews, JinseiLoop already knows.
-                </p>
-                <div className="mt-5 flex -space-x-3">
-                  {subscriptionLogos.map(({ Icon, name, color }) => (
-                    <span
-                      key={name}
-                      title={name}
-                      className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-raised border sm:size-12"
-                      style={{
-                        boxShadow:
-                          "0 0 0 3px color-mix(in oklab, var(--card-accent) 10%, var(--card))",
-                      }}
-                    >
-                      <Icon size={20} color={color ? color : "default"} />
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </motion.div>
+        {/* <div className="border-t border-border/40">
+          <EvidenceBoardConcept items={ledgerItems} />
+        </div> */}
 
-            {/* Consumables */}
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{
-                duration: 0.6,
-                delay: 0.58,
-                ease: [0.16, 1, 0.3, 1],
-              }}
-              className="relative overflow-hidden rounded-xl border p-5"
-              style={
-                {
-                  "--card-accent": "var(--type-consumable)",
-                  borderColor:
-                    "color-mix(in oklab, var(--card-accent) 20%, var(--border))",
-                  backgroundColor:
-                    "color-mix(in oklab, var(--card-accent) 8%, var(--card))",
-                } as React.CSSProperties
-              }
-            >
-              <ConsumableArt />
-              <div className="relative z-10">
-                <span
-                  className="text-xs font-medium"
-                  style={{ color: "var(--type-consumable)" }}
-                >
-                  Consumable
-                </span>
-                <p className="mt-2 text-base font-medium">Coffee beans</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Runs out in 2 days
-                </p>
-              </div>
-            </motion.div>
-
-            {/* Durables */}
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{
-                duration: 0.6,
-                delay: 0.66,
-                ease: [0.16, 1, 0.3, 1],
-              }}
-              className="relative overflow-hidden rounded-xl border p-5"
-              style={
-                {
-                  "--card-accent": "var(--type-durable)",
-                  borderColor:
-                    "color-mix(in oklab, var(--card-accent) 20%, var(--border))",
-                  backgroundColor:
-                    "color-mix(in oklab, var(--card-accent) 8%, var(--card))",
-                } as React.CSSProperties
-              }
-            >
-              <DurableArt />
-              <div className="relative z-10">
-                <span
-                  className="text-xs font-medium"
-                  style={{ color: "var(--type-durable)" }}
-                >
-                  Durable
-                </span>
-                <p className="mt-2 text-base font-medium">Running shoes</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  ~340 mi logged, replace soon
-                </p>
-              </div>
-            </motion.div>
-
-            {/* Obligations — big-number treatment */}
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{
-                duration: 0.6,
-                delay: 0.74,
-                ease: [0.16, 1, 0.3, 1],
-              }}
-              className="relative overflow-hidden rounded-xl border p-5"
-              style={
-                {
-                  "--card-accent": "var(--type-obligation)",
-                  borderColor:
-                    "color-mix(in oklab, var(--card-accent) 20%, var(--border))",
-                  backgroundColor:
-                    "color-mix(in oklab, var(--card-accent) 8%, var(--card))",
-                } as React.CSSProperties
-              }
-            >
-              <ObligationArt />
-              <div className="relative z-10">
-                <span
-                  className="text-xs font-medium"
-                  style={{ color: "var(--type-obligation)" }}
-                >
-                  Obligation
-                </span>
-                <p className="mt-2 text-base font-medium">Rent</p>
-                <p className="mt-1 text-2xl font-semibold tabular-nums">
-                  $1,850
-                  <span className="text-sm font-normal text-muted-foreground">
-                    /mo
-                  </span>
-                </p>
-              </div>
-            </motion.div>
-          </div>
-        </div>
+        {/* <div className="border-t border-border/40">
+          <PhilosopherConcept />
+        </div> */}
 
         {/* roadmap */}
         <RoadmapSection />
