@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ChevronDown, X } from "lucide-react";
-import { CATEGORIES, TODAY, toISO, type ItemType } from "@/lib/jinsei";
+import { CATEGORIES, TODAY, toISO, type ItemType } from "@/lib/domain";
 import {
   CUSTOM_INTERVAL_VALUE as CUSTOM_VALUE,
   ITEM_TYPE_OPTIONS,

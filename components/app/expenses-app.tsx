@@ -12,7 +12,7 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
-import { ChartCard, StatTile } from "@/components/jinsei/items-insights";
+import { ChartCard, StatTile } from "@/components/app/items-insights";
 import { useAuth } from "@/lib/auth-context";
 import {
   downloadTransactions,
@@ -48,7 +48,7 @@ const CATEGORY_ORDER = [
 // deliberately excludes "Transfer" from the chart breakdown, but a user
 // should still be able to manually tag a transaction as one. Keep in sync
 // with allowedEditCategories in server/expenses.go. Exported so the admin
-// merchant-categories panel (components/jinsei/admin-merchant-categories.tsx)
+// merchant-categories panel (components/app/admin-merchant-categories.tsx)
 // uses this same list instead of duplicating it.
 export const EDITABLE_CATEGORIES = [...CATEGORY_ORDER, "Transfer"] as const;
 

@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devnyxie/jinsei-loop/items"
+	"github.com/devnyxie/relorum/items"
 	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"

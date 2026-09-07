@@ -1,11 +1,11 @@
 import { cn } from "@/lib/utils";
-import { stockDaysLeft, stockPercent, stockPhase, type Item } from "@/lib/jinsei";
+import { stockDaysLeft, stockPercent, stockPhase, type Item } from "@/lib/domain";
 
 // Stock depletion gauge for consumable/durable items - full while "still
 // have plenty" (days since last logged <= intervalMinDays), draining
 // linearly toward intervalMaxDays, then "overrun" past that with nothing
 // logged yet. Replaces the old "Avg interval"/"Predicted" stat cards for
-// items with a real stored range - see hasStockRange in lib/jinsei.ts.
+// items with a real stored range - see hasStockRange in lib/domain.ts.
 export function StockGauge({ item, footer }: { item: Item; footer?: React.ReactNode }) {
   const percent = stockPercent(item);
   const phase = stockPhase(item);

@@ -43,13 +43,13 @@ const buildEnv = {
   SCREENSHOT_DIST_DIR: ".next-screenshots",
 };
 
-// middleware.ts redirects any request without a jinsei_session cookie to
+// middleware.ts redirects any request without a session cookie to
 // /marketing - so every target below needs a real logged-in session.
 // Defaults to the seeded demo account (server/devseed.go, SEED_DEV_DATA=true)
 // but both the account and the API it logs into are overridable, same
 // pattern as SCREENSHOT_PORT above.
 const apiUrl = process.env.SCREENSHOT_API_URL ?? "http://localhost:8090";
-const loginEmail = process.env.SCREENSHOT_EMAIL ?? "demo@jinseiloop.local";
+const loginEmail = process.env.SCREENSHOT_EMAIL ?? "demo@relorum.local";
 const loginPassword = process.env.SCREENSHOT_PASSWORD ?? "devpassword123";
 
 const targets = [
@@ -157,7 +157,7 @@ async function main() {
       );
     }
     // page.request shares the browser context's cookie jar, so the
-    // jinsei_session cookie set by /auth/login above is already attached
+    // session cookie set by /auth/login above is already attached
     // to `page` - cookies match by host, not port, so it's sent to both
     // the API (this request) and the Next.js app (below) on localhost.
 

@@ -30,8 +30,8 @@ import {
   updateSavingsGoal,
   type SavingsGoal,
 } from "@/lib/savings-api";
-import { SavingsBattery } from "@/components/jinsei/savings-battery";
-import { PaymentSeriesSuggestions } from "@/components/jinsei/payment-series-suggestions";
+import { SavingsBattery } from "@/components/app/savings-battery";
+import { PaymentSeriesSuggestions } from "@/components/app/payment-series-suggestions";
 import {
   Card,
   CardAction,

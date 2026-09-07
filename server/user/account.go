@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devnyxie/jinsei-loop/auth"
+	"github.com/devnyxie/relorum/auth"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/labstack/echo/v5"

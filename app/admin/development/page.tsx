@@ -1,4 +1,4 @@
-import { AdminDevelopment } from "@/components/jinsei/admin-development";
+import { AdminDevelopment } from "@/components/app/admin-development";
 
 export default function AdminDevelopmentPage() {
   return <AdminDevelopment />;

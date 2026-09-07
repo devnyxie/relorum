@@ -11,7 +11,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "JinseiLoop",
+  title: "Relorum",
   description:
     "A calm personal life tracker for the recurring things: consumables, subscriptions, durables and obligations.",
   generator: "v0.app",

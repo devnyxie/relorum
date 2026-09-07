@@ -13,7 +13,7 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL;
 function openMailtoFallback(email: string) {
   const subject = encodeURIComponent("Waitlist");
   const body = encodeURIComponent(`Please add me to the waitlist: ${email}`);
-  window.location.href = `mailto:hello@jinseiloop.com?subject=${subject}&body=${body}`;
+  window.location.href = `mailto:hello@relorum.com?subject=${subject}&body=${body}`;
 }
 
 export function WaitlistForm() {
@@ -55,7 +55,7 @@ export function WaitlistForm() {
       });
       if (!res.ok) throw new Error("request failed");
       toast.success("You're on the list", {
-        description: "We'll email you when JinseiLoop is ready.",
+        description: "We'll email you when Relorum is ready.",
       });
       setSuccess(true);
     } catch {

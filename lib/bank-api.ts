@@ -132,7 +132,7 @@ export function downloadTransactions(transactions: BankTransaction[]): void {
   const blob = new Blob([JSON.stringify(transactions, null, 2)], {
     type: "application/json",
   });
-  saveBlob(blob, "jinseiloop-transactions.json");
+  saveBlob(blob, "relorum-transactions.json");
 }
 
 export interface ExpenseTransaction extends BankTransaction {

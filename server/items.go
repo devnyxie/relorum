@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devnyxie/jinsei-loop/items"
+	"github.com/devnyxie/relorum/items"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )

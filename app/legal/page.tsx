@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Legal Notice — JinseiLoop",
-  description: "Copyright and proprietary notice for JinseiLoop.",
+  title: "Legal Notice — Relorum",
+  description: "Copyright and proprietary notice for Relorum.",
 };
 
 export default function LegalPage() {
@@ -15,7 +15,7 @@ export default function LegalPage() {
           href="/"
           className="text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
-          ← JinseiLoop
+          ← Relorum
         </a>
 
         <h1 className="font-heading mt-8 text-3xl font-semibold tracking-tight">
@@ -27,7 +27,7 @@ export default function LegalPage() {
             © {year} Tim Afanasiev. All rights reserved.
           </p>
           <p>
-            The JinseiLoop name, logo, visual design, source code, and all
+            The Relorum name, logo, visual design, source code, and all
             written content on this site are original work and protected
             under applicable copyright and trademark law. No part of this
             site may be reproduced, copied, or distributed in any form
@@ -35,16 +35,16 @@ export default function LegalPage() {
           </p>
           <p>
             This notice covers the specific design, code, and content of
-            JinseiLoop, the expression of the product, rather than any
+            Relorum, the expression of the product, rather than any
             general concept it is built around.
           </p>
           <p>
             For permissions or licensing questions, contact{" "}
             <a
-              href="mailto:hello@jinseiloop.com"
+              href="mailto:hello@relorum.com"
               className="text-foreground underline underline-offset-2 transition-colors hover:text-muted-foreground"
             >
-              hello@jinseiloop.com
+              hello@relorum.com
             </a>
             .
           </p>

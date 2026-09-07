@@ -14,7 +14,7 @@ import {
   fromISO,
   shortDate,
   agoLabel,
-} from "@/lib/jinsei";
+} from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { ItemIcon } from "./item-icon";
 import { ItemsInsights } from "./items-insights";

@@ -1,9 +1,9 @@
 "use client";
 
 import { createContext, useContext, useState } from "react";
-import { TODAY } from "./jinsei";
+import { TODAY } from "./domain";
 import { useItems } from "./use-items";
-import { useCommandPalette } from "@/components/jinsei/command-palette";
+import { useCommandPalette } from "@/components/app/command-palette";
 
 export type ViewMode = "week" | "month" | "year";
 

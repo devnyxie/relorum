@@ -4,11 +4,11 @@ import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { AppStateProvider, useAppState } from "@/lib/app-state";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
-import { Sidebar, type Page } from "@/components/jinsei/sidebar";
-import { DetailPanel } from "@/components/jinsei/detail-panel";
-import { AddItemModal } from "@/components/jinsei/add-item-modal";
-import { LogEventModal } from "@/components/jinsei/log-event-modal";
-import { CommandPalette } from "@/components/jinsei/command-palette";
+import { Sidebar, type Page } from "@/components/app/sidebar";
+import { DetailPanel } from "@/components/app/detail-panel";
+import { AddItemModal } from "@/components/app/add-item-modal";
+import { LogEventModal } from "@/components/app/log-event-modal";
+import { CommandPalette } from "@/components/app/command-palette";
 
 function pageForPathname(pathname: string): Page {
   if (pathname.startsWith("/items")) return "items";

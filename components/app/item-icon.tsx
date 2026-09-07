@@ -1,5 +1,5 @@
 import { resolveItemIcon } from "@/lib/icon-map";
-import { TYPE_META, type Item } from "@/lib/jinsei";
+import { TYPE_META, type Item } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 
 const SIZES = {

@@ -10,7 +10,7 @@ import {
   addMonths,
   addDays,
   startOfWeek,
-} from "@/lib/jinsei";
+} from "@/lib/domain";
 import type { ViewMode } from "@/lib/app-state";
 import { cn } from "@/lib/utils";
 import { MonthView } from "./month-view";

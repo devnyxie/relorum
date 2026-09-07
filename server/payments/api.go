@@ -6,8 +6,8 @@ import (
 	"log"
 	"strings"
 
-	"github.com/devnyxie/jinsei-loop/auth"
-	"github.com/devnyxie/jinsei-loop/merchants"
+	"github.com/devnyxie/relorum/auth"
+	"github.com/devnyxie/relorum/merchants"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )

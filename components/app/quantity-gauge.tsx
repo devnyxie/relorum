@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { isOutOfStock, type Item } from "@/lib/jinsei";
+import { isOutOfStock, type Item } from "@/lib/domain";
 
 // Real discrete-quantity gauge for consumable items - replaces the old
 // time-based StockGauge for this type (durable keeps StockGauge unchanged,

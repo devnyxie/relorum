@@ -19,7 +19,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
 } from "lucide-react";
-import { type Item, CATEGORIES, categoryCounts } from "@/lib/jinsei";
+import { type Item, CATEGORIES, categoryCounts } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { MiniCalendar } from "./mini-calendar";
 import { IconTooltip } from "@/components/ui/tooltip";
@@ -46,7 +46,7 @@ const CATEGORY_ICONS: Record<string, typeof Home> = {
   transport: Car,
 };
 
-const COLLAPSED_KEY = "jinsei:sidebar-collapsed";
+const COLLAPSED_KEY = "app:sidebar-collapsed";
 
 export function Sidebar({
   items,
@@ -162,7 +162,7 @@ export function Sidebar({
       <div className="flex items-center gap-2 px-5 pb-4 pt-5">
         <img src="/icon-light.svg" alt="" className="size-6" />
         <span className="text-[15px] font-medium tracking-tight text-muted-foreground">
-          JinseiLoop
+          Relorum
         </span>
         <button
           type="button"

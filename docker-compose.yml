@@ -14,7 +14,7 @@ services:
     environment:
       - NODE_ENV=production
     restart: unless-stopped
-    container_name: jinsei-loop-prod
+    container_name: relorum-prod
 
   api:
     build: ./server
@@ -56,7 +56,7 @@ services:
       # Auth. See server/.env.example for what these mean.
       - COOKIE_DOMAIN=${COOKIE_DOMAIN:-}
     restart: unless-stopped
-    container_name: jinsei-loop-api
+    container_name: relorum-api
 
   # Linux DuckDB environment for testing server/db/fsq_import/extract.sql -
   # profiled out of the default `docker compose up` (production) path,

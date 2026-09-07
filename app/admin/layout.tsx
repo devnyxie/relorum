@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
-import { AdminSidebar } from "@/components/jinsei/admin-sidebar";
+import { AdminSidebar } from "@/components/app/admin-sidebar";
 
 // Separate from app/(app)/layout.tsx on purpose - that shell bundles
 // AppStateProvider/DetailPanel/AddItemModal/CommandPalette, all item-

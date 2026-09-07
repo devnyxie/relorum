@@ -11,7 +11,7 @@ CREATE TABLE "users" (
   "name" varchar NOT NULL,
   "password_hash" varchar,
   -- Poland is this app's only real market right now (bank sync search is
-  -- Poland-only, see components/jinsei/settings-app.tsx) - real defaults
+  -- Poland-only, see components/app/settings-app.tsx) - real defaults
   -- are more useful than leaving new users in a genuine "unknown" state
   -- every reader would otherwise have to special-case.
   "currency" varchar NOT NULL DEFAULT 'PLN',

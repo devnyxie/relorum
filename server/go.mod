@@ -1,4 +1,4 @@
-module github.com/devnyxie/jinsei-loop
+module github.com/devnyxie/relorum
 
 go 1.26.4
 

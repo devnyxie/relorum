@@ -28,7 +28,7 @@ const amountVariesThreshold = 0.01
 // --- JSON response shape -----------------------------------------------
 //
 // Field names here are camelCase, not this codebase's usual snake_case,
-// to match lib/jinsei.ts's Item type exactly. Both CadenceRow and StockRow
+// to match lib/domain.ts's Item type exactly. Both CadenceRow and StockRow
 // feed into this one unified shape - the frontend's Item type doesn't
 // distinguish between them.
 

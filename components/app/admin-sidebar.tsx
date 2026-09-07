@@ -22,7 +22,7 @@ const NAV = [
   { key: "development", label: "Development", icon: Terminal, href: "/admin/development" },
 ] as const;
 
-// Visually mirrors components/jinsei/sidebar.tsx (same width/border/brand
+// Visually mirrors components/app/sidebar.tsx (same width/border/brand
 // treatment, same nav-link styling) but with its own nav list - admin
 // screens have no use for the consumer sidebar's mini-calendar/category
 // filter/add-item machinery.

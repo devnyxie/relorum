@@ -10,8 +10,8 @@ import {
   type PaymentSeries,
 } from "@/lib/bank-api";
 import { trackPaymentSeries } from "@/lib/items-api";
-import { EDITABLE_CATEGORIES } from "@/components/jinsei/expenses-app";
-import { formatPrice, shortDate, type ItemType } from "@/lib/jinsei";
+import { EDITABLE_CATEGORIES } from "@/components/app/expenses-app";
+import { formatPrice, shortDate, type ItemType } from "@/lib/domain";
 import { useAppState } from "@/lib/app-state";
 import { AddItemModal } from "./add-item-modal";
 

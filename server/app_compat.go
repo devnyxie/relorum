@@ -10,8 +10,8 @@ package main
 // file; new code should call the auth/payments packages directly.
 
 import (
-	"github.com/devnyxie/jinsei-loop/auth"
-	"github.com/devnyxie/jinsei-loop/payments"
+	"github.com/devnyxie/relorum/auth"
+	"github.com/devnyxie/relorum/payments"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )

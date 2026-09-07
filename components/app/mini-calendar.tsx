@@ -12,7 +12,7 @@ import {
   sameDay,
   occurrencesOn,
   TYPE_META,
-} from '@/lib/jinsei'
+} from '@/lib/domain'
 import { cn } from '@/lib/utils'
 
 export function MiniCalendar({

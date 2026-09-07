@@ -17,7 +17,7 @@ import {
   stockPhase,
   subscriptionRenewalLocked,
   usesQuantityStock,
-} from "@/lib/jinsei";
+} from "@/lib/domain";
 import {
   getLinkablePaymentSeries,
   CUSTOM_INTERVAL_VALUE,

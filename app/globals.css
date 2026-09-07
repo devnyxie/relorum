@@ -99,7 +99,7 @@
      hues. "Uncategorized" and "Transfer" deliberately don't get a slot
      here - they're fold-in/excluded buckets, not real categories, and
      render in --muted-foreground instead (see
-     components/jinsei/expenses-app.tsx). */
+     components/app/expenses-app.tsx). */
   --expense-groceries: #3987e5;
   --expense-dining: #d95926;
   --expense-transport: #199e70;

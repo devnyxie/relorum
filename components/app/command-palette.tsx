@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Dialog } from "@base-ui/react/dialog";
 import { Home, LayoutGrid, CalendarDays, Settings, Plus, Search } from "lucide-react";
-import type { Item } from "@/lib/jinsei";
+import type { Item } from "@/lib/domain";
 import { ItemIcon } from "./item-icon";
 import { cn } from "@/lib/utils";
 

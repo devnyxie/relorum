@@ -14,12 +14,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devnyxie/jinsei-loop/auth"
-	"github.com/devnyxie/jinsei-loop/fsq"
-	"github.com/devnyxie/jinsei-loop/merchants"
-	"github.com/devnyxie/jinsei-loop/moneyfmt"
-	"github.com/devnyxie/jinsei-loop/payments"
-	"github.com/devnyxie/jinsei-loop/savings"
+	"github.com/devnyxie/relorum/auth"
+	"github.com/devnyxie/relorum/fsq"
+	"github.com/devnyxie/relorum/merchants"
+	"github.com/devnyxie/relorum/moneyfmt"
+	"github.com/devnyxie/relorum/payments"
+	"github.com/devnyxie/relorum/savings"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )

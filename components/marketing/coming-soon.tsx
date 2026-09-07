@@ -18,28 +18,28 @@ const heroScreenshotViews: ScreenshotView[] = [
     id: "home",
     label: "Home",
     image: "/screenshots/home.png",
-    alt: "JinseiLoop home dashboard",
+    alt: "Relorum home dashboard",
     cursor: { xPct: 5.5, yPct: 8.3 },
   },
   {
     id: "items",
     label: "Items",
     image: "/screenshots/items.png",
-    alt: "JinseiLoop items view",
+    alt: "Relorum items view",
     cursor: { xPct: 5.5, yPct: 12.1 },
   },
   {
     id: "calendar",
     label: "Calendar",
     image: "/screenshots/calendar.png",
-    alt: "JinseiLoop calendar view",
+    alt: "Relorum calendar view",
     cursor: { xPct: 5.5, yPct: 15.8 },
   },
   {
     id: "expenses",
     label: "Expenses",
     image: "/screenshots/expenses.png",
-    alt: "JinseiLoop expenses view",
+    alt: "Relorum expenses view",
     cursor: { xPct: 5.5, yPct: 19.5 },
   },
 ];
@@ -138,7 +138,7 @@ export function ComingSoon() {
           <span className="flex items-center gap-2">
             <img src="/icon-light.svg" alt="" className="size-6" />
             <span className="text-sm font-medium tracking-tight">
-              JinseiLoop
+              Relorum
             </span>
           </span>
           <span className="flex items-center gap-2">
@@ -149,7 +149,7 @@ export function ComingSoon() {
               Log in
             </Link>
             <a
-              href="mailto:hello@jinseiloop.com"
+              href="mailto:hello@relorum.com"
               className="rounded-full border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
             >
               Contact
@@ -196,7 +196,7 @@ export function ComingSoon() {
 
             <FadeUp delay={0.28} className="mt-6">
               <p className="mx-auto max-w-xl text-balance text-lg text-muted-foreground">
-                JinseiLoop tracks your subscriptions, bills, warranties, and
+                Relorum tracks your subscriptions, bills, warranties, and
                 everyday refills, so you never have to think about them until it
                 matters.
               </p>
@@ -246,7 +246,7 @@ export function ComingSoon() {
           delay={0.9}
           className="flex items-center justify-between border-t border-border py-6 text-xs text-faint"
         >
-          <span>jinseiloop.com</span>
+          <span>relorum.com</span>
           <div className="flex items-center gap-4">
             <a
               href="/legal"
@@ -255,10 +255,10 @@ export function ComingSoon() {
               Legal
             </a>
             <a
-              href="mailto:hello@jinseiloop.com"
+              href="mailto:hello@relorum.com"
               className="transition-colors hover:text-muted-foreground"
             >
-              hello@jinseiloop.com
+              hello@relorum.com
             </a>
           </div>
         </FadeUp>

@@ -3,7 +3,7 @@ package fsq
 import (
 	"strings"
 
-	"github.com/devnyxie/jinsei-loop/merchants"
+	"github.com/devnyxie/relorum/merchants"
 )
 
 // aggregatorCounterparties lists billing aggregators where the

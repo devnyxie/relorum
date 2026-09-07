@@ -5,7 +5,7 @@ import (
 	"log"
 	"time"
 
-	"github.com/devnyxie/jinsei-loop/auth"
+	"github.com/devnyxie/relorum/auth"
 	"github.com/labstack/echo/v5"
 )
 

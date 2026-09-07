@@ -14,7 +14,7 @@ import {
   relativeLabel,
   shortDate,
   subscriptionRenewalLocked,
-} from "@/lib/jinsei";
+} from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 import { InfoTooltip } from "@/components/ui/tooltip";

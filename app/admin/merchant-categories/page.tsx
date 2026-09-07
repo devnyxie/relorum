@@ -1,4 +1,4 @@
-import { AdminMerchantCategories } from "@/components/jinsei/admin-merchant-categories";
+import { AdminMerchantCategories } from "@/components/app/admin-merchant-categories";
 
 export default function AdminMerchantCategoriesPage() {
   return <AdminMerchantCategories />;

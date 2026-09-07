@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { toISO, type Item } from "./jinsei";
+import { toISO, type Item } from "./domain";
 import { useAuth } from "./auth-context";
 import {
   addStockPurchase as apiAddStockPurchase,
@@ -210,7 +210,7 @@ export function useItems() {
   // boundary pitfall as logReplacement above. quantity defaults to 1;
   // price is optional (same "not everyone wants to log it" rule as every
   // other quick action) but is what makes a backup purchase actually show
-  // up in spend totals - see monthlySpendByType in lib/jinsei.ts.
+  // up in spend totals - see monthlySpendByType in lib/domain.ts.
   const addStock = useCallback(async (id: string, quantity?: number, price?: number) => {
     try {
       const updated = await apiAddStockPurchase(id, { occurredAt: toISO(new Date()), quantity, price });

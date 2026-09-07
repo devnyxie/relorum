@@ -17,7 +17,7 @@ import {
   TYPE_META,
   cadenceBuckets,
   categoryCounts,
-} from "@/lib/jinsei";
+} from "@/lib/domain";
 
 // A tonal (not hue-coded, per TYPE_META) ramp for cadence - all three stops
 // stay well above the dark theme's background luminance so none of them

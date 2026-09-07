@@ -7,7 +7,7 @@ import {
   occurrencesOn,
   TYPE_META,
   EVENT_LABELS,
-} from '@/lib/jinsei'
+} from '@/lib/domain'
 import { cn } from '@/lib/utils'
 
 export function DayPopover({

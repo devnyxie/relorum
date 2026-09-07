@@ -1,4 +1,4 @@
-import type { Item, ItemType } from "./jinsei";
+import type { Item, ItemType } from "./domain";
 import type { PaymentSeries } from "./bank-api";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
@@ -21,7 +21,7 @@ export function getItems(): Promise<Item[]> {
   return request("/items");
 }
 
-// Recurrence is genuinely different per type (see components/jinsei/
+// Recurrence is genuinely different per type (see components/app/
 // add-item-modal.tsx): consumable/durable take a min/max day "stock range"
 // estimate - recalibrated over time from logged history, see
 // server/items.go's recomputeStockStats - while subscription/obligation
@@ -148,7 +148,7 @@ export function getLinkablePaymentSeries(): Promise<PaymentSeries[]> {
 
 // Creates a new item pre-linked to a payment_series in one step (the
 // proactive-suggestion "Track as item" action). category here is the
-// item's own small taxonomy (see CATEGORIES in lib/jinsei.ts), unrelated
+// item's own small taxonomy (see CATEGORIES in lib/domain.ts), unrelated
 // to the Expense-page category - use categorizePaymentSeries
 // (lib/bank-api.ts) separately for that.
 export function trackPaymentSeries(

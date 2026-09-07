@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devnyxie/jinsei-loop/auth"
-	"github.com/devnyxie/jinsei-loop/moneyfmt"
+	"github.com/devnyxie/relorum/auth"
+	"github.com/devnyxie/relorum/moneyfmt"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )

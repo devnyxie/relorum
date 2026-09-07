@@ -8,7 +8,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/devnyxie/jinsei-loop/merchants"
+	"github.com/devnyxie/relorum/merchants"
 	"github.com/google/uuid"
 )
 

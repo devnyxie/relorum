@@ -1,4 +1,4 @@
-import { ExpensesApp } from "@/components/jinsei/expenses-app";
+import { ExpensesApp } from "@/components/app/expenses-app";
 
 export default function Page() {
   return <ExpensesApp />;

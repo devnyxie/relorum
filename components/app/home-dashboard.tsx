@@ -8,7 +8,7 @@ import {
   monthlyEquivalent,
   monthlySpendByType,
   upcoming,
-} from "@/lib/jinsei";
+} from "@/lib/domain";
 import { HomeCommandCenter } from "./home-command-center";
 
 export interface HomeStats {

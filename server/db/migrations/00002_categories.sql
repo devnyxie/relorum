@@ -7,7 +7,7 @@
 --     server/expenses.go, mirrored by EDITABLE_CATEGORIES in
 --     expenses-app.tsx).
 --   - item_categories: the tracked-item taxonomy (Household, Health & care,
---     ... - see CATEGORIES in lib/jinsei.ts). A completely different set of
+--     ... - see CATEGORIES in lib/domain.ts). A completely different set of
 --     values from expense_categories despite both being called "category" -
 --     kept as two tables, not one, so a typo can never cross-assign an item
 --     category where an expense category belongs or vice versa.

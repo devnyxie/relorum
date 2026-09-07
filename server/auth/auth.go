@@ -16,12 +16,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devnyxie/jinsei-loop/config"
+	"github.com/devnyxie/relorum/config"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )
 
-const sessionCookieName = "jinsei_session"
+const sessionCookieName = "session"
 const SessionDuration = 30 * 24 * time.Hour
 
 // Service is the session store, backed by the sessions table.
@@ -34,8 +34,8 @@ func NewService(db *sql.DB) *Service {
 }
 
 // CookieDomain is empty for local dev (host-only cookie, works over plain
-// http://localhost) and ".jinseiloop.com" in production, so the cookie set
-// by api.jinseiloop.com is also sent back on requests to jinseiloop.com.
+// http://localhost) and ".relorum.com" in production, so the cookie set
+// by api.relorum.com is also sent back on requests to relorum.com.
 func CookieDomain() string {
 	return os.Getenv("COOKIE_DOMAIN")
 }

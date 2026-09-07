@@ -21,7 +21,7 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  if (!request.cookies.get("jinsei_session")) {
+  if (!request.cookies.get("session")) {
     return NextResponse.redirect(new URL("/marketing", request.url));
   }
 

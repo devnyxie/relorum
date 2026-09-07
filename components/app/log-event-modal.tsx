@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { X } from "lucide-react";
-import { LOG_ACTION_LABELS, toISO, type Item } from "@/lib/jinsei";
+import { LOG_ACTION_LABELS, toISO, type Item } from "@/lib/domain";
 
 // Shared "Log {noun}" date picker for every item type's log action
 // (subscription "Log renewal", consumable "Used", durable "Replaced",

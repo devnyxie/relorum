@@ -113,7 +113,7 @@ import {
   Bell,
   type LucideIcon,
 } from "lucide-react";
-import type { Item, ItemType } from "./jinsei";
+import type { Item, ItemType } from "./domain";
 
 export type BrandIconComponent = typeof SiNetflix;
 

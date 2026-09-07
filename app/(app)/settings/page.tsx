@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { SettingsApp } from "@/components/jinsei/settings-app";
+import { SettingsApp } from "@/components/app/settings-app";
 
 export default function Page() {
   return (

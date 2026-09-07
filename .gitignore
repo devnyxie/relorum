@@ -18,7 +18,7 @@ node_modules
 
 # Server
 server/tmp
-server/jinsei-loop
+server/relorum
 server/data
 
 # Other
