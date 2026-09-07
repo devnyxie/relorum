@@ -1,4 +1,4 @@
-# [jinseiloop.com](https://jinseiloop.com)
+# [relorum.com](https://relorum.com)
 
 - Tracks every recurring expense — not just subscriptions, but everyday stuff too (soap, filters, skincare, your pan — everything runs out eventually)
 - Log an item once, and the app learns how long it lasted; repeat a few times and it learns your real usage rate - that usage rate powers "you're about to run out" notifications
