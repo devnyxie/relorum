@@ -32,3 +32,4 @@ Free tier or $4.99/month — keep it simple.
 ## Useful links
 
 - [dbdiagram.io](https://dbdiagram.io/d/6a47fa4c36d348d12063d8dc)
+- [server/README.md](server/README.md) — backend setup (Postgres via Colima, migrations)
