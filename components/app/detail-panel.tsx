@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { X, RefreshCw, Link2, Plus, Trash2, Pencil, Check, ArrowDown } from "lucide-react";
+import { X, RefreshCw, Link2, Plus, Trash2, Pencil, Check, ArrowDown, ChevronDown } from "lucide-react";
 import {
   type Item,
   type ItemType,
@@ -14,23 +14,27 @@ import {
   shortDate,
   formatPrice,
   hasStockRange,
+  isOutOfStock,
   stockPhase,
   subscriptionRenewalLocked,
   usesQuantityStock,
 } from "@/lib/domain";
 import {
   getLinkablePaymentSeries,
+  passesLinkQualityBar,
   CUSTOM_INTERVAL_VALUE,
   SUBSCRIPTION_CADENCES,
   OBLIGATION_CADENCES,
   MAX_STOCK_COUNT,
 } from "@/lib/items-api";
 import type { PaymentSeries } from "@/lib/bank-api";
-import { cn } from "@/lib/utils";
+import { cn, normalizeForSearch } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ItemIcon } from "./item-icon";
 import { StockGauge } from "./stock-gauge";
 import { QuantityGauge } from "./quantity-gauge";
+import { groupByMerchant } from "./add-item-series-picker";
 
 export function DetailPanel({
   item,
@@ -82,9 +86,13 @@ export function DetailPanel({
   const { user } = useAuth();
   const currency = user?.currency || "USD";
   const hasHistory = item.history.length > 0;
+  // True for either linking mechanism (one series, or a category/merchant/
+  // keyword binding) - both derive history/cadence/price live rather than
+  // storing them, so neither has anything here for manual editing to do.
+  const isLinked = item.bankLinked || !!item.binding;
   // A bank-linked item's history is matched live from real transactions,
   // not backed by an item_events row at all - nothing there to edit/delete.
-  const historyEditable = !item.bankLinked;
+  const historyEditable = !isLinked;
 
   function toggleSelectMode() {
     setSelectMode((v) => !v);
@@ -221,7 +229,7 @@ export function DetailPanel({
       {item.type === "durable" &&
         hasStockRange(item) &&
         stockPhase(item) === "overrun" &&
-        !item.bankLinked &&
+        !isLinked &&
         item.stockCount === 0 && (
           <div className="mx-4 mb-2 flex flex-col gap-2 rounded-md border border-border bg-card p-3">
             <p className="text-[12px] text-muted-foreground">Still have some left?</p>
@@ -384,7 +392,7 @@ export function DetailPanel({
 
       {/* Actions */}
       <div className="flex flex-col gap-2 border-t border-border p-4">
-        {item.bankLinked ? (
+        {isLinked ? (
           <p className="flex items-center justify-center gap-1.5 py-2.5 text-[12px] text-muted-foreground">
             <Link2 className="h-3.5 w-3.5" />
             Tracked automatically from linked bank payments
@@ -394,18 +402,22 @@ export function DetailPanel({
             <button
               type="button"
               onClick={onLog}
-              disabled={subscriptionRenewalLocked(item)}
+              disabled={subscriptionRenewalLocked(item) || isOutOfStock(item)}
               title={
                 subscriptionRenewalLocked(item)
                   ? `Next renewal available ${shortDate(item.predictedNext)}`
-                  : undefined
+                  : isOutOfStock(item)
+                    ? "Out of stock - log a purchase first"
+                    : undefined
               }
               className="flex w-full items-center justify-center gap-1.5 rounded-md bg-accent py-2.5 text-[13px] font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               {subscriptionRenewalLocked(item)
                 ? `Renewed - next ${shortDate(item.predictedNext)}`
-                : LOG_ACTION_LABELS[item.type]}
+                : isOutOfStock(item)
+                  ? "Out of stock"
+                  : LOG_ACTION_LABELS[item.type]}
             </button>
             {hasStockRange(item) &&
               (addingStock ? (
@@ -507,14 +519,15 @@ function EditForm({
     item.intervalMaxDays != null ? String(item.intervalMaxDays) : String(item.avgIntervalDays),
   );
 
-  // A bank-linked item's cadence/range/price come from its linked payment
-  // series (see server/items.go's enrichItems), not this form - the server
-  // now physically can't store a manually-edited value for them (see
-  // 00004_tracked_items.sql), so there's nothing here for
-  // these fields to do beyond confuse the user with edits that would be
-  // silently discarded.
-  const showCadence = !isStockType && !item.bankLinked;
-  const showRange = isStockType && !item.bankLinked;
+  // Either linking mechanism (one series, or a category/merchant/keyword
+  // binding) derives cadence/range/price live (see server/items/enrich.go),
+  // not from this form - the server now physically can't store a manually-
+  // edited value for either (00004_tracked_items.sql /
+  // 00012_item_bindings.sql), so there's nothing here for these fields to
+  // do beyond confuse the user with edits that would be silently discarded.
+  const isLinked = item.bankLinked || !!item.binding;
+  const showCadence = !isStockType && !isLinked;
+  const showRange = isStockType && !isLinked;
   const resolvedIntervalDays =
     cadence === CUSTOM_INTERVAL_VALUE
       ? parseInt(customDays, 10)
@@ -529,10 +542,10 @@ function EditForm({
 
   // Required for subscription/obligation, optional for consumable/durable -
   // same rule as add-item-modal.tsx at creation.
-  const priceRequired = !item.bankLinked && (item.type === "subscription" || item.type === "obligation");
+  const priceRequired = !isLinked && (item.type === "subscription" || item.type === "obligation");
   const parsedPrice = price.trim() === "" ? null : Number(price);
   const priceValid =
-    item.bankLinked ||
+    isLinked ||
     (!priceRequired && price.trim() === "") ||
     (parsedPrice !== null && !Number.isNaN(parsedPrice) && parsedPrice >= 0);
 
@@ -605,7 +618,7 @@ function EditForm({
           <span className="shrink-0 text-[11px] text-faint">days</span>
         </div>
       )}
-      {item.bankLinked ? (
+      {isLinked ? (
         <p className="flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-2 text-[12px] text-muted-foreground">
           <Link2 className="h-3.5 w-3.5 shrink-0" />
           Tracked automatically from linked bank payments
@@ -645,7 +658,7 @@ function EditForm({
               intervalDays: showCadence ? resolvedIntervalDays! : undefined,
               intervalMinDays: showRange ? parsedMinDays! : undefined,
               intervalMaxDays: showRange ? parsedMaxDays! : undefined,
-              price: item.bankLinked ? undefined : (parsedPrice ?? undefined),
+              price: isLinked ? undefined : (parsedPrice ?? undefined),
             })
           }
           className="flex-1 rounded-md bg-accent py-1.5 text-[12px] font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
@@ -862,21 +875,6 @@ function AddStockForm({
   );
 }
 
-// passesLinkQualityBar decides what a candidate list shows *by default*
-// (before the user types a search query) - see "Item-linking picker
-// rework" in docs/ideas/pattern-recognizer.md. A subscription/obligation/
-// durable wants a real recurring cadence (payment_series only reaches a
-// non-'pending' status once it clears that bar - see
-// server/payment_series.go's promotionEligible). A consumable's whole
-// point is a fixed-price repurchase habit - a vending machine hitting the
-// same price every few days is exactly the case worth surfacing there,
-// not noise to filter out - so it's allowed through at 'pending' too once
-// occurrenceCount clears 3 (the old getBankCounterparties bar).
-function passesLinkQualityBar(s: PaymentSeries, itemType: ItemType): boolean {
-  if (s.status !== "pending") return true;
-  return itemType === "consumable" && s.occurrenceCount >= 3;
-}
-
 function BankLinksSection({
   item,
   onLinkSeries,
@@ -889,6 +887,9 @@ function BankLinksSection({
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState("");
   const [candidates, setCandidates] = useState<PaymentSeries[] | null>(null);
+  const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  const { user } = useAuth();
+  const currency = user?.currency || "USD";
 
   useEffect(() => {
     if (!adding || candidates !== null) return;
@@ -897,12 +898,22 @@ function BankLinksSection({
       .catch(() => setCandidates([]));
   }, [adding, candidates]);
 
-  const trimmedQuery = query.trim().toLowerCase();
+  const trimmedQuery = normalizeForSearch(query.trim());
   const searching = trimmedQuery.length > 0;
   const filtered = (candidates ?? []).filter((s) => {
-    if (searching) return s.displayName.toLowerCase().includes(trimmedQuery);
+    if (searching) return normalizeForSearch(s.displayName).includes(trimmedQuery);
     return passesLinkQualityBar(s, item.type);
   });
+  // Several series can share one merchant (see
+  // add-item-series-picker.tsx's groupByMerchant) - group here too so this
+  // post-hoc link picker doesn't show the same duplicate-looking cards.
+  const groups = groupByMerchant(filtered);
+
+  function selectSeries(s: PaymentSeries) {
+    onLinkSeries(s.id);
+    setAdding(false);
+    setQuery("");
+  }
 
   return (
     <div className="border-t border-border px-4 py-3">
@@ -910,7 +921,12 @@ function BankLinksSection({
         <h3 className="text-[11px] font-medium uppercase tracking-widest text-faint">
           Linked bank payment
         </h3>
-        {!item.bankLink && (
+        {/* A binding-tracked item (category/merchant/keyword) already has
+            its own linking mechanism - offering to also link one specific
+            series here would violate the DB's "at most one linking
+            mechanism" constraint, so this action hides for it the same way
+            it already does once a series is linked. */}
+        {!item.bankLink && !item.binding && (
           <button
             type="button"
             onClick={() => setAdding((v) => !v)}
@@ -921,6 +937,19 @@ function BankLinksSection({
           </button>
         )}
       </div>
+
+      {item.binding && (
+        <div className="mt-2 flex items-center justify-between gap-2 rounded-md border border-border px-2.5 py-2">
+          <span className="min-w-0 flex-1 truncate text-[12px] text-foreground">
+            {item.binding.kind === "category" && `Category: ${item.binding.category}`}
+            {item.binding.kind === "merchant" && (item.binding.merchantName ?? "Merchant")}
+            {item.binding.kind === "keyword" && `Keyword: "${item.binding.keyword}"`}
+          </span>
+          <span className="shrink-0 text-[12px] tabular-nums text-muted-foreground">
+            {formatPrice(item.binding.amountMean, currency)} · {item.binding.occurrenceCount}×
+          </span>
+        </div>
+      )}
 
       {item.bankLink && (
         <div className="mt-2 flex items-center justify-between gap-2 rounded-md border border-border px-2.5 py-2">
@@ -942,7 +971,7 @@ function BankLinksSection({
         </div>
       )}
 
-      {adding && !item.bankLink && (
+      {adding && !item.bankLink && !item.binding && (
         <div className="mt-2 flex flex-col gap-2">
           <input
             autoFocus
@@ -952,30 +981,43 @@ function BankLinksSection({
             className="w-full rounded-md border border-border bg-card px-2.5 py-1.5 text-[12px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
           />
           <div className="flex max-h-40 flex-col gap-1 overflow-y-auto">
-            {filtered.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => {
-                  onLinkSeries(s.id);
-                  setAdding(false);
-                  setQuery("");
-                }}
-                className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12px] text-foreground transition-colors hover:bg-card"
-              >
-                <span className="min-w-0 flex-1 truncate">{s.displayName}</span>
-                <span className="flex shrink-0 items-center gap-2 text-faint">
-                  <span>
-                    {s.occurrenceCount}× {shortDate(s.firstSeen)} – {shortDate(s.lastSeen)}
-                  </span>
-                  <span className="tabular-nums text-muted-foreground">
-                    {s.amountVaries ? "~" : ""}
-                    {formatPrice(s.amountMean, s.currency)}
-                  </span>
-                </span>
-              </button>
-            ))}
-            {filtered.length === 0 && (
+            {candidates === null && (
+              <div className="flex flex-col gap-1.5 py-1">
+                {[0, 1, 2].map((i) => (
+                  <Skeleton key={i} className="h-9" />
+                ))}
+              </div>
+            )}
+            {candidates !== null && groups.map((members) => {
+              const key = members[0].merchantId ?? members[0].id;
+              if (members.length === 1) {
+                return <LinkCandidateRow key={key} series={members[0]} onSelect={selectSeries} />;
+              }
+              const expanded = expandedKey === key;
+              return (
+                <div key={key} className="flex flex-col gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedKey(expanded ? null : key)}
+                    className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12px] text-foreground transition-colors hover:bg-card"
+                  >
+                    <span className="min-w-0 flex-1 truncate">{members[0].displayName}</span>
+                    <span className="flex shrink-0 items-center gap-1.5 text-faint">
+                      {members.length} patterns
+                      <ChevronDown className={cn("h-3 w-3 transition-transform", expanded && "rotate-180")} />
+                    </span>
+                  </button>
+                  {expanded && (
+                    <div className="ml-3 flex flex-col gap-1 border-l border-border pl-2">
+                      {members.map((s) => (
+                        <LinkCandidateRow key={s.id} series={s} onSelect={selectSeries} />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {candidates !== null && filtered.length === 0 && (
               <p className="px-2 py-1.5 text-[12px] text-faint">
                 {searching ? "No match." : "Nothing recurring enough yet - try searching."}
               </p>
@@ -984,6 +1026,27 @@ function BankLinksSection({
         </div>
       )}
     </div>
+  );
+}
+
+function LinkCandidateRow({ series: s, onSelect }: { series: PaymentSeries; onSelect: (series: PaymentSeries) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(s)}
+      className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12px] text-foreground transition-colors hover:bg-card"
+    >
+      <span className="min-w-0 flex-1 truncate">{s.displayName}</span>
+      <span className="flex shrink-0 items-center gap-2 text-faint">
+        <span>
+          {s.occurrenceCount}× {shortDate(s.firstSeen)} – {shortDate(s.lastSeen)}
+        </span>
+        <span className="tabular-nums text-muted-foreground">
+          {s.amountVaries ? "~" : ""}
+          {formatPrice(s.amountMean, s.currency)}
+        </span>
+      </span>
+    </button>
   );
 }
 

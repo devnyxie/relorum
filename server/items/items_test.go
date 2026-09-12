@@ -52,7 +52,7 @@ func testUser(t *testing.T, db *sql.DB) uuid.UUID {
 	t.Helper()
 	userID := uuid.New()
 	_, err := db.Exec(
-		`INSERT INTO users (id, username, email, name) VALUES ($1,$2,$3,'items test user')`,
+		`INSERT INTO users (id, username, email, first_name, last_name) VALUES ($1,$2,$3,'Items','Test')`,
 		userID, "items-test-"+userID.String(), "items-test-"+userID.String()+"@example.invalid",
 	)
 	if err != nil {
@@ -145,5 +145,42 @@ func TestStockCreateAndLogEvent_DerivesStockCountLive(t *testing.T) {
 	}
 	if count != 0 {
 		t.Fatalf("expected stock count to drop to 0 after consuming the seeded unit, got %d", count)
+	}
+
+	// Logging again at a derived count of 0 must be rejected - otherwise the
+	// real purchase-minus-consumed count goes negative while the count shown
+	// to the user stays clamped at 0.
+	if _, err := items.StockLogEvent(db, userID, itemID, today, nil, sql.NullString{}); !errors.Is(err, items.ErrOutOfStock) {
+		t.Fatalf("expected ErrOutOfStock logging a consumable already at 0 stock, got %v", err)
+	}
+	count, err = items.CurrentStockCount(db, itemID, cycleKind)
+	if err != nil {
+		t.Fatalf("CurrentStockCount after rejected log: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("rejected log must not change the derived stock count, got %d", count)
+	}
+}
+
+// TestStockLogEvent_DurableIgnoresZeroStockGuard proves the ErrOutOfStock
+// guard is consumable-only: durable has no discrete stock count of its own
+// (see usesQuantityStock in lib/domain.ts, which gates on item type
+// "consumable" specifically) so its "replacement" cycle event must remain
+// loggable regardless of the derived count.
+func TestStockLogEvent_DurableIgnoresZeroStockGuard(t *testing.T) {
+	db := testDB(t)
+	userID := testUser(t, db)
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+
+	itemID, err := items.StockCreate(db, userID, "durable", "Running shoes", "Health & care", sql.NullString{}, nil, 90, 180, today.AddDate(0, 0, -200))
+	if err != nil {
+		t.Fatalf("StockCreate: %v", err)
+	}
+
+	// Durable's seed event is its own cycle kind ('replacement'), not
+	// 'purchase' - so its derived count is 0 from the moment it's created.
+	// Logging a replacement must still succeed.
+	if _, err := items.StockLogEvent(db, userID, itemID, today, nil, sql.NullString{}); err != nil {
+		t.Fatalf("expected durable's replacement log to succeed despite a derived count of 0, got %v", err)
 	}
 }

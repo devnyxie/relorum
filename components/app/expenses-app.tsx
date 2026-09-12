@@ -13,6 +13,7 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 import { ChartCard, StatTile } from "@/components/app/items-insights";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/lib/auth-context";
 import {
   downloadTransactions,
@@ -154,6 +155,30 @@ function BalanceTooltip({
         </span>
       </div>
     </div>
+  );
+}
+
+// Mirrors the loaded layout's shape (3 stat tiles, two chart cards, a
+// transactions table) so nothing jumps once real data swaps in.
+function ExpensesSkeleton() {
+  return (
+    <>
+      <div className="grid grid-cols-3 gap-3">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="flex flex-col gap-1.5 rounded-xl border border-border p-4">
+            <Skeleton className="h-3 w-24" />
+            <Skeleton className="h-6 w-20" />
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <Skeleton className="h-[220px] w-full rounded-xl" />
+        <Skeleton className="h-[220px] w-full rounded-xl" />
+      </div>
+
+      <Skeleton className="mt-4 h-[280px] w-full rounded-xl" />
+    </>
   );
 }
 
@@ -540,10 +565,7 @@ export function ExpensesApp() {
 
       <div className="mx-auto w-full max-w-5xl flex-1 p-6">
         {loading ? (
-          <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
-            <Loader2 className="size-3.5 animate-spin" />
-            Loading…
-          </div>
+          <ExpensesSkeleton />
         ) : !hasData ? (
           <div className="flex flex-col items-center gap-2 py-16 text-center">
             <Receipt className="size-8 text-faint" />
@@ -552,7 +574,7 @@ export function ExpensesApp() {
             </p>
           </div>
         ) : (
-          <>
+          <div className="animate-fade-in">
             <div className="grid grid-cols-3 gap-3">
               <StatTile
                 label="Spent this month"
@@ -785,7 +807,7 @@ export function ExpensesApp() {
                 )}
               </CardContent>
             </Card>
-          </>
+          </div>
         )}
       </div>
       {editingTx && (

@@ -79,6 +79,8 @@ func mapItemError(c *echo.Context, err error) error {
 		return c.JSON(400, err.Error())
 	case errors.Is(err, items.ErrCountExceedsStock):
 		return c.JSON(400, err.Error())
+	case errors.Is(err, items.ErrOutOfStock):
+		return c.JSON(409, err.Error())
 	case errors.Is(err, items.ErrIntervalMinRequired), errors.Is(err, items.ErrIntervalMaxRequired),
 		errors.Is(err, items.ErrIntervalDaysRequired), errors.Is(err, items.ErrPriceRequired):
 		return c.JSON(400, err.Error())
@@ -629,58 +631,6 @@ func (a *App) deleteItem(c *echo.Context) error {
 		}
 	}
 	return c.JSON(200, map[string]string{"status": "deleted"})
-}
-
-// GET /items/linkable-payments - wrapped in requireAuth. Powers the
-// link-picker UI in the item detail panel. Reads directly against
-// payment_series (a PaymentSeries-domain read, not items-package logic) -
-// its shape duplicates payments.GetPaymentSeries, a known separate cleanup.
-func (a *App) getLinkablePaymentSeries(c *echo.Context) error {
-	userID := userIDFromContext(c)
-	rows, err := a.DB.Query(
-		`SELECT ps.id, ps.currency, ps.amount_mean, ps.amount_stddev, ps.occurrence_count,
-		        ps.first_seen, ps.last_seen, ps.avg_interval_days, ps.confidence, ps.status,
-		        ps.resolved_name, ps.resolved_category
-		 FROM payment_series_resolved ps
-		 WHERE ps.user_id = $1 AND ps.status <> 'dismissed'
-		   AND NOT EXISTS (SELECT 1 FROM tracked_items ti WHERE ti.series_id = ps.id)
-		 ORDER BY ps.confidence DESC`,
-		userID,
-	)
-	if err != nil {
-		log.Println("Error querying linkable payment series:", err)
-		return c.JSON(500, "internal server error")
-	}
-	defer rows.Close()
-
-	suggestions := []paymentSeriesSuggestion{}
-	for rows.Next() {
-		var s paymentSeriesSuggestion
-		var amountStddev float64
-		var avgIntervalDays sql.NullFloat64
-		var firstSeen, lastSeen sql.NullTime
-		if err := rows.Scan(&s.ID, &s.Currency, &s.AmountMean, &amountStddev, &s.OccurrenceCount,
-			&firstSeen, &lastSeen, &avgIntervalDays, &s.Confidence, &s.Status,
-			&s.DisplayName, &s.Category); err != nil {
-			log.Println("Error scanning linkable payment series:", err)
-			continue
-		}
-		if firstSeen.Valid {
-			s.FirstSeen = firstSeen.Time.Format("2006-01-02")
-		}
-		if lastSeen.Valid {
-			s.LastSeen = lastSeen.Time.Format("2006-01-02")
-		}
-		if avgIntervalDays.Valid {
-			v := avgIntervalDays.Float64
-			s.AvgIntervalDays = &v
-		}
-		if s.AmountMean != 0 {
-			s.AmountVaries = amountStddev/s.AmountMean > amountVariesThreshold
-		}
-		suggestions = append(suggestions, s)
-	}
-	return c.JSON(200, suggestions)
 }
 
 type trackPaymentSeriesRequest struct {

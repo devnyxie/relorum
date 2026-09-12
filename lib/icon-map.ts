@@ -275,7 +275,7 @@ const KEYWORD_ICONS: { keywords: string[]; icon: LucideIcon }[] = [
   { keywords: ["repair", "maintenance", "tool"], icon: Wrench },
 ];
 
-const CATEGORY_ICONS: Record<string, LucideIcon> = {
+export const CATEGORY_ICONS: Record<string, LucideIcon> = {
   Household: ShoppingBag,
   "Health & care": HeartPulse,
   Digital: Wifi,
@@ -284,7 +284,7 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
   Transport: Car,
 };
 
-const TYPE_ICON_FALLBACK: Record<ItemType, LucideIcon> = {
+export const TYPE_ICON_FALLBACK: Record<ItemType, LucideIcon> = {
   consumable: ShoppingBag,
   subscription: CreditCard,
   durable: Package,

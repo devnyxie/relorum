@@ -1,28 +1,51 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
+import { SiGoogle, SiGithub } from "@icons-pack/react-simple-icons";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { signup } from "@/lib/auth-api";
+import { signup, googleAuthURL, githubAuthURL } from "@/lib/auth-api";
+
+const oauthErrorMessages: Record<string, string> = {
+  oauth_invite_required: "Enter your invite code below, then try again.",
+  oauth_no_account: "No account found for that email - sign up first.",
+  oauth_failed: "Sign-in failed. Please try again.",
+  oauth_error: "Sign-in failed. Please try again.",
+};
 
 export default function SignUpPage() {
+  return (
+    <Suspense fallback={null}>
+      <SignUpForm />
+    </Suspense>
+  );
+}
+
+function SignUpForm() {
   const router = useRouter();
-  const [name, setName] = useState("");
+  const searchParams = useSearchParams();
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [inviteCode, setInviteCode] = useState("");
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    const error = searchParams.get("error");
+    if (error) toast.error(oauthErrorMessages[error] ?? "Sign-in failed. Please try again.");
+  }, [searchParams]);
+
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
     try {
-      await signup({ name, email, password, inviteCode });
+      await signup({ firstName, lastName, email, password, inviteCode });
       router.push("/");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Sign up failed");
@@ -39,15 +62,25 @@ export default function SignUpPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-            <Input
-              type="text"
-              name="name"
-              required
-              placeholder="Name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              autoComplete="name"
-            />
+            <div className="flex gap-3">
+              <Input
+                type="text"
+                name="first_name"
+                required
+                placeholder="First name"
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                autoComplete="given-name"
+              />
+              <Input
+                type="text"
+                name="last_name"
+                placeholder="Last name"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                autoComplete="family-name"
+              />
+            </div>
             <Input
               type="email"
               name="email"
@@ -80,11 +113,45 @@ export default function SignUpPage() {
               Sign up
             </Button>
           </form>
+          <div className="my-4 flex items-center gap-3 text-[11px] text-muted-foreground">
+            <div className="h-px flex-1 bg-border" />
+            or
+            <div className="h-px flex-1 bg-border" />
+          </div>
+          <Button
+            variant="outline"
+            className="w-full justify-center gap-2"
+            nativeButton={false}
+            render={<a href={googleAuthURL("signup", inviteCode)} />}
+          >
+            <SiGoogle className="size-3.5" />
+            Continue with Google
+          </Button>
+          <Button
+            variant="outline"
+            className="mt-2 w-full justify-center gap-2"
+            nativeButton={false}
+            render={<a href={githubAuthURL("signup", inviteCode)} />}
+          >
+            <SiGithub className="size-3.5" />
+            Continue with GitHub
+          </Button>
           <p className="mt-4 text-center text-[13px] text-muted-foreground">
             Already have an account?{" "}
             <Link href="/signin" className="text-foreground underline underline-offset-2">
               Sign in
             </Link>
+          </p>
+          <p className="mt-2 text-center text-[12px] text-muted-foreground">
+            By signing up, you agree to our{" "}
+            <Link href="/legal/terms" className="underline underline-offset-2 hover:text-foreground">
+              Terms
+            </Link>{" "}
+            and{" "}
+            <Link href="/legal/privacy" className="underline underline-offset-2 hover:text-foreground">
+              Privacy Policy
+            </Link>
+            .
           </p>
         </CardContent>
       </Card>

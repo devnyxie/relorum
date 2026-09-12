@@ -146,6 +146,22 @@ export function getLinkablePaymentSeries(): Promise<PaymentSeries[]> {
   return request("/items/linkable-payments");
 }
 
+// Decides what a candidate list shows *by default* (before the user types a
+// search query) - shared by detail-panel.tsx's post-hoc "link a payment"
+// picker and add-item-series-picker.tsx's inline creation-time search. A
+// subscription/obligation/durable wants a real recurring cadence
+// (payment_series only reaches a non-'pending' status once it clears that
+// bar server-side). A consumable's whole point is a fixed-price repurchase
+// habit - a vending machine hitting the same price every few days is exactly
+// the case worth surfacing there, not noise to filter out - so it's allowed
+// through at 'pending' too once occurrenceCount clears 3. Any explicit
+// search bypasses this bar entirely (a search is user intent, don't filter
+// it further) - both call sites apply that themselves.
+export function passesLinkQualityBar(s: PaymentSeries, itemType: ItemType): boolean {
+  if (s.status !== "pending") return true;
+  return itemType === "consumable" && s.occurrenceCount >= 3;
+}
+
 // Creates a new item pre-linked to a payment_series in one step (the
 // proactive-suggestion "Track as item" action). category here is the
 // item's own small taxonomy (see CATEGORIES in lib/domain.ts), unrelated
@@ -168,6 +184,43 @@ export function linkItemSeries(itemId: string, seriesId: string): Promise<Item> 
 // Detaches the item's linked series and reverts it to manual logging.
 export function unlinkItemSeries(itemId: string): Promise<Item> {
   return request(`/items/${itemId}/link-series`, { method: "DELETE" });
+}
+
+// A binding is the category/merchant/keyword sibling of trackPaymentSeries'
+// single-series link - see server/db/migrations/00012_item_bindings.sql.
+// The three kinds carry different identifying values (a category name, a
+// merchants.id, or a free-text keyword), hence the union rather than one
+// shape with optional fields for all three.
+export type ItemBinding =
+  | { kind: "category"; category: string }
+  | { kind: "merchant"; merchantId: string }
+  | { kind: "keyword"; keyword: string };
+
+// Creates a new item bound to a whole category/merchant/keyword pattern in
+// one step - the binding sibling of trackPaymentSeries.
+export function createItemFromBinding(
+  binding: ItemBinding,
+  input: { itemName: string; itemType: ItemType; category: string },
+): Promise<Item> {
+  return request("/items/from-binding", {
+    method: "POST",
+    body: JSON.stringify({ ...binding, itemName: input.itemName, itemType: input.itemType, itemCategory: input.category }),
+  });
+}
+
+export type BindingPreviewSample = { displayName: string; amount: number; date?: string };
+export type BindingPreview = { occurrenceCount: number; amountMean: number; samples: BindingPreviewSample[] };
+
+// Live match count/sample for a binding before committing to creating an
+// item from it - the main safety net for a keyword binding, where a typo'd
+// or too-broad pattern is easy to write and otherwise only discovered
+// after the fact.
+export function previewItemBinding(binding: ItemBinding): Promise<BindingPreview> {
+  const params = new URLSearchParams({ kind: binding.kind });
+  if (binding.kind === "category") params.set("category", binding.category);
+  if (binding.kind === "merchant") params.set("merchantId", binding.merchantId);
+  if (binding.kind === "keyword") params.set("keyword", binding.keyword);
+  return request(`/items/binding-preview?${params.toString()}`);
 }
 
 // Shared by the cadence/preset <select> in both add-item-modal.tsx (create)

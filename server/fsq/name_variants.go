@@ -15,6 +15,7 @@ var nameVariants = []func(name string) (variant string, ok bool){
 	arabicNumeralToRomanVariant,
 	stripGatewayPrefixVariant,
 	stripCorporateSuffixVariant,
+	stripLeadingCorporateEntityVariant,
 	stripLeadingStoreCodeVariant,
 }
 
@@ -49,6 +50,28 @@ func stripCorporateSuffixVariant(name string) (variant string, ok bool) {
 		return "", false
 	}
 	stripped := strings.TrimSpace(name[:loc[0]])
+	if stripped == "" {
+		return "", false
+	}
+	return stripped, true
+}
+
+// leadingCorporateEntityRe matches a leading opaque legal-entity code
+// followed by a Polish corporate suffix, before the actual retail brand
+// name (confirmed real case: "JMP S.A. BIEDRONKA 111" - "JMP" is
+// Biedronka's parent-company code on the bank descriptor, bearing no
+// resemblance to the brand at all). Mirrors corporateSuffixRe but anchored
+// at the front: that variant only strips a suffix already at the very end
+// of the string, so it never fires when a real brand name still follows
+// the suffix mid-string.
+var leadingCorporateEntityRe = regexp.MustCompile(`(?i)^\S+\s+(sp\.?\s*z\s*o\.?\s*o\.?|s\.a\.?)\s+`)
+
+func stripLeadingCorporateEntityVariant(name string) (variant string, ok bool) {
+	loc := leadingCorporateEntityRe.FindStringIndex(name)
+	if loc == nil {
+		return "", false
+	}
+	stripped := strings.TrimSpace(name[loc[1]:])
 	if stripped == "" {
 		return "", false
 	}

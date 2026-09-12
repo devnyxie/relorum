@@ -25,6 +25,18 @@ type SeedMerchantPattern struct {
 	// pattern confirmed (against real data) to mask a resolvable
 	// recurring payment, not preemptively.
 	Generic bool
+	// CategoryWord marks a pattern that identifies a *kind* of merchant
+	// (a dictionary word or its translation - "pharmacy", "laundry",
+	// "restaurant"), not one specific payee - many unrelated real
+	// businesses can match the same pattern. Categorize()'s category is
+	// still correct, but the pattern itself must never stand in for a
+	// recurring-payment identity (see Fingerprint): confirmed against
+	// real data, "APTEKA" (any of several different pharmacies) merged
+	// nine unrelated visits into one fake "recurring payment" before this
+	// existed. Leave false for a pattern that names one real business,
+	// even a chain (its CleanName is that business' name, not a
+	// translated category label).
+	CategoryWord bool
 }
 
 var merchantCategorySeed = []SeedMerchantPattern{
@@ -56,44 +68,33 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	{Pattern: "BAKE", Category: "Dining", CleanName: "Bakery"},
 	{Pattern: "CAKE", Category: "Dining", CleanName: "Dining"},
 
-	// Dining Chains
-	// {Pattern: "MCDONALD'S", Category: "Dining", CleanName: "McDonald's", Priority: 5},
-	// {Pattern: "BURGER KING", Category: "Dining", CleanName: "Burger King", Priority: 5},
-	// {Pattern: "Popeyes", Category: "Dining", CleanName: "Popeyes", Priority: 5},
-	// {Pattern: "Starbucks", Category: "Dining", CleanName: "Starbucks", Priority: 5},
-	// {Pattern: "SUBWAY", Category: "Dining", CleanName: "Subway", Priority: 5},
-	// {Pattern: "Pizza Hut", Category: "Dining", CleanName: "Pizza Hut", Priority: 5},
-	// {Pattern: "DOMINOS PIZZA", Category: "Dining", CleanName: "Domino's Pizza", Priority: 5},
-
-	// Wroclaw Specific Places
-	// {Pattern: "13 Igiel", Category: "Dining", CleanName: "XIII Igieł Bar", Priority: 5},
-	// {Pattern: "IZAKAYA WROCLAW", Category: "Dining", CleanName: "Izakaya Wrocław", Priority: 5},
-	// {Pattern: "HINDUS FOOD", Category: "Dining", CleanName: "Hindus Food", Priority: 5},
+	// Dining chains (McDonald's, Burger King, Popeyes, Starbucks, Subway,
+	// Pizza Hut, Domino's) and the Wroclaw one-off spots below are
+	// deliberately not seeded here at all - confirmed (server/fsq) that
+	// the FSQ Places fallback already resolves every one of them
+	// correctly on its own, so a hand-maintained entry would be pure
+	// duplication of data FSQ already has. Hindus Food's own fragmentation
+	// (same restaurant, different gateway-mangled descriptors) is a
+	// merchant-identity problem, not a categorization one - solved via
+	// merchant_id grouping (see fsq.Service.CategorizeWithFallback,
+	// payments.GetOrCreateMerchantByFSQPlace), not a pattern.
 	// Wroclaw's Vending Machine
 	{Pattern: "AUTOMATY POL VENDING", Category: "Dining", CleanName: "Vending machine", Priority: 5},
 
-	// Shopping
-	// {Pattern: "ROSSMAN", Category: "Shopping", CleanName: "Rossman"},
-	// {Pattern: "WITTCHEN", Category: "Shopping", CleanName: "Wittchen"},
-	// {Pattern: "IKEA", Category: "Shopping", CleanName: "IKEA"},
+	// Shopping - Rossman, Wittchen, IKEA, Pepco, Half Price, TK Maxx, Pull
+	// & Bear, Homla, Zara, Empik, x-kom, Media Markt are deliberately not
+	// seeded here either, same reasoning as the dining chains above: FSQ
+	// Places already resolves all of them correctly.
 	// "ME M02"/"ME M0x" is Media Expert's card-terminal descriptor
 	// (store/terminal code varies by branch) - confirmed by looking up the
 	// terminal code, not present as a spelled-out name anywhere in the
-	// transaction data.
+	// transaction data, so it's kept: FSQ has nothing to extract a name
+	// from here.
 	{Pattern: "ME M0", Category: "Shopping", CleanName: "Media Expert", Priority: 5},
-	// {Pattern: "PEPCO", Category: "Shopping", CleanName: "Pepco"},
 	{Pattern: "BUTIK OPTYCZNY", Category: "Shopping", CleanName: "Butik Optyczny Aurum", Priority: 5},
-	// {Pattern: "HALF PRICE", Category: "Shopping", CleanName: "Half Price"},
 	{Pattern: "PPRO FINANCIAL", Category: "Shopping", CleanName: "PPRO Financial"},
 	{Pattern: "KWIATOMAT", Category: "Shopping", CleanName: "Kwiatomat (flowers)"},
-	// {Pattern: "TK MAXX", Category: "Shopping", CleanName: "TK Maxx", Priority: 5},
-	// {Pattern: "PULL & BEAR", Category: "Shopping", CleanName: "Pull & Bear", Priority: 5},
 	{Pattern: "LPP HOUSE", Category: "Shopping", CleanName: "House (LPP)", Priority: 5},
-	// {Pattern: "HOMLA", Category: "Shopping", CleanName: "Homla"},
-	// {Pattern: "ZARA", Category: "Shopping", CleanName: "Zara"},
-	// {Pattern: "EMPIK", Category: "Shopping", CleanName: "Empik"},
-	// {Pattern: "X-KOM", Category: "Shopping", CleanName: "x-kom"},
-	// {Pattern: "MEDIA MARKT", Category: "Shopping", CleanName: "Media Markt", Priority: 5},
 	{Pattern: "ALLEGRO", Category: "Shopping", CleanName: "Allegro"},
 	{Pattern: "ALIEXPRESS", Category: "Shopping", CleanName: "AliExpress"},
 
@@ -104,8 +105,10 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	{Pattern: "UBER *TRIP", Category: "Transport", CleanName: "Uber Taxi", Priority: 5},
 	// Uber (general) - can be anything (trip or Eats), so deliberately left
 	// Uncategorized rather than guessed, low priority so a more specific
-	// Uber pattern above always wins first.
-	{Pattern: "UBER", Category: "Uncategorized", CleanName: "Uber"},
+	// Uber pattern above always wins first. CategoryWord: this specific
+	// ambiguity is exactly why its own charges can't share one recurring
+	// identity either.
+	{Pattern: "UBER", Category: "Uncategorized", CleanName: "Uber", CategoryWord: true},
 	{Pattern: "JAKDOJADE", Category: "Transport", CleanName: "Jakdojade (transit)"},
 	{Pattern: "LIME", Category: "Transport", CleanName: "Lime"},
 	{Pattern: "URBANCARD", Category: "Transport", CleanName: "Wrocław public transit (Urbancard)", Priority: 5},
@@ -113,9 +116,11 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	{Pattern: "KOLEJE DOLNOSASKIE", Category: "Transport", CleanName: "Koleje Dolnośląskie (train)", Priority: 5},
 
 	// Bills & Subscriptions
-	{Pattern: "DOLADOWANIA.PLAY.PL", Category: "Bills & Subscriptions", CleanName: "Play (mobile top-up)", Priority: 5},
-	// P4 Sp. z o.o. is Play's (mobile network) legal entity name on BLIK top-ups.
-	{Pattern: "P4 SP. Z O.O.", Category: "Bills & Subscriptions", CleanName: "Play (mobile top-up)", Priority: 5},
+	{Pattern: "DOLADOWANIA.PLAY.PL", Category: "Bills & Subscriptions", CleanName: "Play top-up (mobile)", Priority: 5},
+	// P4 Sp. z o.o. is Play's legal entity name on the recurring home
+	// ethernet/internet bill - a different Play product from the mobile
+	// top-up above, confirmed against the real account this pattern matches.
+	{Pattern: "P4 SP. Z O.O.", Category: "Bills & Subscriptions", CleanName: "Play internet (ethernet)", Priority: 5},
 	{Pattern: "PAYPRO", Category: "Bills & Subscriptions", CleanName: "PayPro"},
 	{Pattern: "WYNAJEM MIESZKANIA", Category: "Bills & Subscriptions", CleanName: "Rent", Priority: 5},
 	{Pattern: "CLOUDFLARE", Category: "Bills & Subscriptions", CleanName: "Cloudflare"},
@@ -136,21 +141,27 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	{Pattern: "ZOO Warsaw", Category: "Entertainment", CleanName: "Zoo Warsaw", Priority: 5},
 	{Pattern: "ZOO KRAKOW", Category: "Entertainment", CleanName: "Zoo Kraków", Priority: 5},
 
-	// Health
-	// {Pattern: "MEDICOVER", Category: "Health", CleanName: ""},
-	{Pattern: "APTEKA", Category: "Health"},
-	{Pattern: "PHARMACY", Category: "Health"},
-	// {Pattern: "SUPER-PHARM", Category: "Health", CleanName: "Super-Pharm", Priority: 5},
-	{Pattern: "DOCTOR", Category: "Health"},
-	{Pattern: "LEKARZ", Category: "Health"},
+	// Health - APTEKA/PHARMACY/DOCTOR/LEKARZ are dictionary words matching
+	// many unrelated pharmacies/clinics, not one payee; CategoryWord: true
+	// (see field doc) so a specific pharmacy chain's own CleanName never
+	// wrongly looks identical. Medicover and Super-Pharm aren't seeded
+	// either (same reasoning as the Shopping chains above) - FSQ Places
+	// already resolves both correctly.
+	{Pattern: "APTEKA", Category: "Health", CategoryWord: true},
+	{Pattern: "PHARMACY", Category: "Health", CategoryWord: true},
+	{Pattern: "DOCTOR", Category: "Health", CategoryWord: true},
+	{Pattern: "LEKARZ", Category: "Health", CategoryWord: true},
 
-	// Services
+	// Services - ZECCER is one specific named business; the rest are
+	// dictionary words (Polish or English) matching many unrelated
+	// laundries/print shops/photographers, so CategoryWord: true (see
+	// field doc) even though each has a human-readable CleanName.
 	{Pattern: "ZECCER", Category: "Services", CleanName: "Zeccer (printing)"},
-	{Pattern: "PRALNIA", Category: "Services", CleanName: "Laundry"},
-	{Pattern: "DRUKARNIA", Category: "Services", CleanName: "Printing"},
-	{Pattern: "PRINT", Category: "Services", CleanName: "Printing"},
-	{Pattern: "FOTOGRAF", Category: "Services", CleanName: "Photography"},
-	{Pattern: "PHOTOGRAPHY", Category: "Services", CleanName: "Photography"},
+	{Pattern: "PRALNIA", Category: "Services", CleanName: "Laundry", CategoryWord: true},
+	{Pattern: "DRUKARNIA", Category: "Services", CleanName: "Printing", CategoryWord: true},
+	{Pattern: "PRINT", Category: "Services", CleanName: "Printing", CategoryWord: true},
+	{Pattern: "FOTOGRAF", Category: "Services", CleanName: "Photography", CategoryWord: true},
+	{Pattern: "PHOTOGRAPHY", Category: "Services", CleanName: "Photography", CategoryWord: true},
 
 	// Income (salary, wynagrodzenie) - credit-side only
 	{Pattern: "SALARY", Category: "Income", Priority: 5, CreditDebit: "CRDT"},

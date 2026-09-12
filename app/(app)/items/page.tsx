@@ -1,5 +1,6 @@
-import { ItemsApp } from "@/components/app/items-app";
+import { redirect } from "next/navigation";
 
+// Items was folded into Overview - keep old links/bookmarks working.
 export default function Page() {
-  return <ItemsApp />;
+  redirect("/");
 }

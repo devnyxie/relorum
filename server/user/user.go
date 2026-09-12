@@ -11,17 +11,24 @@ import (
 	"log"
 
 	"github.com/devnyxie/relorum/auth"
+	"github.com/devnyxie/relorum/oauth"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )
 
 type Service struct {
-	DB   *sql.DB
-	Auth *auth.Service
+	DB    *sql.DB
+	Auth  *auth.Service
+	OAuth *oauth.Service
+	// Google and GitHub are nil when their respective client id/secret
+	// env vars aren't set - {Google,GitHub}Start/Callback (server/user/
+	// oauth.go) 503 in that case, same pattern as server/bank's EB client.
+	Google *oauth.GoogleClient
+	GitHub *oauth.GitHubClient
 }
 
-func NewService(db *sql.DB, authService *auth.Service) *Service {
-	return &Service{DB: db, Auth: authService}
+func NewService(db *sql.DB, authService *auth.Service, oauthService *oauth.Service, google *oauth.GoogleClient, github *oauth.GitHubClient) *Service {
+	return &Service{DB: db, Auth: authService, OAuth: oauthService, Google: google, GitHub: github}
 }
 
 // AllowedCurrencies gates PATCH /users/me/currency against typos/garbage -
@@ -47,11 +54,12 @@ var AllowedCountries = map[string]bool{
 // have several goals, so it's not a field here. Fetch via
 // GET /users/me/savings-goals.
 type User struct {
-	ID       uuid.UUID `json:"id"`
-	Name     string    `json:"name"`
-	Username string    `json:"username"`
-	Email    string    `json:"email"`
-	Currency string    `json:"currency"`
+	ID        uuid.UUID `json:"id"`
+	FirstName string    `json:"first_name"`
+	LastName  string    `json:"last_name"`
+	Username  string    `json:"username"`
+	Email     string    `json:"email"`
+	Currency  string    `json:"currency"`
 	// NOT NULL, defaults to "PL" for new users (see
 	// server/db/migrations/00001_users.sql) - always present, never a real
 	// "do we know yet" nil.
@@ -64,9 +72,9 @@ func (s *Service) GetUser(c *echo.Context) error {
 	id := c.Param("id")
 	var u User
 	err := s.DB.QueryRow(
-		"SELECT id, name, username, email, currency, country, share_categorization_corrections FROM users WHERE id=$1",
+		"SELECT id, first_name, last_name, username, email, currency, country, share_categorization_corrections FROM users WHERE id=$1",
 		id,
-	).Scan(&u.ID, &u.Name, &u.Username, &u.Email, &u.Currency, &u.Country, &u.ShareCategorizationCorrections)
+	).Scan(&u.ID, &u.FirstName, &u.LastName, &u.Username, &u.Email, &u.Currency, &u.Country, &u.ShareCategorizationCorrections)
 	if err == sql.ErrNoRows {
 		return c.JSON(404, "user not found")
 	}

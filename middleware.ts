@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const ALWAYS_ALLOWED = ["/marketing", "/legal", "/signin", "/signup"];
+const ALWAYS_ALLOWED = ["/marketing", "/signin", "/signup"];
+const ALWAYS_ALLOWED_PREFIXES = ["/legal"];
 
 // Marketing is the default for anyone without a session - not gated by an
 // env var anymore, since login itself is now what decides who gets past it.
@@ -17,7 +18,10 @@ const ALWAYS_ALLOWED = ["/marketing", "/legal", "/signin", "/signup"];
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  if (ALWAYS_ALLOWED.includes(pathname)) {
+  if (
+    ALWAYS_ALLOWED.includes(pathname) ||
+    ALWAYS_ALLOWED_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
+  ) {
     return NextResponse.next();
   }
 

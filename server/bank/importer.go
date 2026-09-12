@@ -66,8 +66,18 @@ func (s *Service) ImportTransactions(userID, accountID uuid.UUID, txs []Transact
 		}
 
 		description := strings.Join(t.RemittanceInformation, " ")
-		category, cleanName, generic := s.FSQ.CategorizeWithFallback(patterns, counterparty, description, t.CreditDebitIndicator)
-		fp := merchants.Fingerprint(counterparty, description)
+		category, cleanName, generic, fsqPlaceID := s.FSQ.CategorizeWithFallback(patterns, counterparty, description, t.CreditDebitIndicator)
+		fp := merchants.Fingerprint(patterns, counterparty, description, t.CreditDebitIndicator)
+
+		var merchantID uuid.NullUUID
+		if fsqPlaceID != nil {
+			id, merchErr := s.Payments.GetOrCreateMerchantByFSQPlace(*fsqPlaceID, *cleanName, category)
+			if merchErr != nil {
+				log.Println("Error resolving FSQ-sourced merchant during import:", merchErr)
+			} else {
+				merchantID = uuid.NullUUID{UUID: id, Valid: true}
+			}
+		}
 
 		var actualID uuid.UUID
 		var existingSeriesID uuid.NullUUID
@@ -76,15 +86,15 @@ func (s *Service) ImportTransactions(userID, accountID uuid.UUID, txs []Transact
 			`INSERT INTO bank_transactions
 			 (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, description, created_at,
 			  status, transaction_id, balance_after_amount, balance_after_currency, debtor_iban, creditor_iban,
-			  category, clean_merchant_name, merchant_category_code, fingerprint, category_generic)
-			 VALUES ($1, $2, $3, NULLIF($4, '')::date, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NULLIF($19, ''), $20, $21)
+			  category, clean_merchant_name, merchant_category_code, fingerprint, category_generic, merchant_id)
+			 VALUES ($1, $2, $3, NULLIF($4, '')::date, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NULLIF($19, ''), $20, $21, $22)
 			 ON CONFLICT (account_id, external_id) DO NOTHING
 			 RETURNING id, series_id, true`,
 			txID, accountID, transactionExternalID(t), t.BookingDate, amount,
 			t.TransactionAmount.Currency, t.CreditDebitIndicator, counterparty,
 			description, time.Now().UTC(),
 			t.Status, t.TransactionID, balanceAmount, balanceCurrency, debtorIBAN, creditorIBAN,
-			category, cleanName, t.MerchantCategoryCode, fp, generic,
+			category, cleanName, t.MerchantCategoryCode, fp, generic, merchantID,
 		).Scan(&actualID, &existingSeriesID, &inserted)
 		if err == sql.ErrNoRows {
 			// Already present (ON CONFLICT DO NOTHING with no RETURNING row) -
@@ -100,12 +110,20 @@ func (s *Service) ImportTransactions(userID, accountID uuid.UUID, txs []Transact
 
 		if !existingSeriesID.Valid {
 			if bookingDate, perr := time.Parse("2006-01-02", t.BookingDate); perr == nil {
-				categoryEligible := category == merchants.Uncategorized || generic
-				if attachErr := s.Payments.AttachTransactionToSeries(actualID, userID, fp, t.TransactionAmount.Currency, t.CreditDebitIndicator, amount, bookingDate, creditorIBAN, categoryEligible); attachErr != nil {
+				categoryEligible := merchants.RecurringEligible(category, generic)
+				if attachErr := s.Payments.AttachTransactionToSeries(actualID, userID, fp, t.TransactionAmount.Currency, t.CreditDebitIndicator, amount, bookingDate, creditorIBAN, categoryEligible, merchantID); attachErr != nil {
 					log.Println("Error attaching transaction to payment series:", attachErr)
 				}
 			}
 		}
 	}
+
+	// Self-heals payment_series membership/stat drift - see the same call
+	// in SyncBank for why this can't rely on AttachTransactionToSeries
+	// alone. Best-effort: never worth failing the import over.
+	if err := s.Payments.ReconcileSeries(userID); err != nil {
+		log.Println("Error reconciling payment series after import:", err)
+	}
+
 	return newCount, nil
 }

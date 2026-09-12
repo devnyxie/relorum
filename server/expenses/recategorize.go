@@ -60,23 +60,34 @@ func (s *Service) RecategorizeAll(userID uuid.UUID) (int, error) {
 
 	changedCount := 0
 	for _, r := range toUpdate {
-		category, cleanName, generic := s.FSQ.CategorizeWithFallback(patterns, r.counterparty, r.desc, r.cd)
-		fp := merchants.Fingerprint(r.counterparty, r.desc)
+		category, cleanName, generic, fsqPlaceID := s.FSQ.CategorizeWithFallback(patterns, r.counterparty, r.desc, r.cd)
+		fp := merchants.Fingerprint(patterns, r.counterparty, r.desc, r.cd)
+
+		var merchantID uuid.NullUUID
+		if fsqPlaceID != nil {
+			id, merchErr := s.Payments.GetOrCreateMerchantByFSQPlace(*fsqPlaceID, *cleanName, category)
+			if merchErr != nil {
+				log.Println("Error resolving FSQ-sourced merchant during recategorize:", merchErr)
+			} else {
+				merchantID = uuid.NullUUID{UUID: id, Valid: true}
+			}
+		}
+
 		// clean_merchant_name is written unconditionally, even for a
 		// manually-named row - a DB trigger clamps it back to the manual
 		// value, so this doesn't need its own copy of that rule.
 		_, err := s.DB.Exec(
-			`UPDATE bank_transactions SET category=$1, category_generic=$2, fingerprint=$3, clean_merchant_name=$4
-			 WHERE id=$5`,
-			category, generic, fp, cleanName, r.id,
+			`UPDATE bank_transactions SET category=$1, category_generic=$2, fingerprint=$3, clean_merchant_name=$4, merchant_id=$5
+			 WHERE id=$6`,
+			category, generic, fp, cleanName, merchantID, r.id,
 		)
 		if err == nil && !r.seriesID.Valid && r.bookingDate.Valid {
 			var creditorIBAN *string
 			if r.creditorIBAN.Valid {
 				creditorIBAN = &r.creditorIBAN.String
 			}
-			categoryEligible := category == merchants.Uncategorized || generic
-			if attachErr := s.Payments.AttachTransactionToSeries(r.id, userID, fp, r.currency, r.cd, r.amount, r.bookingDate.Time, creditorIBAN, categoryEligible); attachErr != nil {
+			categoryEligible := merchants.RecurringEligible(category, generic)
+			if attachErr := s.Payments.AttachTransactionToSeries(r.id, userID, fp, r.currency, r.cd, r.amount, r.bookingDate.Time, creditorIBAN, categoryEligible, merchantID); attachErr != nil {
 				log.Println("Error attaching transaction to payment series during recategorize:", attachErr)
 			}
 		}
@@ -87,5 +98,14 @@ func (s *Service) RecategorizeAll(userID uuid.UUID) (int, error) {
 			changedCount++
 		}
 	}
+
+	// Every transaction's fingerprint is now current - merge any
+	// payment_series that a fingerprinting-logic change split apart (or
+	// re-key one that no longer matches its own stale fingerprint), and
+	// recheck status for anything still pending. See ReconcileSeries.
+	if err := s.Payments.ReconcileSeries(userID); err != nil {
+		log.Println("Error reconciling payment series during recategorize:", err)
+	}
+
 	return changedCount, nil
 }

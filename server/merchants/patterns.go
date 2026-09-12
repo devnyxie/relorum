@@ -19,13 +19,14 @@ import (
 // this package's seed.go rather than a DB table (see that file's doc
 // comment for why).
 type MerchantPattern struct {
-	Pattern     string
-	Category    string
-	CleanName   sql.NullString
-	Priority    int
-	CreditDebit sql.NullString
-	WholeWord   bool
-	Generic     bool // see SeedMerchantPattern.Generic in seed.go
+	Pattern      string
+	Category     string
+	CleanName    sql.NullString
+	Priority     int
+	CreditDebit  sql.NullString
+	WholeWord    bool
+	Generic      bool // see SeedMerchantPattern.Generic in seed.go
+	CategoryWord bool // see SeedMerchantPattern.CategoryWord in seed.go
 }
 
 // LoadMerchantPatterns builds the pattern list from merchantCategorySeed -
@@ -36,13 +37,14 @@ func LoadMerchantPatterns() []MerchantPattern {
 	patterns := make([]MerchantPattern, len(merchantCategorySeed))
 	for i, s := range merchantCategorySeed {
 		patterns[i] = MerchantPattern{
-			Pattern:     strings.ToUpper(strings.TrimSpace(s.Pattern)),
-			Category:    s.Category,
-			CleanName:   sql.NullString{String: s.CleanName, Valid: s.CleanName != ""},
-			Priority:    s.Priority,
-			CreditDebit: sql.NullString{String: s.CreditDebit, Valid: s.CreditDebit != ""},
-			WholeWord:   s.WholeWord,
-			Generic:     s.Generic,
+			Pattern:      strings.ToUpper(strings.TrimSpace(s.Pattern)),
+			Category:     s.Category,
+			CleanName:    sql.NullString{String: s.CleanName, Valid: s.CleanName != ""},
+			Priority:     s.Priority,
+			CreditDebit:  sql.NullString{String: s.CreditDebit, Valid: s.CreditDebit != ""},
+			WholeWord:    s.WholeWord,
+			Generic:      s.Generic,
+			CategoryWord: s.CategoryWord,
 		}
 	}
 	sort.SliceStable(patterns, func(i, j int) bool {
@@ -52,6 +54,24 @@ func LoadMerchantPatterns() []MerchantPattern {
 		return len(patterns[i].Pattern) > len(patterns[j].Pattern)
 	})
 	return patterns
+}
+
+// EligibleMerchantPatterns returns the subset of LoadMerchantPatterns()
+// that identifies one specific real merchant - the same test Fingerprint
+// applies internally (!CategoryWord && CleanName.Valid). Sole source
+// payments.SyncMerchantCatalog projects into the merchants table; a
+// CategoryWord pattern (a dictionary word matching many unrelated
+// businesses, e.g. "APTEKA") must never appear here, see that field's doc
+// comment on SeedMerchantPattern.
+func EligibleMerchantPatterns() []MerchantPattern {
+	patterns := LoadMerchantPatterns()
+	eligible := make([]MerchantPattern, 0, len(patterns))
+	for _, p := range patterns {
+		if !p.CategoryWord && p.CleanName.Valid {
+			eligible = append(eligible, p)
+		}
+	}
+	return eligible
 }
 
 const Uncategorized = "Uncategorized"
@@ -118,16 +138,15 @@ func toDisplayCase(name string) string {
 	return strings.Join(words, " ")
 }
 
-// Categorize matches counterparty+description (uppercased, concatenated -
-// some patterns only appear in one field or the other) against the loaded
-// patterns, falling back to "Uncategorized" rather than blank so coverage
-// gaps stay visible. cleanName falls back to a cleaned-up raw name when
-// no pattern supplies one. generic reports whether the matched pattern is
-// a known aggregator/opaque-rail placeholder (see MerchantPattern.Generic).
-func Categorize(patterns []MerchantPattern, counterparty, description, creditDebit string) (category string, cleanName *string, generic bool) {
+// matchPattern is the one place raw counterparty+description text gets
+// matched against the pattern list - both Categorize (what a human sees)
+// and Fingerprint (the recurring-clustering identity) are thin callers of
+// this, so a transaction can never have the two disagree about which
+// merchant it matched.
+func matchPattern(patterns []MerchantPattern, counterparty, description, creditDebit string) *MerchantPattern {
 	haystack := strings.ToUpper(counterparty + " " + description)
-	category = Uncategorized
-	for _, p := range patterns {
+	for i := range patterns {
+		p := &patterns[i]
 		if p.CreditDebit.Valid && p.CreditDebit.String != creditDebit {
 			continue
 		}
@@ -138,13 +157,26 @@ func Categorize(patterns []MerchantPattern, counterparty, description, creditDeb
 			matched = strings.Contains(haystack, p.Pattern)
 		}
 		if matched {
-			category = p.Category
-			generic = p.Generic
-			if p.CleanName.Valid {
-				name := p.CleanName.String
-				cleanName = &name
-			}
-			break
+			return p
+		}
+	}
+	return nil
+}
+
+// Categorize matches counterparty+description against the loaded patterns
+// (see matchPattern), falling back to "Uncategorized" rather than blank so
+// coverage gaps stay visible. cleanName falls back to a cleaned-up raw name
+// when no pattern supplies one. generic reports whether the matched
+// pattern is a known aggregator/opaque-rail placeholder (see
+// MerchantPattern.Generic).
+func Categorize(patterns []MerchantPattern, counterparty, description, creditDebit string) (category string, cleanName *string, generic bool) {
+	category = Uncategorized
+	if p := matchPattern(patterns, counterparty, description, creditDebit); p != nil {
+		category = p.Category
+		generic = p.Generic
+		if p.CleanName.Valid {
+			name := p.CleanName.String
+			cleanName = &name
 		}
 	}
 	if cleanName == nil {
@@ -160,21 +192,58 @@ func Categorize(patterns []MerchantPattern, counterparty, description, creditDeb
 	return category, cleanName, generic
 }
 
+// HasSpecificMerchantPattern reports whether the matched pattern (if any)
+// identifies one specific real merchant, rather than a category word/kind
+// of merchant (see MerchantPattern.CategoryWord) or no match at all - the
+// exact same identity test Fingerprint applies internally
+// (!CategoryWord && CleanName.Valid). False means Categorize() already
+// assigned a category (possibly a real one, e.g. "Dining" from the bare
+// "FOOD" keyword) but no specific merchant identity is actually resolved
+// yet - callers that can resolve identity another way (e.g. fsq.Service's
+// Places fallback) should still get a chance even though category is
+// already non-Uncategorized.
+func HasSpecificMerchantPattern(patterns []MerchantPattern, counterparty, description, creditDebit string) bool {
+	p := matchPattern(patterns, counterparty, description, creditDebit)
+	return p != nil && !p.CategoryWord && p.CleanName.Valid
+}
+
 // refFragmentRe/longDigitRunRe strip non-identity-bearing per-transaction
-// noise: an explicit "ref:"/"id:"/"BPID:" tag (values change every month
-// for the same real biller), and bare long digit runs (order/account
-// numbers) with the same shape but no label.
+// noise from raw text: an explicit "ref:"/"id:"/"BPID:" tag (values change
+// every month for the same real biller), and bare long digit runs
+// (order/account numbers) with the same shape but no label. Only reached
+// when no seed pattern matched at all (see Fingerprint) - once a specific
+// merchant is identified, its own Pattern is a far more reliable identity
+// than re-parsing the noisy raw text a second time (a per-transaction
+// reference token glued onto a name, e.g. "Spotify P43699A3E8", or a
+// stray digit in an address, both survived this stripping and fragmented
+// what should have been one recurring series into several).
 var refFragmentRe = regexp.MustCompile(`(?i)\b(?:ref|id|bpid)\s*:\s*\S+`)
 var longDigitRunRe = regexp.MustCompile(`\b\d{6,}\b`)
 
-// Fingerprint computes the per-user recurring-payment identity key used
-// by payment_series clustering (see server/payments) - a separate
-// concern from Categorize()'s category/cleanName, which are what a human
-// sees. Same source as cleanName's fallback (counterparty, else
-// description), normalized further: uppercased, street suffix and
-// reference/ID noise stripped. Computed once at sync time and never
-// recomputed, so a user's own renaming never perturbs clustering identity.
-func Fingerprint(counterparty, description string) string {
+// Fingerprint computes the per-user recurring-payment identity key used by
+// payment_series clustering (see server/payments) - a separate concern
+// from Categorize()'s category/cleanName, which are what a human sees, but
+// sharing the same underlying match (see matchPattern) so the two can
+// never key off different merchants. When a specific pattern matches -
+// one that names a single real payee, not a category word (see
+// MerchantPattern.CategoryWord), and with an actual CleanName to show for
+// it (a pattern with none is, in practice, always a category word too -
+// Categorize() falls back to the raw name per-transaction for exactly the
+// same reason) - its own Pattern string *is* the fingerprint: stable and
+// already normalized, unlike the raw text a per-transaction reference or
+// address quirk can perturb. Anything else (a CategoryWord match - many
+// different real vendors share the pattern, e.g. "APTEKA" matching
+// several unrelated pharmacies - or an unresolved transaction with no
+// pattern match at all) falls back to fingerprinting the stripped raw
+// text instead, same as before this existed - the pattern alone isn't a
+// stable per-payee identity for either case. Computed once at sync time
+// and never recomputed for an already-clustered transaction, so a user's
+// own renaming never perturbs clustering identity.
+func Fingerprint(patterns []MerchantPattern, counterparty, description, creditDebit string) string {
+	if p := matchPattern(patterns, counterparty, description, creditDebit); p != nil && !p.CategoryWord && p.CleanName.Valid {
+		return p.Pattern
+	}
+
 	source := strings.TrimSpace(counterparty)
 	if source == "" {
 		source = strings.TrimSpace(description)
@@ -187,4 +256,28 @@ func Fingerprint(counterparty, description string) string {
 	source = refFragmentRe.ReplaceAllString(source, "")
 	source = longDigitRunRe.ReplaceAllString(source, "")
 	return strings.Join(strings.Fields(source), " ")
+}
+
+// recurringEligibleCategories are categories where repeating is the norm -
+// subscriptions and fixed bills - as opposed to day-to-day variable spend
+// (Groceries, Dining, Transport, Shopping) that can happen to cluster by
+// coincidence but isn't a "recurring payment" worth surfacing.
+var recurringEligibleCategories = map[string]bool{
+	"Bills & Subscriptions": true,
+	"Entertainment":         true,
+	"Health":                true,
+	"Services":              true,
+}
+
+// RecurringEligible reports whether a transaction's resolved category is
+// worth promoting a payment_series suggestion for: either the merchant
+// still needs a human to say what it is (Uncategorized, or a known
+// aggregator that can't self-identify - see MerchantPattern.Generic), or
+// it already resolved to a category where recurring is expected. The single
+// source of truth for this rule - server/bank and server/expenses both
+// need it when clustering a transaction, and server/payments needs it
+// again when a series loses its item link and its status must be
+// recomputed from scratch.
+func RecurringEligible(category string, generic bool) bool {
+	return category == Uncategorized || generic || recurringEligibleCategories[category]
 }

@@ -74,6 +74,9 @@ type Querier interface {
 
 // Core holds the supertype fields every tracked item has regardless of type
 // - see server/db/migrations/00004_tracked_items.sql's tracked_items table.
+// SeriesID and the four Binding* fields are the two linking mechanisms
+// added by 00012_item_bindings.sql - mutually exclusive at the DB level
+// (tracked_items_one_link_chk), never both valid on the same row.
 type Core struct {
 	ID       uuid.UUID
 	Name     string
@@ -81,12 +84,25 @@ type Core struct {
 	Notes    sql.NullString
 	Price    sql.NullFloat64
 	SeriesID uuid.NullUUID
+
+	BindingKind       sql.NullString
+	BindingCategory   sql.NullString
+	BindingMerchantID uuid.NullUUID
+	BindingKeyword    sql.NullString
+}
+
+// IsLinked reports whether this item's price/cadence are derived live from
+// real bank data - either a single linked series, or a category/merchant/
+// keyword binding - rather than set manually.
+func (c Core) IsLinked() bool {
+	return c.SeriesID.Valid || c.BindingKind.Valid
 }
 
 // RequireNotBankLinked rejects a mutation that only applies to a manually-
-// tracked item.
+// tracked item - covers both linking mechanisms despite the name (kept for
+// the existing ErrBankLinked message/call sites; see IsLinked).
 func (c Core) RequireNotBankLinked() error {
-	if c.SeriesID.Valid {
+	if c.IsLinked() {
 		return ErrBankLinked
 	}
 	return nil
@@ -107,10 +123,12 @@ type Row struct {
 func LoadOwned(q Querier, userID, itemID uuid.UUID) (*Row, error) {
 	var r Row
 	err := q.QueryRow(
-		`SELECT id, name, type, category, notes, price, series_id
+		`SELECT id, name, type, category, notes, price, series_id,
+		        binding_kind, binding_category, binding_merchant_id, binding_keyword
 		 FROM tracked_items WHERE id=$1 AND user_id=$2`,
 		itemID, userID,
-	).Scan(&r.ID, &r.Name, &r.Type, &r.Category, &r.Notes, &r.Price, &r.SeriesID)
+	).Scan(&r.ID, &r.Name, &r.Type, &r.Category, &r.Notes, &r.Price, &r.SeriesID,
+		&r.BindingKind, &r.BindingCategory, &r.BindingMerchantID, &r.BindingKeyword)
 	if err == sql.ErrNoRows {
 		return nil, ErrNotFound
 	}

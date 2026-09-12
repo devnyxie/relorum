@@ -247,6 +247,11 @@ export interface PaymentSeries {
   avgIntervalDays: number | null;
   confidence: number;
   status: string;
+  // Groups several amount-banded series under one real merchant (see
+  // server/db/migrations/00010_merchants.sql) - null for a fingerprint
+  // that never matched a specific-merchant pattern. Pickers group by this
+  // to collapse duplicate-looking cards for the same merchant.
+  merchantId: string | null;
 }
 
 export async function getPaymentSeries(status: string = "suggested"): Promise<PaymentSeries[]> {

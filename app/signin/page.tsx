@@ -1,20 +1,41 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
+import { SiGoogle, SiGithub } from "@icons-pack/react-simple-icons";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { login } from "@/lib/auth-api";
+import { login, googleAuthURL, githubAuthURL } from "@/lib/auth-api";
+
+const oauthErrorMessages: Record<string, string> = {
+  oauth_no_account: "No account found for that email - sign up first.",
+  oauth_failed: "Sign-in failed. Please try again.",
+  oauth_error: "Sign-in failed. Please try again.",
+};
 
 export default function SignInPage() {
+  return (
+    <Suspense fallback={null}>
+      <SignInForm />
+    </Suspense>
+  );
+}
+
+function SignInForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const error = searchParams.get("error");
+    if (error) toast.error(oauthErrorMessages[error] ?? "Sign-in failed. Please try again.");
+  }, [searchParams]);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -60,6 +81,29 @@ export default function SignInPage() {
               Sign in
             </Button>
           </form>
+          <div className="my-4 flex items-center gap-3 text-[11px] text-muted-foreground">
+            <div className="h-px flex-1 bg-border" />
+            or
+            <div className="h-px flex-1 bg-border" />
+          </div>
+          <Button
+            variant="outline"
+            className="w-full justify-center gap-2"
+            nativeButton={false}
+            render={<a href={googleAuthURL("signin")} />}
+          >
+            <SiGoogle className="size-3.5" />
+            Continue with Google
+          </Button>
+          <Button
+            variant="outline"
+            className="mt-2 w-full justify-center gap-2"
+            nativeButton={false}
+            render={<a href={githubAuthURL("signin")} />}
+          >
+            <SiGithub className="size-3.5" />
+            Continue with GitHub
+          </Button>
           <p className="mt-4 text-center text-[13px] text-muted-foreground">
             Need an account?{" "}
             <Link href="/signup" className="text-foreground underline underline-offset-2">

@@ -329,14 +329,28 @@ func (c *EnableBankingClient) GetTransactionsPage(accountUID, dateFrom, continua
 	return out.Transactions, out.ContinuationKey, raw, nil
 }
 
-type balancesResponse struct {
-	Balances []json.RawMessage `json:"balances"`
+// AccountBalance is one balance view Enable Banking reports for an
+// account (Berlin Group AIS convention allows several simultaneous views
+// per account, e.g. closingBooked vs interimAvailable - see
+// server/db/migrations/00009_bank_account_balances.sql). Only fields this
+// app actually persists are modeled - same caution as
+// TransactionAccountRef above, since there's no captured sample response
+// confirming which optional fields (credit_limit_included,
+// last_change_date_time) a given ASPSP actually populates.
+type AccountBalance struct {
+	BalanceType   string            `json:"balance_type"`
+	BalanceAmount TransactionAmount `json:"balance_amount"`
+	ReferenceDate string            `json:"reference_date"`
 }
 
-// GetAccountBalances fetches an account's current balances. Individual
-// balance objects are left undecoded for the same reason as
-// GetAccountDetails.
-func (c *EnableBankingClient) GetAccountBalances(accountUID string) ([]json.RawMessage, []byte, error) {
+type balancesResponse struct {
+	Balances []AccountBalance `json:"balances"`
+}
+
+// GetAccountBalances fetches an account's current balances (one entry per
+// balance_type the ASPSP reports). Also returns the raw response body -
+// same convention as GetTransactionsPage.
+func (c *EnableBankingClient) GetAccountBalances(accountUID string) ([]AccountBalance, []byte, error) {
 	var out balancesResponse
 	raw, err := c.do(http.MethodGet, fmt.Sprintf("/accounts/%s/balances", accountUID), nil, &out)
 	if err != nil {

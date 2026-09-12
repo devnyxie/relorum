@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Plus,
-  Home,
   LayoutGrid,
+  LayoutDashboard,
   CalendarDays,
   Receipt,
   Settings,
@@ -24,11 +24,10 @@ import { cn } from "@/lib/utils";
 import { MiniCalendar } from "./mini-calendar";
 import { IconTooltip } from "@/components/ui/tooltip";
 
-export type Page = "home" | "items" | "calendar" | "expenses" | "settings";
+export type Page = "overview" | "calendar" | "expenses" | "settings";
 
-const NAV: { key: Page; label: string; icon: typeof Home; href: string }[] = [
-  { key: "home", label: "Home", icon: Home, href: "/" },
-  { key: "items", label: "Items", icon: LayoutGrid, href: "/items" },
+const NAV: { key: Page; label: string; icon: typeof LayoutDashboard; href: string }[] = [
+  { key: "overview", label: "Overview", icon: LayoutDashboard, href: "/" },
   { key: "calendar", label: "Calendar", icon: CalendarDays, href: "/calendar" },
   { key: "expenses", label: "Expenses", icon: Receipt, href: "/expenses" },
   { key: "settings", label: "Settings", icon: Settings, href: "/settings" },
@@ -37,7 +36,7 @@ const NAV: { key: Page; label: string; icon: typeof Home; href: string }[] = [
 // One icon per category id - purely visual, gives the category list the
 // same icon+label treatment the primary nav already has instead of leaving
 // it as plain text rows.
-const CATEGORY_ICONS: Record<string, typeof Home> = {
+const CATEGORY_ICONS: Record<string, typeof LayoutDashboard> = {
   household: ShoppingBasket,
   health: HeartPulse,
   digital: Smartphone,

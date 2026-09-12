@@ -9,8 +9,8 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 import { InfoTooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import {
-  CATEGORIES,
   type CadenceLabel,
   type Item,
   type ItemType,
@@ -29,13 +29,9 @@ const CADENCE_COLORS: Record<CadenceLabel, string> = {
   Seasonal: "#1d4ed8",
 };
 
-const TYPE_COUNT = Object.keys(TYPE_META).length;
-
-export function ItemsInsights({ items }: { items: Item[] }) {
+export function ItemsChartsRow({ items, className }: { items: Item[]; className?: string }) {
   const {
     totalCount,
-    categoriesInUse,
-    typesTracked,
     typeData,
     typeConfig,
     cadenceData,
@@ -76,8 +72,6 @@ export function ItemsInsights({ items }: { items: Item[] }) {
 
     return {
       totalCount: items.length,
-      categoriesInUse: new Set(items.map((i) => i.category)).size,
-      typesTracked: new Set(items.map((i) => i.type)).size,
       typeData,
       typeConfig,
       cadenceData,
@@ -87,119 +81,121 @@ export function ItemsInsights({ items }: { items: Item[] }) {
     };
   }, [items]);
 
-  if (items.length === 0) return null;
-
+  // Single column - this now lives in Overview's narrower right-hand column
+  // beside "Due soon", not spanning the full page width, so a 3-across grid
+  // would cramp each chart. (Sole caller: Overview - safe to shape for that
+  // one layout rather than a shared prop.)
+  //
+  // self-start: without it, this div (a grid item in overview-view.tsx's
+  // two-column row) stretches to match the Items column's height by CSS
+  // Grid's default align-items: stretch - since its own rows have no
+  // explicit size, the browser's default align-content then distributes
+  // that surplus height across the three ChartCards, pulling them apart
+  // with large empty gaps instead of stacking tightly. self-start makes
+  // this size to its own content instead.
   return (
-    <div className="border-b border-border px-6 py-5">
-      <div className="grid grid-cols-3 gap-3">
-        <StatTile label="Items tracked" value={String(totalCount)} />
-        <StatTile label="Categories in use" value={`${categoriesInUse} of ${CATEGORIES.length}`} />
-        <StatTile label="Types tracked" value={`${typesTracked} of ${TYPE_COUNT}`} />
-      </div>
-
-      <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3">
-        <ChartCard title="By type">
-          <div className="flex items-center gap-5">
-            <ChartContainer config={typeConfig} className="aspect-square h-[120px] w-[120px] shrink-0">
-              <PieChart>
-                <ChartTooltip content={<ChartTooltipContent hideLabel />} />
-                <Pie
-                  data={typeData}
-                  dataKey="count"
-                  nameKey="type"
-                  innerRadius={36}
-                  outerRadius={54}
-                  strokeWidth={3}
-                  isAnimationActive={false}
-                >
-                  {typeData.map((entry) => (
-                    <Cell key={entry.type} fill={entry.fill} />
-                  ))}
-                  <Label
-                    content={({ viewBox }) => {
-                      if (!viewBox || !("cx" in viewBox)) return null;
-                      return (
-                        <text x={viewBox.cx} y={viewBox.cy} textAnchor="middle" dominantBaseline="middle">
-                          <tspan x={viewBox.cx} y={viewBox.cy} className="fill-foreground text-lg font-semibold">
-                            {totalCount}
-                          </tspan>
-                        </text>
-                      );
-                    }}
-                  />
-                </Pie>
-              </PieChart>
-            </ChartContainer>
-
-            <div className="flex min-w-0 flex-1 flex-col gap-2">
-              {typeData.map((entry) => (
-                <div key={entry.type} className="flex items-center gap-2 text-[12px]">
-                  <span
-                    className="size-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: TYPE_META[entry.type].colorVar }}
-                  />
-                  <span className="min-w-0 flex-1 truncate capitalize text-foreground">{entry.type}</span>
-                  <span className="tabular-nums text-muted-foreground">{entry.count}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </ChartCard>
-
-        <ChartCard title="By cadence">
-          <div className="flex items-center gap-5">
-            <ChartContainer config={cadenceConfig} className="aspect-square h-[120px] w-[120px] shrink-0">
-              <RadialBarChart
-                data={cadenceData}
-                innerRadius={20}
-                outerRadius={58}
-                startAngle={90}
-                endAngle={-270}
-              >
-                <ChartTooltip content={<ChartTooltipContent hideLabel />} />
-                <RadialBar
-                  dataKey="count"
-                  background={{ fill: "var(--border-strong)" }}
-                  cornerRadius={4}
-                  isAnimationActive={false}
-                >
-                  {cadenceData.map((entry) => (
-                    <Cell key={entry.bucket} fill={entry.fill} />
-                  ))}
-                </RadialBar>
-              </RadialBarChart>
-            </ChartContainer>
-
-            <div className="flex min-w-0 flex-1 flex-col gap-2">
-              {cadenceData.map((entry) => (
-                <div key={entry.bucket} className="flex items-center gap-2 text-[12px]">
-                  <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: CADENCE_COLORS[entry.bucket] }} />
-                  <span className="min-w-0 flex-1 truncate text-foreground">{entry.bucket}</span>
-                  <span className="tabular-nums text-muted-foreground">{entry.count}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </ChartCard>
-
-        <ChartCard title="By category">
-          <ChartContainer config={categoryConfig} className="h-[130px] w-full">
-            <BarChart data={categoryData} layout="vertical" margin={{ left: 0, right: 8, top: 0, bottom: 0 }}>
+    <div className={cn("grid grid-cols-1 gap-3 self-start", className)}>
+      <ChartCard title="By type">
+        <div className="flex items-center gap-5">
+          <ChartContainer config={typeConfig} className="aspect-square h-[120px] w-[120px] shrink-0">
+            <PieChart>
               <ChartTooltip content={<ChartTooltipContent hideLabel />} />
-              <XAxis type="number" hide />
-              <YAxis
-                type="category"
-                dataKey="category"
-                width={84}
-                tickLine={false}
-                axisLine={false}
-                tick={{ fontSize: 11 }}
-              />
-              <Bar dataKey="count" fill="var(--color-count)" radius={3} barSize={11} isAnimationActive={false} />
-            </BarChart>
+              <Pie
+                data={typeData}
+                dataKey="count"
+                nameKey="type"
+                innerRadius={36}
+                outerRadius={54}
+                strokeWidth={3}
+                isAnimationActive={false}
+              >
+                {typeData.map((entry) => (
+                  <Cell key={entry.type} fill={entry.fill} />
+                ))}
+                <Label
+                  content={({ viewBox }) => {
+                    if (!viewBox || !("cx" in viewBox)) return null;
+                    return (
+                      <text x={viewBox.cx} y={viewBox.cy} textAnchor="middle" dominantBaseline="middle">
+                        <tspan x={viewBox.cx} y={viewBox.cy} className="fill-foreground text-lg font-semibold">
+                          {totalCount}
+                        </tspan>
+                      </text>
+                    );
+                  }}
+                />
+              </Pie>
+            </PieChart>
           </ChartContainer>
-        </ChartCard>
-      </div>
+
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            {typeData.map((entry) => (
+              <div key={entry.type} className="flex items-center gap-2 text-[12px]">
+                <span
+                  className="size-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: TYPE_META[entry.type].colorVar }}
+                />
+                <span className="min-w-0 flex-1 truncate capitalize text-foreground">{entry.type}</span>
+                <span className="tabular-nums text-muted-foreground">{entry.count}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </ChartCard>
+
+      <ChartCard title="By cadence">
+        <div className="flex items-center gap-5">
+          <ChartContainer config={cadenceConfig} className="aspect-square h-[120px] w-[120px] shrink-0">
+            <RadialBarChart
+              data={cadenceData}
+              innerRadius={20}
+              outerRadius={58}
+              startAngle={90}
+              endAngle={-270}
+            >
+              <ChartTooltip content={<ChartTooltipContent hideLabel />} />
+              <RadialBar
+                dataKey="count"
+                background={{ fill: "var(--border-strong)" }}
+                cornerRadius={4}
+                isAnimationActive={false}
+              >
+                {cadenceData.map((entry) => (
+                  <Cell key={entry.bucket} fill={entry.fill} />
+                ))}
+              </RadialBar>
+            </RadialBarChart>
+          </ChartContainer>
+
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            {cadenceData.map((entry) => (
+              <div key={entry.bucket} className="flex items-center gap-2 text-[12px]">
+                <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: CADENCE_COLORS[entry.bucket] }} />
+                <span className="min-w-0 flex-1 truncate text-foreground">{entry.bucket}</span>
+                <span className="tabular-nums text-muted-foreground">{entry.count}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </ChartCard>
+
+      <ChartCard title="By category">
+        <ChartContainer config={categoryConfig} className="h-[156px] w-full">
+          <BarChart data={categoryData} layout="vertical" margin={{ left: 0, right: 8, top: 0, bottom: 0 }}>
+            <ChartTooltip content={<ChartTooltipContent hideLabel />} />
+            <XAxis type="number" hide />
+            <YAxis
+              type="category"
+              dataKey="category"
+              width={92}
+              tickLine={false}
+              axisLine={false}
+              tick={{ fontSize: 11 }}
+            />
+            <Bar dataKey="count" fill="var(--color-count)" radius={3} barSize={11} isAnimationActive={false} />
+          </BarChart>
+        </ChartContainer>
+      </ChartCard>
     </div>
   );
 }

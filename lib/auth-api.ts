@@ -5,7 +5,8 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL;
 // items aren't embedded here either.
 export interface AuthUser {
   id: string;
-  name: string;
+  first_name: string;
+  last_name: string;
   username: string;
   email: string;
   currency: string;
@@ -37,13 +38,15 @@ async function postJSON<T>(path: string, body: unknown): Promise<T> {
 }
 
 export function signup(input: {
-  name: string;
+  firstName: string;
+  lastName: string;
   email: string;
   password: string;
   inviteCode: string;
 }): Promise<AuthUser> {
   return postJSON("/auth/signup", {
-    name: input.name,
+    first_name: input.firstName,
+    last_name: input.lastName,
     email: input.email,
     password: input.password,
     invite_code: input.inviteCode,
@@ -52,6 +55,25 @@ export function signup(input: {
 
 export function login(input: { email: string; password: string }): Promise<AuthUser> {
   return postJSON("/auth/login", input);
+}
+
+// googleAuthURL/githubAuthURL are plain top-level navigation targets
+// (window.location, or a bare <a href>), never fetched - GET /auth/
+// {provider}/start redirects the browser straight into the provider's
+// consent screen and the whole flow ends in a server-side redirect back
+// to this app, so there's no JSON response here to await.
+function oauthStartURL(provider: "google" | "github", flow: "signup" | "signin", inviteCode?: string): string {
+  const params = new URLSearchParams({ flow });
+  if (inviteCode) params.set("invite_code", inviteCode);
+  return apiUrl(`/auth/${provider}/start?${params.toString()}`);
+}
+
+export function googleAuthURL(flow: "signup" | "signin", inviteCode?: string): string {
+  return oauthStartURL("google", flow, inviteCode);
+}
+
+export function githubAuthURL(flow: "signup" | "signin", inviteCode?: string): string {
+  return oauthStartURL("github", flow, inviteCode);
 }
 
 export async function logout(): Promise<void> {

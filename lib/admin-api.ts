@@ -66,12 +66,11 @@ export async function downloadDebugResponse(kind: DebugResponseKind): Promise<vo
   URL.revokeObjectURL(url);
 }
 
-// Unlike downloadDebugResponse above, this makes fresh live Enable Banking
-// calls for the caller's own connected accounts (ignoring last_synced_at),
-// bundling each account's info + full transaction history + current
-// balances into one file - the same shape Enable Banking's own reference
-// export tooling produces, rather than a replay of the last sync's raw
-// payload (see server/export.go).
+// Bundles each of the caller's connected accounts' info + full transaction
+// history + current balances into one file, entirely from this app's own
+// database - each account's data is only as fresh as its own
+// last_synced_at (included in the export), not a live Enable Banking pull
+// (see server/bank/export.go).
 export async function downloadEnableBankingExport(): Promise<void> {
   const res = await fetch(apiUrl("/admin/debug/export"), { credentials: "include" });
   if (!res.ok) throw new Error("failed to export bank data");

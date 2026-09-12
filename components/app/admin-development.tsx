@@ -87,12 +87,11 @@ export function AdminDevelopment() {
           <CardHeader>
             <CardTitle>Full account export</CardTitle>
             <CardDescription>
-              A fresh, on-demand pull for your own connected accounts -
-              account info, full transaction history, and current balances
-              in one file, in the shape Enable Banking&apos;s own reference
-              export tooling produces. Unlike the debug captures above, this
-              ignores the last sync&apos;s watermark and calls Enable
-              Banking directly.
+              A full export for your own connected accounts - account info,
+              full transaction history, and current balances in one file,
+              read straight from this app&apos;s database. Each account&apos;s
+              data is only as fresh as its own last sync (included in the
+              export) - run a sync first if you need the latest.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">

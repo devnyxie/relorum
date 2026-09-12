@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -9,19 +9,18 @@ import {
   getPaymentSeries,
   type PaymentSeries,
 } from "@/lib/bank-api";
-import { trackPaymentSeries } from "@/lib/items-api";
 import { EDITABLE_CATEGORIES } from "@/components/app/expenses-app";
-import { formatPrice, shortDate, type ItemType } from "@/lib/domain";
+import { formatPrice, shortDate } from "@/lib/domain";
 import { useAppState } from "@/lib/app-state";
-import { AddItemModal } from "./add-item-modal";
+import { Skeleton } from "@/components/ui/skeleton";
 
 // Phases 2+3 of docs/ideas/pattern-recognizer.md: the proactive "we
 // noticed a recurring payment" feed, with both resolution actions -
 // "Track as item" (creates a tracked_items row pre-linked to the series,
-// see POST /payment-series/:id/track - collected via the same AddItemModal
-// the plain "Add item" flow uses, not a second hand-rolled form, see
-// docs/ideas/items-rework-plan.md's Phase 3) and "Just categorize" (rewrites
-// the Expense-page category/name retroactively, no item created).
+// see POST /payment-series/:id/track, via the same global AddItemModal
+// every "Add" button opens - see openAddItemFor in lib/use-items.ts, not a
+// second modal instance mounted here) and "Just categorize" (rewrites the
+// Expense-page category/name retroactively, no item created).
 export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: number }) {
   const [suggestions, setSuggestions] = useState<PaymentSeries[]>([]);
   const [loading, setLoading] = useState(true);
@@ -31,11 +30,15 @@ export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: num
   const [category, setCategory] = useState("");
   const [cleanName, setCleanName] = useState("");
 
-  const [trackingId, setTrackingId] = useState<string | null>(null);
-  // The just-created item still needs to land in the global items list (see
-  // useAppState's receiveItem) so Home/Items reflect it immediately, not
-  // just the next time /items happens to refetch.
-  const { receiveItem } = useAppState();
+  const { openAddItemFor, addOpen } = useAppState();
+  // Tracks whether the global modal was opened *from this component* (as
+  // opposed to a plain "Add" button elsewhere) so the feed knows to refetch
+  // and drop the just-tracked card once that modal closes, without needing
+  // its own copy of trackPaymentSeries's success handling - the modal
+  // itself (via lib/use-items.ts's trackSeries) already updates the global
+  // items list.
+  const trackingFromHere = useRef(false);
+  const wasOpen = useRef(false);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -52,9 +55,20 @@ export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: num
     load();
   }, [load, refreshSignal]);
 
+  // The modal closing after a track started from this component's own
+  // "Track as item" button is the signal to refetch - covers both a
+  // successful track (the card should disappear) and a cancel (harmless
+  // extra refetch).
+  useEffect(() => {
+    if (wasOpen.current && !addOpen && trackingFromHere.current) {
+      trackingFromHere.current = false;
+      load();
+    }
+    wasOpen.current = addOpen;
+  }, [addOpen, load]);
+
   function closeForms() {
     setCategorizingId(null);
-    setTrackingId(null);
   }
 
   async function handleDismiss(id: string) {
@@ -96,30 +110,15 @@ export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: num
 
   function startTracking(s: PaymentSeries) {
     closeForms();
-    setTrackingId(s.id);
+    trackingFromHere.current = true;
+    openAddItemFor(s);
   }
 
-  async function handleSaveTrack(input: { itemName: string; itemType: ItemType; category: string }) {
-    const id = trackingId;
-    if (!id) return;
-    setBusyId(id);
-    try {
-      const created = await trackPaymentSeries(id, input);
-      receiveItem(created);
-      setSuggestions((prev) => prev.filter((s) => s.id !== id));
-      setTrackingId(null);
-      toast.success(`Tracking "${input.itemName}"`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't track this item");
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  if (loading || suggestions.length === 0) return null;
+  if (loading) return <SuggestionsSkeleton />;
+  if (suggestions.length === 0) return null;
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2 animate-fade-in">
       <h3 className="text-[11px] font-medium uppercase tracking-widest text-faint">
         Recurring payments we noticed
       </h3>
@@ -208,19 +207,17 @@ export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: num
           )}
         </div>
       ))}
+    </div>
+  );
+}
 
-      {trackingId &&
-        (() => {
-          const s = suggestions.find((x) => x.id === trackingId);
-          if (!s) return null;
-          return (
-            <AddItemModal
-              trackSeries={{ displayName: s.displayName }}
-              onClose={() => setTrackingId(null)}
-              onTrack={handleSaveTrack}
-            />
-          );
-        })()}
+function SuggestionsSkeleton() {
+  return (
+    <div className="flex flex-col gap-2">
+      <Skeleton className="h-3 w-44" />
+      {[0, 1].map((i) => (
+        <Skeleton key={i} className="h-[70px] w-full rounded-lg" />
+      ))}
     </div>
   );
 }

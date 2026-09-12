@@ -17,6 +17,7 @@ import (
 	"github.com/devnyxie/relorum/config"
 	"github.com/devnyxie/relorum/debug"
 	"github.com/devnyxie/relorum/fsq"
+	"github.com/devnyxie/relorum/items"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/devnyxie/relorum/payments"
 	"github.com/devnyxie/relorum/user"
@@ -507,8 +508,18 @@ func (s *Service) SyncBank(c *echo.Context) error {
 				}
 
 				description := strings.Join(t.RemittanceInformation, " ")
-				category, cleanName, generic := s.FSQ.CategorizeWithFallback(patterns, counterparty, description, t.CreditDebitIndicator)
-				fp := merchants.Fingerprint(counterparty, description)
+				category, cleanName, generic, fsqPlaceID := s.FSQ.CategorizeWithFallback(patterns, counterparty, description, t.CreditDebitIndicator)
+				fp := merchants.Fingerprint(patterns, counterparty, description, t.CreditDebitIndicator)
+
+				var merchantID uuid.NullUUID
+				if fsqPlaceID != nil {
+					id, merchErr := s.Payments.GetOrCreateMerchantByFSQPlace(*fsqPlaceID, *cleanName, category)
+					if merchErr != nil {
+						log.Println("Error resolving FSQ-sourced merchant during sync:", merchErr)
+					} else {
+						merchantID = uuid.NullUUID{UUID: id, Valid: true}
+					}
+				}
 
 				var actualID uuid.UUID
 				var existingSeriesID uuid.NullUUID
@@ -525,8 +536,8 @@ func (s *Service) SyncBank(c *echo.Context) error {
 					 INSERT INTO bank_transactions
 					 (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, description, created_at,
 					  status, transaction_id, balance_after_amount, balance_after_currency, debtor_iban, creditor_iban,
-					  category, clean_merchant_name, merchant_category_code, fingerprint, category_generic)
-					 VALUES ($1, $2, $3, NULLIF($4, '')::date, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NULLIF($19, ''), $20, $21)
+					  category, clean_merchant_name, merchant_category_code, fingerprint, category_generic, merchant_id)
+					 VALUES ($1, $2, $3, NULLIF($4, '')::date, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NULLIF($19, ''), $20, $21, $22)
 					 ON CONFLICT (account_id, external_id) DO UPDATE SET
 					   status = EXCLUDED.status,
 					   transaction_id = EXCLUDED.transaction_id,
@@ -539,16 +550,20 @@ func (s *Service) SyncBank(c *echo.Context) error {
 					   category_generic = EXCLUDED.category_generic,
 					   clean_merchant_name = EXCLUDED.clean_merchant_name,
 					   merchant_category_code = EXCLUDED.merchant_category_code,
+					   merchant_id = EXCLUDED.merchant_id,
 					   booking_date = COALESCE(EXCLUDED.booking_date, bank_transactions.booking_date)
 					 RETURNING id, series_id, (xmax = 0), (SELECT category FROM existing), bank_transactions.category`,
 					// fingerprint is deliberately absent from DO UPDATE SET -
 					// a clustering identity key, computed once, never
 					// reassigned on resync (see merchants.Fingerprint).
+					// merchant_id, unlike fingerprint, is refreshed like
+					// category/clean_merchant_name - a per-transaction cache
+					// of the latest resolution, not a clustering identity key.
 					txID, acc.id, transactionExternalID(t), t.BookingDate, amount,
 					t.TransactionAmount.Currency, t.CreditDebitIndicator, counterparty,
 					description, time.Now().UTC(),
 					t.Status, t.TransactionID, balanceAmount, balanceCurrency, debtorIBAN, creditorIBAN,
-					category, cleanName, t.MerchantCategoryCode, fp, generic,
+					category, cleanName, t.MerchantCategoryCode, fp, generic, merchantID,
 				).Scan(&actualID, &existingSeriesID, &inserted, &oldCategory, &persistedCategory)
 				if err != nil {
 					log.Println("Error saving transaction:", err)
@@ -565,8 +580,8 @@ func (s *Service) SyncBank(c *echo.Context) error {
 				}
 				if !existingSeriesID.Valid {
 					if bookingDate, perr := time.Parse("2006-01-02", t.BookingDate); perr == nil {
-						categoryEligible := category == merchants.Uncategorized || generic
-						if attachErr := s.Payments.AttachTransactionToSeries(actualID, userID, fp, t.TransactionAmount.Currency, t.CreditDebitIndicator, amount, bookingDate, creditorIBAN, categoryEligible); attachErr != nil {
+						categoryEligible := merchants.RecurringEligible(category, generic)
+						if attachErr := s.Payments.AttachTransactionToSeries(actualID, userID, fp, t.TransactionAmount.Currency, t.CreditDebitIndicator, amount, bookingDate, creditorIBAN, categoryEligible, merchantID); attachErr != nil {
 							log.Println("Error attaching transaction to payment series:", attachErr)
 						}
 					}
@@ -576,6 +591,44 @@ func (s *Service) SyncBank(c *echo.Context) error {
 				break
 			}
 			continuationKey = next
+		}
+
+		// Balances have no "since when" concept - no pagination, no
+		// watermark - so this always fetches the account's full current
+		// balance set. Folded into the same accountFailed/anyFailed signal
+		// as the transaction fetch: last_synced_at means "this account's
+		// local data reflects Enable Banking as of this time," so a
+		// balance-fetch failure must block that advance too, even when
+		// transactions themselves succeeded.
+		balances, _, err := s.EB.GetAccountBalances(acc.uid)
+		if err != nil {
+			log.Println("Error fetching balances:", err)
+			accountFailed = true
+			anyFailed = true
+			if errors.Is(err, ErrASPSPRateLimited) {
+				rateLimited = true
+			}
+		} else {
+			for _, b := range balances {
+				amount, err := strconv.ParseFloat(b.BalanceAmount.Amount, 64)
+				if err != nil {
+					log.Println("Error parsing balance amount:", err)
+					continue
+				}
+				if _, err := s.DB.Exec(
+					`INSERT INTO bank_account_balances
+					 (account_id, balance_type, amount, currency, reference_date, last_synced_at, created_at)
+					 VALUES ($1, $2, $3, $4, NULLIF($5, '')::date, $6, $6)
+					 ON CONFLICT (account_id, balance_type) DO UPDATE SET
+					   amount = EXCLUDED.amount,
+					   currency = EXCLUDED.currency,
+					   reference_date = EXCLUDED.reference_date,
+					   last_synced_at = EXCLUDED.last_synced_at`,
+					acc.id, b.BalanceType, amount, b.BalanceAmount.Currency, b.ReferenceDate, time.Now().UTC(),
+				); err != nil {
+					log.Println("Error saving balance:", err)
+				}
+			}
 		}
 
 		if !accountFailed {
@@ -589,6 +642,17 @@ func (s *Service) SyncBank(c *echo.Context) error {
 
 	if combined, err := json.Marshal(map[string]any{"pages": debugPages}); err == nil {
 		s.Debug.Save("transactions", combined)
+	}
+
+	// Self-heals payment_series membership/stat drift every sync, not just
+	// on an on-demand Recategorize (see RecategorizeAll) - AttachTransactionToSeries
+	// alone can't detect a series whose real member count drifted from its
+	// stored occurrence_count (e.g. a disconnect/reconnect cycle leaving a
+	// stale series that then reabsorbed transactions on top of an already-
+	// inflated baseline). Best-effort: never worth failing the whole sync
+	// response over.
+	if err := s.Payments.ReconcileSeries(userID); err != nil {
+		log.Println("Error reconciling payment series after sync:", err)
 	}
 
 	// Surface a failure rather than reporting 200 with "0 new" - the UI
@@ -716,10 +780,96 @@ func (s *Service) DisconnectBank(c *echo.Context) error {
 		}
 	}
 
-	if _, err := s.DB.Exec(
+	tx, err := s.DB.Begin()
+	if err != nil {
+		log.Println("Error starting transaction:", err)
+		return c.JSON(500, "internal server error")
+	}
+	defer tx.Rollback()
+
+	// A payment_series whose only members belong to this connection is
+	// about to be orphaned: bank_transactions cascades away with the
+	// connection (00005_bank_sync.sql), but payment_series doesn't
+	// (00003_payment_series.sql cascades only from users). Left alone, a
+	// later reconnect+resync would silently reattach fresh transactions
+	// onto that stale, stats-frozen row instead of starting clean - the
+	// exact mechanism behind the occurrence_count drift this fix
+	// addresses. Must run before the connection (and its cascade) is
+	// deleted below, while the real member set is still visible.
+	rows, err := tx.Query(
+		`SELECT ps.id FROM payment_series ps
+		 WHERE ps.user_id = $1
+		   AND EXISTS (SELECT 1 FROM bank_transactions t JOIN bank_accounts ba ON ba.id=t.account_id WHERE t.series_id=ps.id AND ba.connection_id=$2)
+		   AND NOT EXISTS (SELECT 1 FROM bank_transactions t JOIN bank_accounts ba ON ba.id=t.account_id WHERE t.series_id=ps.id AND ba.connection_id<>$2)`,
+		userID, connID,
+	)
+	if err != nil {
+		log.Println("Error finding series orphaned by disconnect:", err)
+		return c.JSON(500, "internal server error")
+	}
+	var orphanedSeriesIDs []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			log.Println("Error scanning orphaned series:", err)
+			return c.JSON(500, "internal server error")
+		}
+		orphanedSeriesIDs = append(orphanedSeriesIDs, id)
+	}
+	rows.Close()
+
+	now := time.Now().UTC()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	for _, seriesID := range orphanedSeriesIDs {
+		// A tracked item linked to a series about to be orphaned survives
+		// as a manual item instead of dangling on a stale link - same
+		// snapshot-then-detach path a user's own unlink action uses (see
+		// server/items.go's unlinkItemSeries).
+		var itemID uuid.UUID
+		var itemType string
+		err := tx.QueryRow(`SELECT id, type FROM tracked_items WHERE series_id=$1`, seriesID).Scan(&itemID, &itemType)
+		if err != nil && err != sql.ErrNoRows {
+			log.Println("Error finding item linked to orphaned series:", err)
+			return c.JSON(500, "internal server error")
+		}
+		if err == nil {
+			current, err := items.LoadSingleItem(tx, today, userID, itemID)
+			if err != nil {
+				log.Println("Error loading item before disconnect-detach:", err)
+				return c.JSON(500, "internal server error")
+			}
+			lastLogged, err := time.Parse("2006-01-02", current.LastLogged)
+			if err != nil {
+				log.Println("Error parsing lastLogged before disconnect-detach:", err)
+				return c.JSON(500, "internal server error")
+			}
+			predictedNext, err := time.Parse("2006-01-02", current.PredictedNext)
+			if err != nil {
+				log.Println("Error parsing predictedNext before disconnect-detach:", err)
+				return c.JSON(500, "internal server error")
+			}
+			if err := items.DetachSeries(tx, itemID, itemType, current.AvgIntervalDays, lastLogged, predictedNext, current.Price); err != nil {
+				log.Println("Error detaching item from orphaned series:", err)
+				return c.JSON(500, "internal server error")
+			}
+		}
+
+		if _, err := tx.Exec(`DELETE FROM payment_series WHERE id=$1`, seriesID); err != nil {
+			log.Println("Error deleting orphaned payment series:", err)
+			return c.JSON(500, "internal server error")
+		}
+	}
+
+	if _, err := tx.Exec(
 		"DELETE FROM bank_connections WHERE id=$1 AND user_id=$2", connID, userID,
 	); err != nil {
 		log.Println("Error deleting bank connection:", err)
+		return c.JSON(500, "internal server error")
+	}
+
+	if err := tx.Commit(); err != nil {
+		log.Println("Error committing bank disconnect:", err)
 		return c.JSON(500, "internal server error")
 	}
 

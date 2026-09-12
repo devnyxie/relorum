@@ -2,22 +2,26 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { toISO, type Item } from "./domain";
+import { toISO, type Item, type ItemType } from "./domain";
 import { useAuth } from "./auth-context";
+import type { PaymentSeries } from "./bank-api";
 import {
   addStockPurchase as apiAddStockPurchase,
   linkItemSeries as apiLinkItemSeries,
   createItem as apiCreateItem,
+  createItemFromBinding as apiCreateItemFromBinding,
   deleteItem as apiDeleteItem,
   deleteItemEvent as apiDeleteItemEvent,
   extendItemInterval as apiExtendItemInterval,
   logItemEvent as apiLogItemEvent,
   unlinkItemSeries as apiUnlinkItemSeries,
   adjustStockCount as apiAdjustStockCount,
+  trackPaymentSeries as apiTrackPaymentSeries,
   updateItem as apiUpdateItem,
   updateItemEvent as apiUpdateItemEvent,
   getItems,
   type CreateItemDraft,
+  type ItemBinding,
 } from "./items-api";
 
 export function useItems() {
@@ -27,6 +31,11 @@ export function useItems() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filter, setFilter] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  // Seeds the Add Item modal's inline series picker with a preselected
+  // series - set by openAddItemFor, used by payment-series-suggestions.tsx's
+  // "Track as item" so it opens this same global modal instance instead of
+  // mounting a second one (see add-item-modal.tsx's initialSeries prop).
+  const [presetSeries, setPresetSeries] = useState<PaymentSeries | null>(null);
   const [logModalItemId, setLogModalItemId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -80,26 +89,70 @@ export function useItems() {
     }
   }, []);
 
+  // Opens the global Add Item modal preselected to a series - used by
+  // payment-series-suggestions.tsx's "Track as item" so it drives this one
+  // shared modal instance instead of mounting its own (see
+  // add-item-modal.tsx's initialSeries prop).
+  const openAddItemFor = useCallback((series: PaymentSeries) => {
+    setPresetSeries(series);
+    setAddOpen(true);
+  }, []);
+
+  // Always clears presetSeries on close, regardless of how the modal was
+  // opened - otherwise a stale preset from a previous "Track as item" could
+  // leak into the next plain "Add" click.
+  const closeAddItem = useCallback(() => {
+    setAddOpen(false);
+    setPresetSeries(null);
+  }, []);
+
   const addItem = useCallback(async (draft: CreateItemDraft) => {
     try {
       const created = await apiCreateItem(draft);
       setItems((prev) => [created, ...prev]);
-      setAddOpen(false);
+      closeAddItem();
       setSelectedId(created.id);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't create item");
     }
-  }, []);
+  }, [closeAddItem]);
 
-  // For an item created somewhere other than this hook's own addItem - e.g.
-  // "Track as item" on a payment-series suggestion (settings-app.tsx), which
-  // calls trackPaymentSeries directly rather than going through addItem's
-  // create-item request shape. Folds the result into the same items list so
-  // Home/Items reflect it immediately instead of waiting for the next
-  // getItems() refetch.
-  const receiveItem = useCallback((created: Item) => {
-    setItems((prev) => [created, ...prev]);
-  }, []);
+  // The series-linked counterpart to addItem - creates the item pre-linked
+  // to a payment_series in one step (see lib/items-api.ts's
+  // trackPaymentSeries), fired by AddItemModal's onTrack whenever a series
+  // is selected. Reachable from every global "Add" entry point now, not
+  // just payment-series-suggestions.tsx's suggestion cards.
+  const trackSeries = useCallback(
+    async (seriesId: string, input: { itemName: string; itemType: ItemType; category: string }) => {
+      try {
+        const created = await apiTrackPaymentSeries(seriesId, input);
+        setItems((prev) => [created, ...prev]);
+        closeAddItem();
+        setSelectedId(created.id);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Couldn't track this item");
+      }
+    },
+    [closeAddItem],
+  );
+
+  // The binding counterpart to trackSeries - creates the item pre-bound to
+  // a whole category/merchant/keyword pattern in one step (see
+  // lib/items-api.ts's createItemFromBinding), fired by AddItemModal's
+  // onTrackBinding.
+  const trackBinding = useCallback(
+    async (binding: ItemBinding, input: { itemName: string; itemType: ItemType; category: string }) => {
+      try {
+        const created = await apiCreateItemFromBinding(binding, input);
+        setItems((prev) => [created, ...prev]);
+        closeAddItem();
+        setSelectedId(created.id);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Couldn't track this item");
+      }
+    },
+    [closeAddItem],
+  );
 
   const editItem = useCallback(
     async (
@@ -241,11 +294,15 @@ export function useItems() {
     setFilter,
     addOpen,
     setAddOpen,
+    presetSeries,
+    openAddItemFor,
+    closeAddItem,
     logModalItemId,
     setLogModalItemId,
     logReplacement,
     addItem,
-    receiveItem,
+    trackSeries,
+    trackBinding,
     editItem,
     editHistoryEvent,
     removeHistoryEvent,

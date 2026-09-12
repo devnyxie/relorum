@@ -3,7 +3,7 @@
 // the app's own accent color (--accent, see app/globals.css) rather than
 // a separate palette, so it reads as part of the same visual system as
 // everything else. color-mix(in oklab, ...) is this codebase's existing
-// pattern for tinted fills (see detail-panel.tsx/items-view.tsx) - reused
+// pattern for tinted fills (see detail-panel.tsx/item-list.tsx) - reused
 // here for the gradient stops instead of introducing a new one.
 export function SavingsBattery({ reserve, target }: { reserve: number; target: number }) {
   const percent = target > 0 ? Math.max(0, Math.min(100, (reserve / target) * 100)) : 0;

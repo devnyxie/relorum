@@ -550,14 +550,35 @@ func (s *Service) bestPlaceMatch(name, city string) (*fsqPlaceMatch, error) {
 // until match quality is confirmed. Any failure along the way just means
 // the seed's Uncategorized result stands.
 //
+// fsqPlaceID is non-nil only when the match is both satisfying AND
+// unambiguous - the same bar cleanName's rename already requires (see
+// below). Callers use it to get-or-create a merchants row
+// (GetOrCreateMerchantByFSQPlace) and group same-merchant transactions
+// under one merchant_id, same mechanism as a seed-pattern merchant - but
+// asserting a specific place identity is a stronger claim than the
+// category alone, so an ambiguous match (e.g. one of several tied
+// Biedronka branches) never gets one: merging distinct physical branches
+// under a single merchant_id would be wrong, not just imprecise.
+//
 // Deliberately not folded into merchants.Categorize() itself: that stays
 // pure (no DB/IO) since it's also called per-loop-iteration from
 // server/merchants' GetCorrectionSuggestions, which has nothing to do
 // with Places lookups.
-func (s *Service) CategorizeWithFallback(patterns []merchants.MerchantPattern, counterparty, description, creditDebit string) (category string, cleanName *string, generic bool) {
+func (s *Service) CategorizeWithFallback(patterns []merchants.MerchantPattern, counterparty, description, creditDebit string) (category string, cleanName *string, generic bool, fsqPlaceID *string) {
 	category, cleanName, generic = merchants.Categorize(patterns, counterparty, description, creditDebit)
-	if category != merchants.Uncategorized || !s.FallbackEnabled {
-		return category, cleanName, generic
+	if !s.FallbackEnabled {
+		return category, cleanName, generic, nil
+	}
+	// Only a *specific* merchant pattern (see HasSpecificMerchantPattern)
+	// stands as final - Categorize() already assigning a category from a
+	// bare category-word/generic-keyword pattern (e.g. "FOOD" matching
+	// "Hindus Food 91030") is exactly the same "no real identity resolved"
+	// situation as Uncategorized, just with a category guess already
+	// attached. Skipping the fallback whenever category merely wasn't
+	// Uncategorized used to block it from ever running for these - a real
+	// merchant, physically real, just never given a chance.
+	if category != merchants.Uncategorized && merchants.HasSpecificMerchantPattern(patterns, counterparty, description, creditDebit) {
+		return category, cleanName, generic, nil
 	}
 
 	name := counterparty
@@ -565,30 +586,33 @@ func (s *Service) CategorizeWithFallback(patterns []merchants.MerchantPattern, c
 	if !ok {
 		name, city, ok = extractBlikCity(description, s.knownLocalities())
 		if !ok {
-			return category, cleanName, generic
+			return category, cleanName, generic, nil
 		}
 	}
 
 	match, err := s.bestPlaceMatch(name, city)
 	if err != nil || !isSatisfyingMatch(match) {
-		return category, cleanName, generic
+		return category, cleanName, generic, nil
 	}
 
 	appCategory, ok := mapFSQCategoryToAppCategory(match.CategoryLabel.String)
 	if !ok {
-		return category, cleanName, generic
+		return category, cleanName, generic, nil
 	}
 
-	// Only rename when unambiguous - the category is safe either way (both
-	// candidates share it by construction), but asserting a specific place
-	// name is a stronger claim that can be wrong (e.g. two distinct
-	// restaurants tying for the same "IZAKAYA" transaction).
+	// Only rename/identify when unambiguous - the category is safe either
+	// way (both candidates share it by construction), but asserting a
+	// specific place name or identity is a stronger claim that can be wrong
+	// (e.g. two distinct restaurants tying for the same "IZAKAYA"
+	// transaction).
 	if !match.Ambiguous {
 		name := match.Name
 		cleanName = &name
+		placeID := match.FSQPlaceID
+		fsqPlaceID = &placeID
 	}
 
-	return appCategory, cleanName, false
+	return appCategory, cleanName, false, fsqPlaceID
 }
 
 // dryRunFSQMatchesLimit caps the admin dry-run scan - a review sample, not

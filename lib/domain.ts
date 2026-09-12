@@ -22,6 +22,22 @@ export interface BankLink {
   amountVaries: boolean;
 }
 
+// A category/merchant/keyword binding an item tracks instead of one
+// specific series - see server/db/migrations/00012_item_bindings.sql and
+// lib/items-api.ts's ItemBinding. Deliberately a separate shape from
+// BankLink, which names one specific series (seriesId is never optional
+// there) and has no equivalent for a binding matching a whole set of
+// transactions instead.
+export interface ItemBindingInfo {
+  kind: "category" | "merchant" | "keyword";
+  category?: string;
+  merchantId?: string;
+  merchantName?: string;
+  keyword?: string;
+  occurrenceCount: number;
+  amountMean: number;
+}
+
 export interface Item {
   id: string;
   name: string;
@@ -54,6 +70,11 @@ export interface Item {
   // present when bankLinked is true.
   bankLinked: boolean;
   bankLink?: BankLink;
+  // Present instead of bankLink for a category/merchant/keyword-bound item
+  // (see ItemBindingInfo) - bankLinked stays false for these, since they
+  // aren't linked to one series, but their price/cadence/history are
+  // equally live-derived and equally not manually loggable.
+  binding?: ItemBindingInfo;
 }
 
 export const TYPE_META: Record<

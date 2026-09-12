@@ -32,6 +32,7 @@ import {
 } from "@/lib/savings-api";
 import { SavingsBattery } from "@/components/app/savings-battery";
 import { PaymentSeriesSuggestions } from "@/components/app/payment-series-suggestions";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Card,
   CardAction,
@@ -85,6 +86,17 @@ const CURRENCIES = [
   { code: "RON", label: "Romanian Leu" },
   { code: "DKK", label: "Danish Krone" },
 ];
+
+// Mirrors a connected bank's shape (an account row + the sync button) so
+// nothing jumps once the real status swaps in.
+function BankConnectionSkeleton() {
+  return (
+    <div className="flex flex-col gap-3">
+      <Skeleton className="h-16 w-full rounded-lg" />
+      <Skeleton className="h-8 w-40" />
+    </div>
+  );
+}
 
 export function SettingsApp() {
   const { user, refresh, logout } = useAuth();
@@ -508,7 +520,7 @@ export function SettingsApp() {
         </h1>
       </div>
 
-      <div className="mx-auto w-full max-w-2xl flex-1 p-6">
+      <div className="mx-auto w-full max-w-2xl flex-1 p-6 animate-fade-in">
         <section className="mb-10 last:mb-0">
           <h2 className="mb-3 text-[11px] font-medium uppercase tracking-widest text-faint">
             Account
@@ -655,12 +667,9 @@ export function SettingsApp() {
               </CardHeader>
               <CardContent className="flex flex-col gap-4">
                 {statusLoading ? (
-                  <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
-                    <Loader2 className="size-3.5 animate-spin" />
-                    Loading…
-                  </div>
+                  <BankConnectionSkeleton />
                 ) : hasConnection ? (
-                  <div className="flex flex-col gap-4">
+                  <div className="flex flex-col gap-4 animate-fade-in">
                     <div className="flex flex-col gap-3">
                       {connections.map((conn) => (
                         <div

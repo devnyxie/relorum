@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/devnyxie/relorum/aggregate"
 	"github.com/google/uuid"
 )
 
@@ -67,6 +68,26 @@ type Item struct {
 	// linked payment_series (an item links to at most one series).
 	BankLinked bool      `json:"bankLinked"`
 	BankLink   *BankLink `json:"bankLink,omitempty"`
+	// Binding is set instead of BankLink/BankLinked for a category/
+	// merchant/keyword-bound item (00012_item_bindings.sql) - a
+	// deliberately separate field rather than overloading BankLink, which
+	// names one specific series (SeriesID is non-optional there) and has
+	// no equivalent for a binding matching a set of transactions. Frontend
+	// handling of this field is Phase 2 work - present today only via
+	// direct API use, not yet reachable through any UI creation flow.
+	Binding *BindingInfo `json:"binding,omitempty"`
+}
+
+// BindingInfo describes a category/merchant/keyword binding - display
+// fields only, mirroring what BankLink does for a series link.
+type BindingInfo struct {
+	Kind            string     `json:"kind"`
+	Category        *string    `json:"category,omitempty"`
+	MerchantID      *uuid.UUID `json:"merchantId,omitempty"`
+	MerchantName    *string    `json:"merchantName,omitempty"`
+	Keyword         *string    `json:"keyword,omitempty"`
+	OccurrenceCount int        `json:"occurrenceCount"`
+	AmountMean      float64    `json:"amountMean"`
 }
 
 // BankLink describes the one payment_series an item is tracked from -
@@ -112,7 +133,8 @@ type RawRow struct {
 const TrackedColumns = `
 	SELECT ti.id, ti.name, ti.type, ti.category, ti.notes, ti.price, ti.series_id,
 	       ti.cadence_interval_days, ti.cadence_last_logged, ti.cadence_predicted_next,
-	       ti.interval_min_days, ti.interval_max_days, ti.stock_last_logged, ti.stock_predicted_next
+	       ti.interval_min_days, ti.interval_max_days, ti.stock_last_logged, ti.stock_predicted_next,
+	       ti.binding_kind, ti.binding_category, ti.binding_merchant_id, ti.binding_keyword
 	FROM tracked_items_full ti`
 
 func ScanRow(scan func(dest ...any) error) (RawRow, error) {
@@ -121,6 +143,7 @@ func ScanRow(scan func(dest ...any) error) (RawRow, error) {
 		&r.ID, &r.Name, &r.Type, &r.Category, &r.Notes, &r.Price, &r.SeriesID,
 		&r.CadenceIntervalDays, &r.CadenceLastLogged, &r.CadencePredictedNext,
 		&r.StockMinDays, &r.StockMaxDays, &r.StockLastLogged, &r.StockPredictedNext,
+		&r.BindingKind, &r.BindingCategory, &r.BindingMerchantID, &r.BindingKeyword,
 	)
 	return r, err
 }
@@ -157,10 +180,16 @@ func averageGapDays(datesDesc []time.Time) int {
 
 // EnrichItems turns raw tracked_items rows into the API response shape,
 // computing avgIntervalDays/lastLogged/predictedNext/history from an
-// item's linked payment_series where it has one, else from item_events.
-// Series transactions load once for the whole batch, not per item. today
-// is the caller's own already-computed "now".
-func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
+// item's linked payment_series where it has one, from a category/merchant/
+// keyword binding where it has one of those instead (see server/aggregate),
+// else from item_events. Series transactions load once for the whole
+// batch, not per item - a binding's aggregate is resolved per item inside
+// the loop below instead, since predicates are heterogeneous and batching
+// them isn't worth it at this app's scale (see server/aggregate's own doc
+// comment). today is the caller's own already-computed "now"; userID
+// scopes each binding's aggregate query (the series path doesn't need it -
+// a payment_series row is already scoped by construction).
+func EnrichItems(q Querier, userID uuid.UUID, today time.Time, rows []RawRow) ([]Item, error) {
 	if len(rows) == 0 {
 		return []Item{}, nil
 	}
@@ -363,6 +392,83 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 			continue
 		}
 
+		if r.BindingKind.Valid {
+			predicate := aggregate.Predicate{Kind: r.BindingKind.String}
+			binding := &BindingInfo{Kind: r.BindingKind.String}
+			switch r.BindingKind.String {
+			case "category":
+				predicate.Category = r.BindingCategory.String
+				binding.Category = NullStringPtr(r.BindingCategory)
+			case "merchant":
+				predicate.MerchantID = r.BindingMerchantID.UUID
+				merchantID := r.BindingMerchantID.UUID
+				binding.MerchantID = &merchantID
+				var cleanName string
+				if err := q.QueryRow(`SELECT clean_name FROM merchants WHERE id=$1`, merchantID).Scan(&cleanName); err == nil {
+					binding.MerchantName = &cleanName
+				}
+			case "keyword":
+				predicate.KeywordPattern = r.BindingKeyword.String
+				binding.Keyword = NullStringPtr(r.BindingKeyword)
+			}
+
+			agg, err := aggregate.Aggregate(q, userID, predicate)
+			if err != nil {
+				return nil, err
+			}
+			binding.OccurrenceCount = agg.OccurrenceCount
+			binding.AmountMean = agg.AmountMean
+			out.Binding = binding
+			if agg.AmountMean != 0 {
+				amountMean := agg.AmountMean
+				out.Price = &amountMean
+			}
+
+			var dates []time.Time
+			history := make([]HistoryEvent, 0, maxItemBankHistory)
+			for _, t := range agg.Transactions {
+				if !t.BookingDate.Valid {
+					continue
+				}
+				d := t.BookingDate.Time.UTC()
+				dates = append(dates, d)
+				if len(history) < maxItemBankHistory {
+					amount := t.Amount
+					history = append(history, HistoryEvent{
+						ID: t.ID, Date: d.Format("2006-01-02"), Kind: "payment", Price: &amount,
+					})
+				}
+			}
+			// Two-tier derivation (no series-level tier 2 equivalent exists
+			// for a binding - nothing precomputes/caches its avg_interval_days
+			// the way payment_series does for a single series; see
+			// server/aggregate's own doc comment). Below 2 matched
+			// transactions falls straight to the same 30-day placeholder
+			// tier 3 already uses.
+			var lastLogged time.Time
+			if len(dates) >= 2 {
+				out.AvgIntervalDays = averageGapDays(dates)
+				lastLogged = dates[0]
+			} else {
+				out.AvgIntervalDays = 30
+				if len(dates) > 0 {
+					lastLogged = dates[0]
+				} else {
+					lastLogged = today
+				}
+			}
+			if out.AvgIntervalDays < 1 {
+				out.AvgIntervalDays = 1
+			}
+			out.LastLogged = lastLogged.Format("2006-01-02")
+			out.PredictedNext = RollForward(
+				lastLogged.AddDate(0, 0, out.AvgIntervalDays), out.AvgIntervalDays, today,
+			).Format("2006-01-02")
+			out.History = history
+			result = append(result, out)
+			continue
+		}
+
 		// Non-bank-linked: exactly one of the two subtype joins has a row,
 		// chosen by type - never both, never neither.
 		if IsStockType(r.Type) {
@@ -407,7 +513,7 @@ func LoadItemsForUser(q Querier, today time.Time, userID uuid.UUID) ([]Item, err
 		}
 		trackedRows = append(trackedRows, r)
 	}
-	return EnrichItems(q, today, trackedRows)
+	return EnrichItems(q, userID, today, trackedRows)
 }
 
 // LoadSingleItem loads and enriches one item, scoped to userID.
@@ -421,7 +527,7 @@ func LoadSingleItem(q Querier, today time.Time, userID, itemID uuid.UUID) (*Item
 		}
 		return nil, err
 	}
-	items, err := EnrichItems(q, today, []RawRow{r})
+	items, err := EnrichItems(q, userID, today, []RawRow{r})
 	if err != nil {
 		return nil, err
 	}

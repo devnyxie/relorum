@@ -247,17 +247,31 @@ func StockUpdate(q Querier, userID, itemID uuid.UUID, name, category string, not
 // StockLogEvent appends a real cycle event (consumed/replacement) and
 // recalibrates the range from it. Unlike cadence items, there's no
 // once-per-period guard here - a stock item has no fixed cadence to
-// violate, so logging several times in a row is legitimate.
+// violate, so logging several times in a row is legitimate. Consumable is
+// the one type with a genuine discrete stock count (see usesQuantityStock
+// in lib/domain.ts), so it alone is guarded against logging past 0;
+// durable's "replacement" cycle event isn't stock-depleting the same way
+// and has no count of its own to run out of.
 func StockLogEvent(q Querier, userID, itemID uuid.UUID, occurredAt time.Time, price *float64, notes sql.NullString) (uuid.UUID, error) {
 	row, err := LoadOwnedStock(q, userID, itemID)
 	if err != nil {
 		return uuid.Nil, err
 	}
-	eventID, err := InsertEvent(q, itemID, occurredAt, EventKindForType(row.Type), price, notes)
+	cycleKind := EventKindForType(row.Type)
+	if row.Type == "consumable" {
+		currentCount, err := CurrentStockCount(q, itemID, cycleKind)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		if currentCount <= 0 {
+			return uuid.Nil, ErrOutOfStock
+		}
+	}
+	eventID, err := InsertEvent(q, itemID, occurredAt, cycleKind, price, notes)
 	if err != nil {
 		return uuid.Nil, err
 	}
-	if err := RecomputeStockStats(q, itemID, row.MinDays, row.MaxDays, EventKindForType(row.Type)); err != nil {
+	if err := RecomputeStockStats(q, itemID, row.MinDays, row.MaxDays, cycleKind); err != nil {
 		return uuid.Nil, err
 	}
 	return eventID, nil
@@ -354,6 +368,13 @@ func (ErrStockCapExceeded) Error() string {
 // count is higher than the current derived count - increasing stock this
 // way would misrepresent spend history; use StockAddPurchase instead.
 var ErrCountExceedsStock = fmt.Errorf("count can't exceed the current stock count - log a real purchase instead")
+
+// ErrOutOfStock is returned by StockLogEvent for a consumable whose derived
+// stock count is already 0 - logging another "consumed" event would drive
+// the real (purchase-minus-consumed) count negative while the count shown
+// to the user stays clamped at 0, silently desyncing the two. Log a
+// purchase (StockAddPurchase) before using another unit.
+var ErrOutOfStock = fmt.Errorf("out of stock - log a purchase before using another")
 
 // StockAddPurchase records that quantity unit(s) have been bought, adding
 // to real derived stock - each unit is its own item_events row (so it shows

@@ -9,13 +9,14 @@ import { DetailPanel } from "@/components/app/detail-panel";
 import { AddItemModal } from "@/components/app/add-item-modal";
 import { LogEventModal } from "@/components/app/log-event-modal";
 import { CommandPalette } from "@/components/app/command-palette";
+import { DotMatrixLoader } from "@/components/ui/dot-matrix-loader";
 
 function pageForPathname(pathname: string): Page {
-  if (pathname.startsWith("/items")) return "items";
   if (pathname.startsWith("/calendar")) return "calendar";
   if (pathname.startsWith("/expenses")) return "expenses";
   if (pathname.startsWith("/settings")) return "settings";
-  return "home";
+  // "/" is Overview; "/items" and "/overview" itself redirect there.
+  return "overview";
 }
 
 // Renders Sidebar/DetailPanel/AddItemModal/CommandPalette once, shared by
@@ -33,10 +34,14 @@ function AppShell({ children }: { children: React.ReactNode }) {
     setFilter,
     addOpen,
     setAddOpen,
+    presetSeries,
+    closeAddItem,
     logModalItemId,
     setLogModalItemId,
     logReplacement,
     addItem,
+    trackSeries,
+    trackBinding,
     editItem,
     editHistoryEvent,
     removeHistoryEvent,
@@ -60,10 +65,21 @@ function AppShell({ children }: { children: React.ReactNode }) {
   // the authoritative follow-up check, catching a cookie that's present
   // but whose session has expired or been revoked server-side. Sent to
   // /marketing rather than /signin to match that same default.
-  const { user, loading } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   useEffect(() => {
-    if (!loading && !user) router.replace("/marketing");
-  }, [loading, user, router]);
+    if (!authLoading && !user) router.replace("/marketing");
+  }, [authLoading, user, router]);
+
+  // Covers the initial session check, not just the redirect that follows
+  // it - without this the shell (sidebar, empty main area) flashed for a
+  // beat before either the real content or the redirect kicked in.
+  if (authLoading) {
+    return (
+      <div className="flex h-dvh w-full items-center justify-center bg-background text-muted-foreground">
+        <DotMatrixLoader size={32} />
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
@@ -102,9 +118,14 @@ function AppShell({ children }: { children: React.ReactNode }) {
         />
       )}
 
-      {addOpen && (
-        <AddItemModal onClose={() => setAddOpen(false)} onSave={addItem} />
-      )}
+      <AddItemModal
+        open={addOpen}
+        onClose={closeAddItem}
+        onSave={addItem}
+        onTrack={trackSeries}
+        onTrackBinding={trackBinding}
+        initialSeries={presetSeries}
+      />
 
       {logModalItemId && (() => {
         const logItem = items.find((i) => i.id === logModalItemId);

@@ -3,10 +3,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Dialog } from "@base-ui/react/dialog";
-import { Home, LayoutGrid, CalendarDays, Settings, Plus, Search } from "lucide-react";
+import { LayoutDashboard, CalendarDays, Settings, Plus, Search } from "lucide-react";
 import type { Item } from "@/lib/domain";
 import { ItemIcon } from "./item-icon";
-import { cn } from "@/lib/utils";
+import { cn, normalizeForSearch } from "@/lib/utils";
 
 /** Owns the open/closed state and the global ⌘K / Ctrl+K listener. */
 export function useCommandPalette() {
@@ -27,8 +27,7 @@ export function useCommandPalette() {
 }
 
 const DESTINATIONS = [
-  { label: "Home", href: "/", icon: Home },
-  { label: "Items", href: "/items", icon: LayoutGrid },
+  { label: "Overview", href: "/", icon: LayoutDashboard },
   { label: "Calendar", href: "/calendar", icon: CalendarDays },
   { label: "Settings", href: "/settings", icon: Settings },
 ];
@@ -55,15 +54,15 @@ export function CommandPalette({
 
   const matchedItems = useMemo(() => {
     if (!query.trim()) return [];
-    const q = query.toLowerCase();
+    const q = normalizeForSearch(query);
     return items
-      .filter((i) => i.name.toLowerCase().includes(q) || i.category.toLowerCase().includes(q))
+      .filter((i) => normalizeForSearch(i.name).includes(q) || normalizeForSearch(i.category).includes(q))
       .slice(0, 6);
   }, [items, query]);
 
   const matchedDestinations = useMemo(() => {
-    const q = query.toLowerCase();
-    return DESTINATIONS.filter((d) => d.label.toLowerCase().includes(q));
+    const q = normalizeForSearch(query);
+    return DESTINATIONS.filter((d) => normalizeForSearch(d.label).includes(q));
   }, [query]);
 
   return (

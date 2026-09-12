@@ -20,6 +20,7 @@ import (
 	"github.com/devnyxie/relorum/expenses"
 	"github.com/devnyxie/relorum/fsq"
 	"github.com/devnyxie/relorum/merchants"
+	"github.com/devnyxie/relorum/oauth"
 	"github.com/devnyxie/relorum/payments"
 	"github.com/devnyxie/relorum/savings"
 	"github.com/devnyxie/relorum/user"
@@ -38,6 +39,7 @@ import (
 type App struct {
 	DB        *sql.DB
 	Auth      *auth.Service
+	OAuth     *oauth.Service
 	User      *user.Service
 	Admin     *admin.Service
 	Debug     *debug.Service
@@ -90,7 +92,22 @@ func (a *App) init() error {
 	a.DB = db
 
 	a.Auth = auth.NewService(db)
-	a.User = user.NewService(db, a.Auth)
+	a.OAuth = oauth.NewService(db)
+
+	// Optional: Google/GitHub sign-in only work once their OAuth
+	// credentials are configured (see server/.env.example). Their absence
+	// shouldn't stop the rest of the app from booting - the corresponding
+	// Start/Callback handlers return 503 until each is set, same pattern
+	// as server/bank's EB client.
+	google, err := oauth.NewGoogleClientFromEnv()
+	if err != nil {
+		log.Printf("Google sign-in disabled: %v", err)
+	}
+	github, err := oauth.NewGitHubClientFromEnv()
+	if err != nil {
+		log.Printf("GitHub sign-in disabled: %v", err)
+	}
+	a.User = user.NewService(db, a.Auth, a.OAuth, google, github)
 	a.Admin = admin.NewService(db)
 	a.Debug = debug.NewService(db)
 	a.Waitlist = waitlist.NewService(db)
@@ -112,6 +129,16 @@ func (a *App) init() error {
 	a.Bank = bank.NewService(db, eb, a.Merchants, a.FSQ, a.Payments, a.Debug)
 
 	a.Expenses = expenses.NewService(db, a.Savings, a.FSQ, a.Payments)
+
+	// Un-gated every boot, unlike AutoLoadFSQPlacesIfEmpty's "only if
+	// empty" - must reflect merchants/seed.go's current contents after
+	// every deploy, and it's cheap at this table's size (see
+	// payments.SyncMerchantCatalog). Best-effort: a failure here only
+	// means merchant_id stays unpopulated this boot (fingerprint
+	// clustering itself is unaffected), so it must not block startup.
+	if err := a.Payments.SyncMerchantCatalog(); err != nil {
+		log.Printf("Merchant catalog sync failed: %v", err)
+	}
 
 	// Best-effort, idempotent (see server/fsq) - only does real work the
 	// first time fsq_places is empty (typically right after a migration
@@ -162,6 +189,10 @@ func main() {
 	e.POST("/auth/login", app.User.Login)
 	e.POST("/auth/logout", app.User.Logout)
 	e.GET("/auth/me", app.Auth.RequireAuth(app.User.Me))
+	e.GET("/auth/google/start", app.User.GoogleStart)
+	e.GET("/auth/google/callback", app.User.GoogleCallback)
+	e.GET("/auth/github/start", app.User.GitHubStart)
+	e.GET("/auth/github/callback", app.User.GitHubCallback)
 	e.PATCH("/users/me/currency", app.Auth.RequireAuth(app.User.UpdateCurrency))
 	e.PATCH("/users/me/country", app.Auth.RequireAuth(app.User.UpdateCountry))
 	e.GET("/users/me/savings-goals", app.Auth.RequireAuth(app.Savings.GetGoals))
@@ -195,7 +226,9 @@ func main() {
 
 	e.GET("/items", app.Auth.RequireAuth(app.getItems))
 	e.POST("/items", app.Auth.RequireAuth(app.createItem))
-	e.GET("/items/linkable-payments", app.Auth.RequireAuth(app.getLinkablePaymentSeries))
+	e.POST("/items/from-binding", app.Auth.RequireAuth(app.createItemFromBinding))
+	e.GET("/items/binding-preview", app.Auth.RequireAuth(app.previewItemBinding))
+	e.GET("/items/linkable-payments", app.Auth.RequireAuth(app.Payments.GetLinkablePaymentSeries))
 	e.POST("/items/:id/link-series", app.Auth.RequireAuth(app.linkItemSeries))
 	e.DELETE("/items/:id/link-series", app.Auth.RequireAuth(app.unlinkItemSeries))
 	e.POST("/items/:id/log", app.Auth.RequireAuth(app.logItemEvent))
