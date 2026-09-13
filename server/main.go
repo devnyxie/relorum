@@ -214,6 +214,7 @@ func main() {
 	e.POST("/bank/transactions/:id/report", app.Auth.RequireAuth(app.Expenses.ReportTransaction))
 
 	e.GET("/bank/expenses", app.Auth.RequireAuth(app.Expenses.GetExpensesPage))
+	e.GET("/bank/expenses/export", app.Auth.RequireAuth(app.Expenses.ExportExpenses))
 	e.GET("/bank/expenses/summary", app.Auth.RequireAuth(app.Expenses.GetExpensesSummary))
 	e.POST("/bank/expenses/recategorize", app.Auth.RequireAuth(app.Expenses.RecategorizeHandler))
 

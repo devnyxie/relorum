@@ -5,24 +5,34 @@ import { isOutOfStock, type Item } from "@/lib/domain";
 // time-based StockGauge for this type (durable keeps StockGauge unchanged,
 // see detail-panel.tsx). No percent-bar: there's no honest denominator for
 // a raw count (a 24-pack and a single tube aren't comparable on one 0-100
-// scale), so this just shows the number plus a status badge. stockCount is
+// scale), so this just shows the number plus a unit label. stockCount is
 // derived server-side from item_events - see server/items.go's
-// currentStockCount/enrichItems.
-export function QuantityGauge({ item, footer }: { item: Item; footer?: React.ReactNode }) {
+// currentStockCount/enrichItems. Correcting the count lives in the Edit
+// item form, not here - this component is display-only.
+export function QuantityGauge({
+  item,
+  color = "var(--accent)",
+}: {
+  item: Item;
+  // The owning item's TYPE_META color - see StockGauge's same param.
+  color?: string;
+}) {
   const outOfStock = isOutOfStock(item);
 
   return (
-    <div className="flex w-full flex-col gap-1.5 rounded-md border border-border p-2.5">
-      <div className="flex items-center justify-between">
-        <span className="text-[10px] uppercase tracking-wide text-faint">Stock</span>
-        <span className={cn("text-[11px] font-medium", outOfStock ? "text-destructive" : "text-foreground")}>
-          {outOfStock ? "Out of stock" : `${item.stockCount} in stock`}
+    <div className="flex w-full flex-col gap-1 rounded-lg border border-border bg-card/40 p-3.5">
+      <span className="text-[10px] font-medium uppercase tracking-wide text-faint">Stock</span>
+      <div className="flex items-baseline gap-2">
+        <span
+          className="text-[32px] font-semibold leading-none tabular-nums"
+          style={{ color: outOfStock ? "var(--destructive)" : color }}
+        >
+          {item.stockCount}
+        </span>
+        <span className={cn("text-[12px] font-medium", outOfStock ? "text-destructive" : "text-muted-foreground")}>
+          {outOfStock ? "out of stock" : item.stockCount === 1 ? "unit in stock" : "units in stock"}
         </span>
       </div>
-      <div className={cn("text-2xl font-semibold tabular-nums", outOfStock ? "text-destructive" : "text-foreground")}>
-        {item.stockCount}
-      </div>
-      {footer && <div className="flex justify-end">{footer}</div>}
     </div>
   );
 }

@@ -28,15 +28,15 @@ func (s *Service) ImportTransactions(userID, accountID uuid.UUID, txs []Transact
 		// the *other* party.
 		counterparty := ""
 		if t.CreditDebitIndicator == "CRDT" {
-			if t.Debtor != nil {
+			if t.Debtor.Name != "" {
 				counterparty = t.Debtor.Name
-			} else if t.Creditor != nil {
+			} else {
 				counterparty = t.Creditor.Name
 			}
 		} else {
-			if t.Creditor != nil {
+			if t.Creditor.Name != "" {
 				counterparty = t.Creditor.Name
-			} else if t.Debtor != nil {
+			} else {
 				counterparty = t.Debtor.Name
 			}
 		}

@@ -4,10 +4,11 @@ import { useEffect, useState } from "react";
 import { ChevronDown, Search } from "lucide-react";
 import { getLinkablePaymentSeries, passesLinkQualityBar } from "@/lib/items-api";
 import type { PaymentSeries } from "@/lib/bank-api";
-import { formatPrice, shortDate, type ItemType } from "@/lib/domain";
+import type { ItemType } from "@/lib/domain";
 import { normalizeForSearch } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ItemIcon } from "./item-icon";
+import { SeriesRow } from "./payment-series-row";
 
 // Several payment_series rows can share one merchant_id when the same
 // merchant's per-visit amount varies too much to cluster into a single
@@ -34,10 +35,12 @@ export function groupByMerchant(list: PaymentSeries[]): PaymentSeries[][] {
 
 // Inline search/select over a user's detected recurring payments, mounted
 // as the default (first-class) view when the Add Item modal opens - see
-// add-item-modal.tsx. Mirrors detail-panel.tsx's BankLinksSection (fetch
-// once, filter in-memory per keystroke, no debounce - the candidate list is
+// add-item-modal.tsx. Mirrors link-payment-modal.tsx's picker (fetch once,
+// filter in-memory per keystroke, no debounce - the candidate list is
 // inherently small, dozens at most) but this one selects-to-collapse the
-// creation form instead of linking an already-existing item.
+// creation form instead of linking an already-existing item, and its
+// merchant-group header offers a primary "track this whole merchant"
+// action that only makes sense at creation time.
 export function AddItemSeriesPicker({
   itemType,
   onSelect,
@@ -87,7 +90,7 @@ export function AddItemSeriesPicker({
         />
       </div>
 
-      <div className="flex max-h-56 flex-col gap-1 overflow-y-auto">
+      <div className="flex flex-col gap-1 rounded-lg border border-border/60 bg-card/30 p-2">
         {candidates === null && (
           <div className="flex flex-col gap-1.5 py-1">
             {[0, 1, 2].map((i) => (
@@ -110,7 +113,7 @@ export function AddItemSeriesPicker({
             const expanded = expandedKey === key;
             return (
               <div key={key} className="flex flex-col gap-1">
-                <div className="flex items-center gap-1 rounded-md transition-colors hover:bg-card">
+                <div className="flex items-center gap-1 rounded-md transition-colors hover:bg-raised">
                   <button
                     type="button"
                     onClick={() => onTrackMerchant(merchantId, members[0].displayName)}
@@ -157,33 +160,5 @@ export function AddItemSeriesPicker({
         )}
       </div>
     </div>
-  );
-}
-
-function SeriesRow({ series: s, onSelect }: { series: PaymentSeries; onSelect: (series: PaymentSeries) => void }) {
-  return (
-    <button
-      type="button"
-      onClick={() => onSelect(s)}
-      className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] text-foreground transition-[background-color,transform] hover:bg-card active:scale-[0.98]"
-    >
-      {/* category/type here are placeholders purely to satisfy ItemIcon's
-          prop type - resolveItemIcon matches brand/keyword by name first,
-          before ever consulting them, so a real name match (e.g. "Netflix")
-          resolves correctly regardless; an unmatched name just falls
-          through to the same harmless generic icon a never-logged manual
-          item would show. */}
-      <ItemIcon item={{ name: s.displayName, category: "Household", type: "obligation" }} size="sm" className="shrink-0" />
-      <span className="min-w-0 flex-1 truncate">{s.displayName}</span>
-      <span className="flex shrink-0 items-center gap-2 text-faint">
-        <span>
-          {s.occurrenceCount}× {shortDate(s.firstSeen)} – {shortDate(s.lastSeen)}
-        </span>
-        <span className="tabular-nums text-muted-foreground">
-          {s.amountVaries ? "~" : ""}
-          {formatPrice(s.amountMean, s.currency)}
-        </span>
-      </span>
-    </button>
   );
 }

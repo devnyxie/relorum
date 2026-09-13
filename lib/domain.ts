@@ -8,6 +8,11 @@ export interface HistoryEvent {
   kind: EventKind;
   price?: number;
   notes?: string;
+  // Server-computed: whether deleting this entry is currently safe (mirrors
+  // StockDeleteEvent/CadenceDeleteEvent's own rules) - false for the one row
+  // whose removal would break the item's stock ledger or leave nothing to
+  // recalibrate from, regardless of its position in the list.
+  deletable: boolean;
 }
 
 // One payment_series an item is tracked from - see

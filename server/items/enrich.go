@@ -39,6 +39,14 @@ type HistoryEvent struct {
 	Kind  string    `json:"kind"`
 	Price *float64  `json:"price,omitempty"`
 	Notes *string   `json:"notes,omitempty"`
+	// Deletable mirrors the same real invariant StockDeleteEvent/
+	// CadenceDeleteEvent enforce server-side (see stock.go), computed once
+	// here instead of re-derived in the frontend, so the delete affordance
+	// can be hidden on the one row that isn't safe to remove instead of
+	// letting the user hit an error after clicking it. Always false for
+	// bank-linked/binding-derived history (not real item_events rows, so
+	// nothing to delete).
+	Deletable bool `json:"deletable"`
 }
 
 type Item struct {
@@ -189,6 +197,34 @@ func averageGapDays(datesDesc []time.Time) int {
 // comment). today is the caller's own already-computed "now"; userID
 // scopes each binding's aggregate query (the series path doesn't need it -
 // a payment_series row is already scoped by construction).
+// setHistoryDeletable mirrors StockDeleteEvent/CadenceDeleteEvent's real
+// delete-safety rules (see stock.go) against each item's already-loaded
+// history, so the frontend can hide the delete affordance on the one row
+// that isn't safe to remove instead of surfacing a server error after the
+// click. Cadence items (subscription/obligation) have no cycle-kind or
+// purchase concept, so every row but a lone survivor is deletable there -
+// the same rule CadenceDeleteEvent enforces (only ErrLastEvent).
+func setHistoryDeletable(eventsByItem map[uuid.UUID][]HistoryEvent, itemTypeByID map[uuid.UUID]string, purchaseCountByItem, cycleCountByItem, adjustmentCountByItem map[uuid.UUID]int) {
+	for itemID, events := range eventsByItem {
+		if len(events) <= 1 {
+			continue // zero value (false) already matches ErrLastEvent
+		}
+		itemType := itemTypeByID[itemID]
+		cycleKind := EventKindForType(itemType)
+		for i := range events {
+			switch {
+			case itemType == "consumable" && events[i].Kind == "purchase":
+				remaining := purchaseCountByItem[itemID] - 1 - cycleCountByItem[itemID] - adjustmentCountByItem[itemID]
+				events[i].Deletable = remaining >= 0
+			case itemType == "durable" && events[i].Kind == cycleKind:
+				events[i].Deletable = cycleCountByItem[itemID] > 1
+			default:
+				events[i].Deletable = true
+			}
+		}
+	}
+}
+
 func EnrichItems(q Querier, userID uuid.UUID, today time.Time, rows []RawRow) ([]Item, error) {
 	if len(rows) == 0 {
 		return []Item{}, nil
@@ -301,6 +337,8 @@ func EnrichItems(q Querier, userID uuid.UUID, today time.Time, rows []RawRow) ([
 		}
 	}
 	eventRows.Close()
+
+	setHistoryDeletable(eventsByItem, itemTypeByID, purchaseCountByItem, cycleCountByItem, adjustmentCountByItem)
 
 	result := make([]Item, 0, len(rows))
 	for _, r := range rows {

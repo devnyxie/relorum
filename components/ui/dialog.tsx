@@ -68,7 +68,7 @@ function DialogClose({ className, children, ...props }: React.ComponentProps<typ
     <DialogPrimitive.Close
       aria-label="Close"
       className={cn(
-        "rounded-md p-1 text-muted-foreground transition-colors hover:bg-card hover:text-foreground",
+        "rounded-md p-1 text-muted-foreground transition-colors hover:bg-raised hover:text-foreground",
         className,
       )}
       {...props}

@@ -272,34 +272,69 @@ type TransactionAmount struct {
 	Amount   string `json:"amount"`
 }
 
+// TransactionParty (debtor/creditor) is always a present object in Enable
+// Banking's own responses, even when nothing is known about that side (an
+// empty name, every other field null) - never the bare null a *TransactionParty
+// would produce for the side this app doesn't track (see Transaction.Debtor/
+// Creditor below). private_id/postal_address/contact_details/organisation_id
+// are modeled only so the keys exist - this app has never captured real
+// values for them.
 type TransactionParty struct {
-	Name string `json:"name"`
+	Name           string `json:"name"`
+	PrivateID      any    `json:"private_id"`
+	PostalAddress  any    `json:"postal_address"`
+	ContactDetails any    `json:"contact_details"`
+	OrganisationID any    `json:"organisation_id"`
 }
 
 // TransactionAccountRef is debtor_account/creditor_account - only the IBAN
-// is modeled since that's the only sub-field ever populated in real
-// responses seen so far (postal_address, private_id etc. are always null).
+// is a real field this app persists; `other` is modeled solely because
+// Enable Banking's schema expects the key present (always null in every
+// sample response seen so far).
 type TransactionAccountRef struct {
-	IBAN string `json:"iban"`
+	IBAN  string `json:"iban"`
+	Other any    `json:"other"`
 }
 
 type Transaction struct {
-	EntryReference          string                 `json:"entry_reference"`
-	TransactionID           string                 `json:"transaction_id"`
-	Status                  string                 `json:"status"`
-	BookingDate             string                 `json:"booking_date"`
-	TransactionAmount       TransactionAmount      `json:"transaction_amount"`
-	BalanceAfterTransaction *TransactionAmount     `json:"balance_after_transaction"`
-	CreditDebitIndicator    string                 `json:"credit_debit_indicator"`
-	Creditor                *TransactionParty      `json:"creditor"`
-	Debtor                  *TransactionParty      `json:"debtor"`
-	CreditorAccount         *TransactionAccountRef `json:"creditor_account"`
-	DebtorAccount           *TransactionAccountRef `json:"debtor_account"`
-	RemittanceInformation   []string               `json:"remittance_information"`
+	EntryReference string `json:"entry_reference"`
+	TransactionID  string `json:"transaction_id,omitempty"`
+	Status         string `json:"status,omitempty"`
+	// omitempty: booking_date is nullable in bank_transactions (an ASPSP
+	// doesn't always report it) - an empty string fails Enable Banking's
+	// own date validation, so a missing value must be an absent key, not
+	// "" (same reasoning as AccountBalance.ReferenceDate below).
+	BookingDate             string             `json:"booking_date,omitempty"`
+	TransactionAmount       TransactionAmount  `json:"transaction_amount"`
+	BalanceAfterTransaction *TransactionAmount `json:"balance_after_transaction"`
+	CreditDebitIndicator    string             `json:"credit_debit_indicator"`
+	// Always non-nil (see TransactionParty) - the side this app doesn't
+	// track for a given transaction gets an empty TransactionParty{}, not a
+	// nil pointer, to match Enable Banking's own "always an object" shape.
+	Creditor              TransactionParty       `json:"creditor"`
+	Debtor                TransactionParty       `json:"debtor"`
+	CreditorAccount       *TransactionAccountRef `json:"creditor_account"`
+	DebtorAccount         *TransactionAccountRef `json:"debtor_account"`
+	RemittanceInformation []string               `json:"remittance_information"`
 	// Not currently populated by Erste (confirmed null across a real
 	// 50-transaction sample) - modeled ahead of use, see
 	// server/db/migrations/00005_bank_sync.sql.
-	MerchantCategoryCode string `json:"merchant_category_code"`
+	MerchantCategoryCode string `json:"merchant_category_code,omitempty"`
+	// The remaining fields below are never populated by this app - Erste
+	// sends them as null across every real response seen so far - but the
+	// keys must still be present for Enable Banking's own schema
+	// validation of a resubmitted payload (see the "Full account export").
+	Note                                    any `json:"note"`
+	ValueDate                               any `json:"value_date"`
+	DebtorAgent                             any `json:"debtor_agent"`
+	ExchangeRate                            any `json:"exchange_rate"`
+	CreditorAgent                           any `json:"creditor_agent"`
+	ReferenceNumber                         any `json:"reference_number"`
+	TransactionDate                         any `json:"transaction_date"`
+	BankTransactionCode                     any `json:"bank_transaction_code"`
+	ReferenceNumberSchema                   any `json:"reference_number_schema"`
+	DebtorAccountAdditionalIdentification   any `json:"debtor_account_additional_identification"`
+	CreditorAccountAdditionalIdentification any `json:"creditor_account_additional_identification"`
 }
 
 type transactionsResponse struct {
@@ -338,9 +373,53 @@ func (c *EnableBankingClient) GetTransactionsPage(accountUID, dateFrom, continua
 // confirming which optional fields (credit_limit_included,
 // last_change_date_time) a given ASPSP actually populates.
 type AccountBalance struct {
+	// Enable Banking's schema requires the `name`/`reference_date` keys on
+	// every balance - omitempty drops the key entirely once the value is
+	// empty, which fails validation just as badly as sending "". Pointers
+	// so a balance this app doesn't have the value for (synced before the
+	// name column existed, or a balance_type with no reference date, e.g.
+	// interimAvailable) serializes as an explicit null, matching the real
+	// wire format instead of guessing at a placeholder value.
+	Name          *string           `json:"name"`
 	BalanceType   string            `json:"balance_type"`
 	BalanceAmount TransactionAmount `json:"balance_amount"`
-	ReferenceDate string            `json:"reference_date"`
+	ReferenceDate *string           `json:"reference_date"`
+	// Never populated by Erste (always null in every real response seen so
+	// far) - modeled only so the keys are present, same reasoning as
+	// Transaction's trailing always-null fields above.
+	LastCommittedTransaction any `json:"last_committed_transaction"`
+	LastChangeDateTime       any `json:"last_change_date_time"`
+}
+
+// balanceTypeNames is the Berlin Group / NextGenPSD2 ExternalBalanceType1Code
+// codelist - the fixed, standardized set balance_type is drawn from, and
+// where Enable Banking's own `name` values (e.g. "Interim booked balance"
+// for ITBD) come from in the first place. Used as a fallback in
+// server/bank/export.go for balances synced before this app captured
+// Enable Banking's own name verbatim (see bank_account_balances.name) -
+// deriving the standard label from the code is correct here, not a guess,
+// since the codelist is exactly what defines what each code means.
+var balanceTypeNames = map[string]string{
+	"OPBD": "Opening booked balance",
+	"ITBD": "Interim booked balance",
+	"CLBD": "Closing booked balance",
+	"CLAV": "Closing available balance",
+	"FWAV": "Forward available balance",
+	"ITAV": "Interim available balance",
+	"XPCD": "Expected balance",
+	"OTHR": "Other balance",
+	"PRCD": "Previously closed booked balance",
+	"VALU": "Value-dated balance",
+	"INFO": "Information balance",
+}
+
+// BalanceTypeName returns the standard Berlin Group display name for a
+// balance_type code, or the code itself if it's outside the known codelist.
+func BalanceTypeName(balanceType string) string {
+	if name, ok := balanceTypeNames[balanceType]; ok {
+		return name
+	}
+	return balanceType
 }
 
 type balancesResponse struct {

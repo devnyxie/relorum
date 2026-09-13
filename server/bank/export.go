@@ -11,34 +11,18 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-type exportTransaction struct {
-	ID                   uuid.UUID `json:"id"`
-	BookingDate          *string   `json:"booking_date"`
-	Amount               string    `json:"amount"`
-	Currency             string    `json:"currency"`
-	CreditDebit          string    `json:"credit_debit"`
-	Counterparty         string    `json:"counterparty_name"`
-	Description          string    `json:"description"`
-	Status               *string   `json:"status"`
-	TransactionID        *string   `json:"transaction_id"`
-	BalanceAfterAmount   *string   `json:"balance_after_amount"`
-	BalanceAfterCurrency *string   `json:"balance_after_currency"`
-	DebtorIBAN           *string   `json:"debtor_iban"`
-	CreditorIBAN         *string   `json:"creditor_iban"`
-}
-
-type exportBalance struct {
-	BalanceType   string  `json:"balance_type"`
-	Amount        string  `json:"amount"`
-	Currency      string  `json:"currency"`
-	ReferenceDate *string `json:"reference_date"`
-}
-
+// exportAccount reuses Transaction/AccountBalance (enablebanking.go) rather
+// than a parallel field set, so this export is - by construction - the same
+// wire shape GetTransactionsPage/GetAccountBalances decode from a live call.
+// A hand-rolled export schema previously drifted from that shape (flat
+// amount/currency instead of nested transaction_amount/balance_amount,
+// credit_debit instead of credit_debit_indicator, no balance name) and Enable
+// Banking's own schema validation rejected the result.
 type exportAccount struct {
-	Info         json.RawMessage     `json:"info"`
-	LastSyncedAt *string             `json:"last_synced_at"`
-	Transactions []exportTransaction `json:"transactions"`
-	Balances     []exportBalance     `json:"balances"`
+	Info         json.RawMessage  `json:"info"`
+	LastSyncedAt *string          `json:"last_synced_at"`
+	Transactions []Transaction    `json:"transactions"`
+	Balances     []AccountBalance `json:"balances"`
 }
 
 // ExportEnableBanking - GET /admin/debug/export - wrapped in
@@ -95,10 +79,11 @@ func (s *Service) ExportEnableBanking(c *echo.Context) error {
 			lastSyncedAt = &s
 		}
 
-		transactions := []exportTransaction{}
+		transactions := []Transaction{}
 		txRows, err := s.DB.Query(
-			`SELECT id, booking_date, amount, currency, credit_debit, COALESCE(counterparty_name, ''), COALESCE(description, ''),
-			        status, transaction_id, balance_after_amount, balance_after_currency, debtor_iban, creditor_iban
+			`SELECT external_id, booking_date, amount, currency, credit_debit, COALESCE(counterparty_name, ''), COALESCE(description, ''),
+			        COALESCE(status, ''), COALESCE(transaction_id, ''), balance_after_amount, balance_after_currency, debtor_iban, creditor_iban,
+			        COALESCE(merchant_category_code, '')
 			 FROM bank_transactions WHERE account_id = $1
 			 ORDER BY booking_date DESC NULLS LAST, created_at DESC`,
 			acct.id,
@@ -108,45 +93,58 @@ func (s *Service) ExportEnableBanking(c *echo.Context) error {
 			return c.JSON(500, "internal server error")
 		}
 		for txRows.Next() {
-			var tx exportTransaction
+			var tx Transaction
+			var externalID, amount, currency, creditDebit, counterparty, description string
 			var bookingDate sql.NullTime
-			var status, transactionID, balanceAmount, balanceCurrency, debtorIBAN, creditorIBAN sql.NullString
+			var balanceAmount, balanceCurrency, debtorIBAN, creditorIBAN sql.NullString
 			if err := txRows.Scan(
-				&tx.ID, &bookingDate, &tx.Amount, &tx.Currency, &tx.CreditDebit, &tx.Counterparty, &tx.Description,
-				&status, &transactionID, &balanceAmount, &balanceCurrency, &debtorIBAN, &creditorIBAN,
+				&externalID, &bookingDate, &amount, &currency, &creditDebit, &counterparty, &description,
+				&tx.Status, &tx.TransactionID, &balanceAmount, &balanceCurrency, &debtorIBAN, &creditorIBAN,
+				&tx.MerchantCategoryCode,
 			); err != nil {
 				log.Println("Error scanning transaction to export:", err)
 				continue
 			}
+			// external_id is Enable Banking's entry_reference only when the
+			// ASPSP provided one; otherwise it's a de-dup hash computed at
+			// import time (see transactionExternalID) and not the real
+			// entry_reference, which this app never separately persists.
+			tx.EntryReference = externalID
+			tx.TransactionAmount = TransactionAmount{Currency: currency, Amount: amount}
+			tx.CreditDebitIndicator = creditDebit
 			if bookingDate.Valid {
-				s := bookingDate.Time.Format("2006-01-02")
-				tx.BookingDate = &s
+				tx.BookingDate = bookingDate.Time.Format("2006-01-02")
 			}
-			if status.Valid {
-				tx.Status = &status.String
+			if balanceAmount.Valid && balanceCurrency.Valid {
+				tx.BalanceAfterTransaction = &TransactionAmount{Currency: balanceCurrency.String, Amount: balanceAmount.String}
 			}
-			if transactionID.Valid {
-				tx.TransactionID = &transactionID.String
-			}
-			if balanceAmount.Valid {
-				tx.BalanceAfterAmount = &balanceAmount.String
-			}
-			if balanceCurrency.Valid {
-				tx.BalanceAfterCurrency = &balanceCurrency.String
+			// Debtor/creditor are always non-nil objects in Enable Banking's
+			// own responses, even for the side this app doesn't track - the
+			// account holder's own name was never captured, only which side
+			// was the counterparty (same asymmetry ImportTransactions
+			// resolves in reverse), so that side is left as a zero-value
+			// TransactionParty{} rather than omitted.
+			if creditDebit == "CRDT" {
+				tx.Debtor = TransactionParty{Name: counterparty}
+			} else {
+				tx.Creditor = TransactionParty{Name: counterparty}
 			}
 			if debtorIBAN.Valid {
-				tx.DebtorIBAN = &debtorIBAN.String
+				tx.DebtorAccount = &TransactionAccountRef{IBAN: debtorIBAN.String}
 			}
 			if creditorIBAN.Valid {
-				tx.CreditorIBAN = &creditorIBAN.String
+				tx.CreditorAccount = &TransactionAccountRef{IBAN: creditorIBAN.String}
+			}
+			if description != "" {
+				tx.RemittanceInformation = []string{description}
 			}
 			transactions = append(transactions, tx)
 		}
 		txRows.Close()
 
-		balances := []exportBalance{}
+		balances := []AccountBalance{}
 		balRows, err := s.DB.Query(
-			`SELECT balance_type, amount, currency, reference_date
+			`SELECT balance_type, name, amount, currency, reference_date
 			 FROM bank_account_balances WHERE account_id = $1
 			 ORDER BY balance_type`,
 			acct.id,
@@ -156,12 +154,22 @@ func (s *Service) ExportEnableBanking(c *echo.Context) error {
 			return c.JSON(500, "internal server error")
 		}
 		for balRows.Next() {
-			var bal exportBalance
+			var bal AccountBalance
+			var amount, currency string
 			var referenceDate sql.NullTime
-			if err := balRows.Scan(&bal.BalanceType, &bal.Amount, &bal.Currency, &referenceDate); err != nil {
+			if err := balRows.Scan(&bal.BalanceType, &bal.Name, &amount, &currency, &referenceDate); err != nil {
 				log.Println("Error scanning balance to export:", err)
 				continue
 			}
+			if bal.Name == nil {
+				// Synced before bank_account_balances.name existed - Enable
+				// Banking's schema requires a real string here, so fall
+				// back to the standard Berlin Group label for the code
+				// rather than leaving it null (see BalanceTypeName).
+				name := BalanceTypeName(bal.BalanceType)
+				bal.Name = &name
+			}
+			bal.BalanceAmount = TransactionAmount{Currency: currency, Amount: amount}
 			if referenceDate.Valid {
 				s := referenceDate.Time.Format("2006-01-02")
 				bal.ReferenceDate = &s

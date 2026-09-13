@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronDown, X } from "lucide-react";
+import { ChevronDown, Search, X } from "lucide-react";
 import { CATEGORIES, TODAY, TYPE_META, formatPrice, toISO, type ItemType } from "@/lib/domain";
 import {
   CUSTOM_INTERVAL_VALUE as CUSTOM_VALUE,
@@ -15,13 +15,14 @@ import {
 } from "@/lib/items-api";
 import { CATEGORY_ICONS, TYPE_ICON_FALLBACK } from "@/lib/icon-map";
 import type { PaymentSeries } from "@/lib/bank-api";
+import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose, DialogBody } from "@/components/ui/dialog";
 import { ItemIcon } from "./item-icon";
 import { Field } from "./item-form-field";
 import { AddItemSeriesPicker } from "./add-item-series-picker";
 import { AddItemManualFields, type ManualFieldsState } from "./add-item-manual-fields";
-import { EDITABLE_CATEGORIES } from "./expenses-app";
+import { EDITABLE_CATEGORIES, categoryColor } from "@/lib/expense-categories";
 
 function seedFields(): ManualFieldsState {
   return {
@@ -71,7 +72,13 @@ export function AddItemModal({
   const { user } = useAuth();
   const currency = user?.currency || "USD";
 
-  const [mode, setMode] = useState<Mode>("series");
+  // Manual is the universal fallback (always available, no bank connection
+  // needed) and matches seedFields()'s own default type ("consumable") -
+  // defaulting to the payment search here instead used to bury manual
+  // entry behind a link for what's likely the more common case (physical
+  // items have no payment series to find). initialSeries (opened from a
+  // "Track as item" suggestion) still starts on its own series directly.
+  const [mode, setMode] = useState<Mode>(initialSeries ? "series" : "manual");
   const [selectedSeries, setSelectedSeries] = useState<PaymentSeries | null>(initialSeries ?? null);
   // The binding half of "what's selected" - set the moment a merchant/
   // category/keyword is picked, alongside a human label for the summary
@@ -104,7 +111,7 @@ export function AddItemModal({
   // opens, mirroring what a fresh mount used to give here.
   useEffect(() => {
     if (!open) return;
-    setMode("series");
+    setMode(initialSeries ? "series" : "manual");
     setSelectedSeries(initialSeries ?? null);
     setPendingBinding(null);
     setPendingBindingLabel("");
@@ -197,6 +204,18 @@ export function AddItemModal({
     setMode("keyword");
   }
 
+  // Persistent, always-visible - replaces the old "Add manually instead" /
+  // "Track a category instead" style links that buried 3 of the 4 entry
+  // points behind text you'd only see after landing on the 4th. Switching
+  // tabs mid-flow doesn't lose typed progress (name/fields persist across
+  // mode changes; only the mode-specific selection state resets).
+  const MODE_TABS: { key: Mode; label: string; onSelect: () => void }[] = [
+    { key: "series", label: "Payment", onSelect: goSearch },
+    { key: "manual", label: "Manual", onSelect: goManual },
+    { key: "category", label: "Category", onSelect: goCategory },
+    { key: "keyword", label: "Keyword", onSelect: goKeyword },
+  ];
+
   const { type, category, notes, anchorDate, price, cadence, customDays, rangeMinDays, rangeMaxDays } = fields;
   const isStockType = type === "consumable" || type === "durable";
 
@@ -263,76 +282,79 @@ export function AddItemModal({
           </DialogClose>
         </DialogHeader>
 
-        <DialogBody>
+        {/* A fixed body height (not just a minimum) keeps the dialog's
+            footprint stable across tabs - a short Category list vs. the
+            full Manual form used to make the whole modal jump size on
+            every switch. Tabs and the Save/Cancel row stay shrink-0; only
+            the middle content area scrolls, so content that genuinely
+            runs long never grows the dialog itself. */}
+        <DialogBody className="h-150">
+          <div className="flex shrink-0 gap-1 rounded-lg border border-border p-1">
+            {MODE_TABS.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={tab.onSelect}
+                className={cn(
+                  "flex-1 rounded-md px-2.5 py-1.5 text-[12px] font-medium transition-colors",
+                  mode === tab.key
+                    ? "bg-accent/15 text-accent"
+                    : "text-muted-foreground hover:bg-raised hover:text-foreground",
+                )}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
           {!showForm ? (
             <>
               {mode === "series" && (
-                <>
-                  <AddItemSeriesPicker
-                    itemType={type}
-                    onSelect={selectSeries}
-                    onTrackMerchant={(merchantId, label) => selectBinding({ kind: "merchant", merchantId }, label)}
-                  />
-                  <div className="flex flex-col items-start gap-1">
-                    <button
-                      type="button"
-                      onClick={goManual}
-                      className="self-start text-[12px] text-accent transition-[color,transform] hover:underline active:scale-[0.97]"
-                    >
-                      Add manually instead
-                    </button>
-                    <button
-                      type="button"
-                      onClick={goCategory}
-                      className="self-start text-[12px] text-accent transition-[color,transform] hover:underline active:scale-[0.97]"
-                    >
-                      Track a category instead
-                    </button>
-                    <button
-                      type="button"
-                      onClick={goKeyword}
-                      className="self-start text-[12px] text-accent transition-[color,transform] hover:underline active:scale-[0.97]"
-                    >
-                      Track a keyword instead
-                    </button>
-                  </div>
-                </>
+                <AddItemSeriesPicker
+                  itemType={type}
+                  onSelect={selectSeries}
+                  onTrackMerchant={(merchantId, label) => selectBinding({ kind: "merchant", merchantId }, label)}
+                />
               )}
 
               {mode === "category" && (
-                <>
-                  <div className="flex max-h-56 flex-col gap-1 overflow-y-auto">
-                    {EDITABLE_CATEGORIES.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => selectBinding({ kind: "category", category: c }, c)}
-                        className="flex items-center rounded-md px-2.5 py-2 text-left text-[13px] text-foreground transition-[background-color,transform] hover:bg-card active:scale-[0.98]"
-                      >
-                        <span className="min-w-0 flex-1 truncate">{c}</span>
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={goSearch}
-                    className="self-start text-[12px] text-accent transition-[color,transform] hover:underline active:scale-[0.97]"
-                  >
-                    Search recurring payments instead
-                  </button>
-                </>
+                <div className="flex flex-col gap-1 rounded-lg border border-border/60 bg-card/30 p-2">
+                  {EDITABLE_CATEGORIES.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => selectBinding({ kind: "category", category: c }, c)}
+                      className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] text-foreground transition-[background-color,transform] hover:bg-raised active:scale-[0.98]"
+                    >
+                      {/* Same categorical color each category already owns
+                          in the Expenses charts (lib/expense-categories.ts)
+                          - a dot here, not a new icon set, so this row
+                          reads as "the same category" everywhere it shows
+                          up, not a second taxonomy. */}
+                      <span
+                        className="size-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: categoryColor(c) }}
+                      />
+                      <span className="min-w-0 flex-1 truncate">{c}</span>
+                    </button>
+                  ))}
+                </div>
               )}
 
               {mode === "keyword" && (
                 <>
                   <Field label="Keyword">
-                    <input
-                      autoFocus
-                      value={keyword}
-                      onChange={(e) => setKeyword(e.target.value)}
-                      placeholder="e.g. netflix, uber, ikea…"
-                      className="w-full rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
-                    />
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
+                      <input
+                        autoFocus
+                        value={keyword}
+                        onChange={(e) => setKeyword(e.target.value)}
+                        placeholder="e.g. netflix, uber, ikea…"
+                        className="w-full rounded-md border border-border bg-card py-2 pr-3 pl-9 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+                      />
+                    </div>
                   </Field>
                   {keyword.trim().length >= 2 && (
                     <div className="rounded-md border border-border bg-card/40 px-3 py-2 text-[12px]">
@@ -366,13 +388,6 @@ export function AddItemModal({
                     className="self-start rounded-md bg-accent px-3 py-1.5 text-[12px] font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
                   >
                     Track this keyword
-                  </button>
-                  <button
-                    type="button"
-                    onClick={goSearch}
-                    className="self-start text-[12px] text-accent transition-[color,transform] hover:underline active:scale-[0.97]"
-                  >
-                    Search recurring payments instead
                   </button>
                 </>
               )}
@@ -471,12 +486,12 @@ export function AddItemModal({
                         aria-label="Type"
                         value={type}
                         onChange={(e) => patchFields({ type: e.target.value as ItemType })}
-                        className="appearance-none rounded-full border border-border py-1.5 pr-7 pl-7 text-[12px] font-medium capitalize text-foreground transition-colors focus:border-accent focus:outline-none"
+                        className="appearance-none rounded-full border border-border py-1.5 pr-7 pl-7 text-[12px] font-medium text-foreground transition-colors focus:border-accent focus:outline-none"
                         style={{ backgroundColor: `color-mix(in oklab, ${typeColor} 14%, transparent)` }}
                       >
                         {ITEM_TYPE_OPTIONS.map(({ value: t }) => (
                           <option key={t} value={t} className="bg-popover">
-                            {t}
+                            {t[0].toUpperCase() + t.slice(1)}
                           </option>
                         ))}
                       </select>
@@ -531,33 +546,28 @@ export function AddItemModal({
                   />
                 </div>
               </div>
+            </>
+          )}
+          </div>
 
+          {showForm && (
+            <div className="mt-1 flex shrink-0 gap-2">
               <button
                 type="button"
-                onClick={mode === "manual" ? goSearch : goManual}
-                className="self-start text-[12px] text-accent transition-[color,transform] hover:underline active:scale-[0.97]"
+                onClick={onClose}
+                className="flex-1 rounded-md border border-border py-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-raised"
               >
-                {mode === "manual" ? "Search recurring payments instead" : "Add manually instead"}
+                Cancel
               </button>
-
-              <div className="mt-1 flex gap-2">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="flex-1 rounded-md border border-border py-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-card"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={!canSave}
-                  onClick={handleSave}
-                  className="flex-2 rounded-md bg-accent py-2.5 text-[13px] font-medium text-accent-foreground shadow-sm transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100"
-                >
-                  {selectedSeries || pendingBinding ? "Track" : "Save"}
-                </button>
-              </div>
-            </>
+              <button
+                type="button"
+                disabled={!canSave}
+                onClick={handleSave}
+                className="flex-2 rounded-md bg-accent py-2.5 text-[13px] font-medium text-accent-foreground shadow-sm transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100"
+              >
+                {selectedSeries || pendingBinding ? "Track" : "Save"}
+              </button>
+            </div>
           )}
         </DialogBody>
       </DialogContent>

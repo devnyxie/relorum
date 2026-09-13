@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from "recharts";
 import { Loader2, RefreshCw, Receipt, Pencil, Download, X } from "lucide-react";
 import { toast } from "sonner";
@@ -13,11 +14,15 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 import { ChartCard, StatTile } from "@/components/app/items-insights";
+import { SortSelect } from "@/components/app/item-list";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SortableHeader } from "@/components/app/sortable-header";
+import { TransactionsFilterBar } from "@/components/app/transactions-filter-bar";
+import { useTransactionsPage } from "@/components/app/use-transactions-page";
 import { useAuth } from "@/lib/auth-context";
 import {
   downloadTransactions,
-  getExpensesPage,
+  getExpensesExport,
   getExpensesSummary,
   recategorizeExpenses,
   reportTransaction,
@@ -25,62 +30,21 @@ import {
   type ExpenseTransaction,
   type ExpensesSummary,
 } from "@/lib/bank-api";
-
-// Fixed 9-hue categorical order, matching the CSS custom properties in
-// app/globals.css - keep this list and its order in sync with those.
-// "Health" and "Services" are deliberately separate categories - Health
-// covers drugstore/pharmacy/skincare-type merchants (e.g. Rossman), while
-// Services covers non-health service merchants (e.g. Zeccer printing).
-// "Uncategorized" and "Transfer" deliberately have no slot (fold-in/
-// excluded buckets, not real categories) and render muted instead.
-const CATEGORY_ORDER = [
-  "Groceries",
-  "Dining",
-  "Transport",
-  "Shopping",
-  "Bills & Subscriptions",
-  "Income",
-  "Services",
-  "Health",
-  "Entertainment",
-] as const;
-
-// Superset of CATEGORY_ORDER for the manual edit dropdown - CATEGORY_ORDER
-// deliberately excludes "Transfer" from the chart breakdown, but a user
-// should still be able to manually tag a transaction as one. Keep in sync
-// with allowedEditCategories in server/expenses.go. Exported so the admin
-// merchant-categories panel (components/app/admin-merchant-categories.tsx)
-// uses this same list instead of duplicating it.
-export const EDITABLE_CATEGORIES = [...CATEGORY_ORDER, "Transfer"] as const;
-
-// Safe identifier keys for Recharts/CSS custom property use - ChartContainer
-// generates `--color-${key}` directly from these, and "Bills & Subscriptions"
-// isn't a legal CSS custom property name.
-const CATEGORY_KEYS: Record<string, string> = {
-  Groceries: "groceries",
-  Dining: "dining",
-  Transport: "transport",
-  Shopping: "shopping",
-  "Bills & Subscriptions": "bills",
-  Income: "income",
-  Services: "services",
-  Health: "health",
-  Entertainment: "entertainment",
-};
-
-const CATEGORY_COLORS: Record<string, string> = {
-  groceries: "var(--expense-groceries)",
-  dining: "var(--expense-dining)",
-  transport: "var(--expense-transport)",
-  shopping: "var(--expense-shopping)",
-  bills: "var(--expense-bills)",
-  income: "var(--expense-income)",
-  services: "var(--expense-services)",
-  health: "var(--expense-health)",
-  entertainment: "var(--expense-entertainment)",
-};
-
-const UNCATEGORIZED_COLOR = "var(--muted-foreground)";
+import {
+  filtersToSearchParams,
+  hasActiveFilters,
+  parseFiltersFromSearchParams,
+  PAGE_SIZE_OPTIONS,
+  type ExpensesFilterState,
+  type PageSize,
+} from "@/lib/expenses-filters";
+import {
+  CATEGORY_ORDER,
+  categoryColor,
+  categoryKey,
+  EDITABLE_CATEGORIES,
+  UNCATEGORIZED_COLOR,
+} from "@/lib/expense-categories";
 
 // Literal hex, not var(--color-chart-balance) - keep in sync with
 // app/globals.css's --chart-balance.
@@ -93,19 +57,11 @@ const CATEGORY_SHORT_LABELS: Record<string, string> = {
   "Bills & Subscriptions": "Bills & Subs",
 };
 
-function categoryKey(category: string): string {
-  return CATEGORY_KEYS[category] ?? "uncategorized";
-}
-
 // The name as actually shown in the table (cleaned up for display) - used
 // as the edit input's starting value too, so editing starts from what the
 // user sees rather than the raw, un-stripped counterparty text.
 function displayName(tx: Pick<ExpenseTransaction, "clean_merchant_name" | "counterparty_name" | "description">): string {
   return tx.clean_merchant_name || tx.counterparty_name || tx.description || "";
-}
-
-function categoryColor(category: string): string {
-  return CATEGORY_COLORS[categoryKey(category)] ?? UNCATEGORIZED_COLOR;
 }
 
 const TREND_CHART_CONFIG: ChartConfig = {
@@ -297,11 +253,31 @@ function TransactionEditModal({
 
 export function ExpensesApp() {
   const { user } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const filters = useMemo(() => parseFiltersFromSearchParams(searchParams), [searchParams]);
+  const setFilters = useCallback(
+    (next: ExpensesFilterState) => {
+      const qs = filtersToSearchParams(next).toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [router, pathname],
+  );
+
   const [summary, setSummary] = useState<ExpensesSummary | null>(null);
-  const [transactions, setTransactions] = useState<ExpenseTransaction[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const {
+    transactions,
+    setTransactions,
+    nextCursor,
+    loading: transactionsLoading,
+    loadingMore,
+    error: transactionsError,
+    loadMore,
+    reload: reloadTransactions,
+  } = useTransactionsPage(filters, Boolean(user));
   const [recategorizing, setRecategorizing] = useState(false);
   const [editingTxId, setEditingTxId] = useState<string | null>(null);
   const editingTx = useMemo(
@@ -352,54 +328,27 @@ export function ExpensesApp() {
     }
   }, []);
 
-  // Loads every page up front (not just the first) so the table shows the
-  // full history by default - "Load more" below is now only a manual retry
-  // path for when a later page fails partway (nextCursor stays set to
-  // resume from there), not the primary way to see older transactions.
-  const load = useCallback(async () => {
+  const loadSummary = useCallback(async () => {
     if (!user) return;
-    setLoading(true);
+    setSummaryLoading(true);
     try {
-      const [summaryRes, firstPage] = await Promise.all([
-        getExpensesSummary(),
-        getExpensesPage(),
-      ]);
-      setSummary(summaryRes);
-      setTransactions(firstPage.transactions);
-      setNextCursor(firstPage.next_cursor);
-
-      let all = firstPage.transactions;
-      let cursor = firstPage.next_cursor;
-      while (cursor) {
-        const page = await getExpensesPage(cursor);
-        all = [...all, ...page.transactions];
-        cursor = page.next_cursor;
-        setTransactions(all);
-        setNextCursor(cursor);
-      }
+      setSummary(await getExpensesSummary());
     } catch {
-      // No bank connected yet, bank sync not configured, or a later page
-      // failed partway - leave whatever loaded so far showing.
+      // No bank connected yet, or bank sync not configured.
     } finally {
-      setLoading(false);
+      setSummaryLoading(false);
     }
   }, [user]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    loadSummary();
+  }, [loadSummary]);
 
   async function handleLoadMore() {
-    if (!nextCursor) return;
-    setLoadingMore(true);
     try {
-      const page = await getExpensesPage(nextCursor);
-      setTransactions((prev) => [...prev, ...page.transactions]);
-      setNextCursor(page.next_cursor);
+      await loadMore();
     } catch {
       toast.error("Couldn't load more transactions");
-    } finally {
-      setLoadingMore(false);
     }
   }
 
@@ -412,11 +361,22 @@ export function ExpensesApp() {
           ? `Re-categorized ${recategorized} transaction${recategorized === 1 ? "" : "s"}`
           : "Nothing to recategorize",
       );
-      await load();
+      await Promise.all([loadSummary(), reloadTransactions()]);
     } catch {
       toast.error("Re-categorize failed");
     } finally {
       setRecategorizing(false);
+    }
+  }
+
+  async function handleExport() {
+    setExporting(true);
+    try {
+      downloadTransactions(await getExpensesExport(filters));
+    } catch {
+      toast.error("Couldn't export transactions");
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -532,7 +492,15 @@ export function ExpensesApp() {
     };
   }, [summary]);
 
-  const hasData = transactions.length > 0 || (summary?.by_category.length ?? 0) > 0;
+  // Gated on the summary's total, not the (now filtered) transactions
+  // list - filtering the table to zero matches must not be mistaken for
+  // "no bank connected" and hide the whole page; see the table's own
+  // "no results for these filters" state below for that case.
+  const hasData = (summary?.transaction_count ?? 0) > 0;
+  const pageLoading = summaryLoading && summary === null;
+  const showBalanceColumn = filters.sort === "date";
+  const noFilterResults =
+    !transactionsLoading && transactions.length === 0 && hasActiveFilters(filters);
 
   return (
     <main className="relative flex min-w-0 flex-1 flex-col overflow-auto bg-background">
@@ -564,7 +532,7 @@ export function ExpensesApp() {
       </div>
 
       <div className="mx-auto w-full max-w-5xl flex-1 p-6">
-        {loading ? (
+        {pageLoading ? (
           <ExpensesSkeleton />
         ) : !hasData ? (
           <div className="flex flex-col items-center gap-2 py-16 text-center">
@@ -714,85 +682,168 @@ export function ExpensesApp() {
             <Card className="mt-4">
               <CardHeader>
                 <CardTitle>All transactions</CardTitle>
-                <CardAction>
+                <CardAction className="flex items-center gap-1">
+                  <SortSelect
+                    ariaLabel="Rows per page"
+                    value={String(filters.limit)}
+                    options={PAGE_SIZE_OPTIONS.map((n) => ({ key: String(n), label: `${n} / page` }))}
+                    onChange={(v) => setFilters({ ...filters, limit: Number(v) as PageSize })}
+                  />
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="Download loaded transactions"
-                    title="Download loaded transactions"
-                    onClick={() => downloadTransactions(transactions)}
+                    aria-label="Export filtered transactions"
+                    title="Export filtered transactions"
+                    onClick={handleExport}
+                    disabled={exporting}
                   >
-                    <Download className="size-4" />
+                    {exporting ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Download className="size-4" />
+                    )}
                   </Button>
                 </CardAction>
               </CardHeader>
               <CardContent>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-[13px]">
-                    <tbody>
-                      {transactions.map((tx) => (
-                        <tr key={tx.id} className="group last:[&_td]:border-b-0">
-                          <td className="border-b border-border/50 py-1.5 pr-3 text-muted-foreground">
-                            {tx.booking_date ?? "—"}
-                          </td>
-                          <td
-                            className="border-b border-border/50 py-1.5 pr-3 text-foreground"
-                            title={tx.clean_merchant_name_manual ? "Manually set" : undefined}
-                          >
-                            <span className="inline-flex w-full items-center gap-1.5">
-                              <span className="truncate">{displayName(tx) || "—"}</span>
-                              <Button
-                                variant="ghost"
-                                size="icon-xs"
-                                className="shrink-0 opacity-0 group-hover:opacity-100"
-                                aria-label="Edit transaction"
-                                onClick={() => setEditingTxId(tx.id)}
-                              >
-                                <Pencil className="size-3" />
-                              </Button>
-                            </span>
-                          </td>
-                          <td
-                            className="border-b border-border/50 py-1.5 pr-3"
-                            title={tx.category_manual ? "Manually set" : undefined}
-                          >
-                            <span className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
-                              <span
-                                className="size-2 shrink-0 rounded-full"
-                                style={{
-                                  backgroundColor: tx.category
-                                    ? categoryColor(tx.category)
-                                    : UNCATEGORIZED_COLOR,
-                                }}
-                              />
-                              {tx.category ?? "Uncategorized"}
-                            </span>
-                          </td>
-                          <td
-                            className={`border-b border-border/50 py-1.5 text-right tabular-nums ${
-                              tx.credit_debit === "DBIT"
-                                ? "text-foreground"
-                                : "text-type-consumable"
-                            }`}
-                          >
-                            {tx.credit_debit === "DBIT" ? "-" : "+"}
-                            {tx.amount} {tx.currency}
-                          </td>
-                          <td
-                            className="border-b border-border/50 py-1.5 pl-3 text-right tabular-nums text-muted-foreground"
-                            title="Balance after this transaction"
-                          >
-                            {tx.balance_after_amount != null
-                              ? `${tx.balance_after_amount} ${tx.balance_after_currency ?? ""}`
-                              : "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <TransactionsFilterBar filters={filters} onChange={setFilters} />
 
-                {nextCursor && (
+                {noFilterResults ? (
+                  <div className="flex flex-col items-center gap-2 py-12 text-center">
+                    <p className="text-[13px] text-muted-foreground">
+                      No transactions match these filters.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFilters({
+                          ...filters,
+                          categories: [],
+                          q: "",
+                          dateFrom: "",
+                          dateTo: "",
+                          amountMin: "",
+                          amountMax: "",
+                          direction: undefined,
+                          reported: undefined,
+                        })
+                      }
+                      className="text-[12px] text-accent hover:underline"
+                    >
+                      Clear filters
+                    </button>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-[13px]">
+                      <thead>
+                        <tr>
+                          <SortableHeader field="date" label="Date" filters={filters} onChange={setFilters} />
+                          <SortableHeader
+                            field="merchant"
+                            label="Merchant"
+                            filters={filters}
+                            onChange={setFilters}
+                          />
+                          <SortableHeader
+                            field="category"
+                            label="Category"
+                            filters={filters}
+                            onChange={setFilters}
+                          />
+                          <SortableHeader
+                            field="amount"
+                            label="Amount"
+                            filters={filters}
+                            onChange={setFilters}
+                            align="right"
+                          />
+                          {showBalanceColumn && (
+                            <th
+                              className="border-b border-border py-1.5 pl-3 text-right text-[11px] font-medium uppercase tracking-wide text-faint"
+                              title="Balance after this transaction - only shown in date order, since it's a running total"
+                            >
+                              Balance
+                            </th>
+                          )}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {transactions.map((tx) => (
+                          <tr key={tx.id} className="group last:[&_td]:border-b-0">
+                            <td className="border-b border-border/50 py-1.5 pr-3 text-muted-foreground">
+                              {tx.booking_date ?? "—"}
+                            </td>
+                            <td
+                              className="border-b border-border/50 py-1.5 pr-3 text-foreground"
+                              title={tx.clean_merchant_name_manual ? "Manually set" : undefined}
+                            >
+                              <span className="inline-flex w-full items-center gap-1.5">
+                                <span className="truncate">{displayName(tx) || "—"}</span>
+                                <Button
+                                  variant="ghost"
+                                  size="icon-xs"
+                                  className="shrink-0 opacity-0 group-hover:opacity-100"
+                                  aria-label="Edit transaction"
+                                  onClick={() => setEditingTxId(tx.id)}
+                                >
+                                  <Pencil className="size-3" />
+                                </Button>
+                              </span>
+                            </td>
+                            <td
+                              className="border-b border-border/50 py-1.5 pr-3"
+                              title={tx.category_manual ? "Manually set" : undefined}
+                            >
+                              <span className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
+                                <span
+                                  className="size-2 shrink-0 rounded-full"
+                                  style={{
+                                    backgroundColor: tx.category
+                                      ? categoryColor(tx.category)
+                                      : UNCATEGORIZED_COLOR,
+                                  }}
+                                />
+                                {tx.category ?? "Uncategorized"}
+                              </span>
+                            </td>
+                            <td
+                              className={`border-b border-border/50 py-1.5 text-right tabular-nums ${
+                                tx.credit_debit === "DBIT"
+                                  ? "text-foreground"
+                                  : "text-type-consumable"
+                              }`}
+                            >
+                              {tx.credit_debit === "DBIT" ? "-" : "+"}
+                              {tx.amount} {tx.currency}
+                            </td>
+                            {showBalanceColumn && (
+                              <td
+                                className="border-b border-border/50 py-1.5 pl-3 text-right tabular-nums text-muted-foreground"
+                                title="Balance after this transaction"
+                              >
+                                {tx.balance_after_amount != null
+                                  ? `${tx.balance_after_amount} ${tx.balance_after_currency ?? ""}`
+                                  : "—"}
+                              </td>
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {transactionsError && (
+                  <div className="mt-3 flex items-center justify-between rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">
+                    Couldn&apos;t load transactions.
+                    <button type="button" onClick={reloadTransactions} className="underline">
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                {nextCursor && !noFilterResults && (
                   <div className="mt-4 flex justify-end">
                     <Button
                       variant="outline"

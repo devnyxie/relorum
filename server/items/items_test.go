@@ -184,3 +184,75 @@ func TestStockLogEvent_DurableIgnoresZeroStockGuard(t *testing.T) {
 		t.Fatalf("expected durable's replacement log to succeed despite a derived count of 0, got %v", err)
 	}
 }
+
+// eventIDByKind fetches the id of one item_events row of the given kind -
+// test helper for asserting on/deleting a specific row without StockCreate/
+// StockLogEvent needing to return ids themselves.
+func eventIDByKind(t *testing.T, db *sql.DB, itemID uuid.UUID, kind string) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := db.QueryRow(`SELECT id FROM item_events WHERE item_id=$1 AND kind=$2 LIMIT 1`, itemID, kind).Scan(&id); err != nil {
+		t.Fatalf("fetching %q event for item %s: %v", kind, itemID, err)
+	}
+	return id
+}
+
+// TestStockDeleteEvent_ProtectsPurchaseLedgerNotConsumedCount is a
+// regression test for the bug where the delete guard protected whichever
+// row happened to be the sole one of the item's own cycle kind
+// ("consumed" for consumable), rather than the ledger it actually needs
+// intact. A consumable's seed event is deliberately kind="purchase" (see
+// StockCreate), which is structurally exempt from that old guard - so the
+// *safe* row (an interior "Used" log) was the one blocked, while the
+// *unsafe* row (the purchase covering it) always deleted freely and could
+// silently drive the derived stock count negative.
+func TestStockDeleteEvent_ProtectsPurchaseLedgerNotConsumedCount(t *testing.T) {
+	db := testDB(t)
+	userID := testUser(t, db)
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+
+	itemID, err := items.StockCreate(db, userID, "consumable", "Toothpaste", "Household", sql.NullString{}, nil, 20, 40, today.AddDate(0, 0, -60))
+	if err != nil {
+		t.Fatalf("StockCreate: %v", err)
+	}
+	if _, err := items.StockLogEvent(db, userID, itemID, today, nil, sql.NullString{}); err != nil {
+		t.Fatalf("StockLogEvent: %v", err)
+	}
+	// Ledger: 1 purchase, 1 consumed -> derived count 0.
+
+	purchaseID := eventIDByKind(t, db, itemID, "purchase")
+	consumedID := eventIDByKind(t, db, itemID, "consumed")
+
+	// Deleting the sole purchase now would leave the logged "consumed" row
+	// with nothing to cover it (0-1-0 = -1) - must be rejected.
+	if err := items.StockDeleteEvent(db, userID, itemID, purchaseID); !errors.Is(err, items.ErrPurchaseCoversLoggedUsage) {
+		t.Fatalf("expected ErrPurchaseCoversLoggedUsage deleting the only purchase behind a logged consumed row, got %v", err)
+	}
+
+	// Deleting the sole "consumed" row is always ledger-safe (it can only
+	// increase the derived count) - the old kind-count guard wrongly
+	// blocked exactly this case.
+	if err := items.StockDeleteEvent(db, userID, itemID, consumedID); err != nil {
+		t.Fatalf("expected deleting the sole consumed row to succeed, got %v", err)
+	}
+	count, err := items.CurrentStockCount(db, itemID, items.EventKindForType("consumable"))
+	if err != nil {
+		t.Fatalf("CurrentStockCount: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("expected derived count of 1 after removing the consumed row, got %d", count)
+	}
+
+	// Re-log a consumed event, then add a second purchase - now the
+	// original purchase is deletable since the spare purchase still covers
+	// the logged usage (2-1 purchases minus 1 consumed = 0 >= 0).
+	if _, err := items.StockLogEvent(db, userID, itemID, today, nil, sql.NullString{}); err != nil {
+		t.Fatalf("StockLogEvent (re-log): %v", err)
+	}
+	if err := items.StockAddPurchase(db, userID, itemID, today, nil, sql.NullString{}, 1); err != nil {
+		t.Fatalf("StockAddPurchase: %v", err)
+	}
+	if err := items.StockDeleteEvent(db, userID, itemID, purchaseID); err != nil {
+		t.Fatalf("expected the original purchase to be deletable once a spare purchase covers logged usage, got %v", err)
+	}
+}

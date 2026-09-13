@@ -65,15 +65,17 @@ export function SortSelect<K extends string>({
   value,
   options,
   onChange,
+  ariaLabel = "Sort items",
 }: {
   value: K;
   options: { key: K; label: string }[];
   onChange: (key: K) => void;
+  ariaLabel?: string;
 }) {
   return (
     <div className="relative">
       <select
-        aria-label="Sort items"
+        aria-label={ariaLabel}
         value={value}
         onChange={(e) => onChange(e.target.value as K)}
         className="appearance-none rounded-full border border-border bg-transparent py-1 pl-3 pr-7 text-[12px] text-muted-foreground transition-colors hover:text-foreground focus:outline-none"

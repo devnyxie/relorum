@@ -9,7 +9,7 @@ import {
   getPaymentSeries,
   type PaymentSeries,
 } from "@/lib/bank-api";
-import { EDITABLE_CATEGORIES } from "@/components/app/expenses-app";
+import { EDITABLE_CATEGORIES } from "@/lib/expense-categories";
 import { formatPrice, shortDate } from "@/lib/domain";
 import { useAppState } from "@/lib/app-state";
 import { Skeleton } from "@/components/ui/skeleton";

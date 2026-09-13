@@ -344,9 +344,9 @@ func transactionExternalID(t Transaction) string {
 		return t.EntryReference
 	}
 	counterparty := ""
-	if t.Creditor != nil {
+	if t.Creditor.Name != "" {
 		counterparty = t.Creditor.Name
-	} else if t.Debtor != nil {
+	} else {
 		counterparty = t.Debtor.Name
 	}
 	h := sha256.Sum256([]byte(strings.Join([]string{
@@ -470,15 +470,15 @@ func (s *Service) SyncBank(c *echo.Context) error {
 				// pick whichever side is the *other* party.
 				counterparty := ""
 				if t.CreditDebitIndicator == "CRDT" {
-					if t.Debtor != nil {
+					if t.Debtor.Name != "" {
 						counterparty = t.Debtor.Name
-					} else if t.Creditor != nil {
+					} else {
 						counterparty = t.Creditor.Name
 					}
 				} else {
-					if t.Creditor != nil {
+					if t.Creditor.Name != "" {
 						counterparty = t.Creditor.Name
-					} else if t.Debtor != nil {
+					} else {
 						counterparty = t.Debtor.Name
 					}
 				}
@@ -617,14 +617,15 @@ func (s *Service) SyncBank(c *echo.Context) error {
 				}
 				if _, err := s.DB.Exec(
 					`INSERT INTO bank_account_balances
-					 (account_id, balance_type, amount, currency, reference_date, last_synced_at, created_at)
-					 VALUES ($1, $2, $3, $4, NULLIF($5, '')::date, $6, $6)
+					 (account_id, balance_type, name, amount, currency, reference_date, last_synced_at, created_at)
+					 VALUES ($1, $2, NULLIF($3, ''), $4, $5, NULLIF($6, '')::date, $7, $7)
 					 ON CONFLICT (account_id, balance_type) DO UPDATE SET
+					   name = EXCLUDED.name,
 					   amount = EXCLUDED.amount,
 					   currency = EXCLUDED.currency,
 					   reference_date = EXCLUDED.reference_date,
 					   last_synced_at = EXCLUDED.last_synced_at`,
-					acc.id, b.BalanceType, amount, b.BalanceAmount.Currency, b.ReferenceDate, time.Now().UTC(),
+					acc.id, b.BalanceType, b.Name, amount, b.BalanceAmount.Currency, b.ReferenceDate, time.Now().UTC(),
 				); err != nil {
 					log.Println("Error saving balance:", err)
 				}

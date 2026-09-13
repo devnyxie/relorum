@@ -5,6 +5,7 @@ package payments
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 	"time"
@@ -12,6 +13,15 @@ import (
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/google/uuid"
 )
+
+// errTransactionGone means txID's bank_transactions row was deleted (e.g. by
+// a concurrent DisconnectBank cascade, see server/bank/bank.go) between
+// AttachTransactionToSeries reading it and writing series_id onto it. The
+// caller logs and moves on (see server/bank/bank.go's call site) - returning
+// here instead of committing is what stops a payment_series row from being
+// created/updated for a transaction that no longer exists, which would
+// otherwise orphan it permanently (nothing else ever revisits it).
+var errTransactionGone = errors.New("payments: transaction no longer exists")
 
 // Service is the payment_series clustering + API layer. Depends only on
 // server/merchants (for the category vocabulary) - never on server/fsq or
@@ -210,8 +220,14 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 		); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`UPDATE bank_transactions SET series_id=$1 WHERE id=$2`, seriesID, txID); err != nil {
+		res, err := tx.Exec(`UPDATE bank_transactions SET series_id=$1 WHERE id=$2`, seriesID, txID)
+		if err != nil {
 			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return errTransactionGone
 		}
 		return tx.Commit()
 	}
@@ -272,19 +288,31 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 	// attached transaction too (same *_manual flags a manual edit uses), so
 	// it stays resolved through a later resync rather than reverting.
 	if match.category.Valid {
-		if _, err := tx.Exec(
+		res, err := tx.Exec(
 			`UPDATE bank_transactions SET series_id=$1, category=$2, category_manual=true,
 			 clean_merchant_name=COALESCE($3, clean_merchant_name), clean_merchant_name_manual=true
 			 WHERE id=$4`,
 			match.id, match.category.String, match.cleanName, txID,
-		); err != nil {
+		)
+		if err != nil {
 			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return errTransactionGone
 		}
 		return tx.Commit()
 	}
 
-	if _, err := tx.Exec(`UPDATE bank_transactions SET series_id=$1 WHERE id=$2`, match.id, txID); err != nil {
+	res, err := tx.Exec(`UPDATE bank_transactions SET series_id=$1 WHERE id=$2`, match.id, txID)
+	if err != nil {
 		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return errTransactionGone
 	}
 	return tx.Commit()
 }

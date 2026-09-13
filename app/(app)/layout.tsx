@@ -99,9 +99,11 @@ function AppShell({ children }: { children: React.ReactNode }) {
 
       {children}
 
-      {selectedItem && (
+      {/* Settings has no item concept - hide the panel there without
+          touching selectedId, so it's exactly as the user left it on
+          returning to a page where items live. */}
+      {selectedItem && currentPage !== "settings" && (
         <DetailPanel
-          key={selectedItem.id}
           item={selectedItem}
           onClose={() => setSelectedId(null)}
           onLog={() => setLogModalItemId(selectedItem.id)}

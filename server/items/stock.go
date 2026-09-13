@@ -140,18 +140,28 @@ func RecomputeStockStats(q Querier, itemID uuid.UUID, fallbackMinDays, fallbackM
 	return err
 }
 
-// CurrentStockCount computes an item's live derived stock count:
-// count(purchase) - count(cycleKind) - count(adjustment), floored at 0.
-func CurrentStockCount(q Querier, itemID uuid.UUID, cycleKind string) (int, error) {
-	var purchaseCount, cycleCount, adjustmentCount int
-	if err := q.QueryRow(
+// stockLedgerCounts returns the raw, unfloored components of an item's
+// derived stock ledger: how many purchase/cycleKind/adjustment rows it has.
+// Shared by CurrentStockCount (which floors the difference for display) and
+// StockDeleteEvent (which needs the raw numbers to check whether removing a
+// specific row would drive the ledger negative).
+func stockLedgerCounts(q Querier, itemID uuid.UUID, cycleKind string) (purchaseCount, cycleCount, adjustmentCount int, err error) {
+	err = q.QueryRow(
 		`SELECT
 		     count(*) FILTER (WHERE kind = 'purchase'),
 		     count(*) FILTER (WHERE kind = $2),
 		     count(*) FILTER (WHERE kind = 'adjustment')
 		 FROM item_events WHERE item_id=$1`,
 		itemID, cycleKind,
-	).Scan(&purchaseCount, &cycleCount, &adjustmentCount); err != nil {
+	).Scan(&purchaseCount, &cycleCount, &adjustmentCount)
+	return purchaseCount, cycleCount, adjustmentCount, err
+}
+
+// CurrentStockCount computes an item's live derived stock count:
+// count(purchase) - count(cycleKind) - count(adjustment), floored at 0.
+func CurrentStockCount(q Querier, itemID uuid.UUID, cycleKind string) (int, error) {
+	purchaseCount, cycleCount, adjustmentCount, err := stockLedgerCounts(q, itemID, cycleKind)
+	if err != nil {
 		return 0, err
 	}
 	count := purchaseCount - cycleCount - adjustmentCount
@@ -298,9 +308,16 @@ func StockUpdateEvent(q Querier, userID, itemID, eventID uuid.UUID, occurredAt t
 }
 
 // StockDeleteEvent removes a logged event and recalibrates from what
-// remains. Refuses to delete an item's only remaining history entry, and
-// separately refuses to delete the last real cycle-kind entry (deleting
-// the last consumed/replacement row would leave nothing to recalibrate from).
+// remains. Refuses to delete an item's only remaining history entry.
+// Separately, per type:
+//   - durable has no "purchase" concept - its cycle-kind ("replacement") row
+//     is the only anchor RecomputeStockStats has to work from, so the sole
+//     remaining one can't be deleted (unchanged from before).
+//   - consumable's stock count is a real ledger (purchase - consumed -
+//     adjustment, see CurrentStockCount): deleting a "consumed"/"adjustment"
+//     row only ever increases that count, so it's always safe; deleting a
+//     "purchase" row is only unsafe if usage/adjustments already logged
+//     against it would then outnumber what's left.
 func StockDeleteEvent(q Querier, userID, itemID, eventID uuid.UUID) error {
 	row, err := LoadOwnedStock(q, userID, itemID)
 	if err != nil {
@@ -322,7 +339,18 @@ func StockDeleteEvent(q Querier, userID, itemID, eventID uuid.UUID) error {
 		}
 		return err
 	}
-	if deletingKind == cycleKind {
+
+	if row.Type == "consumable" {
+		if deletingKind == "purchase" {
+			purchaseCount, cycleCount, adjustmentCount, err := stockLedgerCounts(q, itemID, cycleKind)
+			if err != nil {
+				return err
+			}
+			if (purchaseCount-1)-cycleCount-adjustmentCount < 0 {
+				return ErrPurchaseCoversLoggedUsage
+			}
+		}
+	} else if deletingKind == cycleKind {
 		var cycleCount int
 		if err := q.QueryRow(`SELECT count(*) FROM item_events WHERE item_id=$1 AND kind=$2`, itemID, cycleKind).Scan(&cycleCount); err != nil {
 			return err

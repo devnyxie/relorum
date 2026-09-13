@@ -1,3 +1,5 @@
+import { filtersToSearchParams, type ExpensesFilterState } from "@/lib/expenses-filters";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
 export interface ASPSP {
@@ -187,11 +189,34 @@ export async function getExpensesSummary(): Promise<ExpensesSummary> {
   return res.json();
 }
 
-export async function getExpensesPage(cursor?: string): Promise<ExpensesPage> {
-  const path = cursor ? `/bank/expenses?cursor=${encodeURIComponent(cursor)}` : "/bank/expenses";
-  const res = await fetch(apiUrl(path), { credentials: "include" });
+export async function getExpensesPage(
+  filters: ExpensesFilterState,
+  cursor?: string,
+): Promise<ExpensesPage> {
+  const params = filtersToSearchParams(filters);
+  if (cursor) params.set("cursor", cursor);
+  const query = params.toString();
+  const res = await fetch(apiUrl(`/bank/expenses${query ? `?${query}` : ""}`), {
+    credentials: "include",
+  });
   if (!res.ok) throw new Error("failed to load expenses");
   return res.json();
+}
+
+// Unpaginated - returns every transaction matching `filters`, not just
+// whatever pages happen to be loaded client-side. Used by the export
+// button so a filtered download is always complete (see
+// server/expenses/expenses.go's ExportExpenses).
+export async function getExpensesExport(
+  filters: ExpensesFilterState,
+): Promise<ExpenseTransaction[]> {
+  const query = filtersToSearchParams(filters).toString();
+  const res = await fetch(apiUrl(`/bank/expenses/export${query ? `?${query}` : ""}`), {
+    credentials: "include",
+  });
+  if (!res.ok) throw new Error("failed to export expenses");
+  const body: ExpensesPage = await res.json();
+  return body.transactions;
 }
 
 export async function recategorizeExpenses(): Promise<{ recategorized: number }> {

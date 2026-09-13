@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { X, RefreshCw, Link2, Plus, Trash2, Pencil, Check, ArrowDown, ChevronDown } from "lucide-react";
+import { X, RefreshCw, Link2, Plus, Trash2, Pencil, Check, ArrowDown } from "lucide-react";
 import {
   type Item,
   type ItemType,
@@ -19,22 +19,13 @@ import {
   subscriptionRenewalLocked,
   usesQuantityStock,
 } from "@/lib/domain";
-import {
-  getLinkablePaymentSeries,
-  passesLinkQualityBar,
-  CUSTOM_INTERVAL_VALUE,
-  SUBSCRIPTION_CADENCES,
-  OBLIGATION_CADENCES,
-  MAX_STOCK_COUNT,
-} from "@/lib/items-api";
-import type { PaymentSeries } from "@/lib/bank-api";
-import { cn, normalizeForSearch } from "@/lib/utils";
+import { CUSTOM_INTERVAL_VALUE, SUBSCRIPTION_CADENCES, OBLIGATION_CADENCES, MAX_STOCK_COUNT } from "@/lib/items-api";
+import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
-import { Skeleton } from "@/components/ui/skeleton";
 import { ItemIcon } from "./item-icon";
 import { StockGauge } from "./stock-gauge";
 import { QuantityGauge } from "./quantity-gauge";
-import { groupByMerchant } from "./add-item-series-picker";
+import { BankLinksSection } from "./bank-links-section";
 
 export function DetailPanel({
   item,
@@ -79,7 +70,6 @@ export function DetailPanel({
   const meta = TYPE_META[item.type];
   const [editing, setEditing] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
-  const [editingStockCount, setEditingStockCount] = useState(false);
   const [addingStock, setAddingStock] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedEventIds, setSelectedEventIds] = useState<Set<string>>(new Set());
@@ -93,6 +83,18 @@ export function DetailPanel({
   // A bank-linked item's history is matched live from real transactions,
   // not backed by an item_events row at all - nothing there to edit/delete.
   const historyEditable = !isLinked;
+
+  // The panel stays mounted while the user clicks between items (see
+  // app/(app)/layout.tsx - no more `key={item.id}` there, so it doesn't
+  // replay its slide-in entrance on every switch); these UI-only modes
+  // don't carry over to a newly-selected item.
+  useEffect(() => {
+    setEditing(false);
+    setEditingEventId(null);
+    setAddingStock(false);
+    setSelectMode(false);
+    setSelectedEventIds(new Set());
+  }, [item.id]);
 
   function toggleSelectMode() {
     setSelectMode((v) => !v);
@@ -109,9 +111,22 @@ export function DetailPanel({
   }
 
   return (
-    <aside className="flex h-full w-[300px] shrink-0 flex-col border-l border-border bg-surface duration-200 animate-in slide-in-from-right">
-      {/* Header */}
-      <div className="relative border-b border-border p-5">
+    <aside className="flex h-full w-[300px] shrink-0 flex-col border-l border-border bg-surface duration-200 ease-out animate-in slide-in-from-right">
+      {/* Keyed by item.id so only this inner content remounts (and gets its
+          own quick fade) when the selected item changes - the <aside>
+          itself stays mounted across a switch, so its slide-in-from-right
+          above only plays on a genuine open, not on every click. */}
+      <div key={item.id} className="flex min-h-0 flex-1 flex-col animate-content-fade">
+      {/* Header - a soft wash of the item's own TYPE_META color grounds the
+          panel in which of the four variations (consumable/durable/
+          subscription/obligation) this is; that color coding is a binding
+          convention app-wide (see PRODUCT.md), not decoration here. */}
+      <div
+        className="relative border-b border-border p-5"
+        style={{
+          backgroundImage: `radial-gradient(120% 100% at 12% 0%, color-mix(in oklab, ${meta.colorVar} 16%, transparent), transparent 65%)`,
+        }}
+      >
         <button
           type="button"
           aria-label="Close panel"
@@ -127,6 +142,7 @@ export function DetailPanel({
           <EditForm
             item={item}
             onCancel={() => setEditing(false)}
+            onAdjustStockCount={onAdjustStockCount}
             onSave={(input) => {
               onEdit(input);
               setEditing(false);
@@ -134,18 +150,17 @@ export function DetailPanel({
           />
         ) : (
           <>
-            <h2 className="mt-3 text-[16px] font-medium text-foreground">{item.name}</h2>
-            <div className="mt-2 flex items-center gap-2">
+            <h2 className="mt-3 text-[17px] font-semibold tracking-tight text-foreground">{item.name}</h2>
+            <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[12px]">
               <span
-                className="rounded-full px-2 py-0.5 text-[11px] capitalize"
-                style={{
-                  backgroundColor: `color-mix(in oklab, ${meta.colorVar} 18%, transparent)`,
-                  color: meta.colorVar,
-                }}
+                className="flex shrink-0 items-center gap-1.5 font-medium capitalize"
+                style={{ color: meta.colorVar }}
               >
+                <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: meta.colorVar }} />
                 {meta.label}
               </span>
-              <span className="text-[12px] text-muted-foreground">{item.category}</span>
+              <span className="shrink-0 text-faint">·</span>
+              <span className="min-w-0 truncate text-muted-foreground">{item.category}</span>
             </div>
           </>
         )}
@@ -157,69 +172,21 @@ export function DetailPanel({
           "Avg interval"/"Predicted" cards. */}
       {usesQuantityStock(item) ? (
         <div className="flex flex-col gap-2.5 p-4">
-          <QuantityGauge
-            item={item}
-            footer={
-              editingStockCount ? (
-                <StockCountEditor
-                  item={item}
-                  onSave={(count) => {
-                    onAdjustStockCount(count);
-                    setEditingStockCount(false);
-                  }}
-                  onCancel={() => setEditingStockCount(false)}
-                />
-              ) : (
-                item.stockCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setEditingStockCount(true)}
-                    aria-label="Correct stock count"
-                    className="shrink-0 rounded-full bg-accent/15 px-2 py-1 text-[10px] font-medium text-accent transition-opacity hover:opacity-80"
-                  >
-                    Correct count
-                  </button>
-                )
-              )
-            }
-          />
+          <QuantityGauge item={item} color={meta.colorVar} />
           <Stat label="Last used" value={hasHistory ? agoLabel(item.lastLogged) : "No history yet"} />
         </div>
       ) : hasStockRange(item) ? (
         <div className="flex flex-col gap-2.5 p-4">
-          <StockGauge
-            item={item}
-            footer={
-              editingStockCount ? (
-                <StockCountEditor
-                  item={item}
-                  onSave={(count) => {
-                    onAdjustStockCount(count);
-                    setEditingStockCount(false);
-                  }}
-                  onCancel={() => setEditingStockCount(false)}
-                />
-              ) : (
-                item.stockCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setEditingStockCount(true)}
-                    aria-label="Edit backup count"
-                    className="shrink-0 rounded-full bg-accent/15 px-2 py-1 text-[10px] font-medium text-accent transition-opacity hover:opacity-80"
-                  >
-                    +{item.stockCount} spare{item.stockCount > 1 ? "s" : ""}
-                  </button>
-                )
-              )
-            }
-          />
+          <StockGauge item={item} color={meta.colorVar} />
           <Stat label="Last logged" value={hasHistory ? agoLabel(item.lastLogged) : "No history yet"} />
         </div>
       ) : (
-        <div className="grid grid-cols-3 gap-2.5 p-4">
-          <Stat label="Avg interval" value={`${item.avgIntervalDays} days`} />
-          <Stat label="Last logged" value={hasHistory ? agoLabel(item.lastLogged) : "No history yet"} />
-          <Stat label="Predicted" value={shortDate(item.predictedNext)} />
+        <div className="p-4">
+          <StatRow>
+            <Stat bare label="Avg interval" value={`${item.avgIntervalDays} days`} />
+            <Stat bare label="Last logged" value={hasHistory ? agoLabel(item.lastLogged) : "No history yet"} />
+            <Stat bare label="Predicted" value={shortDate(item.predictedNext)} />
+          </StatRow>
         </div>
       )}
 
@@ -282,13 +249,7 @@ export function DetailPanel({
         </div>
         <ul>
           {item.history.map((e, i) => (
-            <li
-              key={e.id}
-              className={cn(
-                "group flex items-center gap-3 py-3.5",
-                i !== item.history.length - 1 && "border-b border-border",
-              )}
-            >
+            <li key={e.id} className="group flex items-start gap-3 py-3">
               {editingEventId === e.id ? (
                 <HistoryEventEditForm
                   event={e}
@@ -301,25 +262,47 @@ export function DetailPanel({
                 />
               ) : (
                 <>
-                  {selectMode ? (
-                    <button
-                      type="button"
-                      onClick={() => toggleEventSelected(e.id)}
-                      aria-label={selectedEventIds.has(e.id) ? "Deselect entry" : "Select entry"}
-                      className={cn(
-                        "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
-                        selectedEventIds.has(e.id)
-                          ? "border-accent bg-accent text-accent-foreground"
-                          : "border-border bg-card text-transparent",
-                      )}
-                    >
-                      <Check className="h-3 w-3" />
-                    </button>
-                  ) : (
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-card">
-                      <RefreshCw className="h-2.5 w-2.5 text-muted-foreground" />
-                    </span>
-                  )}
+                  {/* Marker column self-stretches to the row's full height
+                      so the connector line below it reaches the next
+                      entry's marker regardless of how tall this row's
+                      notes/price content is. */}
+                  <div className="relative flex w-5 shrink-0 flex-col items-center self-stretch">
+                    {selectMode ? (
+                      <button
+                        type="button"
+                        disabled={!e.deletable}
+                        onClick={() => toggleEventSelected(e.id)}
+                        aria-label={
+                          !e.deletable
+                            ? "This entry can't be deleted"
+                            : selectedEventIds.has(e.id)
+                              ? "Deselect entry"
+                              : "Select entry"
+                        }
+                        title={!e.deletable ? "This entry can't be deleted" : undefined}
+                        className={cn(
+                          "z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
+                          !e.deletable
+                            ? "cursor-not-allowed border-border bg-card text-transparent opacity-40"
+                            : selectedEventIds.has(e.id)
+                              ? "border-accent bg-accent text-accent-foreground"
+                              : "border-border bg-card text-transparent",
+                        )}
+                      >
+                        <Check className="h-3 w-3" />
+                      </button>
+                    ) : (
+                      <span
+                        className="z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full"
+                        style={{ backgroundColor: `color-mix(in oklab, ${meta.colorVar} 16%, var(--card))` }}
+                      >
+                        <RefreshCw className="h-2.5 w-2.5" style={{ color: meta.colorVar }} />
+                      </span>
+                    )}
+                    {i !== item.history.length - 1 && (
+                      <span aria-hidden className="mt-1 w-px flex-1 bg-border" />
+                    )}
+                  </div>
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="text-[13px] text-foreground">{EVENT_LABELS[e.kind]}</span>
                     <span className="text-[11px] text-faint">{shortDate(e.date)}</span>
@@ -342,7 +325,7 @@ export function DetailPanel({
                       >
                         <Pencil className="h-3 w-3" />
                       </button>
-                      {item.history.length > 1 && (
+                      {e.deletable && (
                         <button
                           type="button"
                           aria-label="Delete history entry"
@@ -468,6 +451,7 @@ export function DetailPanel({
           </button>
         </div>
       </div>
+      </div>
     </aside>
   );
 }
@@ -485,6 +469,7 @@ function EditForm({
   item,
   onSave,
   onCancel,
+  onAdjustStockCount,
 }: {
   item: Item;
   onSave: (input: {
@@ -497,15 +482,20 @@ function EditForm({
     price?: number;
   }) => void;
   onCancel: () => void;
+  onAdjustStockCount: (count: number) => void;
 }) {
   const [name, setName] = useState(item.name);
   const [category, setCategory] = useState(item.category);
   const [notes, setNotes] = useState(item.notes ?? "");
   const [price, setPrice] = useState(item.price != null ? String(item.price) : "");
+  const [stockCount, setStockCount] = useState(String(item.stockCount));
   const { user } = useAuth();
   const currency = user?.currency || "USD";
 
   const isStockType = item.type === "consumable" || item.type === "durable";
+  const parsedStockCount = stockCount.trim() === "" ? null : parseInt(stockCount, 10);
+  const stockCountValid =
+    !isStockType || (parsedStockCount !== null && parsedStockCount >= 0 && parsedStockCount <= MAX_STOCK_COUNT);
   const cadenceOptions = cadenceOptionsFor(item.type);
   const matchingPreset = cadenceOptions.find((o) => o.days === item.avgIntervalDays);
   const [cadence, setCadence] = useState(matchingPreset?.value ?? CUSTOM_INTERVAL_VALUE);
@@ -618,6 +608,19 @@ function EditForm({
           <span className="shrink-0 text-[11px] text-faint">days</span>
         </div>
       )}
+      {isStockType && (
+        <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-1.5">
+          <span className="text-[13px] text-muted-foreground">Current stock</span>
+          <input
+            type="number"
+            min={0}
+            max={MAX_STOCK_COUNT}
+            value={stockCount}
+            onChange={(e) => setStockCount(e.target.value)}
+            className="w-16 rounded-md border border-border bg-popover px-2 py-1 text-right text-[13px] text-foreground focus:border-accent focus:outline-none"
+          />
+        </div>
+      )}
       {isLinked ? (
         <p className="flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-2 text-[12px] text-muted-foreground">
           <Link2 className="h-3.5 w-3.5 shrink-0" />
@@ -649,8 +652,13 @@ function EditForm({
       <div className="flex gap-2">
         <button
           type="button"
-          disabled={name.trim().length === 0 || !cadenceValid || !rangeValid || !priceValid}
-          onClick={() =>
+          disabled={
+            name.trim().length === 0 || !cadenceValid || !rangeValid || !priceValid || !stockCountValid
+          }
+          onClick={() => {
+            if (isStockType && parsedStockCount !== null && parsedStockCount !== item.stockCount) {
+              onAdjustStockCount(parsedStockCount);
+            }
             onSave({
               name: name.trim(),
               category,
@@ -659,8 +667,8 @@ function EditForm({
               intervalMinDays: showRange ? parsedMinDays! : undefined,
               intervalMaxDays: showRange ? parsedMaxDays! : undefined,
               price: isLinked ? undefined : (parsedPrice ?? undefined),
-            })
-          }
+            });
+          }}
           className="flex-1 rounded-md bg-accent py-1.5 text-[12px] font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
         >
           Save
@@ -752,60 +760,11 @@ function HistoryEventEditForm({
   );
 }
 
-// Direct correction to stockCount (fix a miscount, remove a unit that
-// broke/was given away) - deliberately separate from AddStockForm below:
-// this is pure bookkeeping (a recalibration-excluded 'adjustment' event,
-// see server/items.go), not a real purchase.
-function StockCountEditor({
-  item,
-  onSave,
-  onCancel,
-}: {
-  item: Item;
-  onSave: (count: number) => void;
-  onCancel: () => void;
-}) {
-  const [count, setCount] = useState(String(item.stockCount));
-  const parsed = count.trim() === "" ? null : parseInt(count, 10);
-  const valid = parsed !== null && parsed >= 0 && parsed <= MAX_STOCK_COUNT;
-
-  return (
-    <div className="flex shrink-0 items-center gap-1">
-      <input
-        autoFocus
-        type="number"
-        min={0}
-        max={MAX_STOCK_COUNT}
-        value={count}
-        onChange={(e) => setCount(e.target.value)}
-        className="w-12 rounded-md border border-border bg-card px-1.5 py-1 text-[11px] text-foreground focus:border-accent focus:outline-none"
-      />
-      <button
-        type="button"
-        disabled={!valid}
-        aria-label="Save stock count"
-        onClick={() => onSave(parsed!)}
-        className="rounded-md bg-accent p-1 text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-      >
-        <Check className="h-3 w-3" />
-      </button>
-      <button
-        type="button"
-        aria-label="Cancel"
-        onClick={onCancel}
-        className="rounded-md border border-border p-1 text-muted-foreground hover:bg-card"
-      >
-        <X className="h-3 w-3" />
-      </button>
-    </div>
-  );
-}
-
-// Logs a real stock purchase (quantity + optional price) - unlike
-// StockCountEditor above, this inserts item_events row(s) so it shows up
-// in History and, if priced, in spend totals (see server/items.go's
-// addStockPurchase). maxAddable clamps quantity so the resulting total
-// can't exceed MAX_STOCK_COUNT.
+// Logs a real stock purchase (quantity + optional price) - unlike the
+// plain stock-count correction in EditForm above, this inserts
+// item_events row(s) so it shows up in History and, if priced, in spend
+// totals (see server/items.go's addStockPurchase). maxAddable clamps
+// quantity so the resulting total can't exceed MAX_STOCK_COUNT.
 function AddStockForm({
   item,
   currency,
@@ -875,186 +834,27 @@ function AddStockForm({
   );
 }
 
-function BankLinksSection({
-  item,
-  onLinkSeries,
-  onUnlinkSeries,
-}: {
-  item: Item;
-  onLinkSeries: (seriesId: string) => void;
-  onUnlinkSeries: () => void;
-}) {
-  const [adding, setAdding] = useState(false);
-  const [query, setQuery] = useState("");
-  const [candidates, setCandidates] = useState<PaymentSeries[] | null>(null);
-  const [expandedKey, setExpandedKey] = useState<string | null>(null);
-  const { user } = useAuth();
-  const currency = user?.currency || "USD";
-
-  useEffect(() => {
-    if (!adding || candidates !== null) return;
-    getLinkablePaymentSeries()
-      .then(setCandidates)
-      .catch(() => setCandidates([]));
-  }, [adding, candidates]);
-
-  const trimmedQuery = normalizeForSearch(query.trim());
-  const searching = trimmedQuery.length > 0;
-  const filtered = (candidates ?? []).filter((s) => {
-    if (searching) return normalizeForSearch(s.displayName).includes(trimmedQuery);
-    return passesLinkQualityBar(s, item.type);
-  });
-  // Several series can share one merchant (see
-  // add-item-series-picker.tsx's groupByMerchant) - group here too so this
-  // post-hoc link picker doesn't show the same duplicate-looking cards.
-  const groups = groupByMerchant(filtered);
-
-  function selectSeries(s: PaymentSeries) {
-    onLinkSeries(s.id);
-    setAdding(false);
-    setQuery("");
-  }
-
+// Groups Stat siblings into one card with internal dividers instead of
+// three separate bordered boxes - stacked rows (label left, value right)
+// read cleaner than 3 squeezed columns at this panel's 300px width.
+function StatRow({ children }: { children: React.ReactNode }) {
   return (
-    <div className="border-t border-border px-4 py-3">
-      <div className="flex items-center justify-between">
-        <h3 className="text-[11px] font-medium uppercase tracking-widest text-faint">
-          Linked bank payment
-        </h3>
-        {/* A binding-tracked item (category/merchant/keyword) already has
-            its own linking mechanism - offering to also link one specific
-            series here would violate the DB's "at most one linking
-            mechanism" constraint, so this action hides for it the same way
-            it already does once a series is linked. */}
-        {!item.bankLink && !item.binding && (
-          <button
-            type="button"
-            onClick={() => setAdding((v) => !v)}
-            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
-            aria-label="Link a payment"
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </button>
-        )}
-      </div>
-
-      {item.binding && (
-        <div className="mt-2 flex items-center justify-between gap-2 rounded-md border border-border px-2.5 py-2">
-          <span className="min-w-0 flex-1 truncate text-[12px] text-foreground">
-            {item.binding.kind === "category" && `Category: ${item.binding.category}`}
-            {item.binding.kind === "merchant" && (item.binding.merchantName ?? "Merchant")}
-            {item.binding.kind === "keyword" && `Keyword: "${item.binding.keyword}"`}
-          </span>
-          <span className="shrink-0 text-[12px] tabular-nums text-muted-foreground">
-            {formatPrice(item.binding.amountMean, currency)} · {item.binding.occurrenceCount}×
-          </span>
-        </div>
-      )}
-
-      {item.bankLink && (
-        <div className="mt-2 flex items-center justify-between gap-2 rounded-md border border-border px-2.5 py-2">
-          <span className="min-w-0 flex-1 truncate text-[12px] text-foreground">
-            {item.bankLink.displayName}
-          </span>
-          <span className="shrink-0 text-[12px] tabular-nums text-muted-foreground">
-            {item.bankLink.amountVaries ? "~" : ""}
-            {formatPrice(item.bankLink.amountMean, item.bankLink.currency)}
-          </span>
-          <button
-            type="button"
-            aria-label="Remove link"
-            onClick={onUnlinkSeries}
-            className="shrink-0 text-muted-foreground transition-colors hover:text-destructive"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
-      {adding && !item.bankLink && !item.binding && (
-        <div className="mt-2 flex flex-col gap-2">
-          <input
-            autoFocus
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search a payee name…"
-            className="w-full rounded-md border border-border bg-card px-2.5 py-1.5 text-[12px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
-          />
-          <div className="flex max-h-40 flex-col gap-1 overflow-y-auto">
-            {candidates === null && (
-              <div className="flex flex-col gap-1.5 py-1">
-                {[0, 1, 2].map((i) => (
-                  <Skeleton key={i} className="h-9" />
-                ))}
-              </div>
-            )}
-            {candidates !== null && groups.map((members) => {
-              const key = members[0].merchantId ?? members[0].id;
-              if (members.length === 1) {
-                return <LinkCandidateRow key={key} series={members[0]} onSelect={selectSeries} />;
-              }
-              const expanded = expandedKey === key;
-              return (
-                <div key={key} className="flex flex-col gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setExpandedKey(expanded ? null : key)}
-                    className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12px] text-foreground transition-colors hover:bg-card"
-                  >
-                    <span className="min-w-0 flex-1 truncate">{members[0].displayName}</span>
-                    <span className="flex shrink-0 items-center gap-1.5 text-faint">
-                      {members.length} patterns
-                      <ChevronDown className={cn("h-3 w-3 transition-transform", expanded && "rotate-180")} />
-                    </span>
-                  </button>
-                  {expanded && (
-                    <div className="ml-3 flex flex-col gap-1 border-l border-border pl-2">
-                      {members.map((s) => (
-                        <LinkCandidateRow key={s.id} series={s} onSelect={selectSeries} />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-            {candidates !== null && filtered.length === 0 && (
-              <p className="px-2 py-1.5 text-[12px] text-faint">
-                {searching ? "No match." : "Nothing recurring enough yet - try searching."}
-              </p>
-            )}
-          </div>
-        </div>
-      )}
+    <div className="flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border">
+      {children}
     </div>
   );
 }
 
-function LinkCandidateRow({ series: s, onSelect }: { series: PaymentSeries; onSelect: (series: PaymentSeries) => void }) {
+function Stat({ label, value, bare }: { label: string; value: string; bare?: boolean }) {
   return (
-    <button
-      type="button"
-      onClick={() => onSelect(s)}
-      className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12px] text-foreground transition-colors hover:bg-card"
+    <div
+      className={cn(
+        "flex min-w-0 items-center justify-between gap-3",
+        bare ? "px-3.5 py-2.5" : "flex-col items-start gap-1 rounded-lg border border-border bg-card/40 p-3",
+      )}
     >
-      <span className="min-w-0 flex-1 truncate">{s.displayName}</span>
-      <span className="flex shrink-0 items-center gap-2 text-faint">
-        <span>
-          {s.occurrenceCount}× {shortDate(s.firstSeen)} – {shortDate(s.lastSeen)}
-        </span>
-        <span className="tabular-nums text-muted-foreground">
-          {s.amountVaries ? "~" : ""}
-          {formatPrice(s.amountMean, s.currency)}
-        </span>
-      </span>
-    </button>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex flex-col gap-1 rounded-md border border-border p-2.5">
-      <span className="text-[10px] uppercase tracking-wide text-faint">{label}</span>
-      <span className="text-[13px] font-medium text-foreground">{value}</span>
+      <span className="truncate text-[10px] font-medium uppercase tracking-wide text-faint">{label}</span>
+      <span className="truncate text-[13px] font-medium tabular-nums text-foreground/80">{value}</span>
     </div>
   );
 }

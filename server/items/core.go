@@ -57,10 +57,20 @@ var ErrIntervalMaxRequired = errors.New("intervalMaxDays must be set and >= inte
 var ErrIntervalDaysRequired = errors.New("intervalDays must be positive")
 var ErrPriceRequired = errors.New("price is required for subscriptions and obligations")
 
-// ErrLastCycleEvent is returned when deleting a consumable/durable item's
-// last real cycle-kind entry (consumed/replacement) is attempted - stock
-// recalibration has nothing left to derive a range from otherwise.
+// ErrLastCycleEvent is returned when deleting a durable item's last real
+// cycle-kind entry (replacement) is attempted - durables have no separate
+// "purchase" concept, so that's the only anchor stock recalibration has to
+// derive a range from. Consumables use ErrPurchaseCoversLoggedUsage instead
+// (see StockDeleteEvent) since their ledger has a "purchase" side too.
 var ErrLastCycleEvent = errors.New("can't delete an item's last real log entry - it's what the stock estimate is based on")
+
+// ErrPurchaseCoversLoggedUsage is returned when deleting a consumable's
+// purchase entry would leave more usage/adjustments logged than purchases
+// to cover them - the derived stock count (see CurrentStockCount) would go
+// negative. Unlike ErrLastCycleEvent this isn't about "the last one of its
+// kind": any purchase row can trip it if what's already logged against it
+// (consumed/adjustment rows) needs it to still be there.
+var ErrPurchaseCoversLoggedUsage = errors.New("can't delete this purchase - usage/adjustments already logged against it would push the stock count below zero")
 
 // Querier is the minimal *sql.DB/*sql.Tx surface every function in this
 // package needs - satisfied by both, so a caller can load and mutate inside

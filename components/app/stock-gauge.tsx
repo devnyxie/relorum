@@ -6,10 +6,19 @@ import { stockDaysLeft, stockPercent, stockPhase, type Item } from "@/lib/domain
 // linearly toward intervalMaxDays, then "overrun" past that with nothing
 // logged yet. Replaces the old "Avg interval"/"Predicted" stat cards for
 // items with a real stored range - see hasStockRange in lib/domain.ts.
-export function StockGauge({ item, footer }: { item: Item; footer?: React.ReactNode }) {
+export function StockGauge({
+  item,
+  color = "var(--accent)",
+}: {
+  item: Item;
+  // The owning item's TYPE_META color - lets the fill read as "this
+  // item's identity", not a generic app-wide accent (see detail-panel.tsx).
+  color?: string;
+}) {
   const percent = stockPercent(item);
   const phase = stockPhase(item);
   const daysLeft = stockDaysLeft(item);
+  const overrun = phase === "overrun";
 
   const label =
     phase === "overrun"
@@ -18,21 +27,33 @@ export function StockGauge({ item, footer }: { item: Item; footer?: React.ReactN
         ? "Fully stocked"
         : `~${daysLeft} day${daysLeft === 1 ? "" : "s"} left`;
 
+  const rangeCaption =
+    item.intervalMinDays != null &&
+    item.intervalMaxDays != null &&
+    item.intervalMaxDays > item.intervalMinDays
+      ? `Typically lasts ${item.intervalMinDays}–${item.intervalMaxDays} days`
+      : null;
+
   return (
-    <div className="flex w-full flex-col gap-1.5 rounded-md border border-border p-2.5">
-      <div className="flex items-center justify-between">
-        <span className="text-[10px] uppercase tracking-wide text-faint">Stock</span>
-        <span className={cn("text-[11px] font-medium", phase === "overrun" ? "text-destructive" : "text-foreground")}>
+    <div className="flex w-full flex-col gap-2 rounded-lg border border-border bg-card/40 p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10px] font-medium uppercase tracking-wide text-faint">Stock</span>
+        <span className={cn("text-[12px] font-semibold", overrun ? "text-destructive" : "text-foreground")}>
           {label}
         </span>
       </div>
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-card">
+      <div className="h-2 w-full overflow-hidden rounded-full bg-border/60">
         <div
-          className={cn("h-full rounded-full transition-all", phase === "overrun" ? "bg-destructive" : "bg-accent")}
-          style={{ width: `${percent}%` }}
+          className="h-full rounded-full transition-[width] duration-500 ease-out"
+          style={{ width: `${percent}%`, backgroundColor: overrun ? "var(--destructive)" : color }}
         />
       </div>
-      {footer && <div className="flex justify-end">{footer}</div>}
+      {rangeCaption && <span className="text-[11px] text-muted-foreground">{rangeCaption}</span>}
+      {item.stockCount > 0 && (
+        <span className="text-[11px] text-muted-foreground">
+          +{item.stockCount} spare{item.stockCount > 1 ? "s" : ""} on hand
+        </span>
+      )}
     </div>
   );
 }

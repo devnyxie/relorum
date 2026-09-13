@@ -75,7 +75,8 @@ func mapItemError(c *echo.Context, err error) error {
 		return c.JSON(400, err.Error())
 	case errors.Is(err, items.ErrEventNotFound):
 		return c.JSON(404, err.Error())
-	case errors.Is(err, items.ErrLastEvent), errors.Is(err, items.ErrLastCycleEvent):
+	case errors.Is(err, items.ErrLastEvent), errors.Is(err, items.ErrLastCycleEvent),
+		errors.Is(err, items.ErrPurchaseCoversLoggedUsage):
 		return c.JSON(400, err.Error())
 	case errors.Is(err, items.ErrCountExceedsStock):
 		return c.JSON(400, err.Error())
