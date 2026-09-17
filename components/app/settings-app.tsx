@@ -50,11 +50,11 @@ import {
   getBankTransactions,
   listASPSPs,
   syncBank,
-  type ASPSP,
   type BankConnection,
   type BankSyncStatus,
   type BankTransaction,
 } from "@/lib/bank-api";
+import { matchPolandBanks, type PolandBankTile } from "@/lib/pl-banks";
 
 // Country and currency are independent settings - country is also what
 // server/items.go's userToday uses to compute "today" for fixed-cadence
@@ -373,7 +373,7 @@ export function SettingsApp() {
     }
   }
 
-  const [matches, setMatches] = useState<ASPSP[] | null>(null);
+  const [bankTiles, setBankTiles] = useState<PolandBankTile[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [connectingName, setConnectingName] = useState<string | null>(null);
 
@@ -445,19 +445,19 @@ export function SettingsApp() {
     if (!user || connections.length > 0) return;
     setSearching(true);
     listASPSPs("PL")
-      .then(setMatches)
+      .then((aspsps) => setBankTiles(matchPolandBanks(aspsps)))
       .catch(() => {
         toast.error("Couldn't reach the bank directory");
-        setMatches([]);
+        setBankTiles([]);
       })
       .finally(() => setSearching(false));
   }, [user, connections.length]);
 
-  async function handleConnect(aspsp: ASPSP) {
-    if (!user) return;
-    setConnectingName(aspsp.name);
+  async function handleConnect(tile: PolandBankTile) {
+    if (!user || !tile.aspsp) return;
+    setConnectingName(tile.bank.name);
     try {
-      const { url } = await connectBank(aspsp.name, aspsp.country);
+      const { url } = await connectBank(tile.aspsp.name, tile.aspsp.country);
       window.location.href = url;
     } catch {
       toast.error("Couldn't start bank connection");
@@ -837,34 +837,44 @@ export function SettingsApp() {
                         Loading banks…
                       </div>
                     ) : (
-                      matches !== null &&
-                      (matches.length === 0 ? (
+                      bankTiles !== null &&
+                      (bankTiles.length === 0 ? (
                         <p className="text-[13px] text-muted-foreground">
                           No banks available.
                         </p>
                       ) : (
-                        <ul className="flex flex-col gap-2">
-                          {matches.map((a) => (
-                            <li
-                              key={`${a.name}-${a.country}`}
-                              className="flex items-center justify-between rounded-lg border border-border p-3"
-                            >
-                              <span className="text-[13px] text-foreground">
-                                {a.name}{" "}
-                                <span className="text-faint">
-                                  · {a.country}
-                                </span>
-                              </span>
-                              <Button
-                                size="sm"
-                                onClick={() => handleConnect(a)}
-                                disabled={connectingName !== null}
+                        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                          {bankTiles.map((tile) => (
+                            <li key={tile.bank.name}>
+                              <button
+                                type="button"
+                                onClick={() => handleConnect(tile)}
+                                disabled={connectingName !== null || !tile.aspsp}
+                                className="flex w-full flex-col items-center gap-3 rounded-xl border border-border bg-card p-4 text-center transition-colors hover:border-foreground/20 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
                               >
-                                {connectingName === a.name && (
-                                  <Loader2 className="size-3.5 animate-spin" />
-                                )}
-                                Connect
-                              </Button>
+                                {/* Bank logos are only ever designed against a white background, so
+                                    this swatch stays white in both app themes - a fixed box also
+                                    absorbs each logo's own aspect ratio, keeping every tile in a
+                                    row reading as the same visual weight instead of whichever
+                                    logo happens to be wider or squarer. */}
+                                <span className="flex h-14 w-full items-center justify-center rounded-lg border border-black/5 bg-white p-2">
+                                  <img
+                                    src={tile.bank.logo}
+                                    alt={tile.bank.name}
+                                    className="max-h-10 max-w-full object-contain"
+                                  />
+                                </span>
+                                <span className="text-[12px] font-medium text-foreground">
+                                  {connectingName === tile.bank.name ? (
+                                    <span className="flex items-center gap-1.5">
+                                      <Loader2 className="size-3.5 animate-spin" />
+                                      Connecting…
+                                    </span>
+                                  ) : (
+                                    tile.bank.name
+                                  )}
+                                </span>
+                              </button>
                             </li>
                           ))}
                         </ul>
