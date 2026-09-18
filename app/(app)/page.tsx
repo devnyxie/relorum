@@ -1,5 +1,5 @@
-import { OverviewApp } from "@/components/app/overview-app";
+import { HomeApp } from "@/components/app/home-app";
 
 export default function Page() {
-  return <OverviewApp />;
+  return <HomeApp />;
 }

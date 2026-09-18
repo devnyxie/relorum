@@ -41,7 +41,7 @@ export function SortableHeader({
       scope="col"
       aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : "none"}
       className={cn(
-        "border-b border-border py-1.5 text-[11px] font-medium uppercase tracking-wide text-faint",
+        "whitespace-nowrap border-b border-border py-1.5 text-[11px] font-medium uppercase tracking-wide text-faint",
         align === "right" ? "text-right" : "text-left",
       )}
     >

@@ -15,8 +15,17 @@ function pageForPathname(pathname: string): Page {
   if (pathname.startsWith("/calendar")) return "calendar";
   if (pathname.startsWith("/expenses")) return "expenses";
   if (pathname.startsWith("/settings")) return "settings";
-  // "/" is Overview; "/items" and "/overview" itself redirect there.
-  return "overview";
+  if (pathname.startsWith("/items")) return "items";
+  // "/" is Home; "/overview" redirects there.
+  return "home";
+}
+
+// A full item detail page already shows everything the mini panel does
+// (and more) - showing the panel on top of it for the same item would be
+// redundant. Navigating back to /items reopens the panel naturally since
+// selectedId isn't touched by this route change.
+function isItemDetailPathname(pathname: string): boolean {
+  return /^\/items\/[^/]+$/.test(pathname);
 }
 
 // Renders Sidebar/DetailPanel/AddItemModal/CommandPalette once, shared by
@@ -42,16 +51,12 @@ function AppShell({ children }: { children: React.ReactNode }) {
     addItem,
     trackSeries,
     trackBinding,
-    editItem,
-    editHistoryEvent,
-    removeHistoryEvent,
-    removeHistoryEvents,
-    removeItem,
     linkSeries,
+    linkBinding,
     unlinkSeries,
+    unbind,
     extendInterval,
     addStock,
-    adjustStockCount,
     cursor,
     setCursor,
     palette,
@@ -59,6 +64,10 @@ function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const currentPage = pageForPathname(pathname);
+  const isItemDetailRoute = isItemDetailPathname(pathname);
+  const activeItem = isItemDetailRoute
+    ? items.find((i) => i.id === pathname.slice("/items/".length)) ?? null
+    : null;
 
   // middleware.ts already redirects signed-out visitors to /marketing based
   // on cookie *presence* (cheap, no DB round-trip at the edge) - this is
@@ -87,6 +96,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
         items={items}
         filter={filter}
         currentPage={currentPage}
+        activeItem={activeItem}
         cursor={cursor}
         onSelectDay={(d) => {
           setCursor(d);
@@ -101,22 +111,20 @@ function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Settings has no item concept - hide the panel there without
           touching selectedId, so it's exactly as the user left it on
-          returning to a page where items live. */}
-      {selectedItem && currentPage !== "settings" && (
+          returning to a page where items live. Also hidden on an item's own
+          full detail page - see isItemDetailPathname above. */}
+      {selectedItem && currentPage !== "settings" && !isItemDetailRoute && (
         <DetailPanel
           item={selectedItem}
           onClose={() => setSelectedId(null)}
           onLog={() => setLogModalItemId(selectedItem.id)}
-          onEdit={(input) => editItem(selectedItem.id, input)}
-          onEditHistoryEvent={(eventId, input) => editHistoryEvent(selectedItem.id, eventId, input)}
-          onRemoveHistoryEvent={(eventId) => removeHistoryEvent(selectedItem.id, eventId)}
-          onRemoveHistoryEvents={(eventIds) => removeHistoryEvents(selectedItem.id, eventIds)}
-          onDelete={() => removeItem(selectedItem.id)}
           onLinkSeries={(seriesId) => linkSeries(selectedItem.id, seriesId)}
+          onLinkBinding={(binding) => linkBinding(selectedItem.id, binding)}
           onUnlinkSeries={() => unlinkSeries(selectedItem.id)}
+          onUnbind={() => unbind(selectedItem.id)}
           onExtend={() => extendInterval(selectedItem.id)}
           onAddStock={(quantity, price) => addStock(selectedItem.id, quantity, price)}
-          onAdjustStockCount={(count) => adjustStockCount(selectedItem.id, count)}
+          onOpenFull={() => router.push(`/items/${selectedItem.id}`)}
         />
       )}
 

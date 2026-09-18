@@ -47,12 +47,21 @@
   --color-expense-services: var(--expense-services);
   --color-expense-health: var(--expense-health);
   --color-expense-entertainment: var(--expense-entertainment);
+  --color-expense-debt: var(--expense-debt);
+  --color-expense-transfer: var(--expense-transfer);
   --color-chart-balance: var(--chart-balance);
 
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
   --radius-xl: 10px;
+
+  /* One step below Tailwind's built-in --text-xs (12px) - the sidebar/nav/
+     command-palette family needed a 10-11px step for badges, counts, and
+     section labels that --text-xs was too big for, which is what led to
+     scattered text-[10px]/text-[11px] literals in the first place. */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
 }
 
 :root {
@@ -71,7 +80,8 @@
   --border-strong: rgba(255, 255, 255, 0.14);
   --input: rgba(255, 255, 255, 0.1);
   --ring: #3b82f6;
-  --shadow-elevated: 0 1px 1px rgba(0, 0, 0, 0.15), 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-elevated:
+    0 1px 1px rgba(0, 0, 0, 0.15), 0 8px 24px rgba(0, 0, 0, 0.35);
 
   --primary: #3b82f6;
   --primary-foreground: #ffffff;
@@ -89,17 +99,25 @@
   --type-durable: #f97316;
   --type-obligation: #ec4899;
 
-  /* Fixed 9-hue categorical order, originally seeded from the dataviz
+  /* Fixed 11-hue categorical order, originally seeded from the dataviz
      skill's validated 8-hue default palette (dark-surface steps only -
      this app is dark-only, see above), extended with a 9th hue for
      "Health" (drugstore/pharmacy/skincare merchants, e.g. Rossman) as a
      category distinct from "Services" (non-health service merchants, e.g.
-     Zeccer printing). Order is the CVD-safety mechanism, not cosmetic:
-     don't reorder without re-running the palette validator against all 9
-     hues. "Uncategorized" and "Transfer" deliberately don't get a slot
-     here - they're fold-in/excluded buckets, not real categories, and
-     render in --muted-foreground instead (see
-     components/app/expenses-app.tsx). */
+     Zeccer printing), a 10th for "Debt & Loans" (a fixed recurring
+     obligation, not discretionary spend - see merchants/seed.go's SPŁATY
+     RATY pattern), and an 11th for "Transfer" (a real transfer to a
+     person or account, distinct from the unidentified-purchase catch-all
+     "Other"). Order is the CVD-safety mechanism, not cosmetic: don't
+     reorder without re-running the palette validator against all 11 hues -
+     --expense-debt and --expense-transfer were both hand-picked for hue
+     distance from the rest (a muted olive and a slate blue, the two
+     desaturated hues in an otherwise vivid set) but were NOT run through
+     that validator (no such tool exists in this repo), so treat both as
+     provisional until someone does. "Uncategorized" and "Other"
+     deliberately don't get a slot here - they're fold-in/excluded
+     buckets, not real categories, and render in --muted-foreground
+     instead (see components/app/expenses-app.tsx). */
   --expense-groceries: #3987e5;
   --expense-dining: #d95926;
   --expense-transport: #199e70;
@@ -109,6 +127,8 @@
   --expense-services: #9085e9;
   --expense-health: #06b6d4;
   --expense-entertainment: #e66767;
+  --expense-debt: #8a7a3f;
+  --expense-transfer: #5b7fa6;
 
   /* Deliberately outside the 8-hue categorical set above - a balance line
      isn't a category, so it gets its own color rather than borrowing a
@@ -118,6 +138,18 @@
      this is the same hue family, desaturated and lightened for a chart
      that should read as calm background context, not an alert. */
   --chart-balance: #6fae87;
+
+  /* GitHub-style markdown alert (> [!NOTE] etc.) colors - see
+     components/app/markdown-view.tsx and remark-github-blockquote-alert's
+     .markdown-alert-{type} classes below. Deliberately its own token set
+     rather than reusing --type-/--accent: those carry item-type/action
+     meaning, and borrowing them here would conflate "this is a
+     subscription" with "this is a warning callout". */
+  --md-alert-note: #3b82f6;
+  --md-alert-tip: #22c55e;
+  --md-alert-important: #a78bfa;
+  --md-alert-warning: #eab308;
+  --md-alert-caution: #ef4444;
 }
 
 @layer base {
@@ -201,4 +233,235 @@
   .animate-content-fade {
     animation: none;
   }
+}
+
+/* Hand-written prose styles for rendered item markdown (MarkdownView),
+   scoped under .markdown-body rather than pulling in @tailwindcss/
+   typography - that plugin's reset fights this app's already-custom
+   Tailwind 4 tokens more than it saves. Sizing matches the rest of the
+   item detail page's body copy (text-[13px] leading-relaxed
+   text-muted-foreground - see item-detail-shared.tsx). */
+.markdown-body {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.7;
+  word-wrap: break-word;
+}
+
+.markdown-body > :first-child {
+  margin-top: 0;
+}
+.markdown-body > :last-child {
+  margin-bottom: 0;
+}
+
+/* Mini side panel preview (detail-panel.tsx) - same rendering, just a
+   smaller/tighter scale to fit the panel's narrower column. The panel
+   itself owns the scrollable/available-height behavior, not this class. */
+.markdown-body-compact {
+  font-size: 12px;
+}
+.markdown-body-compact h1,
+.markdown-body-compact h2,
+.markdown-body-compact h3,
+.markdown-body-compact h4 {
+  margin-top: 1.1em;
+  margin-bottom: 0.4em;
+}
+
+.markdown-body h1,
+.markdown-body h2,
+.markdown-body h3,
+.markdown-body h4 {
+  color: var(--foreground);
+  font-weight: 600;
+  line-height: 1.3;
+  margin-top: 1.5em;
+  margin-bottom: 0.5em;
+}
+.markdown-body h1 {
+  font-size: 1.35em;
+}
+.markdown-body h2 {
+  font-size: 1.2em;
+}
+.markdown-body h3 {
+  font-size: 1.05em;
+}
+.markdown-body h4 {
+  font-size: 1em;
+}
+
+.markdown-body p,
+.markdown-body ul,
+.markdown-body ol,
+.markdown-body blockquote,
+.markdown-body table,
+.markdown-body pre {
+  margin-top: 0;
+  margin-bottom: 0.85em;
+}
+
+.markdown-body ul,
+.markdown-body ol {
+  padding-left: 1.4em;
+}
+.markdown-body li + li {
+  margin-top: 0.2em;
+}
+.markdown-body li > ul,
+.markdown-body li > ol {
+  margin-top: 0.2em;
+  margin-bottom: 0;
+}
+
+.markdown-body a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.markdown-body strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.markdown-body code {
+  background: var(--muted);
+  border-radius: var(--radius-sm);
+  padding: 0.15em 0.4em;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  color: var(--foreground);
+}
+
+.markdown-body pre {
+  background: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 0.75em 1em;
+  overflow-x: auto;
+}
+.markdown-body pre code {
+  background: none;
+  padding: 0;
+  font-size: 0.85em;
+  line-height: 1.6;
+}
+
+.markdown-body blockquote {
+  border-left: 2px solid var(--border-strong);
+  padding-left: 1em;
+  color: var(--faint);
+}
+
+.markdown-body table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.95em;
+}
+.markdown-body th,
+.markdown-body td {
+  border: 1px solid var(--border);
+  padding: 0.4em 0.7em;
+  text-align: left;
+}
+.markdown-body th {
+  color: var(--foreground);
+  background: var(--muted);
+  font-weight: 600;
+}
+
+.markdown-body hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 1.5em 0;
+}
+
+.markdown-body input[type="checkbox"] {
+  margin-right: 0.5em;
+}
+
+/* GitHub-style alert callouts (> [!NOTE], [!TIP], [!IMPORTANT], [!WARNING],
+   [!CAUTION]) - classes/structure from remark-github-blockquote-alert. */
+.markdown-body .markdown-alert {
+  border-left: 3px solid var(--md-alert-note);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--md-alert-note) 8%, transparent);
+  padding: 0.6em 1em;
+}
+.markdown-body .markdown-alert-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  color: var(--md-alert-note);
+  font-weight: 600;
+  font-size: 0.85em;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  margin-bottom: 0.35em;
+}
+.markdown-body .markdown-alert .octicon {
+  fill: currentColor;
+  flex-shrink: 0;
+}
+.markdown-body .markdown-alert > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown-body .markdown-alert-tip {
+  border-left-color: var(--md-alert-tip);
+  background: color-mix(in srgb, var(--md-alert-tip) 8%, transparent);
+}
+.markdown-body .markdown-alert-tip .markdown-alert-title {
+  color: var(--md-alert-tip);
+}
+.markdown-body .markdown-alert-important {
+  border-left-color: var(--md-alert-important);
+  background: color-mix(in srgb, var(--md-alert-important) 8%, transparent);
+}
+.markdown-body .markdown-alert-important .markdown-alert-title {
+  color: var(--md-alert-important);
+}
+.markdown-body .markdown-alert-warning {
+  border-left-color: var(--md-alert-warning);
+  background: color-mix(in srgb, var(--md-alert-warning) 8%, transparent);
+}
+.markdown-body .markdown-alert-warning .markdown-alert-title {
+  color: var(--md-alert-warning);
+}
+.markdown-body .markdown-alert-caution {
+  border-left-color: var(--md-alert-caution);
+  background: color-mix(in srgb, var(--md-alert-caution) 8%, transparent);
+}
+.markdown-body .markdown-alert-caution .markdown-alert-title {
+  color: var(--md-alert-caution);
+}
+
+/* Minimal highlight.js token palette for fenced code blocks - hand-picked
+   against this app's existing dark tokens rather than importing one of
+   highlight.js's bundled themes (most are tuned for light backgrounds or
+   bring their own unrelated palette). */
+.markdown-body .hljs-comment,
+.markdown-body .hljs-quote {
+  color: var(--faint);
+  font-style: italic;
+}
+.markdown-body .hljs-keyword,
+.markdown-body .hljs-selector-tag,
+.markdown-body .hljs-literal {
+  color: var(--type-obligation);
+}
+.markdown-body .hljs-string,
+.markdown-body .hljs-attr {
+  color: var(--type-consumable);
+}
+.markdown-body .hljs-number,
+.markdown-body .hljs-built_in {
+  color: var(--type-durable);
+}
+.markdown-body .hljs-title,
+.markdown-body .hljs-function,
+.markdown-body .hljs-title.function_ {
+  color: var(--type-subscription);
 }

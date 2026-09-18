@@ -46,26 +46,6 @@ export async function dismissReportedTransaction(id: string): Promise<void> {
   if (!res.ok) throw new Error("failed to dismiss report");
 }
 
-export type DebugResponseKind = "session" | "transactions";
-
-// Dev aid: saves the exact last raw JSON Enable Banking sent for a given
-// call to a local file (see server/debug.go). bank_debug_responses is a
-// global singleton per kind, not per-user, which is part of why this lives
-// in the admin panel rather than every individual user's Settings page.
-export async function downloadDebugResponse(kind: DebugResponseKind): Promise<void> {
-  const res = await fetch(apiUrl(`/admin/debug/${kind}`), { credentials: "include" });
-  if (!res.ok) throw new Error("no captured response for this yet");
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `enable-banking-${kind}.json`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
-
 // Bundles each of the caller's connected accounts' info + full transaction
 // history + current balances into one file, entirely from this app's own
 // database - each account's data is only as fresh as its own

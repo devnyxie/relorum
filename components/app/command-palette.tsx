@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Dialog } from "@base-ui/react/dialog";
-import { LayoutDashboard, CalendarDays, Settings, Plus, Search } from "lucide-react";
+import { Home, Boxes, CalendarDays, Settings, Plus, Search } from "lucide-react";
 import type { Item } from "@/lib/domain";
 import { ItemIcon } from "./item-icon";
 import { cn, normalizeForSearch } from "@/lib/utils";
@@ -27,7 +27,8 @@ export function useCommandPalette() {
 }
 
 const DESTINATIONS = [
-  { label: "Overview", href: "/", icon: LayoutDashboard },
+  { label: "Home", href: "/", icon: Home },
+  { label: "Items", href: "/items", icon: Boxes },
   { label: "Calendar", href: "/calendar", icon: CalendarDays },
   { label: "Settings", href: "/settings", icon: Settings },
 ];
