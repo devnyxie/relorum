@@ -27,10 +27,18 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - ./enablebanking-private-key-prod.pem:/app/enablebanking-key.pem:ro
-    # Base env: picks up POSTGRES_USER/PASSWORD/DB/POSTGRES_PORT and
-    # INVITE_CODE from server/.env so those don't have to be duplicated
-    # into this file too — same Postgres instance, same invite secret,
-    # regardless of whether the server runs in this container or natively.
+    # Wait for MinIO to actually be accepting connections, not just for its
+    # container to start - server/main.go's NewMinioStoreFromEnv only tries
+    # once at boot and disables object storage for the rest of that boot on
+    # failure, so a cold-start race here silently kills icon uploads.
+    depends_on:
+      minio:
+        condition: service_healthy
+    # Base env: picks up POSTGRES_USER/PASSWORD/DB/POSTGRES_PORT,
+    # INVITE_CODE and MINIO_ROOT_USER/MINIO_ROOT_PASSWORD from server/.env
+    # so those don't have to be duplicated into this file too — same
+    # Postgres instance, same MinIO credentials, regardless of whether the
+    # server runs in this container or natively.
     # `environment:` below overrides only what genuinely differs for the
     # containerized/production deploy.
     env_file:
@@ -42,6 +50,11 @@ services:
       # host.docker.internal (not localhost, unlike server/.env) since
       # Postgres runs natively on the host, not in a container.
       - POSTGRES_HOST=${POSTGRES_HOST:-}
+      # MinIO runs as the `minio` service below (unlike Postgres it's
+      # containerized here, so the compose service name resolves it on
+      # the shared default network - no host.docker.internal needed).
+      - MINIO_HOST=minio
+      - MINIO_USE_SSL=false
       # Bank sync (Enable Banking) - unset leaves /bank/* endpoints
       # disabled without affecting the rest of the API. See
       # server/.env.example for what these mean. The private key is
@@ -57,6 +70,32 @@ services:
       - COOKIE_DOMAIN=${COOKIE_DOMAIN:-}
     restart: unless-stopped
     container_name: relorum-api
+
+  # Object storage for uploaded assets (custom icons, etc. - see
+  # server/objectstore/client.go). Credentials come from server/.env
+  # (MINIO_ROOT_USER/MINIO_ROOT_PASSWORD) so the api container and this
+  # service always agree. Not published to the host - only the api
+  # container talks to it, over the default compose network - except the
+  # console port, kept for admin access to inspect buckets.
+  minio:
+    # No longer published to Docker Hub as minio/minio - quay.io is the
+    # live registry now. Pinned (not :latest) since MinIO ships frequent
+    # breaking releases; bump deliberately.
+    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z.hotfix.7aa24e772
+    command: server /data --console-address ":9001"
+    ports:
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    env_file:
+      - ./server/.env
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    container_name: relorum-minio
 
   # Linux DuckDB environment for testing server/db/fsq_import/extract.sql -
   # profiled out of the default `docker compose up` (production) path,
@@ -77,3 +116,6 @@ services:
       - ./server/db/fsq_import:/work
     env_file:
       - ./server/.env
+
+volumes:
+  minio-data:
