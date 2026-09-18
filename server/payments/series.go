@@ -317,6 +317,48 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 	return tx.Commit()
 }
 
+// UpdateSeriesFields partially updates a payment_series' category/clean_name
+// and cascades the change onto every bank_transactions row currently in the
+// series, with the same *_manual flags a direct per-transaction edit uses
+// (see server/expenses.UpdateTransaction) so a later resync/recategorize
+// doesn't revert it - same guarantee AttachTransactionToSeries already gives
+// a transaction that joins the series later. Nil fields are left unchanged
+// (COALESCE), matching UpdateTransaction's own partial-update contract at
+// the single-row level - unlike CategorizePaymentSeries's all-fields-required
+// write, this is meant for editing an already-resolved series, not just
+// resolving a still-pending one.
+func (s *Service) UpdateSeriesFields(seriesID uuid.UUID, category, cleanName *string) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(
+		`UPDATE payment_series SET
+		   category=COALESCE($1, category),
+		   clean_name=COALESCE($2, clean_name),
+		   status = CASE WHEN status IN ('pending', 'suggested', 'dismissed') THEN 'categorized' ELSE status END,
+		   updated_at=now()
+		 WHERE id=$3`,
+		category, cleanName, seriesID,
+	); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(
+		`UPDATE bank_transactions SET
+		   category=COALESCE($1, category),
+		   category_manual = CASE WHEN $1::text IS NOT NULL THEN true ELSE category_manual END,
+		   clean_merchant_name=COALESCE($2, clean_merchant_name),
+		   clean_merchant_name_manual = CASE WHEN $2::text IS NOT NULL THEN true ELSE clean_merchant_name_manual END
+		 WHERE series_id=$3`,
+		category, cleanName, seriesID,
+	); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // DetachSeriesFromItem is called once the item's own series_id has
 // already been cleared/deleted (items.go) and recomputes the series'
 // status from scratch rather than hardcoding one - setting 'dismissed'

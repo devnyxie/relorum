@@ -83,7 +83,8 @@ const Uncategorized = "Uncategorized"
 var AllowedEditCategories = map[string]bool{
 	"Groceries": true, "Dining": true, "Transport": true, "Shopping": true,
 	"Bills & Subscriptions": true, "Income": true, "Services": true,
-	"Health": true, "Entertainment": true, "Transfer": true,
+	"Health": true, "Entertainment": true, "Debt & Loans": true,
+	"Transfer": true, "Other": true,
 }
 
 // streetSuffixRe strips the trailing street-address fragment Polish

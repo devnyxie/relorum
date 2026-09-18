@@ -1,6 +1,7 @@
 package fsq
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/devnyxie/relorum/merchants"
@@ -139,6 +140,51 @@ func extractBlikCity(description string, knownLocalities map[string]bool) (name,
 	} else {
 		return "", "", false
 	}
+	if chunk == "" {
+		return "", "", false
+	}
+
+	return trimSuffixToKnownLocality(chunk, knownLocalities, blikMaxCityWords)
+}
+
+// refundLabelMarker is the ASCII-stable substring of a card-refund's
+// "Zwrot Płatności Kartą" label - diacritic-free, unlike the rest of the
+// phrase, so no corruption-tolerant matching is needed.
+const refundLabelMarker = "ZWROT"
+
+// refundAmountRe matches the "<amount> <currency>" fragment Enable
+// Banking glues between a refund's "Zwrot Płatności Kartą" label and the
+// merchant name+city chunk (confirmed real case: "... Zwrot Płatności
+// Kartą 60.00 Pln Pepco 1839 Wroclaw 12 Wroclaw Transakcja Kartą"). ASCII-
+// only, so unaffected by diacritic corruption elsewhere in the string.
+var refundAmountRe = regexp.MustCompile(`\d+[.,]\d{2}\s+[A-Z]{3}\b`)
+
+// extractRefundCity handles a card-refund transaction's description. It
+// has the same trailing "<name> <city...> TRANSAKCJA KARTĄ" shape as a
+// regular card purchase, but with a "Zwrot Płatności Kartą <amount>
+// <currency>" label glued in front of the name - breaking extractCity's
+// assumption that counterparty_name is the merchant sitting right after
+// any such preamble (a refund's counterparty_name can instead be the card
+// scheme or acquirer, not the merchant that issued it). Works purely off
+// structure, same posture as extractBlikCity: find the refund label, skip
+// past the amount+currency that follows it, and treat what's left before
+// the card marker as a "<name> <city>" chunk.
+func extractRefundCity(description string, knownLocalities map[string]bool) (name, city string, ok bool) {
+	desc := strings.ToUpper(normalizeWhitespace(description))
+	labelIdx := strings.Index(desc, refundLabelMarker)
+	if labelIdx == -1 {
+		return "", "", false
+	}
+	markerIdx := strings.Index(desc, cardTransactionMarker)
+	if markerIdx == -1 || markerIdx <= labelIdx {
+		return "", "", false
+	}
+
+	loc := refundAmountRe.FindStringIndex(desc[labelIdx:markerIdx])
+	if loc == nil {
+		return "", "", false
+	}
+	chunk := strings.TrimSpace(desc[labelIdx+loc[1] : markerIdx])
 	if chunk == "" {
 		return "", "", false
 	}

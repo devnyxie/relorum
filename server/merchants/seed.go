@@ -68,18 +68,26 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	{Pattern: "BAKE", Category: "Dining", CleanName: "Bakery"},
 	{Pattern: "CAKE", Category: "Dining", CleanName: "Dining"},
 
-	// Dining chains (McDonald's, Burger King, Popeyes, Starbucks, Subway,
-	// Pizza Hut, Domino's) and the Wroclaw one-off spots below are
-	// deliberately not seeded here at all - confirmed (server/fsq) that
-	// the FSQ Places fallback already resolves every one of them
-	// correctly on its own, so a hand-maintained entry would be pure
-	// duplication of data FSQ already has. Hindus Food's own fragmentation
-	// (same restaurant, different gateway-mangled descriptors) is a
-	// merchant-identity problem, not a categorization one - solved via
-	// merchant_id grouping (see fsq.Service.CategorizeWithFallback,
+	// Dining chains (McDonald's, Burger King, Popeyes, Subway, Pizza Hut,
+	// Domino's) and the Wroclaw one-off spots below are deliberately not
+	// seeded here at all - confirmed (server/fsq) that the FSQ Places
+	// fallback already resolves every one of them correctly on its own, so
+	// a hand-maintained entry would be pure duplication of data FSQ
+	// already has. Hindus Food's own fragmentation (same restaurant,
+	// different gateway-mangled descriptors) is a merchant-identity
+	// problem, not a categorization one - solved via merchant_id grouping
+	// (see fsq.Service.CategorizeWithFallback,
 	// payments.GetOrCreateMerchantByFSQPlace), not a pattern.
 	// Wroclaw's Vending Machine
 	{Pattern: "AUTOMATY POL VENDING", Category: "Dining", CleanName: "Vending machine", Priority: 5},
+	// "Sbx" is Starbucks' own internal store-descriptor abbreviation on the
+	// card terminal (confirmed real case: "PL SBX WROCLAW MAGNOLI") - not a
+	// spelled-out name FSQ Places' text-similarity matching can ever derive
+	// "Starbucks" from, same situation as Media Expert's "ME M0" below, so
+	// unlike the other dining chains above it needs its own pattern.
+	// WholeWord since "SBX" is short enough to risk matching inside an
+	// unrelated token.
+	{Pattern: "SBX", Category: "Dining", CleanName: "Starbucks", Priority: 5, WholeWord: true},
 
 	// Shopping - Rossman, Wittchen, IKEA, Pepco, Half Price, TK Maxx, Pull
 	// & Bear, Homla, Zara, Empik, x-kom, Media Markt are deliberately not
@@ -124,6 +132,43 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	{Pattern: "PAYPRO", Category: "Bills & Subscriptions", CleanName: "PayPro"},
 	{Pattern: "WYNAJEM MIESZKANIA", Category: "Bills & Subscriptions", CleanName: "Rent", Priority: 5},
 	{Pattern: "CLOUDFLARE", Category: "Bills & Subscriptions", CleanName: "Cloudflare"},
+	// Tauron (Polish electricity utility) - confirmed real case: a card
+	// payment at a Katowice branch office resolved via the FSQ Places
+	// fallback to "Business and Professional Services", which this app maps
+	// to Services - wrong, and specific to how Foursquare categorizes any
+	// company's office/customer-service point, not just Tauron's. A named
+	// pattern here is the same fix already applied to Play above (P4 SP. Z
+	// O.O.), and skips the FSQ fallback entirely for future Tauron
+	// transactions (see fsq.CategorizeWithFallback's
+	// HasSpecificMerchantPattern gate).
+	{Pattern: "TAURON", Category: "Bills & Subscriptions", CleanName: "Tauron (electricity)", Priority: 5},
+
+	// UNCONFIRMED, unlike every pattern above: no real transaction from any
+	// of these has actually been seen in synced data yet (checked - zero
+	// matches across all current bank_transactions). Added proactively for
+	// the same "office resolves to FSQ Services" failure mode as Tauron,
+	// on the user's explicit call to accept that tradeoff. Short/common
+	// tokens (PGE, ENEA, UPC, PZU, INEA) are WholeWord-guarded - "PGE" alone
+	// would otherwise match inside "Example Employer POLSKA", a real payer in this
+	// account's data. Legal-entity names used where the consumer brand name
+	// (e.g. "Plus") would be too collision-prone to seed blind. Verify the
+	// exact CleanName/pattern against the real transaction text the first
+	// time one of these actually appears, same as Tauron was confirmed.
+	{Pattern: "PGE", Category: "Bills & Subscriptions", CleanName: "PGE (electricity)", Priority: 5, WholeWord: true},
+	{Pattern: "ENERGA", Category: "Bills & Subscriptions", CleanName: "Energa (electricity)", Priority: 5},
+	{Pattern: "ENEA", Category: "Bills & Subscriptions", CleanName: "Enea (electricity)", Priority: 5, WholeWord: true},
+	{Pattern: "PGNIG", Category: "Bills & Subscriptions", CleanName: "PGNiG (gas)", Priority: 5},
+	{Pattern: "ORANGE POLSKA", Category: "Bills & Subscriptions", CleanName: "Orange (mobile/internet)", Priority: 5},
+	{Pattern: "T-MOBILE", Category: "Bills & Subscriptions", CleanName: "T-Mobile (mobile)", Priority: 5},
+	// Polkomtel is Plus mobile's legal entity name on a bank statement -
+	// the "Plus" brand itself is too common a word to seed safely.
+	{Pattern: "POLKOMTEL", Category: "Bills & Subscriptions", CleanName: "Plus (mobile)", Priority: 5},
+	{Pattern: "VECTRA", Category: "Bills & Subscriptions", CleanName: "Vectra (internet/cable)", Priority: 5},
+	{Pattern: "UPC POLSKA", Category: "Bills & Subscriptions", CleanName: "UPC (internet/cable)", Priority: 5},
+	{Pattern: "NETIA", Category: "Bills & Subscriptions", CleanName: "Netia (internet/phone)", Priority: 5},
+	{Pattern: "MULTIMEDIA POLSKA", Category: "Bills & Subscriptions", CleanName: "Multimedia Polska (internet/cable)", Priority: 5},
+	{Pattern: "INEA", Category: "Bills & Subscriptions", CleanName: "Inea (internet)", Priority: 5, WholeWord: true},
+	{Pattern: "PZU", Category: "Bills & Subscriptions", CleanName: "PZU (insurance)", Priority: 5, WholeWord: true},
 
 	// Entertainment
 	{Pattern: "NETFLIX", Category: "Entertainment", CleanName: "Netflix"},
@@ -168,16 +213,31 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	{Pattern: "INCOME", Category: "Income", Priority: 5, CreditDebit: "CRDT"},
 	{Pattern: "WYNAGRODZENIE", Category: "Income", Priority: 5, CreditDebit: "CRDT"},
 
-	// Transfer, przelew
+	// Loan/installment repayments - a fixed recurring obligation, not
+	// discretionary spend, so it gets its own category instead of folding
+	// into the "Other" catch-all below. Priority 10: must win over the
+	// generic bare "PRZELEW" match, since the remittance text for one of
+	// these is itself a PRZELEW under the hood.
+	{Pattern: "SPŁATY RATY", Category: "Debt & Loans", CleanName: "Loan installment", Priority: 10},
+
+	// Transfer - a real transfer to a person or account, not an
+	// unidentified purchase (see "Other" below for that). Real money, not
+	// "doesn't count": see server/expenses/expenses.go's
+	// notInternalTransferSQL, which excludes only a real internal move
+	// between the user's own tracked accounts, matched structurally by
+	// IBAN - everything else here is real spend/income for the recipient.
 	{Pattern: "PRZELEW", Category: "Transfer", Priority: 5},
 	{Pattern: "PRZELEW NA RACHUNEK W NASZYM BANKU", Category: "Transfer", Priority: 10},
 	{Pattern: "PRZELEW NA TELEFON", Category: "Transfer", Priority: 10},
 	{Pattern: "TRANSFER TO THE PHONE", Category: "Transfer", Priority: 10},
-	{Pattern: "TRANSAKCJA EFX", Category: "Transfer", CleanName: "Currency exchange", Priority: 5},
+
+	// Other - genuinely unidentified spend, or a mechanism (a fee, cash
+	// handling) rather than a purchase or a transfer.
+	{Pattern: "TRANSAKCJA EFX", Category: "Other", CleanName: "Currency exchange", Priority: 5},
 	// Autopay Transfers (BLIK) - opaque rail, not a merchant. See Generic
 	// field doc above and docs/payment-categorization-limits.md ("generic
 	// Autopay bank-transfer channel").
-	{Pattern: "AUTOPAY", Category: "Transfer", CleanName: "Autopay (BLIK)", Generic: true},
+	{Pattern: "AUTOPAY", Category: "Other", CleanName: "Autopay (BLIK)", Generic: true},
 
 	// ATM cash withdrawal/deposit and card currency-conversion fees carry no
 	// real merchant - counterparty_name is either blank or the ATM's street
@@ -188,7 +248,7 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	// so match on them directly. Priority 10: must win over nothing else
 	// matching, but exists mainly to *set a clean name*, not to
 	// second-guess a real merchant match.
-	{Pattern: "WYPŁATA Z BANKOMATU", Category: "Transfer", CleanName: "ATM withdrawal", Priority: 10},
-	{Pattern: "WPŁATA WE WPŁATOMACIE", Category: "Transfer", CleanName: "Cash deposit", Priority: 10},
-	{Pattern: "PROWIZJA ZA PRZEWALUTOWANIE", Category: "Transfer", CleanName: "Currency conversion fee", Priority: 10},
+	{Pattern: "WYPŁATA Z BANKOMATU", Category: "Other", CleanName: "ATM withdrawal", Priority: 10},
+	{Pattern: "WPŁATA WE WPŁATOMACIE", Category: "Other", CleanName: "Cash deposit", Priority: 10},
+	{Pattern: "PROWIZJA ZA PRZEWALUTOWANIE", Category: "Other", CleanName: "Currency conversion fee", Priority: 10},
 }

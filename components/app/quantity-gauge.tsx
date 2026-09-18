@@ -7,8 +7,9 @@ import { isOutOfStock, type Item } from "@/lib/domain";
 // a raw count (a 24-pack and a single tube aren't comparable on one 0-100
 // scale), so this just shows the number plus a unit label. stockCount is
 // derived server-side from item_events - see server/items.go's
-// currentStockCount/enrichItems. Correcting the count lives in the Edit
-// item form, not here - this component is display-only.
+// currentStockCount/enrichItems. Correcting the count lives in
+// ItemStockRangeEditor (item-detail-shared.tsx), not here - this
+// component is display-only.
 export function QuantityGauge({
   item,
   color = "var(--accent)",

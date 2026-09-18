@@ -1,66 +1,62 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronDown, Search, X } from "lucide-react";
-import { getLinkablePaymentSeries, passesLinkQualityBar } from "@/lib/items-api";
+import { X } from "lucide-react";
+import type { ItemBinding } from "@/lib/items-api";
 import type { PaymentSeries } from "@/lib/bank-api";
 import type { Item } from "@/lib/domain";
-import { normalizeForSearch, cn } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+import { useAuth } from "@/lib/auth-context";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose, DialogBody } from "@/components/ui/dialog";
-import { Skeleton } from "@/components/ui/skeleton";
-import { SeriesRow } from "./payment-series-row";
-import { groupByMerchant } from "./add-item-series-picker";
+import { AddItemSeriesPicker } from "./add-item-series-picker";
+import { CategoryBindingPicker, KeywordBindingPicker } from "./item-binding-picker";
 
-// Post-hoc "link a payment to this already-existing item" flow, opened
-// from detail-panel.tsx's BankLinksSection "+" button. Distinct from
-// add-item-series-picker.tsx's AddItemSeriesPicker (creation-time flow,
-// selecting a series there creates a brand-new item pre-linked to it) -
-// this one only ever calls onSelect with a series to link onto `item`,
-// which already has its own identity, so there's no "track this whole
-// merchant as a binding" action here the way the creation picker has.
+// Post-hoc "link a payment (or pattern) to this already-existing item"
+// flow, opened from detail-panel.tsx's BankLinksSection "+" button.
+// Mirrors add-item-modal.tsx's four ways to pick a binding (minus Manual,
+// which doesn't apply - the item already exists), but every pick here
+// commits immediately and closes the dialog instead of staging into a
+// name/type form, since there's no new item to name.
 //
 // Mounted unconditionally by BankLinksSection (never `{adding && <.../>}`)
 // so Base UI's Dialog primitive stays mounted across opens/closes and its
 // exit transition actually plays - see add-item-modal.tsx's same note.
+type Mode = "series" | "category" | "keyword";
+
 export function LinkPaymentModal({
   item,
   open,
   onClose,
   onSelect,
+  onSelectBinding,
 }: {
   item: Item;
   open: boolean;
   onClose: () => void;
   onSelect: (series: PaymentSeries) => void;
+  onSelectBinding: (binding: ItemBinding) => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [candidates, setCandidates] = useState<PaymentSeries[] | null>(null);
-  const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  const { user } = useAuth();
+  const currency = user?.currency || "USD";
+  const [mode, setMode] = useState<Mode>("series");
 
   // Re-seed on every open, same reason add-item-modal.tsx's dialog does -
   // this component's own state doesn't reset for free on close since the
   // Dialog stays mounted.
   useEffect(() => {
     if (!open) return;
-    setQuery("");
-    setExpandedKey(null);
-    setCandidates(null);
-    getLinkablePaymentSeries()
-      .then(setCandidates)
-      .catch(() => setCandidates([]));
+    setMode("series");
   }, [open]);
 
-  const trimmedQuery = normalizeForSearch(query.trim());
-  const searching = trimmedQuery.length > 0;
-  const filtered = (candidates ?? []).filter((s) => {
-    if (searching) return normalizeForSearch(s.displayName).includes(trimmedQuery);
-    return passesLinkQualityBar(s, item.type);
-  });
-  const groups = groupByMerchant(filtered);
-
-  function selectSeries(s: PaymentSeries) {
-    onSelect(s);
+  function commitBinding(binding: ItemBinding) {
+    onSelectBinding(binding);
   }
+
+  const MODE_TABS: { key: Mode; label: string }[] = [
+    { key: "series", label: "Payment" },
+    { key: "category", label: "Category" },
+    { key: "keyword", label: "Keyword" },
+  ];
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -72,68 +68,45 @@ export function LinkPaymentModal({
           </DialogClose>
         </DialogHeader>
 
-        <DialogBody>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
-            <input
-              autoFocus
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search your recurring payments…"
-              className="w-full rounded-md border border-border bg-card py-2 pr-3 pl-9 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
-            />
+        {/* A fixed body height (not just a minimum) keeps the dialog's
+            footprint stable across tabs, same reasoning as
+            add-item-modal.tsx's own DialogBody. */}
+        <DialogBody className="h-150">
+          <div className="flex shrink-0 gap-1 rounded-lg border border-border p-1">
+            {MODE_TABS.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setMode(tab.key)}
+                className={cn(
+                  "flex-1 rounded-md px-2.5 py-1.5 text-[12px] font-medium transition-colors",
+                  mode === tab.key
+                    ? "bg-accent/15 text-accent"
+                    : "text-muted-foreground hover:bg-raised hover:text-foreground",
+                )}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
-          <div className="flex max-h-72 flex-col gap-1 overflow-y-auto">
-            {candidates === null && (
-              <div className="flex flex-col gap-1.5 py-1">
-                {[0, 1, 2].map((i) => (
-                  <Skeleton key={i} className="h-9" />
-                ))}
-              </div>
+          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+            {mode === "series" && (
+              <AddItemSeriesPicker
+                itemType={item.type}
+                onSelect={onSelect}
+                onTrackMerchant={(merchantId) => commitBinding({ kind: "merchant", merchantId })}
+              />
             )}
 
-            {candidates !== null &&
-              groups.map((members) => {
-                const key = members[0].merchantId ?? members[0].id;
-                if (members.length === 1) {
-                  return <SeriesRow key={key} series={members[0]} onSelect={selectSeries} />;
-                }
-                const expanded = expandedKey === key;
-                return (
-                  <div key={key} className="flex flex-col gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setExpandedKey(expanded ? null : key)}
-                      className="flex items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-[13px] text-foreground transition-colors hover:bg-raised"
-                    >
-                      <span className="min-w-0 flex-1 truncate">{members[0].displayName}</span>
-                      <span className="flex shrink-0 items-center gap-1.5 text-faint">
-                        {members.length} patterns
-                        <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", expanded && "rotate-180")} />
-                      </span>
-                    </button>
-                    {expanded && (
-                      <div className="ml-4 flex flex-col gap-1 border-l border-border pl-2.5">
-                        {members.map((s) => (
-                          <SeriesRow key={s.id} series={s} onSelect={selectSeries} />
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+            {mode === "category" && <CategoryBindingPicker onSelect={(b) => commitBinding(b)} />}
 
-            {candidates !== null && candidates.length === 0 && (
-              <p className="px-2.5 py-2 text-[12px] text-faint">
-                No recurring payments detected yet. Connect a bank account or check back after your next sync.
-              </p>
-            )}
-
-            {candidates !== null && candidates.length > 0 && filtered.length === 0 && (
-              <p className="px-2.5 py-2 text-[12px] text-faint">
-                {searching ? `No match for "${query.trim()}".` : "Nothing recurring enough yet - try searching."}
-              </p>
+            {mode === "keyword" && (
+              <KeywordBindingPicker
+                onSelect={(b) => commitBinding(b)}
+                currency={currency}
+                submitLabel="Link this keyword"
+              />
             )}
           </div>
         </DialogBody>

@@ -6,9 +6,10 @@ import "strings"
 // fsq_places.category_label breadcrumb to this app's category enum.
 // Hand-reviewed, PR-gated Go data, same rationale as
 // server/merchants/seed.go - a bad mapping silently miscategorizes real
-// money, so it stays out of a live-writable table. Income and Transfer
-// are never map values - no Foursquare category indicates a salary or a
-// bank transfer. Community/Government, Landmarks/Outdoors, and Event are
+// money, so it stays out of a live-writable table. Income, Transfer,
+// Other, and Debt & Loans are never map values - no Foursquare category
+// indicates a salary, a bank transfer, an unidentified purchase, or a
+// loan repayment. Community/Government, Landmarks/Outdoors, and Event are
 // deliberately left unmapped rather than guessed onto a nearest category.
 var fsqCategoryTopLevelMap = map[string]string{
 	"Dining and Drinking":                "Dining",
@@ -35,6 +36,23 @@ var fsqCategoryLevel2Overrides = map[string]string{
 	"Retail > Convenience Store":             "Groceries",
 }
 
+// fsqCategoryUnmapped lists category_label keys (same "TopLevel" /
+// "TopLevel > Level2" shape as fsqCategoryLevel2Overrides) that are too
+// generic to trust even though their top-level bucket otherwise maps
+// confidently - "Business and Professional Services" alone, or its bare
+// "Office"/"Business Service"/"Business Center" sub-buckets, cover any
+// company's back office (bank, ad agency, utility biller, ...) with no
+// signal distinguishing a real service merchant from one that just has an
+// office. EXPERIMENTAL: not yet validated against real dry-run data - see
+// docs/payment-categorization-limits.md discussion of the Tauron->Services
+// false positive this is meant to close.
+var fsqCategoryUnmapped = map[string]bool{
+	"Business and Professional Services":                    true,
+	"Business and Professional Services > Office":           true,
+	"Business and Professional Services > Business Service": true,
+	"Business and Professional Services > Business Center":  true,
+}
+
 // mapFSQCategoryToAppCategory maps a place's category_label breadcrumb to
 // this app's category enum. ok=false means no confident mapping exists -
 // callers must treat that as "no match", never guess a nearest category.
@@ -43,10 +61,17 @@ func mapFSQCategoryToAppCategory(categoryLabel string) (category string, ok bool
 		return "", false
 	}
 	segments := strings.Split(categoryLabel, " > ")
+	level2Key := segments[0]
 	if len(segments) >= 2 {
-		if category, ok := fsqCategoryLevel2Overrides[segments[0]+" > "+segments[1]]; ok {
+		level2Key = segments[0] + " > " + segments[1]
+		if fsqCategoryUnmapped[level2Key] {
+			return "", false
+		}
+		if category, ok := fsqCategoryLevel2Overrides[level2Key]; ok {
 			return category, true
 		}
+	} else if fsqCategoryUnmapped[level2Key] {
+		return "", false
 	}
 	category, ok = fsqCategoryTopLevelMap[segments[0]]
 	return category, ok

@@ -14,18 +14,18 @@ import (
 
 // PaymentSeriesSuggestion is also reused by GetLinkablePaymentSeries below.
 type PaymentSeriesSuggestion struct {
-	ID              uuid.UUID  `json:"id"`
-	DisplayName     string     `json:"displayName"`
-	Category        string     `json:"category"`
-	Currency        string     `json:"currency"`
-	AmountMean      float64    `json:"amountMean"`
-	AmountVaries    bool       `json:"amountVaries"`
-	OccurrenceCount int        `json:"occurrenceCount"`
-	FirstSeen       string     `json:"firstSeen"`
-	LastSeen        string     `json:"lastSeen"`
-	AvgIntervalDays *float64   `json:"avgIntervalDays,omitempty"`
-	Confidence      float64    `json:"confidence"`
-	Status          string     `json:"status"`
+	ID              uuid.UUID `json:"id"`
+	DisplayName     string    `json:"displayName"`
+	Category        string    `json:"category"`
+	Currency        string    `json:"currency"`
+	AmountMean      float64   `json:"amountMean"`
+	AmountVaries    bool      `json:"amountVaries"`
+	OccurrenceCount int       `json:"occurrenceCount"`
+	FirstSeen       string    `json:"firstSeen"`
+	LastSeen        string    `json:"lastSeen"`
+	AvgIntervalDays *float64  `json:"avgIntervalDays,omitempty"`
+	Confidence      float64   `json:"confidence"`
+	Status          string    `json:"status"`
 	// MerchantID groups several amount-banded series under one real
 	// merchant (see the merchants table / SyncMerchantCatalog) - nil for a
 	// fingerprint that never matched a specific-merchant pattern
@@ -247,36 +247,13 @@ func (s *Service) CategorizePaymentSeries(c *echo.Context) error {
 	if !merchants.AllowedEditCategories[category] {
 		return c.JSON(400, "invalid category")
 	}
-	cleanName := sql.NullString{}
+	var cleanName *string
 	if trimmed := strings.TrimSpace(req.CleanName); trimmed != "" {
-		cleanName = sql.NullString{String: trimmed, Valid: true}
+		cleanName = &trimmed
 	}
 
-	tx, err := s.DB.Begin()
-	if err != nil {
-		log.Println("Error starting transaction:", err)
-		return c.JSON(500, "internal server error")
-	}
-	defer tx.Rollback()
-
-	if _, err := tx.Exec(
-		`UPDATE payment_series SET category=$1, clean_name=$2, status='categorized', updated_at=now() WHERE id=$3`,
-		category, cleanName, id,
-	); err != nil {
+	if err := s.UpdateSeriesFields(id, &category, cleanName); err != nil {
 		log.Println("Error categorizing payment series:", err)
-		return c.JSON(500, "internal server error")
-	}
-	if _, err := tx.Exec(
-		`UPDATE bank_transactions SET category=$1, category_manual=true,
-		 clean_merchant_name = COALESCE($2, clean_merchant_name), clean_merchant_name_manual=true
-		 WHERE series_id=$3`,
-		category, cleanName, id,
-	); err != nil {
-		log.Println("Error applying category to series transactions:", err)
-		return c.JSON(500, "internal server error")
-	}
-	if err := tx.Commit(); err != nil {
-		log.Println("Error committing categorize transaction:", err)
 		return c.JSON(500, "internal server error")
 	}
 

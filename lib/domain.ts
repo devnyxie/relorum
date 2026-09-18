@@ -63,7 +63,9 @@ export interface Item {
   stockCount: number;
   lastLogged: string; // ISO yyyy-mm-dd
   predictedNext: string; // ISO yyyy-mm-dd
-  notes?: string;
+  // Markdown document rendered on the item's own page (GitHub-style
+  // formatting - see components/app/markdown-view.tsx).
+  page?: string;
   // A stable, explicitly-set price - separate from history[]'s sparse
   // per-log prices. What monthlyEquivalent reads; monthlySpendByType
   // deliberately keeps reading real logged prices only (see both below).
@@ -80,6 +82,15 @@ export interface Item {
   // aren't linked to one series, but their price/cadence/history are
   // equally live-derived and equally not manually loggable.
   binding?: ItemBindingInfo;
+  // Explicit icon override, set via IconPickerModal - undefined means "use
+  // the auto-derived icon" (lib/icon-map.ts's resolveItemIcon), today's
+  // unchanged default. Mutually exclusive with customIconId - see
+  // server/db/migrations/00021_item_icons.sql's tracked_items_icon_chk.
+  iconKey?: string;
+  // Set instead of iconKey when the user has selected one of their own
+  // uploaded icons - see lib/items-api.ts's customIconUrl for how this
+  // becomes a renderable <img src>.
+  customIconId?: string;
 }
 
 export const TYPE_META: Record<
@@ -439,6 +450,22 @@ export function usesQuantityStock(item: Item): boolean {
 
 export function isOutOfStock(item: Item): boolean {
   return usesQuantityStock(item) && item.stockCount <= 0;
+}
+
+// True for either linking mechanism (one series, or a category/merchant/
+// keyword binding) - both derive cadence/range/price live server-side
+// (see server/items/enrich.go), so neither has anything for manual
+// editing to correct.
+export function isLinked(item: Item): boolean {
+  return item.bankLinked || !!item.binding;
+}
+
+// Consumable/durable use a stored min/max day range (edited as a range),
+// not a fixed cadence preset (edited as a cadence) - see
+// cadenceOptionsFor in lib/items-api.ts for the subscription/obligation
+// side of this split.
+export function isStockType(item: Item): boolean {
+  return item.type === "consumable" || item.type === "durable";
 }
 
 // Stock gauge model: full (100%) for [0, min] days since last logged, then

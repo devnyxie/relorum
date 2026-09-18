@@ -97,27 +97,75 @@ func (s *Service) UpdateTransaction(c *echo.Context) error {
 		req.Title = &trimmed
 	}
 
+	var seriesID uuid.NullUUID
 	var counterparty, description sql.NullString
 	err := s.DB.QueryRow(
-		`UPDATE bank_transactions t SET
-		   category = COALESCE($1, t.category),
-		   category_manual = CASE WHEN $1::text IS NOT NULL THEN true ELSE t.category_manual END,
-		   clean_merchant_name = COALESCE($2, t.clean_merchant_name),
-		   clean_merchant_name_manual = CASE WHEN $2::text IS NOT NULL THEN true ELSE t.clean_merchant_name_manual END
-		 WHERE t.id=$3 AND t.account_id IN (
+		`SELECT t.series_id, t.counterparty_name, t.description FROM bank_transactions t
+		 WHERE t.id=$1 AND t.account_id IN (
 		   SELECT ba.id FROM bank_accounts ba
 		   JOIN bank_connections bc ON bc.id = ba.connection_id
-		   WHERE bc.user_id = $4
-		 )
-		 RETURNING t.counterparty_name, t.description`,
-		req.Category, req.Title, txID, userID,
-	).Scan(&counterparty, &description)
+		   WHERE bc.user_id = $2
+		 )`,
+		txID, userID,
+	).Scan(&seriesID, &counterparty, &description)
 	if err == sql.ErrNoRows {
 		return c.JSON(404, "transaction not found")
 	}
 	if err != nil {
-		log.Println("Error updating transaction:", err)
+		log.Println("Error loading transaction:", err)
 		return c.JSON(500, "internal server error")
+	}
+
+	// A transaction clustered into a payment_series is edited at the series
+	// level instead of this one row - cascades to every transaction already
+	// in the cluster (s.Payments.UpdateSeriesFields) and, via
+	// AttachTransactionToSeries, to every future one too. Without this, a
+	// recurring payment like rent only ever got relabeled on the one
+	// occurrence the user happened to click.
+	if seriesID.Valid {
+		var trackedItemID uuid.NullUUID
+		var trackedItemName sql.NullString
+		if err := s.DB.QueryRow(
+			`SELECT id, name FROM tracked_items WHERE series_id=$1`,
+			seriesID.UUID,
+		).Scan(&trackedItemID, &trackedItemName); err != nil && err != sql.ErrNoRows {
+			log.Println("Error checking tracked item link:", err)
+			return c.JSON(500, "internal server error")
+		}
+
+		// A tracked item's name is the canonical one - the client is
+		// expected to redirect title edits there instead of sending one
+		// here (see TransactionEditModal). This is a defensive guard, not
+		// the primary UX path.
+		if trackedItemID.Valid && req.Title != nil {
+			return c.JSON(409, map[string]any{
+				"error":           "tracked_by_item",
+				"trackedItemId":   trackedItemID.UUID,
+				"trackedItemName": trackedItemName.String,
+			})
+		}
+
+		if err := s.Payments.UpdateSeriesFields(seriesID.UUID, req.Category, req.Title); err != nil {
+			log.Println("Error updating series fields:", err)
+			return c.JSON(500, "internal server error")
+		}
+	} else {
+		if _, err := s.DB.Exec(
+			`UPDATE bank_transactions t SET
+			   category = COALESCE($1, t.category),
+			   category_manual = CASE WHEN $1::text IS NOT NULL THEN true ELSE t.category_manual END,
+			   clean_merchant_name = COALESCE($2, t.clean_merchant_name),
+			   clean_merchant_name_manual = CASE WHEN $2::text IS NOT NULL THEN true ELSE t.clean_merchant_name_manual END
+			 WHERE t.id=$3 AND t.account_id IN (
+			   SELECT ba.id FROM bank_accounts ba
+			   JOIN bank_connections bc ON bc.id = ba.connection_id
+			   WHERE bc.user_id = $4
+			 )`,
+			req.Category, req.Title, txID, userID,
+		); err != nil {
+			log.Println("Error updating transaction:", err)
+			return c.JSON(500, "internal server error")
+		}
 	}
 
 	if req.Category != nil {
@@ -171,25 +219,28 @@ func (s *Service) ReportTransaction(c *echo.Context) error {
 }
 
 type expenseTransaction struct {
-	ID                      uuid.UUID `json:"id"`
-	AccountName             string    `json:"account_name"`
-	BookingDate             *string   `json:"booking_date"`
-	Amount                  string    `json:"amount"`
-	Currency                string    `json:"currency"`
-	CreditDebit             string    `json:"credit_debit"`
-	Counterparty            string    `json:"counterparty_name"`
-	Description             string    `json:"description"`
-	Status                  *string   `json:"status"`
-	TransactionID           *string   `json:"transaction_id"`
-	BalanceAfterAmount      *string   `json:"balance_after_amount"`
-	BalanceAfterCurrency    *string   `json:"balance_after_currency"`
-	DebtorIBAN              *string   `json:"debtor_iban"`
-	CreditorIBAN            *string   `json:"creditor_iban"`
-	Category                *string   `json:"category"`
-	CleanMerchantName       *string   `json:"clean_merchant_name"`
-	CategoryManual          bool      `json:"category_manual"`
-	CleanMerchantNameManual bool      `json:"clean_merchant_name_manual"`
-	Reported                bool      `json:"reported"`
+	ID                      uuid.UUID  `json:"id"`
+	AccountName             string     `json:"account_name"`
+	BookingDate             *string    `json:"booking_date"`
+	Amount                  string     `json:"amount"`
+	Currency                string     `json:"currency"`
+	CreditDebit             string     `json:"credit_debit"`
+	Counterparty            string     `json:"counterparty_name"`
+	Description             string     `json:"description"`
+	Status                  *string    `json:"status"`
+	TransactionID           *string    `json:"transaction_id"`
+	BalanceAfterAmount      *string    `json:"balance_after_amount"`
+	BalanceAfterCurrency    *string    `json:"balance_after_currency"`
+	DebtorIBAN              *string    `json:"debtor_iban"`
+	CreditorIBAN            *string    `json:"creditor_iban"`
+	Category                *string    `json:"category"`
+	CleanMerchantName       *string    `json:"clean_merchant_name"`
+	CategoryManual          bool       `json:"category_manual"`
+	CleanMerchantNameManual bool       `json:"clean_merchant_name_manual"`
+	Reported                bool       `json:"reported"`
+	SeriesID                *uuid.UUID `json:"series_id"`
+	TrackedItemID           *uuid.UUID `json:"tracked_item_id"`
+	TrackedItemName         *string    `json:"tracked_item_name"`
 }
 
 // sortField/sortDir/sortSpecs are the allowlist that makes dynamic
@@ -447,8 +498,16 @@ func appendExpensesFilters(where string, args []any, f expensesFilters) (string,
 	}
 	if f.Query != "" {
 		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(f.Query) + "%"
-		where += fmt.Sprintf(" AND (t.counterparty_name ILIKE $%d OR t.clean_merchant_name ILIKE $%d)", len(args)+1, len(args)+2)
-		args = append(args, like, like)
+		// ti (tracked_items) is already LEFT JOINed in expensesFromClause for
+		// the series_id/tracked_item_id columns - matching its name here too
+		// means searching "rent" finds the transaction even though its own
+		// clean_merchant_name still says "Autopay" until the series gets
+		// renamed (see UpdateTransaction/UpdateSeriesFields).
+		where += fmt.Sprintf(
+			" AND (t.counterparty_name ILIKE $%d OR t.clean_merchant_name ILIKE $%d OR ti.name ILIKE $%d)",
+			len(args)+1, len(args)+2, len(args)+3,
+		)
+		args = append(args, like, like, like)
 	}
 	if f.DateFrom != "" {
 		where += fmt.Sprintf(" AND t.booking_date >= $%d::date", len(args)+1)
@@ -490,11 +549,18 @@ const expensesSelectColumns = `t.id, COALESCE(ba.name, ''), t.booking_date, t.am
 	       t.status, t.transaction_id, t.balance_after_amount, t.balance_after_currency,
 	       t.debtor_iban, t.creditor_iban, t.category, t.clean_merchant_name, t.created_at,
 	       t.category_manual, t.clean_merchant_name_manual,
-	       EXISTS(SELECT 1 FROM transaction_reports r WHERE r.transaction_id = t.id)`
+	       EXISTS(SELECT 1 FROM transaction_reports r WHERE r.transaction_id = t.id),
+	       t.series_id, ti.id, ti.name`
 
+// The tracked_items join surfaces, per row, whether this transaction is
+// clustered into a payment_series and, if so, whether that series backs a
+// real tracked item (e.g. "Rent") - see UpdateTransaction, which uses the
+// same series_id/tracked_items relationship to decide whether an edit
+// cascades to the whole recurring payment instead of just this one row.
 const expensesFromClause = `FROM bank_transactions t
 	JOIN bank_accounts ba ON ba.id = t.account_id
-	JOIN bank_connections bc ON bc.id = ba.connection_id`
+	JOIN bank_connections bc ON bc.id = ba.connection_id
+	LEFT JOIN tracked_items ti ON ti.series_id = t.series_id`
 
 type scannedExpenseRow struct {
 	tx      expenseTransaction
@@ -513,12 +579,15 @@ func scanExpenseRows(rows *sql.Rows) []scannedExpenseRow {
 		var bookingDate sql.NullTime
 		var createdAt time.Time
 		var status, transactionID, balanceAmount, balanceCurrency, debtorIBAN, creditorIBAN, category, cleanName sql.NullString
+		var seriesID, trackedItemID uuid.NullUUID
+		var trackedItemName sql.NullString
 		if err := rows.Scan(
 			&r.tx.ID, &r.tx.AccountName, &bookingDate, &r.tx.Amount, &r.tx.Currency,
 			&r.tx.CreditDebit, &r.tx.Counterparty, &r.tx.Description,
 			&status, &transactionID, &balanceAmount, &balanceCurrency, &debtorIBAN, &creditorIBAN,
 			&category, &cleanName, &createdAt, &r.tx.CategoryManual, &r.tx.CleanMerchantNameManual,
-			&r.tx.Reported, &r.sortKey,
+			&r.tx.Reported, &seriesID, &trackedItemID, &trackedItemName,
+			&r.sortKey,
 		); err != nil {
 			log.Println("Error scanning expense row:", err)
 			continue
@@ -550,6 +619,15 @@ func scanExpenseRows(rows *sql.Rows) []scannedExpenseRow {
 		}
 		if cleanName.Valid {
 			r.tx.CleanMerchantName = &cleanName.String
+		}
+		if seriesID.Valid {
+			r.tx.SeriesID = &seriesID.UUID
+		}
+		if trackedItemID.Valid {
+			r.tx.TrackedItemID = &trackedItemID.UUID
+		}
+		if trackedItemName.Valid {
+			r.tx.TrackedItemName = &trackedItemName.String
 		}
 		scanned = append(scanned, r)
 	}
@@ -721,6 +799,8 @@ type expensesSummaryResponse struct {
 	BalanceChangeThisMonth string   `json:"balance_change_this_month"`
 	AvgMonthlySpend        string   `json:"avg_monthly_spend"`
 	AvgWindowMonths        int      `json:"avg_window_months"`
+	ExpectedRemainingSpend string   `json:"expected_remaining_spend"`
+	DaysRemaining          int      `json:"days_remaining"`
 	// SavingsReserve is the total across every savings goal (see
 	// server/savings) - per-goal detail lives in GET /users/me/savings-goals,
 	// not here.
@@ -793,219 +873,33 @@ func (s *Service) balanceAtMonthStart(userID uuid.UUID, monthStart time.Time) (f
 }
 
 // GetExpensesSummary - GET /bank/expenses/summary - wrapped in requireAuth
-// (see main.go)
+// (see main.go). The computation itself lives in computeExpensesSummary
+// (summary.go), independent of echo.Context - this handler is just:
+// extract userID, call it, map the typed result to JSON.
 func (s *Service) GetExpensesSummary(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 
-	now := time.Now().In(moneyfmt.WarsawLocation)
-	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, moneyfmt.WarsawLocation)
-	monthEnd := monthStart.AddDate(0, 1, 0)
-	trendStart := monthStart.AddDate(0, -5, 0)
-	avgWindowStart := monthStart.AddDate(0, -6, 0)
-	daysElapsed := now.Day()
-	prevMonthStart := monthStart.AddDate(0, -1, 0)
-	prevWindowEnd := prevMonthStart.AddDate(0, 0, daysElapsed)
-	if prevWindowEnd.After(monthStart) {
-		prevWindowEnd = monthStart
-	}
-
-	var monthSpend float64
-	var currency string
-	var transactionCount int
-	err := s.DB.QueryRow(
-		`SELECT COALESCE(SUM(CASE WHEN t.credit_debit='DBIT' AND COALESCE(t.category,'Uncategorized')<>'Transfer' THEN t.amount ELSE 0 END), 0),
-		        COALESCE(MAX(t.currency), ''),
-		        COUNT(*)
-		 FROM bank_transactions t
-		 JOIN bank_accounts ba ON ba.id = t.account_id
-		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1 AND t.booking_date >= $2::date AND t.booking_date < $3::date`,
-		userID, monthStart.Format("2006-01-02"), monthEnd.Format("2006-01-02"),
-	).Scan(&monthSpend, &currency, &transactionCount)
+	summary, err := s.computeExpensesSummary(userID, time.Now().In(moneyfmt.WarsawLocation))
 	if err != nil {
-		log.Println("Error querying expenses summary totals:", err)
+		log.Println("Error computing expenses summary:", err)
 		return c.JSON(500, "internal server error")
-	}
-
-	// Same-number-of-days-into-last-month spend, for an apples-to-apples
-	// comparison instead of a partial month vs. a full one.
-	var prevPartialSpend sql.NullFloat64
-	err = s.DB.QueryRow(
-		`SELECT SUM(t.amount)
-		 FROM bank_transactions t
-		 JOIN bank_accounts ba ON ba.id = t.account_id
-		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1 AND t.credit_debit = 'DBIT'
-		   AND COALESCE(t.category, 'Uncategorized') <> 'Transfer'
-		   AND t.booking_date >= $2::date AND t.booking_date < $3::date`,
-		userID, prevMonthStart.Format("2006-01-02"), prevWindowEnd.Format("2006-01-02"),
-	).Scan(&prevPartialSpend)
-	if err != nil {
-		log.Println("Error querying previous month partial spend:", err)
-		return c.JSON(500, "internal server error")
-	}
-	var spendChangePct *float64
-	if transactionCount > 0 && prevPartialSpend.Valid && prevPartialSpend.Float64 > 0 {
-		pct := (monthSpend - prevPartialSpend.Float64) / prevPartialSpend.Float64 * 100
-		spendChangePct = &pct
-	}
-
-	currentBalance, err := s.currentBalance(userID)
-	if err != nil {
-		log.Println("Error querying current balance:", err)
-		return c.JSON(500, "internal server error")
-	}
-
-	balanceStart, err := s.balanceAtMonthStart(userID, monthStart)
-	if err != nil {
-		log.Println("Error querying balance at start of month:", err)
-		return c.JSON(500, "internal server error")
-	}
-	balanceChangeThisMonth := fmt.Sprintf("%+.2f", currentBalance-balanceStart)
-
-	// Average of the last up to 6 complete months (current month excluded)
-	// so "safe to spend" reflects a typical month. avgWindowMonths is how
-	// many actually have data, surfaced so the tooltip is honest about
-	// the sample size.
-	var avgMonthlySpend sql.NullFloat64
-	var avgWindowMonths int
-	err = s.DB.QueryRow(
-		`SELECT AVG(month_total), COUNT(*) FROM (
-		   SELECT SUM(t.amount) AS month_total
-		   FROM bank_transactions t
-		   JOIN bank_accounts ba ON ba.id = t.account_id
-		   JOIN bank_connections bc ON bc.id = ba.connection_id
-		   WHERE bc.user_id = $1 AND t.credit_debit = 'DBIT'
-		     AND COALESCE(t.category, 'Uncategorized') <> 'Transfer'
-		     AND t.booking_date >= $2::date AND t.booking_date < $3::date
-		   GROUP BY date_trunc('month', t.booking_date)
-		 ) monthly`,
-		userID, avgWindowStart.Format("2006-01-02"), monthStart.Format("2006-01-02"),
-	).Scan(&avgMonthlySpend, &avgWindowMonths)
-	if err != nil {
-		log.Println("Error querying average monthly spend:", err)
-		return c.JSON(500, "internal server error")
-	}
-
-	// Sum of every savings goal's reserve (see server/savings) - per-goal
-	// detail lives in GET /users/me/savings-goals, this endpoint only
-	// needs the total to compute "safe to spend".
-	savingsReserve, err := s.Savings.TotalSavingsReserve(userID)
-	if err != nil {
-		log.Println("Error querying savings goals total:", err)
-		return c.JSON(500, "internal server error")
-	}
-
-	safeToSpend := currentBalance - avgMonthlySpend.Float64 - savingsReserve
-
-	byCategory := []categoryAmount{}
-	catRows, err := s.DB.Query(
-		`SELECT COALESCE(t.category, 'Uncategorized'), SUM(t.amount)
-		 FROM bank_transactions t
-		 JOIN bank_accounts ba ON ba.id = t.account_id
-		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1 AND t.credit_debit = 'DBIT'
-		   AND COALESCE(t.category, 'Uncategorized') <> 'Transfer'
-		   AND t.booking_date >= $2::date AND t.booking_date < $3::date
-		 GROUP BY 1 ORDER BY 2 DESC`,
-		userID, monthStart.Format("2006-01-02"), monthEnd.Format("2006-01-02"),
-	)
-	if err != nil {
-		log.Println("Error querying expenses by category:", err)
-		return c.JSON(500, "internal server error")
-	}
-	for catRows.Next() {
-		var cat string
-		var amt float64
-		if err := catRows.Scan(&cat, &amt); err != nil {
-			continue
-		}
-		byCategory = append(byCategory, categoryAmount{Category: cat, Amount: moneyfmt.FormatAmount(amt)})
-	}
-	catRows.Close()
-
-	trendRows, err := s.DB.Query(
-		`SELECT date_trunc('month', t.booking_date)::date, COALESCE(t.category, 'Uncategorized'), SUM(t.amount)
-		 FROM bank_transactions t
-		 JOIN bank_accounts ba ON ba.id = t.account_id
-		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1 AND t.credit_debit = 'DBIT'
-		   AND COALESCE(t.category, 'Uncategorized') <> 'Transfer'
-		   AND t.booking_date >= $2::date
-		 GROUP BY 1, 2 ORDER BY 1, 2`,
-		userID, trendStart.Format("2006-01-02"),
-	)
-	if err != nil {
-		log.Println("Error querying expenses trend:", err)
-		return c.JSON(500, "internal server error")
-	}
-	defer trendRows.Close()
-
-	trendByMonth := map[string]*monthlyTrendPoint{}
-	var trendOrder []string
-	for trendRows.Next() {
-		var month time.Time
-		var cat string
-		var amt float64
-		if err := trendRows.Scan(&month, &cat, &amt); err != nil {
-			continue
-		}
-		key := month.Format("2006-01")
-		point, ok := trendByMonth[key]
-		if !ok {
-			point = &monthlyTrendPoint{Month: key}
-			trendByMonth[key] = point
-			trendOrder = append(trendOrder, key)
-		}
-		point.ByCategory = append(point.ByCategory, categoryAmount{Category: cat, Amount: moneyfmt.FormatAmount(amt)})
-	}
-	monthlyTrend := make([]monthlyTrendPoint, 0, len(trendOrder))
-	for _, key := range trendOrder {
-		monthlyTrend = append(monthlyTrend, *trendByMonth[key])
-	}
-
-	// Full balance history, not windowed like the spend trend - cheap and
-	// more informative to show everything synced.
-	balanceHistory := []balancePoint{}
-	balRows, err := s.DB.Query(
-		`SELECT t.booking_date, t.balance_after_amount
-		 FROM bank_transactions t
-		 JOIN bank_accounts ba ON ba.id = t.account_id
-		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1 AND t.balance_after_amount IS NOT NULL AND t.booking_date IS NOT NULL
-		 ORDER BY t.booking_date, t.created_at`,
-		userID,
-	)
-	if err != nil {
-		log.Println("Error querying balance history:", err)
-		return c.JSON(500, "internal server error")
-	}
-	defer balRows.Close()
-	for balRows.Next() {
-		var date time.Time
-		var balance float64
-		if err := balRows.Scan(&date, &balance); err != nil {
-			continue
-		}
-		balanceHistory = append(balanceHistory, balancePoint{
-			Date:    date.Format("2006-01-02"),
-			Balance: moneyfmt.FormatAmount(balance),
-		})
 	}
 
 	return c.JSON(200, expensesSummaryResponse{
-		ThisMonthSpend:         moneyfmt.FormatAmount(monthSpend),
-		SpendChangePct:         spendChangePct,
-		SafeToSpend:            moneyfmt.FormatAmount(safeToSpend),
-		CurrentBalance:         moneyfmt.FormatAmount(currentBalance),
-		BalanceChangeThisMonth: balanceChangeThisMonth,
-		AvgMonthlySpend:        moneyfmt.FormatAmount(avgMonthlySpend.Float64),
-		AvgWindowMonths:        avgWindowMonths,
-		SavingsReserve:         moneyfmt.FormatAmount(savingsReserve),
-		Currency:               currency,
-		TransactionCount:       transactionCount,
-		ByCategory:             byCategory,
-		MonthlyTrend:           monthlyTrend,
-		BalanceHistory:         balanceHistory,
+		ThisMonthSpend:         moneyfmt.FormatAmount(summary.ThisMonthSpend),
+		SpendChangePct:         summary.SpendChangePct,
+		SafeToSpend:            moneyfmt.FormatAmount(summary.SafeToSpend),
+		CurrentBalance:         moneyfmt.FormatAmount(summary.CurrentBalance),
+		BalanceChangeThisMonth: fmt.Sprintf("%+.2f", summary.BalanceChangeThisMonth),
+		AvgMonthlySpend:        moneyfmt.FormatAmount(summary.AvgMonthlySpend),
+		AvgWindowMonths:        summary.AvgWindowMonths,
+		ExpectedRemainingSpend: moneyfmt.FormatAmount(summary.ExpectedRemainingSpend),
+		DaysRemaining:          summary.DaysRemaining,
+		SavingsReserve:         moneyfmt.FormatAmount(summary.SavingsReserve),
+		Currency:               summary.Currency,
+		TransactionCount:       summary.TransactionCount,
+		ByCategory:             summary.ByCategory,
+		MonthlyTrend:           summary.MonthlyTrend,
+		BalanceHistory:         summary.BalanceHistory,
 	})
 }

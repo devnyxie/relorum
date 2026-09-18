@@ -1,0 +1,370 @@
+package expenses
+
+// spendLedger concentrates what GetExpensesSummary used to ask Postgres to
+// filter/group/sum five separate ways, each restating the same join shape
+// and internal-transfer exclusion by hand (that duplication is exactly how
+// the internal-transfer bug happened - the same wrong assumption copy-
+// pasted into every query). One query fetches every transaction a user has
+// in a date window; everything else - sums, per-category and per-month
+// breakdowns, the median "typical month," which transactions are a real
+// move between the user's own accounts - is a pure function over the
+// fetched rows, testable with plain slices and no database.
+//
+// The fetch window is sized to the widest range any caller needs
+// (avgWindowStart..monthEnd in GetExpensesSummary), so one round trip
+// replaces what used to be five.
+
+import (
+	"database/sql"
+	"sort"
+	"time"
+
+	"github.com/devnyxie/relorum/moneyfmt"
+	"github.com/google/uuid"
+)
+
+type spendTx struct {
+	accountID          uuid.UUID
+	bookingDate        time.Time
+	category           string
+	amount             float64
+	creditDebit        string
+	currency           string
+	isInternalTransfer bool
+}
+
+type spendLedger struct {
+	transactions []spendTx
+}
+
+// fetchSpendLedger loads every transaction (any direction, any category)
+// for userID booked in [from, to), and resolves isInternalTransfer per
+// transaction against the user's own tracked accounts. Everything past
+// this point - eligibility, aggregation, statistics - is pure Go; this is
+// the only piece of the module that touches the database.
+func (s *Service) fetchSpendLedger(userID uuid.UUID, from, to time.Time) (spendLedger, error) {
+	ownIBANs, err := s.ownAccountIBANs(userID)
+	if err != nil {
+		return spendLedger{}, err
+	}
+
+	rows, err := s.DB.Query(
+		`SELECT t.account_id, t.booking_date, COALESCE(t.category, 'Uncategorized'), t.amount,
+		        t.credit_debit, t.currency, t.debtor_iban, t.creditor_iban
+		 FROM bank_transactions t
+		 JOIN bank_accounts ba ON ba.id = t.account_id
+		 JOIN bank_connections bc ON bc.id = ba.connection_id
+		 WHERE bc.user_id = $1 AND t.booking_date >= $2::date AND t.booking_date < $3::date`,
+		userID, from.Format("2006-01-02"), to.Format("2006-01-02"),
+	)
+	if err != nil {
+		return spendLedger{}, err
+	}
+	defer rows.Close()
+
+	var ledger spendLedger
+	for rows.Next() {
+		var tx spendTx
+		var debtorIBAN, creditorIBAN sql.NullString
+		if err := rows.Scan(&tx.accountID, &tx.bookingDate, &tx.category, &tx.amount,
+			&tx.creditDebit, &tx.currency, &debtorIBAN, &creditorIBAN); err != nil {
+			return spendLedger{}, err
+		}
+		tx.isInternalTransfer = isInternalTransfer(tx.accountID, debtorIBAN, creditorIBAN, ownIBANs)
+		ledger.transactions = append(ledger.transactions, tx)
+	}
+	return ledger, rows.Err()
+}
+
+// ownAccountIBANs maps each of the user's own bank accounts to its IBAN
+// (accounts with no known IBAN are omitted - they can never be matched).
+func (s *Service) ownAccountIBANs(userID uuid.UUID) (map[uuid.UUID]string, error) {
+	rows, err := s.DB.Query(
+		`SELECT ba.id, ba.iban
+		 FROM bank_accounts ba
+		 JOIN bank_connections bc ON bc.id = ba.connection_id
+		 WHERE bc.user_id = $1 AND ba.iban IS NOT NULL`,
+		userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	ibans := map[uuid.UUID]string{}
+	for rows.Next() {
+		var accountID uuid.UUID
+		var iban string
+		if err := rows.Scan(&accountID, &iban); err != nil {
+			return nil, err
+		}
+		ibans[accountID] = iban
+	}
+	return ibans, rows.Err()
+}
+
+// isInternalTransfer reports whether a transaction is a real movement
+// between two of the SAME user's own tracked accounts, matched by IBAN -
+// not anything the categorizer happens to label "Other"/"Debt & Loans" for
+// other reasons (an opaque BLIK purchase, a loan installment, money sent
+// to another person). ownIBANs is keyed by account ID specifically so this
+// can skip the transaction's own account: a debit's debtor_iban is
+// routinely its own account's IBAN (you're always the debtor on your own
+// debit), so matching against your own account would flag every
+// transaction as internal against itself.
+func isInternalTransfer(accountID uuid.UUID, debtorIBAN, creditorIBAN sql.NullString, ownIBANs map[uuid.UUID]string) bool {
+	for otherAccountID, iban := range ownIBANs {
+		if otherAccountID == accountID {
+			continue
+		}
+		if debtorIBAN.Valid && debtorIBAN.String == iban {
+			return true
+		}
+		if creditorIBAN.Valid && creditorIBAN.String == iban {
+			return true
+		}
+	}
+	return false
+}
+
+func (tx spendTx) isEligibleSpend() bool {
+	return tx.creditDebit == "DBIT" && !tx.isInternalTransfer
+}
+
+func monthKey(t time.Time) string {
+	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location()).Format("2006-01")
+}
+
+// inRange compares by calendar date only - year/month/day - ignoring
+// time-of-day and timezone. tx.bookingDate is a DATE column (the driver
+// returns it at UTC midnight); from/to are constructed in the caller's
+// local zone (Warsaw, in GetExpensesSummary). Comparing them as raw
+// instants would happen to work only because Poland's UTC offset never
+// reaches 24h - correct today, but correct by luck, not by construction.
+// Normalizing both sides to a calendar date first removes the dependency
+// on that offset entirely, matching the zone-agnostic ::date comparison
+// semantics of the SQL this module replaced.
+func inRange(t, from, to time.Time) bool {
+	d := dateOnly(t)
+	return !d.Before(dateOnly(from)) && d.Before(dateOnly(to))
+}
+
+func dateOnly(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+// monthTotals mirrors the old monthSpend query: the eligible-spend sum is
+// scoped to real spend, but currency and the transaction count intentionally
+// consider every transaction in range regardless of direction or
+// eligibility (count is used as an "any activity this month" gate for
+// spendChangePct, not a spend measure).
+func (l spendLedger) monthTotals(from, to time.Time) (spend float64, currency string, count int) {
+	for _, tx := range l.transactions {
+		if !inRange(tx.bookingDate, from, to) {
+			continue
+		}
+		count++
+		if tx.currency > currency {
+			currency = tx.currency
+		}
+		if tx.isEligibleSpend() {
+			spend += tx.amount
+		}
+	}
+	return spend, currency, count
+}
+
+// eligibleSpend sums real spend in [from, to) - internal transfers and
+// credits excluded.
+func (l spendLedger) eligibleSpend(from, to time.Time) float64 {
+	var total float64
+	for _, tx := range l.transactions {
+		if inRange(tx.bookingDate, from, to) && tx.isEligibleSpend() {
+			total += tx.amount
+		}
+	}
+	return total
+}
+
+// byCategory sums real spend in [from, to) per category, sorted by amount
+// descending (highest spend first, matching the old query's ORDER BY).
+func (l spendLedger) byCategory(from, to time.Time) []categoryAmount {
+	totals := map[string]float64{}
+	var categories []string
+	for _, tx := range l.transactions {
+		if !inRange(tx.bookingDate, from, to) || !tx.isEligibleSpend() {
+			continue
+		}
+		if _, seen := totals[tx.category]; !seen {
+			categories = append(categories, tx.category)
+		}
+		totals[tx.category] += tx.amount
+	}
+	sort.Slice(categories, func(i, j int) bool {
+		return totals[categories[i]] > totals[categories[j]]
+	})
+	result := make([]categoryAmount, 0, len(categories))
+	for _, cat := range categories {
+		result = append(result, categoryAmount{Category: cat, Amount: moneyfmt.FormatAmount(totals[cat])})
+	}
+	return result
+}
+
+// byMonthAndCategory sums real spend per (month, category) from `from`
+// onward (open-ended, matching the old monthlyTrend query), ordered by
+// month then category.
+func (l spendLedger) byMonthAndCategory(from time.Time) []monthlyTrendPoint {
+	from = dateOnly(from)
+	type key struct{ month, category string }
+	totals := map[key]float64{}
+	var monthOrder []string
+	seenMonth := map[string]bool{}
+	for _, tx := range l.transactions {
+		if dateOnly(tx.bookingDate).Before(from) || !tx.isEligibleSpend() {
+			continue
+		}
+		mk := monthKey(tx.bookingDate)
+		if !seenMonth[mk] {
+			seenMonth[mk] = true
+			monthOrder = append(monthOrder, mk)
+		}
+		totals[key{mk, tx.category}] += tx.amount
+	}
+	sort.Strings(monthOrder)
+
+	points := make([]monthlyTrendPoint, 0, len(monthOrder))
+	for _, mk := range monthOrder {
+		var cats []string
+		for k := range totals {
+			if k.month == mk {
+				cats = append(cats, k.category)
+			}
+		}
+		sort.Strings(cats)
+		point := monthlyTrendPoint{Month: mk}
+		for _, cat := range cats {
+			point.ByCategory = append(point.ByCategory, categoryAmount{
+				Category: cat,
+				Amount:   moneyfmt.FormatAmount(totals[key{mk, cat}]),
+			})
+		}
+		points = append(points, point)
+	}
+	return points
+}
+
+// medianMonthlySpend finds the median of eligible spend over each complete
+// calendar month in [windowStart, monthStart) - current month excluded, so
+// "safe to spend" reflects a typical month. Median, not mean: with only a
+// handful of months in the window, a single non-recurring large
+// transaction (a one-time gift, a big refund) sits entirely inside one
+// month's total and would otherwise drag a plain average toward it for as
+// long as that month stays in the window - the median instead picks the
+// middle month, so one atypical month can't outweigh the rest. Months
+// with zero eligible spend must still count as $0 rather than vanish from
+// the distribution - a silent all-cash or no-activity month would
+// otherwise inflate the result. The window is clamped to when the user's
+// own data actually begins (the earliest booking date anywhere in the
+// ledger, any direction/category), so a new user doesn't get phantom
+// pre-history zero months dragging the median down; since the ledger is
+// only ever fetched from windowStart onward, an established user's true
+// (earlier) start is irrelevant - windowStart is the correct clamp either
+// way. windowMonths is how many months are actually in the window,
+// surfaced so the tooltip is honest about the sample size.
+func (l spendLedger) medianMonthlySpend(windowStart, monthStart time.Time) (median float64, windowMonths int) {
+	return l.medianMonthlyTotals(windowStart, monthStart, func(tx spendTx) bool {
+		return tx.isEligibleSpend()
+	})
+}
+
+// medianMonthlyCategorySpend is medianMonthlySpend scoped to one category -
+// for projecting what an as-yet-unfired lump-sum bill (see
+// lumpSumCategories in safe_to_spend.go) is likely to cost once it lands,
+// using the same outlier-robust statistic as the overall median rather
+// than inventing a different one for a single category.
+func (l spendLedger) medianMonthlyCategorySpend(category string, windowStart, monthStart time.Time) (median float64, windowMonths int) {
+	return l.medianMonthlyTotals(windowStart, monthStart, func(tx spendTx) bool {
+		return tx.isEligibleSpend() && tx.category == category
+	})
+}
+
+// medianMonthlyTotals finds the median of each complete calendar month's
+// total in [windowStart, monthStart) - current month excluded - among
+// transactions matching `include`. Median, not mean: with only a handful
+// of months in the window, a single non-recurring large transaction (a
+// one-time gift, a big refund) sits entirely inside one month's total and
+// would otherwise drag a plain average toward it for as long as that
+// month stays in the window - the median instead picks the middle month,
+// so one atypical month can't outweigh the rest. Months with zero
+// matching spend must still count as $0 rather than vanish from the
+// distribution - a silent all-cash or no-activity month would otherwise
+// inflate the result. The window is clamped to when the user's own data
+// actually begins (the earliest booking date anywhere in the ledger, any
+// direction/category/filter - a category-scoped call must not clamp to
+// that category's own first appearance, or a category with no history yet
+// this window would wrongly get phantom zero months only from the point
+// the OTHER median already excluded); since the ledger is only ever
+// fetched from windowStart onward, an established user's true (earlier)
+// start is irrelevant - windowStart is the correct clamp either way.
+// windowMonths is how many months are actually in the window, surfaced so
+// the tooltip is honest about the sample size - it is the same for every
+// `include` filter, since it's driven by the ledger's overall history, not
+// the filtered subset's.
+func (l spendLedger) medianMonthlyTotals(windowStart, monthStart time.Time, include func(spendTx) bool) (median float64, windowMonths int) {
+	// Normalized once, up front, so every comparison below - against each
+	// other and against tx.bookingDate (always UTC midnight, straight off
+	// a DATE column) - is a plain calendar-date comparison regardless of
+	// what zone the caller happened to construct windowStart/monthStart in
+	// (Warsaw, in GetExpensesSummary). See inRange's comment for why
+	// comparing raw instants across zones is fragile here.
+	windowStart = dateOnly(windowStart)
+	monthStart = dateOnly(monthStart)
+
+	var historyStart time.Time
+	for _, tx := range l.transactions {
+		if historyStart.IsZero() || tx.bookingDate.Before(historyStart) {
+			historyStart = tx.bookingDate
+		}
+	}
+	if historyStart.IsZero() {
+		return 0, 0
+	}
+
+	start := windowStart
+	historyStartMonth := time.Date(historyStart.Year(), historyStart.Month(), 1, 0, 0, 0, 0, time.UTC)
+	if historyStartMonth.After(start) {
+		start = historyStartMonth
+	}
+	if !start.Before(monthStart) {
+		return 0, 0
+	}
+
+	totals := map[string]float64{}
+	for cur := start; cur.Before(monthStart); cur = cur.AddDate(0, 1, 0) {
+		totals[monthKey(cur)] = 0
+	}
+	for _, tx := range l.transactions {
+		if !include(tx) || !inRange(tx.bookingDate, start, monthStart) {
+			continue
+		}
+		totals[monthKey(tx.bookingDate)] += tx.amount
+	}
+
+	values := make([]float64, 0, len(totals))
+	for _, v := range totals {
+		values = append(values, v)
+	}
+	sort.Float64s(values)
+	return medianOf(values), len(values)
+}
+
+func medianOf(sorted []float64) float64 {
+	n := len(sorted)
+	if n == 0 {
+		return 0
+	}
+	if n%2 == 1 {
+		return sorted[n/2]
+	}
+	return (sorted[n/2-1] + sorted[n/2]) / 2
+}

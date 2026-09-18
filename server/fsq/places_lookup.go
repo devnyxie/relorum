@@ -584,9 +584,12 @@ func (s *Service) CategorizeWithFallback(patterns []merchants.MerchantPattern, c
 	name := counterparty
 	city, ok := extractCity(counterparty, description, s.knownLocalities())
 	if !ok {
-		name, city, ok = extractBlikCity(description, s.knownLocalities())
+		name, city, ok = extractRefundCity(description, s.knownLocalities())
 		if !ok {
-			return category, cleanName, generic, nil
+			name, city, ok = extractBlikCity(description, s.knownLocalities())
+			if !ok {
+				return category, cleanName, generic, nil
+			}
 		}
 	}
 
@@ -666,9 +669,12 @@ func (s *Service) DryRunFSQMatches(c *echo.Context) error {
 		name := counterparty
 		city, ok := extractCity(counterparty, description, s.knownLocalities())
 		if !ok {
-			name, city, ok = extractBlikCity(description, s.knownLocalities())
+			name, city, ok = extractRefundCity(description, s.knownLocalities())
 			if !ok {
-				continue
+				name, city, ok = extractBlikCity(description, s.knownLocalities())
+				if !ok {
+					continue
+				}
 			}
 		}
 		match, err := s.bestPlaceMatch(name, city)

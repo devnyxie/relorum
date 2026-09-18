@@ -143,6 +143,16 @@ export interface ExpenseTransaction extends BankTransaction {
   category_manual: boolean;
   clean_merchant_name_manual: boolean;
   reported: boolean;
+  // Non-null when this transaction is clustered into a recurring
+  // payment_series (see server UpdateTransaction) - editing category/title
+  // then cascades to every other transaction in the same series instead of
+  // just this row.
+  series_id: string | null;
+  // Non-null when that series backs a real tracked item (e.g. "Rent") - the
+  // item's name is canonical then, so the edit modal points at the item
+  // instead of offering its own title field.
+  tracked_item_id: string | null;
+  tracked_item_name: string | null;
 }
 
 export interface CategoryAmount {
@@ -168,6 +178,10 @@ export interface ExpensesSummary {
   balance_change_this_month: string;
   avg_monthly_spend: string;
   avg_window_months: number;
+  // What safe_to_spend actually subtracts: avg_monthly_spend pro-rated by
+  // days_remaining, since current_balance already reflects spend-to-date.
+  expected_remaining_spend: string;
+  days_remaining: number;
   // Total across every savings goal (see lib/savings-api.ts) - per-goal
   // detail isn't in this response, fetch it separately in Settings.
   savings_reserve: string;
