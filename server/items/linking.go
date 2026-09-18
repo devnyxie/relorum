@@ -49,13 +49,15 @@ func AttachSeries(q Querier, itemID uuid.UUID, itemType string, seriesID uuid.UU
 	return err
 }
 
-// DetachSeries reverts an item to manual tracking: clears series_id,
-// restores price, and inserts a fresh subtype row - both subtype tables
-// forbid a NULL interval, so the item needs a real row the moment
-// series_id goes NULL. avgIntervalDays/lastLogged/predictedNext/price
+// seedSubtypeRow inserts a fresh cadence/stock-profile row for itemID so
+// its derived cadence survives series_id/binding_kind going NULL - both
+// subtype tables forbid a NULL interval. Shared by DetachSeries and
+// bindings.go's DetachBinding: the two linking mechanisms differ in which
+// tracked_items column they null, not in how a freshly-manual item's
+// subtype row gets seeded. avgIntervalDays/lastLogged/predictedNext
 // should be whatever EnrichItems was deriving a moment ago (the caller
 // snapshots this before detaching).
-func DetachSeries(q Querier, itemID uuid.UUID, itemType string, avgIntervalDays int, lastLogged, predictedNext time.Time, price *float64) error {
+func seedSubtypeRow(q Querier, itemID uuid.UUID, itemType string, avgIntervalDays int, lastLogged, predictedNext time.Time) error {
 	if IsStockType(itemType) {
 		// A bank-linked stock item never had a real min/max range - a
 		// series' cadence is a single derived number. Synthesize a
@@ -69,19 +71,24 @@ func DetachSeries(q Querier, itemID uuid.UUID, itemType string, avgIntervalDays 
 		if maxDays < minDays {
 			maxDays = minDays
 		}
-		if _, err := q.Exec(
+		_, err := q.Exec(
 			`INSERT INTO item_stock_profiles (item_id, interval_min_days, interval_max_days, last_logged, predicted_next) VALUES ($1,$2,$3,$4,$5)`,
 			itemID, minDays, maxDays, lastLogged, predictedNext,
-		); err != nil {
-			return err
-		}
-	} else {
-		if _, err := q.Exec(
-			`INSERT INTO item_cadence_schedules (item_id, interval_days, last_logged, predicted_next) VALUES ($1,$2,$3,$4)`,
-			itemID, avgIntervalDays, lastLogged, predictedNext,
-		); err != nil {
-			return err
-		}
+		)
+		return err
+	}
+	_, err := q.Exec(
+		`INSERT INTO item_cadence_schedules (item_id, interval_days, last_logged, predicted_next) VALUES ($1,$2,$3,$4)`,
+		itemID, avgIntervalDays, lastLogged, predictedNext,
+	)
+	return err
+}
+
+// DetachSeries reverts an item to manual tracking: clears series_id,
+// restores price, and inserts a fresh subtype row.
+func DetachSeries(q Querier, itemID uuid.UUID, itemType string, avgIntervalDays int, lastLogged, predictedNext time.Time, price *float64) error {
+	if err := seedSubtypeRow(q, itemID, itemType, avgIntervalDays, lastLogged, predictedNext); err != nil {
+		return err
 	}
 	_, err := q.Exec(`UPDATE tracked_items SET series_id=NULL, price=$1 WHERE id=$2`, price, itemID)
 	return err

@@ -9,7 +9,7 @@ import {
 } from "@/lib/items-api";
 import { Field } from "./item-form-field";
 
-// The schedule/cost panel + notes - the part of the add-item form that's
+// The schedule/cost panel + page - the part of the add-item form that's
 // genuinely manual-only (Name/Type/Category are shared with the
 // series-linked reduced view too, see add-item-modal.tsx). Recurrence is
 // genuinely different per type - consumable/durable take a min/max day
@@ -20,7 +20,7 @@ import { Field } from "./item-form-field";
 export interface ManualFieldsState {
   type: ItemType;
   category: string;
-  notes: string;
+  page: string;
   anchorDate: string;
   price: string;
   cadence: string;
@@ -42,7 +42,7 @@ export function AddItemManualFields({
   priceError?: string;
   rangeError?: string;
 }) {
-  const { type, notes, anchorDate, price, cadence, customDays, rangeMinDays, rangeMaxDays } = state;
+  const { type, page, anchorDate, price, cadence, customDays, rangeMinDays, rangeMaxDays } = state;
   const isStockType = type === "consumable" || type === "durable";
   const cadenceOptions = type === "obligation" ? OBLIGATION_CADENCES : SUBSCRIPTION_CADENCES;
 
@@ -150,12 +150,12 @@ export function AddItemManualFields({
         </Field>
       </div>
 
-      <Field label="Notes (optional)">
+      <Field label="Page (optional)">
         <textarea
-          value={notes}
-          onChange={(e) => onChange({ notes: e.target.value })}
+          value={page}
+          onChange={(e) => onChange({ page: e.target.value })}
           rows={2}
-          placeholder="Anything worth remembering"
+          placeholder="Anything worth remembering - supports markdown"
           className="w-full resize-none rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
         />
       </Field>

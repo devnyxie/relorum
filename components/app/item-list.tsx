@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, LayoutGrid, List as ListIcon, Repeat } from "lucide-react";
+import { ArrowUpRight, ChevronDown, LayoutGrid, List as ListIcon, Repeat } from "lucide-react";
 import {
   type Item,
   type ItemType,
@@ -109,6 +109,12 @@ export function ItemRow({
 }) {
   const rel = relativeLabel(item.predictedNext);
   const isSoon = rel === "today" || rel === "tomorrow";
+  // Either linking mechanism (one series, or a category/merchant/keyword
+  // binding) derives history/cadence/price live from real transactions -
+  // detail-panel.tsx already hides manual Log entirely for these; this row
+  // had no equivalent check, so a linked item's Log button looked
+  // available (and, for non-subscription types, actually was clickable).
+  const isLinked = item.bankLinked || !!item.binding;
 
   return (
     <li
@@ -142,13 +148,15 @@ export function ItemRow({
       <button
         type="button"
         onClick={onLog}
-        disabled={subscriptionRenewalLocked(item) || isOutOfStock(item)}
+        disabled={isLinked || subscriptionRenewalLocked(item) || isOutOfStock(item)}
         title={
-          subscriptionRenewalLocked(item)
-            ? `Next renewal available ${shortDate(item.predictedNext)}`
-            : isOutOfStock(item)
-              ? "Out of stock - log a purchase first"
-              : undefined
+          isLinked
+            ? "Tracked automatically from linked bank payments"
+            : subscriptionRenewalLocked(item)
+              ? `Next renewal available ${shortDate(item.predictedNext)}`
+              : isOutOfStock(item)
+                ? "Out of stock - log a purchase first"
+                : undefined
         }
         className="shrink-0 rounded-md border border-border px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-card hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
       >
@@ -177,10 +185,12 @@ export function ItemCard({
   item,
   selected,
   onClick,
+  onOpenFull,
 }: {
   item: Item;
   selected?: boolean;
   onClick: () => void;
+  onOpenFull?: () => void;
 }) {
   const meta = TYPE_META[item.type];
 
@@ -189,10 +199,32 @@ export function ItemCard({
       type="button"
       onClick={onClick}
       className={cn(
-        "group flex flex-col overflow-hidden rounded-lg border text-left transition-colors hover:bg-card",
+        "group relative flex flex-col overflow-hidden rounded-lg border text-left transition-colors hover:bg-card",
         selected ? "border-accent bg-card" : "border-border",
       )}
     >
+      {onOpenFull && (
+        <span
+          role="button"
+          tabIndex={0}
+          aria-label="Open in full"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenFull();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.stopPropagation();
+              e.preventDefault();
+              onOpenFull();
+            }
+          }}
+          className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-md border border-border bg-surface/90 text-muted-foreground opacity-0 shadow-sm backdrop-blur-sm transition-opacity hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
+        >
+          <ArrowUpRight className="h-3.5 w-3.5" />
+        </span>
+      )}
+
       <div
         className="flex aspect-square items-center justify-center border-b border-border"
         style={{
@@ -219,10 +251,12 @@ export function ItemsTable({
   items,
   selectedId,
   onSelectItem,
+  onOpenFull,
 }: {
   items: Item[];
   selectedId?: string | null;
   onSelectItem: (id: string) => void;
+  onOpenFull?: (id: string) => void;
 }) {
   return (
     <table className="w-full border-collapse">
@@ -233,6 +267,7 @@ export function ItemsTable({
           <Th>Category</Th>
           <Th>Next predicted</Th>
           <Th>Last logged</Th>
+          {onOpenFull && <Th className="w-8" />}
         </tr>
       </thead>
       <tbody>
@@ -244,7 +279,7 @@ export function ItemsTable({
               key={item.id}
               onClick={() => onSelectItem(item.id)}
               className={cn(
-                "cursor-pointer border-b border-border transition-colors hover:bg-card",
+                "group cursor-pointer border-b border-border transition-colors hover:bg-card",
                 selected && "bg-card ring-1 ring-inset ring-accent/50",
               )}
             >
@@ -268,6 +303,21 @@ export function ItemsTable({
               <td className="px-3 py-2.5 text-[12px] text-muted-foreground">
                 {hasHistory ? agoLabel(item.lastLogged) : "No history yet"}
               </td>
+              {onOpenFull && (
+                <td className="px-3 py-2.5">
+                  <button
+                    type="button"
+                    aria-label="Open in full"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenFull(item.id);
+                    }}
+                    className="flex h-7 w-7 items-center justify-center rounded-md border border-border text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
+                  >
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </button>
+                </td>
+              )}
             </tr>
           );
         })}
@@ -280,7 +330,7 @@ export function Th({
   children,
   className,
 }: {
-  children: React.ReactNode;
+  children?: React.ReactNode;
   className?: string;
 }) {
   return (

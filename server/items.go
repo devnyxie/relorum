@@ -115,7 +115,7 @@ type createItemRequest struct {
 	Type            string   `json:"type"`
 	Name            string   `json:"name"`
 	Category        string   `json:"category"`
-	Notes           string   `json:"notes"`
+	Page            string   `json:"page"`
 	AnchorDate      string   `json:"anchorDate"`
 	IntervalDays    *int     `json:"intervalDays"`
 	IntervalMinDays *int     `json:"intervalMinDays"`
@@ -171,8 +171,8 @@ func (a *App) createItem(c *echo.Context) error {
 		return c.JSON(400, "invalid item type")
 	}
 
-	trimmedNotes := strings.TrimSpace(req.Notes)
-	notes := sql.NullString{String: trimmedNotes, Valid: trimmedNotes != ""}
+	trimmedPage := strings.TrimSpace(req.Page)
+	page := sql.NullString{String: trimmedPage, Valid: trimmedPage != ""}
 	today := a.userToday(userID)
 
 	tx, err := a.DB.Begin()
@@ -184,9 +184,9 @@ func (a *App) createItem(c *echo.Context) error {
 
 	var itemID uuid.UUID
 	if items.IsStockType(req.Type) {
-		itemID, err = items.StockCreate(tx, userID, req.Type, req.Name, req.Category, notes, req.Price, stockMin, stockMax, anchorDate)
+		itemID, err = items.StockCreate(tx, userID, req.Type, req.Name, req.Category, page, req.Price, stockMin, stockMax, anchorDate)
 	} else {
-		itemID, err = items.CadenceCreate(tx, userID, req.Type, req.Name, req.Category, notes, req.Price, cadenceInterval, anchorDate, today)
+		itemID, err = items.CadenceCreate(tx, userID, req.Type, req.Name, req.Category, page, req.Price, cadenceInterval, anchorDate, today)
 	}
 	if err != nil {
 		log.Println("Error creating item:", err)
@@ -396,18 +396,18 @@ func (a *App) deleteItemEvent(c *echo.Context) error {
 type updateItemRequest struct {
 	Name            string   `json:"name"`
 	Category        string   `json:"category"`
-	Notes           string   `json:"notes"`
+	Page            string   `json:"page"`
 	IntervalDays    *int     `json:"intervalDays"`
 	IntervalMinDays *int     `json:"intervalMinDays"`
 	IntervalMaxDays *int     `json:"intervalMaxDays"`
 	Price           *float64 `json:"price"`
 }
 
-// PATCH /items/:id - wrapped in requireAuth. Name/category/notes always
+// PATCH /items/:id - wrapped in requireAuth. Name/category/page always
 // editable. Recurrence editing differs by type, same split as createItem
 // (intervalDays for subscription/obligation, min/max range for consumable/
 // durable); type itself stays locked. A bank-linked item's price/interval/
-// dates come from its series - only name/category/notes are editable.
+// dates come from its series - only name/category/page are editable.
 func (a *App) updateItem(c *echo.Context) error {
 	userID := userIDFromContext(c)
 	itemID, err := uuid.Parse(c.Param("id"))
@@ -427,8 +427,8 @@ func (a *App) updateItem(c *echo.Context) error {
 	if req.Name == "" || req.Category == "" {
 		return c.JSON(400, "name and category are required")
 	}
-	trimmedNotes := strings.TrimSpace(req.Notes)
-	notes := sql.NullString{String: trimmedNotes, Valid: trimmedNotes != ""}
+	trimmedPage := strings.TrimSpace(req.Page)
+	page := sql.NullString{String: trimmedPage, Valid: trimmedPage != ""}
 
 	row, err := items.LoadOwned(a.DB, userID, itemID)
 	if err != nil {
@@ -437,21 +437,21 @@ func (a *App) updateItem(c *echo.Context) error {
 	today := a.userToday(userID)
 
 	if row.SeriesID.Valid {
-		if err := items.UpdateBasicFields(a.DB, userID, itemID, req.Name, req.Category, notes); err != nil {
+		if err := items.UpdateBasicFields(a.DB, userID, itemID, req.Name, req.Category, page); err != nil {
 			return mapItemError(c, err)
 		}
 	} else if items.IsStockType(row.Type) {
 		if req.IntervalDays != nil {
 			return c.JSON(400, row.Type+" items use intervalMinDays/intervalMaxDays, not intervalDays")
 		}
-		if err := items.StockUpdate(a.DB, userID, itemID, req.Name, req.Category, notes, req.Price, req.IntervalMinDays, req.IntervalMaxDays); err != nil {
+		if err := items.StockUpdate(a.DB, userID, itemID, req.Name, req.Category, page, req.Price, req.IntervalMinDays, req.IntervalMaxDays); err != nil {
 			return mapItemError(c, err)
 		}
 	} else {
 		if req.IntervalMinDays != nil || req.IntervalMaxDays != nil {
 			return c.JSON(400, "intervalMinDays/intervalMaxDays only apply to consumable/durable items")
 		}
-		if err := items.CadenceUpdate(a.DB, userID, itemID, req.Name, req.Category, notes, req.Price, req.IntervalDays, today); err != nil {
+		if err := items.CadenceUpdate(a.DB, userID, itemID, req.Name, req.Category, page, req.Price, req.IntervalDays, today); err != nil {
 			return mapItemError(c, err)
 		}
 	}

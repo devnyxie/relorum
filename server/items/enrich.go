@@ -66,7 +66,7 @@ type Item struct {
 	// Derived stock quantity: count(purchase) - count(cycle kind) -
 	// count(adjustment), floored at 0. Always 0 for cadence/bank-linked items.
 	StockCount int     `json:"stockCount"`
-	Notes      *string `json:"notes,omitempty"`
+	Page       *string `json:"page,omitempty"`
 	// A stable, explicitly-set price, separate from item_events' sparse
 	// per-log prices.
 	Price   *float64       `json:"price,omitempty"`
@@ -84,6 +84,17 @@ type Item struct {
 	// handling of this field is Phase 2 work - present today only via
 	// direct API use, not yet reachable through any UI creation flow.
 	Binding *BindingInfo `json:"binding,omitempty"`
+	// IconKey is set when the user has explicitly overridden this item's
+	// icon with a built-in catalog icon (see lib/icon-map.ts's
+	// resolveIconByKey) - nil means "use the auto-derived icon" (today's
+	// unchanged default). Mutually exclusive with CustomIconID - see
+	// tracked_items_icon_chk (00021_item_icons.sql).
+	IconKey *string `json:"iconKey,omitempty"`
+	// CustomIconID is set instead of IconKey when the user has selected one
+	// of their own uploaded icons - the frontend builds the renderable
+	// <img src> itself (GET /custom-icons/:id/image), same pattern as it
+	// already owns URL-building via lib/items-api.ts's apiUrl.
+	CustomIconID *string `json:"customIconId,omitempty"`
 }
 
 // BindingInfo describes a category/merchant/keyword binding - display
@@ -134,24 +145,37 @@ type RawRow struct {
 	StockPredictedNext sql.NullTime
 }
 
+// hydrateIcon copies a RawRow/Row's icon-override columns onto an Item -
+// shared by both EnrichItems' construction and any future read path so the
+// mapping only lives in one place.
+func hydrateIcon(out *Item, iconKey sql.NullString, customIconID uuid.NullUUID) {
+	out.IconKey = NullStringPtr(iconKey)
+	if customIconID.Valid {
+		id := customIconID.UUID.String()
+		out.CustomIconID = &id
+	}
+}
+
 // TrackedColumns is the FROM/JOIN clause + column list shared by every
 // query that loads a full tracked_items row - centralized so the two
 // subtype joins are never accidentally added to one read path and
 // forgotten in another.
 const TrackedColumns = `
-	SELECT ti.id, ti.name, ti.type, ti.category, ti.notes, ti.price, ti.series_id,
+	SELECT ti.id, ti.name, ti.type, ti.category, ti.page, ti.price, ti.series_id,
 	       ti.cadence_interval_days, ti.cadence_last_logged, ti.cadence_predicted_next,
 	       ti.interval_min_days, ti.interval_max_days, ti.stock_last_logged, ti.stock_predicted_next,
-	       ti.binding_kind, ti.binding_category, ti.binding_merchant_id, ti.binding_keyword
+	       ti.binding_kind, ti.binding_category, ti.binding_merchant_id, ti.binding_keyword,
+	       ti.icon_key, ti.custom_icon_id
 	FROM tracked_items_full ti`
 
 func ScanRow(scan func(dest ...any) error) (RawRow, error) {
 	var r RawRow
 	err := scan(
-		&r.ID, &r.Name, &r.Type, &r.Category, &r.Notes, &r.Price, &r.SeriesID,
+		&r.ID, &r.Name, &r.Type, &r.Category, &r.Page, &r.Price, &r.SeriesID,
 		&r.CadenceIntervalDays, &r.CadenceLastLogged, &r.CadencePredictedNext,
 		&r.StockMinDays, &r.StockMaxDays, &r.StockLastLogged, &r.StockPredictedNext,
 		&r.BindingKind, &r.BindingCategory, &r.BindingMerchantID, &r.BindingKeyword,
+		&r.IconKey, &r.CustomIconID,
 	)
 	return r, err
 }
@@ -347,9 +371,10 @@ func EnrichItems(q Querier, userID uuid.UUID, today time.Time, rows []RawRow) ([
 			Name:     r.Name,
 			Type:     r.Type,
 			Category: r.Category,
-			Notes:    NullStringPtr(r.Notes),
+			Page:     NullStringPtr(r.Page),
 			Price:    NullFloatPtr(r.Price),
 		}
+		hydrateIcon(&out, r.IconKey, r.CustomIconID)
 
 		out.BankLinked = r.SeriesID.Valid
 		if r.SeriesID.Valid {

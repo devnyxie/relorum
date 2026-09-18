@@ -1,34 +1,34 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronDown, Search, X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { CATEGORIES, TODAY, TYPE_META, formatPrice, toISO, type ItemType } from "@/lib/domain";
 import {
   CUSTOM_INTERVAL_VALUE as CUSTOM_VALUE,
   ITEM_TYPE_OPTIONS,
   OBLIGATION_CADENCES,
   SUBSCRIPTION_CADENCES,
-  previewItemBinding,
-  type BindingPreview,
   type CreateItemDraft,
   type ItemBinding,
 } from "@/lib/items-api";
 import { CATEGORY_ICONS, TYPE_ICON_FALLBACK } from "@/lib/icon-map";
 import type { PaymentSeries } from "@/lib/bank-api";
+import type { IconSelection } from "@/lib/icon-selection";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose, DialogBody } from "@/components/ui/dialog";
 import { ItemIcon } from "./item-icon";
+import { IconPickerModal } from "./icon-picker-modal";
 import { Field } from "./item-form-field";
 import { AddItemSeriesPicker } from "./add-item-series-picker";
 import { AddItemManualFields, type ManualFieldsState } from "./add-item-manual-fields";
-import { EDITABLE_CATEGORIES, categoryColor } from "@/lib/expense-categories";
+import { CategoryBindingPicker, KeywordBindingPicker } from "./item-binding-picker";
 
 function seedFields(): ManualFieldsState {
   return {
     type: "consumable",
     category: CATEGORIES[0].name,
-    notes: "",
+    page: "",
     anchorDate: toISO(TODAY),
     price: "",
     cadence: SUBSCRIPTION_CADENCES[1].value, // monthly
@@ -50,19 +50,25 @@ export function AddItemModal({
 }: {
   open: boolean;
   onClose: () => void;
-  // Manual creation - see lib/items-api.ts's CreateItemDraft.
-  onSave: (draft: CreateItemDraft) => void;
+  // Manual creation - see lib/items-api.ts's CreateItemDraft. iconSelection
+  // is set when the user picked an icon via IconPickerModal before saving.
+  onSave: (draft: CreateItemDraft, iconSelection?: IconSelection) => void;
   // Creates the item pre-linked to a payment_series in one step (see
   // lib/items-api.ts's trackPaymentSeries) - fired instead of onSave
   // whenever a series is selected, whether from the inline picker below or
   // seeded via initialSeries.
-  onTrack: (seriesId: string, input: { itemName: string; itemType: ItemType; category: string }) => void;
+  onTrack: (
+    seriesId: string,
+    input: { itemName: string; itemType: ItemType; category: string },
+    iconSelection?: IconSelection,
+  ) => void;
   // The binding counterpart to onTrack - fired instead of onSave/onTrack
   // whenever a category/merchant/keyword binding is picked (see
   // lib/items-api.ts's createItemFromBinding).
   onTrackBinding: (
     binding: ItemBinding,
     input: { itemName: string; itemType: ItemType; category: string },
+    iconSelection?: IconSelection,
   ) => void;
   // Preselects a series (e.g. opened from a "Track as item" suggestion card,
   // see payment-series-suggestions.tsx) instead of starting on the search
@@ -86,9 +92,6 @@ export function AddItemModal({
   // value the API needs, e.g. a merchant's id, not a display name).
   const [pendingBinding, setPendingBinding] = useState<ItemBinding | null>(null);
   const [pendingBindingLabel, setPendingBindingLabel] = useState("");
-  const [keyword, setKeyword] = useState("");
-  const [keywordPreview, setKeywordPreview] = useState<BindingPreview | null>(null);
-  const [keywordPreviewLoading, setKeywordPreviewLoading] = useState(false);
   const [name, setName] = useState(initialSeries?.displayName ?? "");
   const [fields, setFields] = useState<ManualFieldsState>(() => {
     const base = seedFields();
@@ -98,6 +101,8 @@ export function AddItemModal({
     }
     return base;
   });
+  const [pendingIcon, setPendingIcon] = useState<IconSelection | undefined>(undefined);
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
 
   function patchFields(patch: Partial<ManualFieldsState>) {
     setFields((prev) => ({ ...prev, ...patch }));
@@ -115,9 +120,8 @@ export function AddItemModal({
     setSelectedSeries(initialSeries ?? null);
     setPendingBinding(null);
     setPendingBindingLabel("");
-    setKeyword("");
-    setKeywordPreview(null);
     setName(initialSeries?.displayName ?? "");
+    setPendingIcon(undefined);
     setFields(() => {
       const base = seedFields();
       if (initialSeries) {
@@ -127,37 +131,6 @@ export function AddItemModal({
       return base;
     });
   }, [open, initialSeries]);
-
-  // Live match-count preview as the user types a keyword pattern - the
-  // main safety net against a typo'd or too-broad pattern, since it's easy
-  // to write one that silently matches nothing (or far too much) and only
-  // find out after the item already exists. Debounced, and stale
-  // responses are discarded (a fast typist can otherwise have an older,
-  // shorter query's response land after a newer one).
-  useEffect(() => {
-    if (mode !== "keyword" || keyword.trim().length < 2) {
-      setKeywordPreview(null);
-      return;
-    }
-    let cancelled = false;
-    setKeywordPreviewLoading(true);
-    const timer = setTimeout(() => {
-      previewItemBinding({ kind: "keyword", keyword: keyword.trim() })
-        .then((preview) => {
-          if (!cancelled) setKeywordPreview(preview);
-        })
-        .catch(() => {
-          if (!cancelled) setKeywordPreview(null);
-        })
-        .finally(() => {
-          if (!cancelled) setKeywordPreviewLoading(false);
-        });
-    }, 350);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [mode, keyword]);
 
   // Bank-detected payments are overwhelmingly recurring bills, not stock to
   // track - "obligation" is a better default here than plain Add's
@@ -199,8 +172,6 @@ export function AddItemModal({
   function goKeyword() {
     setSelectedSeries(null);
     setPendingBinding(null);
-    setKeyword("");
-    setKeywordPreview(null);
     setMode("keyword");
   }
 
@@ -216,7 +187,7 @@ export function AddItemModal({
     { key: "keyword", label: "Keyword", onSelect: goKeyword },
   ];
 
-  const { type, category, notes, anchorDate, price, cadence, customDays, rangeMinDays, rangeMaxDays } = fields;
+  const { type, category, page, anchorDate, price, cadence, customDays, rangeMinDays, rangeMaxDays } = fields;
   const isStockType = type === "consumable" || type === "durable";
 
   function resolvedIntervalDays(): number | null {
@@ -251,28 +222,35 @@ export function AddItemModal({
   function handleSave() {
     if (!canSave) return;
     if (selectedSeries) {
-      onTrack(selectedSeries.id, { itemName: name.trim(), itemType: type, category });
+      onTrack(selectedSeries.id, { itemName: name.trim(), itemType: type, category }, pendingIcon);
       return;
     }
     if (pendingBinding) {
-      onTrackBinding(pendingBinding, { itemName: name.trim(), itemType: type, category });
+      onTrackBinding(pendingBinding, { itemName: name.trim(), itemType: type, category }, pendingIcon);
       return;
     }
-    const base = { name: name.trim(), category, notes: notes.trim() || undefined, anchorDate };
+    const base = { name: name.trim(), category, page: page.trim() || undefined, anchorDate };
     if (isStockType) {
-      onSave({
-        type: type as "consumable" | "durable",
-        ...base,
-        intervalMinDays: parsedMinDays!,
-        intervalMaxDays: parsedMaxDays!,
-        price: parsedPrice ?? undefined,
-      });
+      onSave(
+        {
+          type: type as "consumable" | "durable",
+          ...base,
+          intervalMinDays: parsedMinDays!,
+          intervalMaxDays: parsedMaxDays!,
+          price: parsedPrice ?? undefined,
+        },
+        pendingIcon,
+      );
     } else {
-      onSave({ type: type as "subscription" | "obligation", ...base, intervalDays: intervalDays!, price: parsedPrice ?? 0 });
+      onSave(
+        { type: type as "subscription" | "obligation", ...base, intervalDays: intervalDays!, price: parsedPrice ?? 0 },
+        pendingIcon,
+      );
     }
   }
 
   return (
+    <>
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent size="md">
         <DialogHeader>
@@ -318,85 +296,33 @@ export function AddItemModal({
                 />
               )}
 
-              {mode === "category" && (
-                <div className="flex flex-col gap-1 rounded-lg border border-border/60 bg-card/30 p-2">
-                  {EDITABLE_CATEGORIES.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => selectBinding({ kind: "category", category: c }, c)}
-                      className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] text-foreground transition-[background-color,transform] hover:bg-raised active:scale-[0.98]"
-                    >
-                      {/* Same categorical color each category already owns
-                          in the Expenses charts (lib/expense-categories.ts)
-                          - a dot here, not a new icon set, so this row
-                          reads as "the same category" everywhere it shows
-                          up, not a second taxonomy. */}
-                      <span
-                        className="size-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: categoryColor(c) }}
-                      />
-                      <span className="min-w-0 flex-1 truncate">{c}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
+              {mode === "category" && <CategoryBindingPicker onSelect={selectBinding} />}
 
               {mode === "keyword" && (
-                <>
-                  <Field label="Keyword">
-                    <div className="relative">
-                      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
-                      <input
-                        autoFocus
-                        value={keyword}
-                        onChange={(e) => setKeyword(e.target.value)}
-                        placeholder="e.g. netflix, uber, ikea…"
-                        className="w-full rounded-md border border-border bg-card py-2 pr-3 pl-9 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
-                      />
-                    </div>
-                  </Field>
-                  {keyword.trim().length >= 2 && (
-                    <div className="rounded-md border border-border bg-card/40 px-3 py-2 text-[12px]">
-                      {keywordPreviewLoading ? (
-                        <span className="text-faint">Checking matches…</span>
-                      ) : keywordPreview && keywordPreview.occurrenceCount > 0 ? (
-                        <div className="flex flex-col gap-1">
-                          <span className="text-foreground">
-                            {keywordPreview.occurrenceCount} match{keywordPreview.occurrenceCount === 1 ? "" : "es"} · avg{" "}
-                            {formatPrice(keywordPreview.amountMean, currency)}
-                          </span>
-                          <ul className="flex flex-col gap-0.5 text-faint">
-                            {keywordPreview.samples.slice(0, 3).map((s, i) => (
-                              <li key={i} className="truncate">
-                                {s.displayName || "Unnamed"} · {formatPrice(s.amount, currency)}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ) : (
-                        <span className="text-faint">
-                          No matching transactions yet - the item can still be created and will pick up future matches.
-                        </span>
-                      )}
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    disabled={keyword.trim().length === 0}
-                    onClick={() => selectBinding({ kind: "keyword", keyword: keyword.trim() }, keyword.trim())}
-                    className="self-start rounded-md bg-accent px-3 py-1.5 text-[12px] font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-                  >
-                    Track this keyword
-                  </button>
-                </>
+                <KeywordBindingPicker onSelect={selectBinding} currency={currency} submitLabel="Track this keyword" />
               )}
             </>
           ) : (
             <>
               <Field label="Name">
                 <div className="flex items-center gap-2.5">
-                  <ItemIcon item={{ name: name || "Item", category, type }} size="md" className="shrink-0" />
+                  <button
+                    type="button"
+                    onClick={() => setIconPickerOpen(true)}
+                    aria-label="Choose icon"
+                    className="shrink-0 rounded-lg transition-transform active:scale-95"
+                  >
+                    <ItemIcon
+                      item={{
+                        name: name || "Item",
+                        category,
+                        type,
+                        iconKey: pendingIcon?.kind === "catalog" ? pendingIcon.iconKey : undefined,
+                        customIconId: pendingIcon?.kind === "custom" ? pendingIcon.customIconId : undefined,
+                      }}
+                      size="md"
+                    />
+                  </button>
                   <input
                     autoFocus={mode === "manual" && !selectedSeries}
                     value={name}
@@ -523,7 +449,7 @@ export function AddItemModal({
                 })()}
               </div>
 
-              {/* Height-animated: the manual field set (schedule/cost/notes)
+              {/* Height-animated: the manual field set (schedule/cost/page)
                   expands in when entering manual mode, collapses away the
                   moment a series is selected instead - motivated by the
                   mode switch itself, not decoration. motion-reduce disables
@@ -572,5 +498,13 @@ export function AddItemModal({
         </DialogBody>
       </DialogContent>
     </Dialog>
+    <IconPickerModal
+      open={iconPickerOpen}
+      onClose={() => setIconPickerOpen(false)}
+      onSelect={setPendingIcon}
+      currentIconKey={pendingIcon?.kind === "catalog" ? pendingIcon.iconKey : undefined}
+      currentCustomIconId={pendingIcon?.kind === "custom" ? pendingIcon.customIconId : undefined}
+    />
+    </>
   );
 }

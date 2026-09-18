@@ -29,12 +29,12 @@ func LoadOwnedCadence(q Querier, userID, itemID uuid.UUID) (*CadenceRow, error) 
 	var intervalDays sql.NullInt64
 	var lastLogged, predictedNext sql.NullTime
 	err := q.QueryRow(
-		`SELECT ti.id, ti.name, ti.type, ti.category, ti.notes, ti.price, ti.series_id,
+		`SELECT ti.id, ti.name, ti.type, ti.category, ti.page, ti.price, ti.series_id,
 		        cs.interval_days, cs.last_logged, cs.predicted_next
 		 FROM tracked_items ti LEFT JOIN item_cadence_schedules cs ON cs.item_id = ti.id
 		 WHERE ti.id=$1 AND ti.user_id=$2`,
 		itemID, userID,
-	).Scan(&r.ID, &r.Name, &r.Type, &r.Category, &r.Notes, &r.Price, &r.SeriesID,
+	).Scan(&r.ID, &r.Name, &r.Type, &r.Category, &r.Page, &r.Price, &r.SeriesID,
 		&intervalDays, &lastLogged, &predictedNext)
 	if err == sql.ErrNoRows {
 		return nil, ErrNotFound
@@ -102,7 +102,7 @@ func RecomputeCadenceStats(q Querier, itemID uuid.UUID, intervalDays int, today 
 // future anchorDate is forward-looking (becomes predictedNext directly, no
 // event fabricated); a past anchorDate seeds a real item_events row with
 // predictedNext rolled forward from it.
-func CadenceCreate(q Querier, userID uuid.UUID, itemType, name, category string, notes sql.NullString, price *float64, intervalDays int, anchorDate, today time.Time) (uuid.UUID, error) {
+func CadenceCreate(q Querier, userID uuid.UUID, itemType, name, category string, page sql.NullString, price *float64, intervalDays int, anchorDate, today time.Time) (uuid.UUID, error) {
 	forwardLooking := !anchorDate.Before(today)
 
 	var lastLogged, predictedNext time.Time
@@ -119,9 +119,9 @@ func CadenceCreate(q Querier, userID uuid.UUID, itemType, name, category string,
 		return uuid.Nil, err
 	}
 	if _, err := q.Exec(
-		`INSERT INTO tracked_items (id, user_id, name, type, category, notes, price, created_at)
+		`INSERT INTO tracked_items (id, user_id, name, type, category, page, price, created_at)
 		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-		itemID, userID, name, itemType, category, notes, price, time.Now().UTC(),
+		itemID, userID, name, itemType, category, page, price, time.Now().UTC(),
 	); err != nil {
 		return uuid.Nil, err
 	}
@@ -140,11 +140,11 @@ func CadenceCreate(q Querier, userID uuid.UUID, itemType, name, category string,
 }
 
 // CadenceUpdate edits a manually-tracked subscription/obligation's
-// name/category/notes/price/interval, recomputing predictedNext
+// name/category/page/price/interval, recomputing predictedNext
 // unconditionally (a no-op if unchanged). intervalDays nil means "leave
 // unchanged" (partial PATCH); price is always required since the edit
 // form always sends it for these types.
-func CadenceUpdate(q Querier, userID, itemID uuid.UUID, name, category string, notes sql.NullString, price *float64, intervalDays *int, today time.Time) error {
+func CadenceUpdate(q Querier, userID, itemID uuid.UUID, name, category string, page sql.NullString, price *float64, intervalDays *int, today time.Time) error {
 	row, err := LoadOwnedCadence(q, userID, itemID)
 	if err != nil {
 		return err
@@ -162,8 +162,8 @@ func CadenceUpdate(q Querier, userID, itemID uuid.UUID, name, category string, n
 	predictedNext := RollForward(row.LastLogged.AddDate(0, 0, newInterval), newInterval, today)
 
 	res, err := q.Exec(
-		`UPDATE tracked_items SET name=$1, category=$2, notes=$3, price=$4 WHERE id=$5 AND user_id=$6`,
-		name, category, notes, price, itemID, userID,
+		`UPDATE tracked_items SET name=$1, category=$2, page=$3, price=$4 WHERE id=$5 AND user_id=$6`,
+		name, category, page, price, itemID, userID,
 	)
 	if err != nil {
 		return err

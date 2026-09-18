@@ -1,5 +1,6 @@
 import type { Item, ItemType } from "./domain";
 import type { PaymentSeries } from "./bank-api";
+import { toIconPatchBody, type IconSelection } from "./icon-selection";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
@@ -32,7 +33,7 @@ export type CreateItemDraft =
       type: "consumable" | "durable";
       name: string;
       category: string;
-      notes?: string;
+      page?: string;
       anchorDate: string;
       intervalMinDays: number;
       intervalMaxDays: number;
@@ -42,7 +43,7 @@ export type CreateItemDraft =
       type: "subscription" | "obligation";
       name: string;
       category: string;
-      notes?: string;
+      page?: string;
       anchorDate: string;
       intervalDays: number;
       price: number;
@@ -64,7 +65,7 @@ export function updateItem(
   input: {
     name: string;
     category: string;
-    notes?: string;
+    page?: string;
     intervalDays?: number;
     intervalMinDays?: number;
     intervalMaxDays?: number;
@@ -131,6 +132,46 @@ export function deleteItemEvent(itemId: string, eventId: string): Promise<Item> 
 
 export async function deleteItem(itemId: string): Promise<void> {
   await request(`/items/${itemId}`, { method: "DELETE" });
+}
+
+// Sets/replaces/clears an item's icon override - see IconSelection, whose
+// three constructors are the only way to produce a valid `selection`
+// value here. See server/db/migrations/00021_item_icons.sql.
+export function setItemIcon(itemId: string, selection: IconSelection): Promise<Item> {
+  return request(`/items/${itemId}/icon`, {
+    method: "PATCH",
+    body: JSON.stringify(toIconPatchBody(selection)),
+  });
+}
+
+export interface CustomIcon {
+  id: string;
+  width: number;
+  height: number;
+  createdAt: string;
+}
+
+// The user's uploaded icon library, for IconPickerModal's "Your icons"
+// section - metadata only, see customIconUrl for the actual image.
+export function listCustomIcons(): Promise<CustomIcon[]> {
+  return request("/custom-icons");
+}
+
+export function customIconUrl(id: string): string {
+  return apiUrl(`/custom-icons/${id}/image`);
+}
+
+// FormData works through request() unmodified - it never sets a
+// Content-Type header itself, so the browser fills in the multipart
+// boundary automatically, same as every other fetch(..., {body: FormData}) call.
+export function uploadCustomIcon(file: File): Promise<CustomIcon> {
+  const form = new FormData();
+  form.append("file", file);
+  return request("/custom-icons", { method: "POST", body: form });
+}
+
+export async function deleteCustomIcon(id: string): Promise<void> {
+  await request(`/custom-icons/${id}`, { method: "DELETE" });
 }
 
 // See docs/ideas/pattern-recognizer.md ("Item-linking picker rework").
@@ -208,6 +249,12 @@ export function createItemFromBinding(
   });
 }
 
+// Binds an *existing* item to a whole category/merchant/keyword pattern -
+// the binding counterpart to linkItemSeries.
+export function linkItemBinding(itemId: string, binding: ItemBinding): Promise<Item> {
+  return request(`/items/${itemId}/binding`, { method: "POST", body: JSON.stringify(binding) });
+}
+
 export type BindingPreviewSample = { displayName: string; amount: number; date?: string };
 export type BindingPreview = { occurrenceCount: number; amountMean: number; samples: BindingPreviewSample[] };
 
@@ -221,6 +268,12 @@ export function previewItemBinding(binding: ItemBinding): Promise<BindingPreview
   if (binding.kind === "merchant") params.set("merchantId", binding.merchantId);
   if (binding.kind === "keyword") params.set("keyword", binding.keyword);
   return request(`/items/binding-preview?${params.toString()}`);
+}
+
+// Detaches the item's category/merchant/keyword binding and reverts it to
+// manual logging - the binding counterpart to unlinkItemSeries.
+export function unbindItem(itemId: string): Promise<Item> {
+  return request(`/items/${itemId}/binding`, { method: "DELETE" });
 }
 
 // Shared by the cadence/preset <select> in both add-item-modal.tsx (create)
@@ -237,6 +290,16 @@ export const SUBSCRIPTION_CADENCES: { value: string; label: string; days: number
 ];
 
 export const OBLIGATION_CADENCES = SUBSCRIPTION_CADENCES;
+
+// Cadence options per type - consumable/durable are excluded, they use a
+// stored min/max day range instead (server/items.go rejects intervalDays
+// for both, see updateItem). Shared by the add-item flow and every
+// cadence editor on the item detail page, so the type-to-options mapping
+// lives in exactly one place.
+export function cadenceOptionsFor(type: ItemType) {
+  if (type === "obligation") return OBLIGATION_CADENCES;
+  return SUBSCRIPTION_CADENCES;
+}
 
 export type ItemTypeOption = { value: ItemType; label: string };
 

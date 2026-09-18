@@ -95,6 +95,121 @@ func TestCreateFromBinding_CategoryDerivesLiveStats(t *testing.T) {
 	}
 }
 
+// TestDetachBinding_CadenceType_RevertsToManualTracking covers the
+// non-stock (subscription/obligation) path: after detaching, the item's
+// binding_* columns must be cleared, price/cadence must carry over the
+// last-derived values (not reset to zero), and a fresh
+// item_cadence_schedules row must exist since the table forbids a NULL
+// interval - the binding counterpart of linking.go's DetachSeries.
+func TestDetachBinding_CadenceType_RevertsToManualTracking(t *testing.T) {
+	db := testDB(t)
+	userID := testUser(t, db)
+
+	testBankTransactionForUser(t, db, userID, "Groceries", 20.00, 12)
+	testBankTransactionForUser(t, db, userID, "Groceries", 30.00, 6)
+	testBankTransactionForUser(t, db, userID, "Groceries", 40.00, 0)
+
+	itemID, err := items.CreateFromBinding(db, userID, "obligation", "Groceries tracker", "Household", "category", "Groceries", uuid.NullUUID{}, "")
+	if err != nil {
+		t.Fatalf("CreateFromBinding: %v", err)
+	}
+
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	before, err := items.LoadSingleItem(db, today, userID, itemID)
+	if err != nil {
+		t.Fatalf("LoadSingleItem before detach: %v", err)
+	}
+	if before.Binding == nil {
+		t.Fatalf("expected binding to be set before detach")
+	}
+
+	lastLogged, err := time.Parse("2006-01-02", before.LastLogged)
+	if err != nil {
+		t.Fatalf("parsing lastLogged: %v", err)
+	}
+	predictedNext, err := time.Parse("2006-01-02", before.PredictedNext)
+	if err != nil {
+		t.Fatalf("parsing predictedNext: %v", err)
+	}
+
+	if err := items.DetachBinding(db, itemID, "obligation", before.AvgIntervalDays, lastLogged, predictedNext, before.Price); err != nil {
+		t.Fatalf("DetachBinding: %v", err)
+	}
+
+	after, err := items.LoadSingleItem(db, today, userID, itemID)
+	if err != nil {
+		t.Fatalf("LoadSingleItem after detach: %v", err)
+	}
+	if after.Binding != nil {
+		t.Errorf("expected binding cleared, got %+v", after.Binding)
+	}
+	if after.Price == nil || *after.Price != before.Binding.AmountMean {
+		t.Errorf("expected price to persist the last-derived amountMean, got %v", after.Price)
+	}
+	if after.AvgIntervalDays != before.AvgIntervalDays {
+		t.Errorf("expected cadence to carry over, got %d want %d", after.AvgIntervalDays, before.AvgIntervalDays)
+	}
+
+	var intervalDays int
+	if err := db.QueryRow(`SELECT interval_days FROM item_cadence_schedules WHERE item_id=$1`, itemID).Scan(&intervalDays); err != nil {
+		t.Fatalf("expected a fresh item_cadence_schedules row after detach: %v", err)
+	}
+}
+
+// TestDetachBinding_StockType_RevertsToManualTracking covers the
+// consumable/durable path: a fresh item_stock_profiles row (not
+// item_cadence_schedules) must be seeded, with a +-15% band synthesized
+// around the last-derived avg interval - same as DetachSeries's stock
+// branch.
+func TestDetachBinding_StockType_RevertsToManualTracking(t *testing.T) {
+	db := testDB(t)
+	userID := testUser(t, db)
+
+	testBankTransactionForUser(t, db, userID, "Groceries", 20.00, 12)
+	testBankTransactionForUser(t, db, userID, "Groceries", 30.00, 6)
+	testBankTransactionForUser(t, db, userID, "Groceries", 40.00, 0)
+
+	itemID, err := items.CreateFromBinding(db, userID, "consumable", "Groceries tracker", "Household", "category", "Groceries", uuid.NullUUID{}, "")
+	if err != nil {
+		t.Fatalf("CreateFromBinding: %v", err)
+	}
+
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	before, err := items.LoadSingleItem(db, today, userID, itemID)
+	if err != nil {
+		t.Fatalf("LoadSingleItem before detach: %v", err)
+	}
+
+	lastLogged, err := time.Parse("2006-01-02", before.LastLogged)
+	if err != nil {
+		t.Fatalf("parsing lastLogged: %v", err)
+	}
+	predictedNext, err := time.Parse("2006-01-02", before.PredictedNext)
+	if err != nil {
+		t.Fatalf("parsing predictedNext: %v", err)
+	}
+
+	if err := items.DetachBinding(db, itemID, "consumable", before.AvgIntervalDays, lastLogged, predictedNext, before.Price); err != nil {
+		t.Fatalf("DetachBinding: %v", err)
+	}
+
+	after, err := items.LoadSingleItem(db, today, userID, itemID)
+	if err != nil {
+		t.Fatalf("LoadSingleItem after detach: %v", err)
+	}
+	if after.Binding != nil {
+		t.Errorf("expected binding cleared, got %+v", after.Binding)
+	}
+
+	var minDays, maxDays int
+	if err := db.QueryRow(`SELECT interval_min_days, interval_max_days FROM item_stock_profiles WHERE item_id=$1`, itemID).Scan(&minDays, &maxDays); err != nil {
+		t.Fatalf("expected a fresh item_stock_profiles row after detach: %v", err)
+	}
+	if minDays > before.AvgIntervalDays || maxDays < before.AvgIntervalDays {
+		t.Errorf("expected synthesized range to straddle avgIntervalDays=%d, got [%d,%d]", before.AvgIntervalDays, minDays, maxDays)
+	}
+}
+
 // TestTrackedItemsBindingConstraints exercises the DB-level CHECK
 // constraints added by 00012_item_bindings.sql directly (not through Go
 // validation) - the actual enforcement the application code relies on.

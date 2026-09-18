@@ -5,16 +5,20 @@ import { toast } from "sonner";
 import { toISO, type Item, type ItemType } from "./domain";
 import { useAuth } from "./auth-context";
 import type { PaymentSeries } from "./bank-api";
+import type { IconSelection } from "./icon-selection";
 import {
   addStockPurchase as apiAddStockPurchase,
   linkItemSeries as apiLinkItemSeries,
+  linkItemBinding as apiLinkItemBinding,
   createItem as apiCreateItem,
   createItemFromBinding as apiCreateItemFromBinding,
   deleteItem as apiDeleteItem,
   deleteItemEvent as apiDeleteItemEvent,
   extendItemInterval as apiExtendItemInterval,
   logItemEvent as apiLogItemEvent,
+  setItemIcon as apiSetItemIcon,
   unlinkItemSeries as apiUnlinkItemSeries,
+  unbindItem as apiUnbindItem,
   adjustStockCount as apiAdjustStockCount,
   trackPaymentSeries as apiTrackPaymentSeries,
   updateItem as apiUpdateItem,
@@ -106,16 +110,26 @@ export function useItems() {
     setPresetSeries(null);
   }, []);
 
-  const addItem = useCallback(async (draft: CreateItemDraft) => {
-    try {
-      const created = await apiCreateItem(draft);
-      setItems((prev) => [created, ...prev]);
-      closeAddItem();
-      setSelectedId(created.id);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't create item");
-    }
-  }, [closeAddItem]);
+  // iconSelection, when given, is applied as a follow-up setItemIcon call
+  // right after creation succeeds - mirrors this hook's own "create, then
+  // a follow-up call" shape (see trackSeries/trackBinding below), since
+  // CreateItemDraft has no icon field of its own (icon is a display
+  // override, orthogonal to how an item is created - see
+  // server/items/icon.go).
+  const addItem = useCallback(
+    async (draft: CreateItemDraft, iconSelection?: IconSelection) => {
+      try {
+        let created = await apiCreateItem(draft);
+        if (iconSelection) created = await apiSetItemIcon(created.id, iconSelection);
+        setItems((prev) => [created, ...prev]);
+        closeAddItem();
+        setSelectedId(created.id);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Couldn't create item");
+      }
+    },
+    [closeAddItem],
+  );
 
   // The series-linked counterpart to addItem - creates the item pre-linked
   // to a payment_series in one step (see lib/items-api.ts's
@@ -123,9 +137,14 @@ export function useItems() {
   // is selected. Reachable from every global "Add" entry point now, not
   // just payment-series-suggestions.tsx's suggestion cards.
   const trackSeries = useCallback(
-    async (seriesId: string, input: { itemName: string; itemType: ItemType; category: string }) => {
+    async (
+      seriesId: string,
+      input: { itemName: string; itemType: ItemType; category: string },
+      iconSelection?: IconSelection,
+    ) => {
       try {
-        const created = await apiTrackPaymentSeries(seriesId, input);
+        let created = await apiTrackPaymentSeries(seriesId, input);
+        if (iconSelection) created = await apiSetItemIcon(created.id, iconSelection);
         setItems((prev) => [created, ...prev]);
         closeAddItem();
         setSelectedId(created.id);
@@ -141,9 +160,14 @@ export function useItems() {
   // lib/items-api.ts's createItemFromBinding), fired by AddItemModal's
   // onTrackBinding.
   const trackBinding = useCallback(
-    async (binding: ItemBinding, input: { itemName: string; itemType: ItemType; category: string }) => {
+    async (
+      binding: ItemBinding,
+      input: { itemName: string; itemType: ItemType; category: string },
+      iconSelection?: IconSelection,
+    ) => {
       try {
-        const created = await apiCreateItemFromBinding(binding, input);
+        let created = await apiCreateItemFromBinding(binding, input);
+        if (iconSelection) created = await apiSetItemIcon(created.id, iconSelection);
         setItems((prev) => [created, ...prev]);
         closeAddItem();
         setSelectedId(created.id);
@@ -160,7 +184,7 @@ export function useItems() {
       input: {
         name: string;
         category: string;
-        notes?: string;
+        page?: string;
         intervalDays?: number;
         intervalMinDays?: number;
         intervalMaxDays?: number;
@@ -241,12 +265,34 @@ export function useItems() {
     }
   }, []);
 
+  // Binds an existing item to a category/merchant/keyword pattern - the
+  // binding counterpart to linkSeries, fired from LinkPaymentModal's
+  // Category/Keyword tabs and its Payment tab's "track this merchant"
+  // action.
+  const linkBinding = useCallback(async (id: string, binding: ItemBinding) => {
+    try {
+      const updated = await apiLinkItemBinding(id, binding);
+      replaceItem(updated);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't link this pattern");
+    }
+  }, []);
+
   const unlinkSeries = useCallback(async (id: string) => {
     try {
       const updated = await apiUnlinkItemSeries(id);
       replaceItem(updated);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't remove link");
+    }
+  }, []);
+
+  const unbind = useCallback(async (id: string) => {
+    try {
+      const updated = await apiUnbindItem(id);
+      replaceItem(updated);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't remove binding");
     }
   }, []);
 
@@ -282,6 +328,17 @@ export function useItems() {
     }
   }, []);
 
+  // Commits immediately on selection, same as every other inline edit on
+  // the item detail page (see item-detail-view.tsx / inline-editable.tsx).
+  const setIcon = useCallback(async (id: string, selection: IconSelection) => {
+    try {
+      const updated = await apiSetItemIcon(id, selection);
+      replaceItem(updated);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't update icon");
+    }
+  }, []);
+
   return {
     items,
     loading,
@@ -309,9 +366,12 @@ export function useItems() {
     removeHistoryEvents,
     removeItem,
     linkSeries,
+    linkBinding,
     unlinkSeries,
+    unbind,
     extendInterval,
     addStock,
     adjustStockCount,
+    setIcon,
   };
 }

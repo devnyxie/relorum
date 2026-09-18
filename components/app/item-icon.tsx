@@ -1,5 +1,6 @@
-import { resolveItemIcon } from "@/lib/icon-map";
+import { resolveItemIcon, resolveIconByKey } from "@/lib/icon-map";
 import { TYPE_META, type Item } from "@/lib/domain";
+import { customIconUrl } from "@/lib/items-api";
 import { cn } from "@/lib/utils";
 
 const SIZES = {
@@ -9,18 +10,40 @@ const SIZES = {
   xl: { tile: "h-16 w-16 rounded-2xl", icon: 28 },
 } as const;
 
+// Accepts iconKey/customIconId as part of the same `item` object (rather
+// than as separate top-level props) so every call site that already
+// passes a real Item needs zero changes once Item carries these fields -
+// only the two call sites building a synthetic {name, category, type}
+// literal for a not-yet-tracked PaymentSeries preview are excluded, since
+// those have no icon-override concept at all.
 export function ItemIcon({
   item,
   size = "md",
   className,
 }: {
-  item: Pick<Item, "name" | "category" | "type">;
+  item: Pick<Item, "name" | "category" | "type" | "iconKey" | "customIconId">;
   size?: keyof typeof SIZES;
   className?: string;
 }) {
-  const resolved = resolveItemIcon(item);
   const dims = SIZES[size];
   const typeColor = TYPE_META[item.type].colorVar;
+
+  if (item.customIconId) {
+    return (
+      <span
+        className={cn(
+          "flex shrink-0 items-center justify-center overflow-hidden",
+          dims.tile,
+          className,
+        )}
+        style={{ backgroundColor: "var(--card)" }}
+      >
+        <img src={customIconUrl(item.customIconId)} alt="" className="h-full w-full object-contain p-1" />
+      </span>
+    );
+  }
+
+  const resolved = (item.iconKey && resolveIconByKey(item.iconKey)) || resolveItemIcon(item);
   const lowContrast = resolved.kind === "brand" && resolved.lowContrast;
 
   return (

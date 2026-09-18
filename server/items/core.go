@@ -43,6 +43,15 @@ var ErrNoStockRange = errors.New("item has no stock range set yet")
 // doesn't belong to the given item).
 var ErrEventNotFound = errors.New("history entry not found")
 
+// ErrIconConflict is returned when an icon override attempts to set both
+// a catalog key and a custom icon id at once - see SetIcon and
+// tracked_items_icon_chk (00021_item_icons.sql).
+var ErrIconConflict = errors.New("an item can have at most one icon override at a time")
+
+// ErrCustomIconNotFound is returned when a custom icon id isn't owned by
+// the requesting user (or doesn't exist).
+var ErrCustomIconNotFound = errors.New("custom icon not found")
+
 // ErrLastEvent is returned when deleting an item's only remaining history
 // entry is attempted - delete the whole item instead.
 var ErrLastEvent = errors.New("can't delete an item's only history entry - delete the item instead")
@@ -91,7 +100,7 @@ type Core struct {
 	ID       uuid.UUID
 	Name     string
 	Category string
-	Notes    sql.NullString
+	Page     sql.NullString
 	Price    sql.NullFloat64
 	SeriesID uuid.NullUUID
 
@@ -99,6 +108,14 @@ type Core struct {
 	BindingCategory   sql.NullString
 	BindingMerchantID uuid.NullUUID
 	BindingKeyword    sql.NullString
+
+	// IconKey/CustomIconID are the two icon-override mechanisms added by
+	// 00021_item_icons.sql - mutually exclusive at the DB level
+	// (tracked_items_icon_chk), never both valid on the same row. Both
+	// invalid means "use the auto-derived icon" (lib/icon-map.ts's
+	// resolveItemIcon), today's unchanged default.
+	IconKey      sql.NullString
+	CustomIconID uuid.NullUUID
 }
 
 // IsLinked reports whether this item's price/cadence are derived live from
@@ -133,12 +150,14 @@ type Row struct {
 func LoadOwned(q Querier, userID, itemID uuid.UUID) (*Row, error) {
 	var r Row
 	err := q.QueryRow(
-		`SELECT id, name, type, category, notes, price, series_id,
-		        binding_kind, binding_category, binding_merchant_id, binding_keyword
+		`SELECT id, name, type, category, page, price, series_id,
+		        binding_kind, binding_category, binding_merchant_id, binding_keyword,
+		        icon_key, custom_icon_id
 		 FROM tracked_items WHERE id=$1 AND user_id=$2`,
 		itemID, userID,
-	).Scan(&r.ID, &r.Name, &r.Type, &r.Category, &r.Notes, &r.Price, &r.SeriesID,
-		&r.BindingKind, &r.BindingCategory, &r.BindingMerchantID, &r.BindingKeyword)
+	).Scan(&r.ID, &r.Name, &r.Type, &r.Category, &r.Page, &r.Price, &r.SeriesID,
+		&r.BindingKind, &r.BindingCategory, &r.BindingMerchantID, &r.BindingKeyword,
+		&r.IconKey, &r.CustomIconID)
 	if err == sql.ErrNoRows {
 		return nil, ErrNotFound
 	}
@@ -148,14 +167,14 @@ func LoadOwned(q Querier, userID, itemID uuid.UUID) (*Row, error) {
 	return &r, nil
 }
 
-// UpdateBasicFields updates the name/category/notes fields every item type
+// UpdateBasicFields updates the name/category/page fields every item type
 // shares, regardless of bank-link status - a bank-linked item's cadence/
 // price are derived live from its series, so this is its whole update;
 // each type's fuller update also calls this for a manually-tracked item.
-func UpdateBasicFields(q Querier, userID, itemID uuid.UUID, name, category string, notes sql.NullString) error {
+func UpdateBasicFields(q Querier, userID, itemID uuid.UUID, name, category string, page sql.NullString) error {
 	res, err := q.Exec(
-		`UPDATE tracked_items SET name=$1, category=$2, notes=$3 WHERE id=$4 AND user_id=$5`,
-		name, category, notes, itemID, userID,
+		`UPDATE tracked_items SET name=$1, category=$2, page=$3 WHERE id=$4 AND user_id=$5`,
+		name, category, page, itemID, userID,
 	)
 	if err != nil {
 		return err
