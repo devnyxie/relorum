@@ -16,11 +16,13 @@ import (
 	"github.com/devnyxie/relorum/auth"
 	"github.com/devnyxie/relorum/bank"
 	"github.com/devnyxie/relorum/config"
+	"github.com/devnyxie/relorum/customicons"
 	"github.com/devnyxie/relorum/debug"
 	"github.com/devnyxie/relorum/expenses"
 	"github.com/devnyxie/relorum/fsq"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/devnyxie/relorum/oauth"
+	"github.com/devnyxie/relorum/objectstore"
 	"github.com/devnyxie/relorum/payments"
 	"github.com/devnyxie/relorum/savings"
 	"github.com/devnyxie/relorum/user"
@@ -37,19 +39,20 @@ import (
 // App.DB, so that field stays here rather than moving behind a package
 // boundary.
 type App struct {
-	DB        *sql.DB
-	Auth      *auth.Service
-	OAuth     *oauth.Service
-	User      *user.Service
-	Admin     *admin.Service
-	Debug     *debug.Service
-	Waitlist  *waitlist.Service
-	Savings   *savings.Service
-	Merchants *merchants.Service
-	FSQ       *fsq.Service
-	Payments  *payments.Service
-	Bank      *bank.Service
-	Expenses  *expenses.Service
+	DB          *sql.DB
+	Auth        *auth.Service
+	OAuth       *oauth.Service
+	User        *user.Service
+	Admin       *admin.Service
+	Debug       *debug.Service
+	Waitlist    *waitlist.Service
+	Savings     *savings.Service
+	Merchants   *merchants.Service
+	FSQ         *fsq.Service
+	Payments    *payments.Service
+	Bank        *bank.Service
+	Expenses    *expenses.Service
+	CustomIcons *customicons.Service
 }
 
 func getDatabaseUrl() (string, error) {
@@ -129,6 +132,22 @@ func (a *App) init() error {
 	a.Bank = bank.NewService(db, eb, a.Merchants, a.FSQ, a.Payments, a.Debug)
 
 	a.Expenses = expenses.NewService(db, a.Savings, a.FSQ, a.Payments)
+
+	// Optional: custom icon uploads only work once MinIO is configured (see
+	// server/.env.example, docker-compose.yml's minio service). Its absence
+	// shouldn't stop the rest of the app from booting - customicons'
+	// handlers return 503 until it's set. Declaring `store` as the
+	// customicons.Store interface (not *objectstore.MinioStore) before the
+	// assignment matters: a nil *MinioStore boxed into a non-nil Store
+	// interface value would not compare equal to nil, silently defeating
+	// every handler's `if s.Store == nil` guard.
+	var store customicons.Store
+	if minioStore, err := objectstore.NewMinioStoreFromEnv("custom-icons"); err != nil {
+		log.Printf("Object storage disabled (custom icon uploads unavailable): %v", err)
+	} else {
+		store = minioStore
+	}
+	a.CustomIcons = customicons.NewService(db, store)
 
 	// Un-gated every boot, unlike AutoLoadFSQPlacesIfEmpty's "only if
 	// empty" - must reflect merchants/seed.go's current contents after
@@ -229,6 +248,8 @@ func main() {
 	e.POST("/items", app.Auth.RequireAuth(app.createItem))
 	e.POST("/items/from-binding", app.Auth.RequireAuth(app.createItemFromBinding))
 	e.GET("/items/binding-preview", app.Auth.RequireAuth(app.previewItemBinding))
+	e.POST("/items/:id/binding", app.Auth.RequireAuth(app.attachItemBinding))
+	e.DELETE("/items/:id/binding", app.Auth.RequireAuth(app.unbindItem))
 	e.GET("/items/linkable-payments", app.Auth.RequireAuth(app.Payments.GetLinkablePaymentSeries))
 	e.POST("/items/:id/link-series", app.Auth.RequireAuth(app.linkItemSeries))
 	e.DELETE("/items/:id/link-series", app.Auth.RequireAuth(app.unlinkItemSeries))
@@ -240,6 +261,12 @@ func main() {
 	e.DELETE("/items/:id/history/:eventId", app.Auth.RequireAuth(app.deleteItemEvent))
 	e.PATCH("/items/:id", app.Auth.RequireAuth(app.updateItem))
 	e.DELETE("/items/:id", app.Auth.RequireAuth(app.deleteItem))
+	e.PATCH("/items/:id/icon", app.Auth.RequireAuth(app.setItemIcon))
+
+	e.POST("/custom-icons", app.Auth.RequireAuth(app.CustomIcons.Upload))
+	e.GET("/custom-icons", app.Auth.RequireAuth(app.CustomIcons.List))
+	e.GET("/custom-icons/:id/image", app.Auth.RequireAuth(app.CustomIcons.ServeImage))
+	e.DELETE("/custom-icons/:id", app.Auth.RequireAuth(app.CustomIcons.Delete))
 
 	// Admin panel - gated by ADMIN_EMAIL (auth.IsAdminEmail), since these
 	// routes touch data across every user, not just the caller's own.

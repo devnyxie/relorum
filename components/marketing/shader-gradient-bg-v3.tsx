@@ -5,34 +5,10 @@ import { Canvas } from "@react-three/fiber";
 import * as THREE from "three";
 import { ShaderGradient } from "shadergradient";
 
-// shadergradient's own <ShaderGradientCanvas> wrapper only accepts
-// {children, style, pixelDensity, fov} (verified against the installed
-// package's actual source in node_modules, not just its - incomplete -
-// .d.ts) and hardcodes gl.preserveDrawingBuffer: true internally - a
-// setting that exists to support their screenshot/GIF export feature, not
-// needed for rendering. It exposes no way to set powerPreference or to
-// pause/lazy-mount based on visibility. This re-implements that same thin
-// Canvas wrapper directly against @react-three/fiber so those levers are
-// real:
-//   - gl.powerPreference: "low-power" hints the browser at the
-//     integrated/efficiency GPU instead of the discrete/performance one.
-//   - gl.preserveDrawingBuffer left at its WebGL-spec default (false) -
-//     nothing here ever reads the canvas back out, so there's no reason to
-//     pay the buffer-retention cost every frame.
-//   - The canvas doesn't even mount until it first scrolls into view, and
-//     frameloop pauses ("never") whenever it's off-screen after that -
-//     rendering only happens while a visitor can actually see it.
 const THRESHOLD = 0.01;
 const ROOT_MARGIN = "200px";
 
 function patchShaderChunkCompat() {
-  // Same one-time compat shim shadergradient's own Canvas wrapper applies
-  // before rendering (see chunk-P4CXI5MQ.mjs in the installed package) -
-  // required for their gradient material to render correctly, not
-  // optional. These are legacy ShaderChunk keys from an older three.js API
-  // surface that @types/three@0.169 no longer declares, even though the
-  // runtime object still accepts them - cast, not deleted, to keep exact
-  // parity with the vendor's own proven-working patch.
   const chunk = THREE.ShaderChunk as unknown as Record<string, string>;
   chunk.uv2_pars_vertex = "";
   chunk.uv2_vertex = "";

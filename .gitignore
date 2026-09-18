@@ -21,6 +21,12 @@ server/tmp
 server/relorum
 server/data
 
+# Vendored icon set (scripts/pull-icons.sh) - pulled fresh in the Docker
+# build and by anyone who needs it locally, not committed: ~13k files/28MB
+# of upstream data with no reason to live in this repo's history.
+public/icons/
+scripts/thesvg-icons-manifest.json
+
 # Other
 *.pem
 CLAUDE.md

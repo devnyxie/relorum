@@ -27,12 +27,6 @@ function FadeUp({
   );
 }
 
-// The pre-redesign hero (main branch, before the hero-variant experiment) —
-// a soft ambient blob over a faint line grid, restored as the production
-// fallback while the other variants stay dev-only comparisons. The
-// screenshot carousel it used to end on is gone for good (it went stale the
-// moment Overview V2 shipped); OverviewMockup replaces it here since that's
-// what every other variant already renders live.
 export function HeroOriginal() {
   const prefersReducedMotion = useReducedMotion();
 
@@ -98,14 +92,20 @@ export function HeroOriginal() {
           <div
             className="relative mx-auto w-full max-w-4xl overflow-hidden pb-12"
             style={{
-              maskImage: "linear-gradient(to bottom, black 88%, transparent 100%)",
-              WebkitMaskImage: "linear-gradient(to bottom, black 88%, transparent 100%)",
+              maskImage:
+                "linear-gradient(to bottom, black 88%, transparent 100%)",
+              WebkitMaskImage:
+                "linear-gradient(to bottom, black 88%, transparent 100%)",
             }}
           >
             <motion.div
               initial={{ opacity: 0, y: 24 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.7, delay: 0.55, ease: [0.16, 1, 0.3, 1] }}
+              transition={{
+                duration: 0.7,
+                delay: 0.55,
+                ease: [0.16, 1, 0.3, 1],
+              }}
               className="relative w-full rounded-2xl border border-border bg-raised shadow-[var(--shadow-elevated)]"
             >
               <div className="relative overflow-hidden rounded-2xl bg-background/95">

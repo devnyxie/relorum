@@ -1,8 +1,10 @@
 FROM node:24-alpine AS base
 WORKDIR /app
 
-# Required for native deps
-RUN apk add --no-cache libc6-compat python3 make g++
+# Required for native deps, plus git+bash for scripts/pull-icons.sh
+# (fetches the vendored icon set at build time - see .gitignore, it's not
+# committed) - Alpine ships neither by default.
+RUN apk add --no-cache libc6-compat python3 make g++ git bash
 
 # Enable pnpm via Corepack (best practice)
 RUN corepack enable
@@ -18,8 +20,6 @@ RUN pnpm install --frozen-lockfile
 
 # Keep browser binaries in the project tree so they're available in later stages.
 ENV PLAYWRIGHT_BROWSERS_PATH=/app/.playwright
-COPY scripts/install-screenshot-deps.sh ./scripts/install-screenshot-deps.sh
-RUN sh ./scripts/install-screenshot-deps.sh
 
 # Build stage
 FROM base AS builder
@@ -37,6 +37,10 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/app/.playwright
 # ARG threaded in via docker-compose's build.args, not just a runtime ENV.
 ARG NEXT_PUBLIC_API_URL=""
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+
+# Fetches public/icons/ (gitignored - not part of the build context) from
+# thesvg's source repo directly, before the build needs it in public/.
+RUN scripts/pull-icons.sh
 
 RUN pnpm build
 
