@@ -1,88 +1,5 @@
-import {
-  SiNetflix,
-  SiSpotify,
-  SiIcloud,
-  SiApplemusic,
-  SiAppletv,
-  SiApplearcade,
-  SiApplenews,
-  SiApplepodcasts,
-  SiYoutube,
-  SiYoutubemusic,
-  SiYoutubetv,
-  SiHbomax,
-  SiPlaystation,
-  SiSteam,
-  SiPaypal,
-  SiPatreon,
-  SiAudible,
-  SiDuolingo,
-  SiFigma,
-  SiZoom,
-  SiCrunchyroll,
-  SiVimeo,
-  SiTwitch,
-  SiAirbnb,
-  SiUber,
-  SiLyft,
-  SiDoordash,
-  SiInstacart,
-  SiNordvpn,
-  SiExpressvpn,
-  SiProtonvpn,
-  SiSurfshark,
-  SiLastpass,
-  SiBitwarden,
-  SiGoogledrive,
-  SiGoogleplay,
-  SiTodoist,
-  SiGrammarly,
-  SiEvernote,
-  SiDiscord,
-  SiVercel,
-  SiGithub,
-  SiNotion,
-  SiDropbox,
-  SiDeezer,
-  SiTidal,
-  SiSoundcloud,
-  SiSkillshare,
-  SiCoursera,
-  SiUdemy,
-  SiPeloton,
-  SiStrava,
-  SiHeadspace,
-  SiMedium,
-  SiSubstack,
-  SiVenmo,
-  SiWise,
-  SiRevolut,
-  SiCashapp,
-  SiRobinhood,
-  SiCoinbase,
-  SiFitbit,
-  SiGarmin,
-  SiTinder,
-  SiFramer,
-  SiWebflow,
-  SiSquarespace,
-  SiWordpress,
-  SiShopify,
-  SiEtsy,
-  SiCloudflare,
-  SiDigitalocean,
-  Si1password,
-  SiSetapp,
-  SiRaycast,
-  SiLinear,
-  SiAsana,
-  SiTrello,
-  SiJira,
-  SiMiro,
-  SiClaude,
-} from "@icons-pack/react-simple-icons";
-import { createElement, type ComponentType, type SVGProps } from "react";
-import AmazonPrimeSvg from "@thesvg/react/amazon-prime";
+import iconRenderHints from "./generated/icon-render-hints.json";
+import { iconNames as LUCIDE_ICON_NAMES, type IconName } from "lucide-react/dynamic";
 import {
   Coffee,
   Droplets,
@@ -144,147 +61,63 @@ import {
   Banknote,
   type LucideIcon,
 } from "lucide-react";
-import { CATEGORIES, type Item, type ItemType } from "./domain";
-
-export type BrandIconComponent = typeof SiNetflix;
+import { type Item, type ItemType } from "./domain";
 
 /**
- * Adapts a `@thesvg/react` icon (plain `SVGProps`, no brand-color toggle)
- * to the `{ color, size }` calling convention every Simple Icons component
- * uses, so both sources can live in one BRAND_ICONS list. thesvg icons
- * already bake their brand color into the SVG (hardcoded path fills, or a
- * single-color `currentColor` shape that reads fine against this app's
- * light-on-dark text color) — so `color` is dropped rather than mapped;
- * only `size` needs translating to `width`/`height`.
+ * Brand logos render from real vendored SVG files (public/icons/<slug>/,
+ * pulled from thesvg's source repo by scripts/pull-icons.sh), not React
+ * icon components - they need their true fixed color, never dynamically
+ * tinted the way GENERIC_ICONS below are, so a plain `<img>` (see
+ * components/app/brand-icon.tsx) is simpler and sufficient. This file's
+ * `iconRenderHints` import is the generated, committed manifest (see
+ * scripts/build-icon-manifest.mjs) - {key, slug, title, hex,
+ * hasDarkVariant, lowContrast, aliases} for every brand/community icon
+ * (~4,935). `lowContrast` is computed there from the real hex via WCAG
+ * contrast against `--card`, not guessed - it only matters when
+ * `hasDarkVariant` is false (a real dark-background variant is already
+ * correct, no chip-swap fallback needed).
  */
-function adaptThesvgIcon(
-  Icon: ComponentType<SVGProps<SVGSVGElement>>,
-): BrandIconComponent {
-  function Adapted({ size }: { color?: string; size?: number }) {
-    return createElement(Icon, { width: size, height: size });
-  }
-  return Adapted as unknown as BrandIconComponent;
+interface BrandRenderHint {
+  key: string;
+  slug: string;
+  title: string;
+  hex: string;
+  hasDarkVariant: boolean;
+  lowContrast: boolean;
+  aliases: string[];
 }
 
-const AmazonPrime = adaptThesvgIcon(AmazonPrimeSvg);
+const BRAND_HINTS = iconRenderHints as BrandRenderHint[];
+const BRAND_HINTS_BY_KEY = new Map<string, BrandRenderHint>(BRAND_HINTS.map((h) => [h.key, h]));
 
 /**
- * Curated static brand set. Primarily @icons-pack/react-simple-icons, with
- * a handful of brands Simple Icons dropped after trademark takedown
- * requests (Amazon among them) backed by @thesvg/react instead — see
- * context/03-icon-system.md. thesvg's own coverage isn't as complete as
- * its docs suggest: most of the other dropped brands (Disney+ excepted)
- * aren't in the published npm package despite being listed on thesvg.org,
- * and at least one asset that is published (`amazon`, the plain wordmark)
- * ships with a broken viewBox upstream (paths on a ~600-unit canvas
- * declared as a 24x24 viewBox — renders as a giant clipped blob). Verified
- * by rendering each candidate to a PNG before wiring it in here, not by
- * trusting the package's types. `amazon-prime` is what's used below — it
- * renders correctly and is recognizably Amazon.
- *
- * `key` is a stable, hand-written identifier (never derived from
- * `keywords` at runtime) — it round-trips through the API/DB as
- * `Item.iconKey` once a user explicitly picks an icon in IconPickerModal,
- * so it must never silently shift if this array is reordered or a
- * keyword edited later.
+ * One-off, hand-maintained exceptions for a persisted `iconKey` whose slug
+ * changed between the old curated 81-brand list and the vendored ~4,935.
+ * Checked first in `resolveIconByKey` - without this, an item already
+ * saved with the old key would silently fall back to auto-derive instead
+ * of resolving (not a crash, but a real regression).
  */
-const BRAND_ICONS: {
-  key: string;
-  keywords: string[];
-  icon: BrandIconComponent;
-  /**
-   * True if this brand's official color is too close to `--card`
-   * (`#1c1c1f`) to read on it — e.g. Uber and GitHub's near-black, Notion
-   * and Vercel's pure black. `ItemIcon` renders these on a light chip
-   * instead. Determined via WCAG contrast ratio against `--card`
-   * (flagged below ~2:1 — well under the 3:1 non-text AA bar), not
-   * eyeballed — recompute if a brand's official color ever changes.
-   */
-  lowContrast?: boolean;
-}[] = [
-  { key: "brand:netflix", keywords: ["netflix"], icon: SiNetflix },
-  { key: "brand:spotify", keywords: ["spotify"], icon: SiSpotify },
-  { key: "brand:icloud", keywords: ["icloud"], icon: SiIcloud },
-  { key: "brand:apple-music", keywords: ["apple music"], icon: SiApplemusic },
-  { key: "brand:apple-tv", keywords: ["apple tv"], icon: SiAppletv, lowContrast: true },
-  { key: "brand:apple-arcade", keywords: ["apple arcade"], icon: SiApplearcade, lowContrast: true },
-  { key: "brand:apple-news", keywords: ["apple news"], icon: SiApplenews },
-  { key: "brand:apple-podcasts", keywords: ["apple podcasts"], icon: SiApplepodcasts },
-  { key: "brand:youtube-music", keywords: ["youtube music"], icon: SiYoutubemusic },
-  { key: "brand:youtube-tv", keywords: ["youtube tv"], icon: SiYoutubetv },
-  { key: "brand:youtube", keywords: ["youtube"], icon: SiYoutube },
-  { key: "brand:hbo-max", keywords: ["hbo", "hbo max"], icon: SiHbomax, lowContrast: true },
-  { key: "brand:playstation", keywords: ["playstation", "ps plus", "ps+"], icon: SiPlaystation },
-  { key: "brand:steam", keywords: ["steam"], icon: SiSteam, lowContrast: true },
-  { key: "brand:paypal", keywords: ["paypal"], icon: SiPaypal, lowContrast: true },
-  { key: "brand:patreon", keywords: ["patreon"], icon: SiPatreon, lowContrast: true },
-  { key: "brand:audible", keywords: ["audible"], icon: SiAudible },
-  { key: "brand:duolingo", keywords: ["duolingo"], icon: SiDuolingo },
-  { key: "brand:figma", keywords: ["figma"], icon: SiFigma },
-  { key: "brand:zoom", keywords: ["zoom"], icon: SiZoom },
-  { key: "brand:crunchyroll", keywords: ["crunchyroll"], icon: SiCrunchyroll },
-  { key: "brand:vimeo", keywords: ["vimeo"], icon: SiVimeo },
-  { key: "brand:twitch", keywords: ["twitch"], icon: SiTwitch },
-  { key: "brand:airbnb", keywords: ["airbnb"], icon: SiAirbnb },
-  { key: "brand:uber", keywords: ["uber"], icon: SiUber, lowContrast: true },
-  { key: "brand:amazon-prime", keywords: ["amazon", "amazon prime"], icon: AmazonPrime },
-  { key: "brand:lyft", keywords: ["lyft"], icon: SiLyft },
-  { key: "brand:doordash", keywords: ["doordash"], icon: SiDoordash },
-  { key: "brand:instacart", keywords: ["instacart"], icon: SiInstacart },
-  { key: "brand:nordvpn", keywords: ["nordvpn"], icon: SiNordvpn },
-  { key: "brand:expressvpn", keywords: ["expressvpn"], icon: SiExpressvpn },
-  { key: "brand:protonvpn", keywords: ["protonvpn", "proton vpn"], icon: SiProtonvpn },
-  { key: "brand:surfshark", keywords: ["surfshark"], icon: SiSurfshark },
-  { key: "brand:lastpass", keywords: ["lastpass"], icon: SiLastpass },
-  { key: "brand:bitwarden", keywords: ["bitwarden"], icon: SiBitwarden },
-  { key: "brand:1password", keywords: ["1password"], icon: Si1password },
-  { key: "brand:google-drive", keywords: ["google drive"], icon: SiGoogledrive },
-  { key: "brand:google-play", keywords: ["google play"], icon: SiGoogleplay, lowContrast: true },
-  { key: "brand:todoist", keywords: ["todoist"], icon: SiTodoist },
-  { key: "brand:grammarly", keywords: ["grammarly"], icon: SiGrammarly },
-  { key: "brand:evernote", keywords: ["evernote"], icon: SiEvernote },
-  { key: "brand:discord", keywords: ["discord"], icon: SiDiscord },
-  { key: "brand:vercel", keywords: ["vercel"], icon: SiVercel, lowContrast: true },
-  { key: "brand:github", keywords: ["github"], icon: SiGithub, lowContrast: true },
-  { key: "brand:notion", keywords: ["notion"], icon: SiNotion, lowContrast: true },
-  { key: "brand:dropbox", keywords: ["dropbox"], icon: SiDropbox },
-  { key: "brand:deezer", keywords: ["deezer"], icon: SiDeezer },
-  { key: "brand:tidal", keywords: ["tidal"], icon: SiTidal, lowContrast: true },
-  { key: "brand:soundcloud", keywords: ["soundcloud"], icon: SiSoundcloud },
-  { key: "brand:skillshare", keywords: ["skillshare"], icon: SiSkillshare },
-  { key: "brand:coursera", keywords: ["coursera"], icon: SiCoursera },
-  { key: "brand:udemy", keywords: ["udemy"], icon: SiUdemy },
-  { key: "brand:peloton", keywords: ["peloton"], icon: SiPeloton, lowContrast: true },
-  { key: "brand:strava", keywords: ["strava"], icon: SiStrava },
-  { key: "brand:headspace", keywords: ["headspace"], icon: SiHeadspace },
-  { key: "brand:medium", keywords: ["medium"], icon: SiMedium, lowContrast: true },
-  { key: "brand:substack", keywords: ["substack"], icon: SiSubstack },
-  { key: "brand:venmo", keywords: ["venmo"], icon: SiVenmo },
-  { key: "brand:wise", keywords: ["wise"], icon: SiWise },
-  { key: "brand:revolut", keywords: ["revolut"], icon: SiRevolut, lowContrast: true },
-  { key: "brand:cash-app", keywords: ["cash app", "cashapp"], icon: SiCashapp },
-  { key: "brand:robinhood", keywords: ["robinhood"], icon: SiRobinhood },
-  { key: "brand:coinbase", keywords: ["coinbase"], icon: SiCoinbase },
-  { key: "brand:fitbit", keywords: ["fitbit"], icon: SiFitbit },
-  { key: "brand:garmin", keywords: ["garmin"], icon: SiGarmin, lowContrast: true },
-  { key: "brand:tinder", keywords: ["tinder"], icon: SiTinder },
-  { key: "brand:framer", keywords: ["framer"], icon: SiFramer },
-  { key: "brand:webflow", keywords: ["webflow"], icon: SiWebflow },
-  { key: "brand:squarespace", keywords: ["squarespace"], icon: SiSquarespace, lowContrast: true },
-  { key: "brand:wordpress", keywords: ["wordpress"], icon: SiWordpress },
-  { key: "brand:shopify", keywords: ["shopify"], icon: SiShopify },
-  { key: "brand:etsy", keywords: ["etsy"], icon: SiEtsy },
-  { key: "brand:cloudflare", keywords: ["cloudflare"], icon: SiCloudflare },
-  { key: "brand:digitalocean", keywords: ["digitalocean", "digital ocean"], icon: SiDigitalocean },
-  { key: "brand:setapp", keywords: ["setapp"], icon: SiSetapp },
-  { key: "brand:raycast", keywords: ["raycast"], icon: SiRaycast },
-  { key: "brand:linear", keywords: ["linear"], icon: SiLinear },
-  { key: "brand:asana", keywords: ["asana"], icon: SiAsana },
-  { key: "brand:trello", keywords: ["trello"], icon: SiTrello },
-  { key: "brand:jira", keywords: ["jira"], icon: SiJira },
-  { key: "brand:miro", keywords: ["miro"], icon: SiMiro, lowContrast: true },
-  { key: "brand:claude", keywords: ["claude"], icon: SiClaude },
-];
+const LEGACY_KEY_ALIASES: Record<string, string> = {
+  "brand:protonvpn": "brand:proton-vpn",
+};
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Word-boundary regex per keyword, not substring `includes()` - the old
+ * 81-entry BRAND_ICONS list was hand-curated specifically to avoid false
+ * positives (deliberately narrow keywords); this pool is 4,935 uncurated
+ * titles/aliases, many short/generic, so a plain substring match would
+ * make lots of ordinary item names accidentally resolve to some unrelated
+ * brand. Keywords under 3 characters are dropped entirely for the same
+ * reason (single/double-letter aliases are pure noise for this purpose).
+ */
+const BRAND_KEYWORD_INDEX: { re: RegExp; hint: BrandRenderHint }[] = BRAND_HINTS.flatMap((hint) => {
+  const keywords = [hint.title, ...hint.aliases].map((k) => k.toLowerCase()).filter((k) => k.length >= 3);
+  return keywords.map((k) => ({ re: new RegExp(`\\b${escapeRegExp(k)}\\b`, "i"), hint }));
+});
 
 /**
  * Generic (non-brand) icons. `keywords` is narrow and purpose-specific -
@@ -409,8 +242,20 @@ const TYPE_KEYS: Record<ItemType, string> = {
 };
 
 export type ResolvedIcon =
-  | { kind: "brand"; Icon: BrandIconComponent; lowContrast?: boolean }
-  | { kind: "generic"; Icon: LucideIcon };
+  | { kind: "brand-svg"; slug: string; hasDarkVariant: boolean; lowContrast: boolean }
+  | { kind: "generic"; Icon: LucideIcon }
+  | { kind: "lucide-dynamic"; name: IconName };
+
+/** Every lucide icon name (~1,994), for the picker's "Basic icons" tab -
+ * loaded via lucide-react's own dynamic-import mechanism (DynamicIcon,
+ * see components/app/item-icon.tsx and icon-picker-grid.tsx), not
+ * statically imported, so browsing/picking from the full library doesn't
+ * bundle all of it. Small (just names, ~30KB) so this list itself is
+ * still fine to keep eagerly loaded, unlike the much heavier brand
+ * catalog. Separate from GENERIC_ICONS below, which stays hand-curated
+ * and purpose-tuned for auto-resolving an icon from an item's typed name
+ * - that's a different, narrower job than "browse everything." */
+const LUCIDE_NAME_SET = new Set(LUCIDE_ICON_NAMES);
 
 function findEntryByKeyword<T extends { keywords: string[] }>(
   name: string,
@@ -423,6 +268,10 @@ function findEntryByKeyword<T extends { keywords: string[] }>(
   return null;
 }
 
+function toBrandSvg(hint: BrandRenderHint): ResolvedIcon {
+  return { kind: "brand-svg", slug: hint.slug, hasDarkVariant: hint.hasDarkVariant, lowContrast: hint.lowContrast };
+}
+
 /**
  * Resolves the best icon for an item: brand logo → keyword-matched product
  * icon → category icon → generic type icon. Always returns something —
@@ -431,10 +280,8 @@ function findEntryByKeyword<T extends { keywords: string[] }>(
 export function resolveItemIcon(
   item: Pick<Item, "name" | "category" | "type">,
 ): ResolvedIcon {
-  const brand = findEntryByKeyword(item.name, BRAND_ICONS);
-  if (brand) {
-    return { kind: "brand", Icon: brand.icon, lowContrast: brand.lowContrast };
-  }
+  const match = BRAND_KEYWORD_INDEX.find(({ re }) => re.test(item.name));
+  if (match) return toBrandSvg(match.hint);
 
   const generic = findEntryByKeyword(item.name, GENERIC_ICONS);
   if (generic) return { kind: "generic", Icon: generic.icon };
@@ -445,12 +292,10 @@ export function resolveItemIcon(
   return { kind: "generic", Icon: TYPE_ICON_FALLBACK[item.type] };
 }
 
-/** key -> ResolvedIcon, built once at module load - the reverse of every
- * catalog lookup above, since everything feeding it is static. */
+/** key -> ResolvedIcon for generic/category/type only - brand lookups go
+ * through BRAND_HINTS_BY_KEY instead (see resolveIconByKey), since that
+ * pool is generated separately and far larger. */
 const ICON_BY_KEY = new Map<string, ResolvedIcon>();
-for (const b of BRAND_ICONS) {
-  ICON_BY_KEY.set(b.key, { kind: "brand", Icon: b.icon, lowContrast: b.lowContrast });
-}
 for (const g of GENERIC_ICONS) {
   ICON_BY_KEY.set(g.key, { kind: "generic", Icon: g.icon });
 }
@@ -470,7 +315,14 @@ for (const [type, Icon] of Object.entries(TYPE_ICON_FALLBACK) as [ItemType, Luci
  * render nothing.
  */
 export function resolveIconByKey(key: string): ResolvedIcon | undefined {
-  return ICON_BY_KEY.get(key);
+  if (key.startsWith("lucide:")) {
+    const name = key.slice("lucide:".length) as IconName;
+    return LUCIDE_NAME_SET.has(name) ? { kind: "lucide-dynamic", name } : undefined;
+  }
+  const resolvedKey = LEGACY_KEY_ALIASES[key] ?? key;
+  const brandHint = BRAND_HINTS_BY_KEY.get(resolvedKey);
+  if (brandHint) return toBrandSvg(brandHint);
+  return ICON_BY_KEY.get(resolvedKey);
 }
 
 export interface IconCatalogItem {
@@ -480,48 +332,54 @@ export interface IconCatalogItem {
   keywords: string[];
 }
 
-function titleCase(s: string): string {
-  return s.replace(/\b\w/g, (c) => c.toUpperCase());
+function lucideLabel(name: string): string {
+  return name.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
 }
 
 /**
- * Grouped catalog for IconPickerModal's browsable/searchable grid -
- * computed once at module load (every input is static). Sections mirror
- * `CATEGORIES` (lib/domain.ts) - the same taxonomy items are already
- * categorized into elsewhere in the app - rather than the ad-hoc
- * purpose-based groupings `GENERIC_ICONS` used to be flattened into. Each
- * category section ends with that category's own fallback icon
- * (`CATEGORY_ICONS`), so the icon `resolveItemIcon` would fall back to
- * automatically is also directly pickable.
+ * The picker's "Basic icons" tab: the full lucide-react library
+ * (~1,994 icons, rendered via DynamicIcon - see components/app/item-icon.tsx),
+ * not the small hand-curated GENERIC_ICONS set above. GENERIC_ICONS still
+ * exists and is unchanged - it's a different, narrower job (mapping an
+ * item's typed name to a sensible icon automatically), not a browsing
+ * catalog. One flat searchable list, same shape as the brand tab, rather
+ * than trying to sort ~1,994 icons into the app's 6 item categories
+ * (there's no data source for that mapping, and forcing one would just
+ * reintroduce the "small curated set" problem this replaces). `iconNames`
+ * is tiny (just strings), so unlike the brand catalog this is fine to
+ * keep eager/sync - no lazy-loading needed for the list itself, only for
+ * each icon's own code when it's actually rendered.
  */
-export function getIconCatalog(): { section: string; items: IconCatalogItem[] }[] {
-  const sections: { section: string; items: IconCatalogItem[] }[] = [
+export function getGenericIconCatalog(): { section: string; items: IconCatalogItem[] }[] {
+  return [
     {
-      section: "Brands",
-      items: BRAND_ICONS.map((b) => ({
-        key: b.key,
-        label: titleCase(b.keywords[0]),
-        resolved: { kind: "brand", Icon: b.icon, lowContrast: b.lowContrast },
-        keywords: b.keywords,
+      section: "Icons",
+      items: LUCIDE_ICON_NAMES.map((name) => ({
+        key: `lucide:${name}`,
+        label: lucideLabel(name),
+        resolved: { kind: "lucide-dynamic", name },
+        keywords: [name.replace(/-/g, " ")],
       })),
     },
   ];
+}
 
-  for (const { name } of CATEGORIES) {
-    const items: IconCatalogItem[] = GENERIC_ICONS.filter((g) => g.category === name).map((g) => ({
-      key: g.key,
-      label: titleCase(g.keywords[0]),
-      resolved: { kind: "generic", Icon: g.icon },
-      keywords: [...g.keywords, ...(g.tags ?? [])],
-    }));
-    items.push({
-      key: CATEGORY_KEYS[name],
-      label: name,
-      resolved: { kind: "generic", Icon: CATEGORY_ICONS[name] },
-      keywords: [name],
-    });
-    sections.push({ section: name, items });
-  }
-
-  return sections;
+/**
+ * The brand half of the picker's catalog - ~4,935 entries, dynamically
+ * imported only when IconPickerModal actually opens (module-cached after
+ * the first open, so repeat opens are free) rather than bundled eagerly
+ * like the generic catalog above. See lib/generated/icon-catalog.json
+ * (scripts/build-icon-manifest.mjs) for how this data is produced.
+ */
+export async function loadBrandCatalogSection(): Promise<{ section: string; items: IconCatalogItem[] }> {
+  const { default: entries } = await import("./generated/icon-catalog.json");
+  return {
+    section: "Brands",
+    items: (entries as (BrandRenderHint & { collection: string })[]).map((e) => ({
+      key: e.key,
+      label: e.title,
+      resolved: toBrandSvg(e),
+      keywords: [e.title, ...e.aliases],
+    })),
+  };
 }

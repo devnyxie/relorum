@@ -1,36 +1,41 @@
-import type { BrandIconEntry } from "@/lib/brand-icons-data";
 import { cn } from "@/lib/utils";
 
 const SIZES = {
-  sm: { tile: "h-6 w-6 rounded-md", icon: 12 },
-  md: { tile: "h-9 w-9 rounded-lg", icon: 16 },
-  lg: { tile: "h-12 w-12 rounded-xl", icon: 20 },
-  xl: { tile: "h-16 w-16 rounded-2xl", icon: 28 },
+  sm: { tile: "h-6 w-6 rounded-md", icon: "h-3 w-3" },
+  md: { tile: "h-9 w-9 rounded-lg", icon: "h-4 w-4" },
+  lg: { tile: "h-12 w-12 rounded-xl", icon: "h-5 w-5" },
+  xl: { tile: "h-16 w-16 rounded-2xl", icon: "h-7 w-7" },
 } as const;
 
-// Renders a vendored brand logo directly from its own data (lib/brand-
-// icons-data.ts) - real hex fill, inline SVG, no npm wrapper component.
-// Same light-chip-on-low-contrast treatment as ItemIcon, except
-// `lowContrast` here is computed from the real hex (see that file's
-// header) instead of a hand-set flag.
+// Renders a single vendored brand logo (public/icons/<slug>/, see
+// scripts/pull-icons.sh) - real file, real fixed color, no npm icon
+// component. `hasDarkVariant` (from lib/icon-map.ts's
+// resolveItemIcon/resolveIconByKey, sourced from the generated
+// lib/generated/icon-render-hints.json manifest) picks the variant drawn
+// for this app's dark card when the brand has one; there's no fallback
+// light-chip background for brands without one, so a very dark logo can
+// be genuinely hard to see - a deliberate choice to keep every tile's
+// background uniform rather than scatter light chips through the grid.
 export function BrandIcon({
-  entry,
+  slug,
+  hasDarkVariant,
   size = "md",
   className,
 }: {
-  entry: BrandIconEntry;
+  slug: string;
+  hasDarkVariant: boolean;
   size?: keyof typeof SIZES;
   className?: string;
 }) {
   const dims = SIZES[size];
+  const src = `/icons/${slug}/${hasDarkVariant ? "dark" : "default"}.svg`;
+
   return (
     <span
-      className={cn("flex shrink-0 items-center justify-center", dims.tile, className)}
-      style={{ backgroundColor: entry.lowContrast ? "var(--foreground)" : "var(--card)" }}
+      className={cn("flex shrink-0 items-center justify-center overflow-hidden", dims.tile, className)}
+      style={{ backgroundColor: "var(--card)" }}
     >
-      <svg viewBox="0 0 24 24" width={dims.icon} height={dims.icon} fill={entry.hex} aria-hidden>
-        <path d={entry.path} />
-      </svg>
+      <img src={src} alt="" className={cn("object-contain", dims.icon)} />
     </span>
   );
 }

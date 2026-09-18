@@ -1,7 +1,9 @@
+import { DynamicIcon } from "lucide-react/dynamic";
 import { resolveItemIcon, resolveIconByKey } from "@/lib/icon-map";
 import { TYPE_META, type Item } from "@/lib/domain";
 import { customIconUrl } from "@/lib/items-api";
 import { cn } from "@/lib/utils";
+import { BrandIcon } from "./brand-icon";
 
 const SIZES = {
   sm: { tile: "h-6 w-6 rounded-md", icon: 12 },
@@ -44,7 +46,17 @@ export function ItemIcon({
   }
 
   const resolved = (item.iconKey && resolveIconByKey(item.iconKey)) || resolveItemIcon(item);
-  const lowContrast = resolved.kind === "brand" && resolved.lowContrast;
+
+  if (resolved.kind === "brand-svg") {
+    return (
+      <BrandIcon
+        slug={resolved.slug}
+        hasDarkVariant={resolved.hasDarkVariant}
+        size={size}
+        className={className}
+      />
+    );
+  }
 
   return (
     <span
@@ -53,17 +65,10 @@ export function ItemIcon({
         dims.tile,
         className,
       )}
-      style={{
-        backgroundColor:
-          resolved.kind === "brand"
-            ? lowContrast
-              ? "var(--foreground)"
-              : "var(--card)"
-            : `color-mix(in oklab, ${typeColor} 16%, transparent)`,
-      }}
+      style={{ backgroundColor: `color-mix(in oklab, ${typeColor} 16%, transparent)` }}
     >
-      {resolved.kind === "brand" ? (
-        <resolved.Icon color="default" size={dims.icon} />
+      {resolved.kind === "lucide-dynamic" ? (
+        <DynamicIcon name={resolved.name} size={dims.icon} style={{ color: typeColor }} />
       ) : (
         <resolved.Icon size={dims.icon} style={{ color: typeColor }} />
       )}

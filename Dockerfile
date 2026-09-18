@@ -15,11 +15,13 @@ ENV CI=true
 
 # Dependencies stage
 FROM base AS deps
-COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml* ./
-RUN pnpm install --frozen-lockfile
 
 # Keep browser binaries in the project tree so they're available in later stages.
 ENV PLAYWRIGHT_BROWSERS_PATH=/app/.playwright
+
+COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml* ./
+RUN pnpm install --frozen-lockfile
+RUN pnpm exec playwright install chromium
 
 # Build stage
 FROM base AS builder
@@ -41,6 +43,11 @@ ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 # Fetches public/icons/ (gitignored - not part of the build context) from
 # thesvg's source repo directly, before the build needs it in public/.
 RUN scripts/pull-icons.sh
+
+# Regenerates lib/generated/icon-*.json from whatever was just pulled -
+# self-healing against drift from the committed versions (also checked
+# into git so local dev/CI can build without ever running either script).
+RUN node scripts/build-icon-manifest.mjs
 
 RUN pnpm build
 

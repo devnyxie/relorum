@@ -406,8 +406,9 @@ type updateItemRequest struct {
 // PATCH /items/:id - wrapped in requireAuth. Name/category/page always
 // editable. Recurrence editing differs by type, same split as createItem
 // (intervalDays for subscription/obligation, min/max range for consumable/
-// durable); type itself stays locked. A bank-linked item's price/interval/
-// dates come from its series - only name/category/page are editable.
+// durable); type itself stays locked. A linked item's price/interval/dates
+// come from its series or binding (IsLinked covers both - see
+// server/items/core.go) - only name/category/page are editable for it.
 func (a *App) updateItem(c *echo.Context) error {
 	userID := userIDFromContext(c)
 	itemID, err := uuid.Parse(c.Param("id"))
@@ -436,7 +437,7 @@ func (a *App) updateItem(c *echo.Context) error {
 	}
 	today := a.userToday(userID)
 
-	if row.SeriesID.Valid {
+	if row.IsLinked() {
 		if err := items.UpdateBasicFields(a.DB, userID, itemID, req.Name, req.Category, page); err != nil {
 			return mapItemError(c, err)
 		}

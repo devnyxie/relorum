@@ -45,12 +45,14 @@ export function IconTooltip({
   render,
   className,
   onClick,
+  side = 'right',
   children,
 }: {
   label: string
   render?: React.ReactElement
   className?: string
   onClick?: () => void
+  side?: 'top' | 'right' | 'bottom' | 'left'
   children: React.ReactNode
 }) {
   return (
@@ -65,7 +67,7 @@ export function IconTooltip({
           {children}
         </Tooltip.Trigger>
         <Tooltip.Portal>
-          <Tooltip.Positioner side="right" sideOffset={10}>
+          <Tooltip.Positioner side={side} sideOffset={10}>
             <Tooltip.Popup className="z-50 whitespace-nowrap rounded-md border border-border bg-popover px-2 py-1 text-[12px] text-popover-foreground shadow-(--shadow-elevated) duration-100 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0">
               {label}
             </Tooltip.Popup>
