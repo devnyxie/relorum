@@ -7,6 +7,7 @@ import type { PaymentSeries } from "@/lib/bank-api";
 import type { Item } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
+import { useIsDesktop } from "@/lib/use-is-desktop";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose, DialogBody } from "@/components/ui/dialog";
 import { AddItemSeriesPicker } from "./add-item-series-picker";
 import { CategoryBindingPicker, KeywordBindingPicker } from "./item-binding-picker";
@@ -38,6 +39,7 @@ export function LinkPaymentModal({
 }) {
   const { user } = useAuth();
   const currency = user?.currency || "USD";
+  const isDesktop = useIsDesktop();
   const [mode, setMode] = useState<Mode>("series");
 
   // Re-seed on every open, same reason add-item-modal.tsx's dialog does -
@@ -96,6 +98,7 @@ export function LinkPaymentModal({
                 itemType={item.type}
                 onSelect={onSelect}
                 onTrackMerchant={(merchantId) => commitBinding({ kind: "merchant", merchantId })}
+                autoFocusSearch={isDesktop === true}
               />
             )}
 
@@ -104,6 +107,7 @@ export function LinkPaymentModal({
             {mode === "keyword" && (
               <KeywordBindingPicker
                 onSelect={(b) => commitBinding(b)}
+                autoFocusSearch={isDesktop === true}
                 currency={currency}
                 submitLabel="Link this keyword"
               />

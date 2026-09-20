@@ -1,6 +1,5 @@
 import { filtersToSearchParams, type ExpensesFilterState } from "@/lib/expenses-filters";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+import { apiUrl } from "@/lib/api-config";
 
 export interface ASPSP {
   name: string;
@@ -47,11 +46,6 @@ export interface BankTransaction {
   balance_after_currency: string | null;
   debtor_iban: string | null;
   creditor_iban: string | null;
-}
-
-function apiUrl(path: string): string {
-  if (!API_URL) throw new Error("NEXT_PUBLIC_API_URL is not configured");
-  return `${API_URL}${path}`;
 }
 
 export async function listASPSPs(country?: string): Promise<ASPSP[]> {

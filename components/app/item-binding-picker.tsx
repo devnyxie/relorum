@@ -41,10 +41,14 @@ export function KeywordBindingPicker({
   onSelect,
   currency,
   submitLabel,
+  autoFocusSearch,
 }: {
   onSelect: (binding: ItemBinding, label: string) => void;
   currency: string;
   submitLabel: string;
+  // Only true on desktop width - autofocusing on mobile pops the keyboard
+  // and jumps the viewport the instant this tab is opened.
+  autoFocusSearch: boolean;
 }) {
   const [keyword, setKeyword] = useState("");
   const [preview, setPreview] = useState<BindingPreview | null>(null);
@@ -87,7 +91,7 @@ export function KeywordBindingPicker({
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
           <input
-            autoFocus
+            autoFocus={autoFocusSearch}
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="e.g. netflix, uber, ikea…"

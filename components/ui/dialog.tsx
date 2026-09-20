@@ -3,6 +3,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
+import { closeButtonClassName } from "@/components/ui/close-button";
 
 // Thin wrapper around @base-ui/react/dialog, following the same
 // wrap-primitive-with-cn() convention as input.tsx/button.tsx. Controlled
@@ -75,10 +76,7 @@ function DialogClose({ className, children, ...props }: React.ComponentProps<typ
   return (
     <DialogPrimitive.Close
       aria-label="Close"
-      className={cn(
-        "rounded-md p-1 text-muted-foreground transition-colors hover:bg-raised hover:text-foreground",
-        className,
-      )}
+      className={cn(closeButtonClassName, className)}
       {...props}
     >
       {children}
@@ -87,7 +85,15 @@ function DialogClose({ className, children, ...props }: React.ComponentProps<typ
 }
 
 function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
-  return <div className={cn("flex max-h-[70vh] flex-col gap-4 overflow-y-auto", className)} {...props} />;
+  return (
+    <div
+      className={cn(
+        "flex max-h-[70vh] touch-pan-y flex-col gap-4 overflow-x-hidden overflow-y-auto",
+        className,
+      )}
+      {...props}
+    />
+  );
 }
 
 export { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose, DialogBody };

@@ -31,6 +31,7 @@ import {
   type SavingsGoal,
 } from "@/lib/savings-api";
 import { SavingsBattery } from "@/components/app/savings-battery";
+import { formatPrice } from "@/lib/domain";
 import { PaymentSeriesSuggestions } from "@/components/app/payment-series-suggestions";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -118,7 +119,11 @@ export function SettingsApp() {
   const [connections, setConnections] = useState<BankConnection[]>([]);
   const [transactions, setTransactions] = useState<BankTransaction[]>([]);
   const [showTransactions, setShowTransactions] = useState(false);
-  const [statusLoading, setStatusLoading] = useState(false);
+  // Starts true, not false - same reasoning as expenses-app.tsx's
+  // summaryLoading: refreshStatus() early-returns without touching this
+  // while auth is still resolving, so starting at false let the page show
+  // "not connected" before the real status ever loaded.
+  const [statusLoading, setStatusLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   // Bumped after a sync reports new_transactions > 0 - the only signal
   // PaymentSeriesSuggestions needs to know it's worth refetching right
@@ -513,14 +518,15 @@ export function SettingsApp() {
   const hasConnection = connections.length > 0;
 
   return (
-    <main className="relative flex min-w-0 flex-1 flex-col overflow-auto bg-background">
-      <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-4">
+    <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      <div className="flex shrink-0 items-center justify-between border-b border-border bg-surface/80 px-6 py-4 backdrop-blur-xl">
         <h1 className="text-[18px] font-medium tracking-tight text-foreground">
           Settings
         </h1>
       </div>
 
-      <div className="mx-auto w-full max-w-2xl flex-1 p-6 animate-fade-in">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto w-full max-w-2xl p-6 animate-fade-in">
         <section className="mb-10 last:mb-0">
           <h2 className="mb-3 text-[11px] font-medium uppercase tracking-widest text-faint">
             Account
@@ -674,7 +680,7 @@ export function SettingsApp() {
                       {connections.map((conn) => (
                         <div
                           key={conn.id}
-                          className="flex items-start justify-between gap-3 rounded-lg border border-border p-3 text-[13px]"
+                          className="flex items-start justify-between gap-3 rounded-lg bg-raised p-3 text-[13px]"
                         >
                           <div>
                             <div className="font-medium text-foreground">
@@ -808,14 +814,17 @@ export function SettingsApp() {
                                       }`}
                                     >
                                       {tx.credit_debit === "DBIT" ? "-" : "+"}
-                                      {tx.amount} {tx.currency}
+                                      {formatPrice(parseFloat(tx.amount), tx.currency)}
                                     </td>
                                     <td
                                       className="border-b border-border/50 py-1.5 pl-3 text-right tabular-nums text-muted-foreground"
                                       title="Balance after this transaction"
                                     >
                                       {tx.balance_after_amount != null
-                                        ? `${tx.balance_after_amount} ${tx.balance_after_currency ?? ""}`
+                                        ? formatPrice(
+                                            parseFloat(tx.balance_after_amount),
+                                            tx.balance_after_currency ?? tx.currency,
+                                          )
                                         : "—"}
                                     </td>
                                   </tr>
@@ -850,7 +859,7 @@ export function SettingsApp() {
                                 type="button"
                                 onClick={() => handleConnect(tile)}
                                 disabled={connectingName !== null || !tile.aspsp}
-                                className="flex w-full flex-col items-center gap-3 rounded-xl border border-border bg-card p-4 text-center transition-colors hover:border-foreground/20 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+                                className="flex w-full flex-col items-center gap-3 rounded-xl bg-raised p-4 text-center transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
                               >
                                 {/* Bank logos are only ever designed against a white background, so
                                     this swatch stays white in both app themes - a fixed box also
@@ -898,7 +907,7 @@ export function SettingsApp() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-3">
-                {!hasConnection ? (
+                {statusLoading ? null : !hasConnection ? (
                   <p className="text-[13px] text-muted-foreground">
                     Connect a bank above to enable savings goals — they
                     reserve money out of your real balance, so there&apos;s
@@ -940,11 +949,11 @@ export function SettingsApp() {
                                         {goal.name}
                                       </span>
                                       <span className="text-[12px] text-muted-foreground">
-                                        {goal.reserve}
-                                        {goal.target
-                                          ? ` of ${goal.target}`
+                                        {formatPrice(reserve, user?.currency)}
+                                        {target != null
+                                          ? ` of ${formatPrice(target, user?.currency)}`
                                           : ""}{" "}
-                                        {user?.currency} reserved
+                                        reserved
                                       </span>
                                     </div>
                                   </div>
@@ -971,7 +980,7 @@ export function SettingsApp() {
                                       type="button"
                                       onClick={() => openEditGoalForm(goal)}
                                       aria-label="Edit"
-                                      className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+                                      className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
                                     >
                                       <Pencil className="size-3.5" />
                                     </button>
@@ -980,7 +989,7 @@ export function SettingsApp() {
                                       onClick={() => handleDeleteGoal(goal)}
                                       aria-label="Delete"
                                       disabled={goalActionBusyId === goal.id}
-                                      className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-card hover:text-destructive disabled:opacity-60"
+                                      className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-raised hover:text-destructive disabled:opacity-60"
                                     >
                                       <Trash2 className="size-3.5" />
                                     </button>
@@ -1072,6 +1081,7 @@ export function SettingsApp() {
             </div>
           </section>
         )}
+      </div>
       </div>
     </main>
   );

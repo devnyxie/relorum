@@ -1,4 +1,4 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+import { apiUrl } from "./api-config";
 
 // Savings config lives in its own resource now - see lib/savings-api.ts -
 // a user can have several goals, so it's not a field on AuthUser, same as
@@ -16,11 +16,6 @@ export interface AuthUser {
   country: string;
   share_categorization_corrections: boolean;
   is_admin: boolean;
-}
-
-function apiUrl(path: string): string {
-  if (!API_URL) throw new Error("NEXT_PUBLIC_API_URL is not configured");
-  return `${API_URL}${path}`;
 }
 
 async function postJSON<T>(path: string, body: unknown): Promise<T> {

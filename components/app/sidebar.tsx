@@ -2,26 +2,9 @@
 
 import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  Plus,
-  LayoutGrid,
-  LayoutDashboard,
-  Home,
-  Boxes,
-  CalendarDays,
-  Receipt,
-  Settings,
-  Command,
-  ShoppingBasket,
-  HeartPulse,
-  Smartphone,
-  Wrench,
-  Landmark,
-  Car,
-  PanelLeftClose,
-  PanelLeftOpen,
-} from "lucide-react";
-import { type Item, CATEGORIES, categoryCounts } from "@/lib/domain";
+import { Plus, Command, Settings, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { type Item } from "@/lib/domain";
+import { NAV, SETTINGS_LINK, type Page } from "@/lib/nav-items";
 import { cn } from "@/lib/utils";
 import { MiniCalendar } from "./mini-calendar";
 import { IconTooltip } from "@/components/ui/tooltip";
@@ -29,55 +12,27 @@ import { SidebarBrand } from "./sidebar-brand";
 import { SidebarNavLink } from "./sidebar-nav-link";
 import { SidebarActiveItem } from "./sidebar-active-item";
 
-export type Page = "home" | "items" | "calendar" | "expenses" | "settings";
-
-const NAV: { key: Page; label: string; icon: typeof LayoutDashboard; href: string }[] = [
-  { key: "home", label: "Home", icon: Home, href: "/" },
-  { key: "items", label: "Items", icon: Boxes, href: "/items" },
-  { key: "calendar", label: "Calendar", icon: CalendarDays, href: "/calendar" },
-  { key: "expenses", label: "Expenses", icon: Receipt, href: "/expenses" },
-];
-
-const SETTINGS_LINK = { key: "settings" as const, label: "Settings", icon: Settings, href: "/settings" };
-
-// One icon per category id - purely visual, gives the category list the
-// same icon+label treatment the primary nav already has instead of leaving
-// it as plain text rows.
-const CATEGORY_ICONS: Record<string, typeof LayoutDashboard> = {
-  household: ShoppingBasket,
-  health: HeartPulse,
-  digital: Smartphone,
-  home: Wrench,
-  finance: Landmark,
-  transport: Car,
-};
+export type { Page };
 
 const COLLAPSED_KEY = "app:sidebar-collapsed";
 
 export function Sidebar({
   items,
   cursor,
-  filter,
   currentPage,
   activeItem,
   onSelectDay,
-  onFilter,
   onAdd,
   onOpenPalette,
 }: {
   items: Item[];
   cursor: Date;
-  filter: string | null;
   currentPage: Page;
   activeItem: Item | null;
   onSelectDay: (d: Date) => void;
-  onFilter: (c: string | null) => void;
   onAdd: () => void;
   onOpenPalette: () => void;
 }) {
-  const counts = categoryCounts(items);
-  const showCategories =
-    currentPage !== "settings" && currentPage !== "expenses";
   // const showMiniCalendar = currentPage !== "settings" && currentPage !== "expenses";
   const showMiniCalendar = false;
 
@@ -111,7 +66,7 @@ export function Sidebar({
         <IconTooltip
           label="Expand sidebar"
           onClick={toggleCollapsed}
-          className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+          className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
         >
           <PanelLeftOpen className="h-4 w-4" />
         </IconTooltip>
@@ -119,7 +74,7 @@ export function Sidebar({
         <IconTooltip
           label="Search (⌘K)"
           onClick={onOpenPalette}
-          className="mt-1 flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+          className="mt-1 flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
         >
           <Command className="h-4 w-4" />
         </IconTooltip>
@@ -138,8 +93,8 @@ export function Sidebar({
                     className={cn(
                       "flex size-9 items-center justify-center rounded-md transition-colors",
                       active
-                        ? "bg-card text-foreground"
-                        : "text-muted-foreground hover:bg-card/60 hover:text-foreground",
+                        ? "bg-raised text-foreground"
+                        : "text-muted-foreground hover:bg-raised/60 hover:text-foreground",
                     )}
                   />
                 }
@@ -162,8 +117,8 @@ export function Sidebar({
                 className={cn(
                   "flex size-9 items-center justify-center rounded-md transition-colors",
                   currentPage === "settings"
-                    ? "bg-card text-foreground"
-                    : "text-muted-foreground hover:bg-card/60 hover:text-foreground",
+                    ? "bg-raised text-foreground"
+                    : "text-muted-foreground hover:bg-raised/60 hover:text-foreground",
                 )}
               />
             }
@@ -183,7 +138,7 @@ export function Sidebar({
   }
 
   return (
-    <aside className="flex h-full w-56 shrink-0 flex-col border-r border-border bg-surface">
+    <aside className="flex h-full w-64 shrink-0 flex-col border-r border-border bg-surface">
       <SidebarBrand
         label="Relorum"
         collapseAction={
@@ -191,7 +146,7 @@ export function Sidebar({
             type="button"
             onClick={toggleCollapsed}
             aria-label="Collapse sidebar"
-            className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+            className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
           >
             <PanelLeftClose className="h-3.5 w-3.5" />
           </button>
@@ -204,7 +159,7 @@ export function Sidebar({
         <button
           type="button"
           onClick={onOpenPalette}
-          className="flex flex-1 items-center justify-between rounded-md border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+          className="flex flex-1 items-center justify-between rounded-md border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
         >
           <span className="flex items-center gap-1.5">
             <Command className="h-3.5 w-3.5" />
@@ -250,60 +205,6 @@ export function Sidebar({
               selectedDay={cursor}
               onSelectDay={onSelectDay}
             />
-          )}
-
-          {showCategories && (
-            <div className="mt-6">
-              <h2 className="px-1 text-2xs font-medium uppercase tracking-widest text-faint">
-                Categories
-              </h2>
-              <ul className="mt-2 flex flex-col gap-0.5">
-                {CATEGORIES.map((cat) => {
-                  const active = filter === cat.name;
-                  const count = counts[cat.name] ?? 0;
-                  const CatIcon = CATEGORY_ICONS[cat.id] ?? LayoutGrid;
-                  return (
-                    <li key={cat.id}>
-                      <button
-                        type="button"
-                        onClick={() => onFilter(active ? null : cat.name)}
-                        className={cn(
-                          "flex w-full items-center gap-2 rounded-r-md border-l-2 py-1.5 pl-2 pr-2 text-left transition-colors hover:bg-card",
-                          active ? "border-accent bg-card" : "border-transparent",
-                        )}
-                      >
-                        <CatIcon
-                          className={cn(
-                            "h-3.5 w-3.5 shrink-0",
-                            active ? "text-foreground" : "text-muted-foreground",
-                          )}
-                        />
-                        <span
-                          className={cn(
-                            "flex-1 truncate text-sm",
-                            active ? "text-foreground" : "text-muted-foreground",
-                          )}
-                        >
-                          {cat.name}
-                        </span>
-                        <span className="shrink-0 text-2xs tabular-nums text-faint">
-                          {count}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-              {filter && (
-                <button
-                  type="button"
-                  onClick={() => onFilter(null)}
-                  className="mt-1.5 px-2 text-2xs text-accent/80 transition-colors hover:text-accent"
-                >
-                  Clear filter
-                </button>
-              )}
-            </div>
           )}
         </div>
       </div>

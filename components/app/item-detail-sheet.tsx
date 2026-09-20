@@ -25,7 +25,7 @@ export function ItemDetailSheet({
       <Drawer.Portal>
         <Drawer.Overlay className="fixed inset-0 z-40 bg-black/40" />
         <Drawer.Content
-          className="fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-xl flex-col overflow-hidden border-l border-border bg-surface outline-none"
+          className="fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-2xl flex-col overflow-hidden border-l border-border bg-surface outline-none"
           aria-describedby={undefined}
         >
           <Drawer.Title className="sr-only">{title}</Drawer.Title>

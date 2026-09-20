@@ -16,13 +16,7 @@ import Link from "next/link";
 import { Loader2, RefreshCw, Receipt, Pencil, Download, X, Link2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   ChartContainer,
   ChartTooltip,
@@ -33,11 +27,14 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose, DialogBo
 import { ChartCard, StatTile } from "@/components/app/items-insights";
 import { SortSelect } from "@/components/app/item-list";
 import { Field } from "@/components/app/item-form-field";
-import { Skeleton } from "@/components/ui/skeleton";
+import { formatPrice } from "@/lib/domain";
+import { DotMatrixLoader } from "@/components/ui/dot-matrix-loader";
 import { SortableHeader } from "@/components/app/sortable-header";
 import { TransactionsFilterBar } from "@/components/app/transactions-filter-bar";
 import { useTransactionsPage } from "@/components/app/use-transactions-page";
 import { useAuth } from "@/lib/auth-context";
+import { useIsDesktop } from "@/lib/use-is-desktop";
+import { cn } from "@/lib/utils";
 import {
   downloadTransactions,
   getExpensesExport,
@@ -65,8 +62,30 @@ import {
 } from "@/lib/expense-categories";
 
 // Literal hex, not var(--color-chart-balance) - keep in sync with
-// app/globals.css's --chart-balance.
-const CHART_BALANCE_COLOR = "#6fae87";
+// app/globals.css's --chart-balance. Apple's systemGreen (dark).
+const CHART_BALANCE_COLOR = "#30d158";
+
+// Window picker for the "Balance over time" chart - a Select (see
+// SortSelect below), not a Brush drag-to-zoom control, which doesn't
+// suit touch. "all" has no day count since it means "don't filter".
+type BalanceWindow = "7d" | "30d" | "90d" | "180d" | "365d" | "all";
+
+const BALANCE_WINDOW_OPTIONS: { key: BalanceWindow; label: string }[] = [
+  { key: "7d", label: "Last 7 days" },
+  { key: "30d", label: "Last 30 days" },
+  { key: "90d", label: "Last 3 months" },
+  { key: "180d", label: "Last 6 months" },
+  { key: "365d", label: "Last year" },
+  { key: "all", label: "All time" },
+];
+
+const BALANCE_WINDOW_DAYS: Record<Exclude<BalanceWindow, "all">, number> = {
+  "7d": 7,
+  "30d": 30,
+  "90d": 90,
+  "180d": 180,
+  "365d": 365,
+};
 
 // Only "Bills & Subscriptions" doesn't fit the "By category" bar chart's
 // YAxis at a reasonable width - shortened just for that tick label, full
@@ -160,42 +179,40 @@ function BalanceTooltip({
   if (!active || !payload?.length) return null;
   const point = payload[0].payload;
   return (
-    <div className="rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl">
-      <div className="font-medium text-foreground">{dayLabel(point.date)}</div>
-      <div className="mt-1 flex items-center justify-between gap-3">
-        <span className="text-muted-foreground">Balance</span>
+    <div className="min-w-36 overflow-hidden rounded-lg border border-border/50 bg-background text-xs shadow-xl">
+      <div className="border-b border-border/50 px-2.5 py-1.5 font-medium text-foreground">
+        {dayLabel(point.date)}
+      </div>
+      <div className="flex items-center justify-between gap-3 px-2.5 py-1.5">
+        <span className="flex items-center gap-1.5 text-muted-foreground">
+          <span
+            className="size-2 shrink-0 rounded-xs"
+            style={{ backgroundColor: CHART_BALANCE_COLOR }}
+          />
+          Balance
+        </span>
         <span className="font-mono font-medium tabular-nums text-foreground">
-          {point.balance.toLocaleString()} {point.currency}
+          {formatPrice(point.balance, point.currency)}
         </span>
       </div>
     </div>
   );
 }
 
-// Mirrors the loaded layout's shape (3 stat tiles, two chart cards, a
-// transactions table) so nothing jumps once real data swaps in.
-function ExpensesSkeleton() {
+// A layout-mirroring skeleton reads as "loaded" the instant it appears,
+// then the real content swap (different DOM, different measured chart
+// widths) still reads as a jarring re-render on top of it - two visual
+// events instead of one. Same spinner-then-fade-in this app already uses
+// for the item detail page/sheet (see app/(app)/items/[id]/page.tsx)
+// instead: one honest "loading" state, one clean transition into content.
+function ExpensesSpinner() {
+  // Not flex-1 - unlike item-detail's loading state, this renders inside a
+  // plain padded div (the page's own scroll content), not a flex parent it
+  // could grow to fill, so centering comes from padding instead of height.
   return (
-    <>
-      <div className="grid grid-cols-3 gap-3">
-        {[0, 1, 2].map((i) => (
-          <div
-            key={i}
-            className="flex flex-col gap-1.5 rounded-xl border border-border p-4"
-          >
-            <Skeleton className="h-3 w-24" />
-            <Skeleton className="h-6 w-20" />
-          </div>
-        ))}
-      </div>
-
-      <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <Skeleton className="h-[220px] w-full rounded-xl" />
-        <Skeleton className="h-[220px] w-full rounded-xl" />
-      </div>
-
-      <Skeleton className="mt-4 h-[280px] w-full rounded-xl" />
-    </>
+    <div className="flex items-center justify-center py-24 text-muted-foreground">
+      <DotMatrixLoader size={28} />
+    </div>
   );
 }
 
@@ -327,6 +344,7 @@ function TransactionEditModal({
 
 export function ExpensesApp() {
   const { user } = useAuth();
+  const isDesktop = useIsDesktop();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -343,7 +361,14 @@ export function ExpensesApp() {
   );
 
   const [summary, setSummary] = useState<ExpensesSummary | null>(null);
-  const [summaryLoading, setSummaryLoading] = useState(false);
+  // Starts true (not false) - loadSummary early-returns without touching
+  // this while auth is still resolving (no user yet), and this state
+  // starts before that effect has even run once. Defaulting to false left
+  // a real window - before hydration's first effect, and for however long
+  // auth takes to resolve - where pageLoading (below) read false with
+  // summary still null, so the page showed "No expenses yet" before the
+  // spinner had a chance to appear, then the spinner, then real content.
+  const [summaryLoading, setSummaryLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const {
     transactions,
@@ -539,6 +564,23 @@ export function ExpensesApp() {
     }));
   }, [summary]);
 
+  // A picker (not a drag-to-zoom Brush) for how much history the chart
+  // shows - full history in one static line is unreadable once it spans
+  // more than a few months (the account's actual balance moves are tiny
+  // next to salary-deposit spikes from a year back), and a Brush's tiny
+  // drag handles are a poor fit for touch. Defaults to 30 days: short
+  // enough that the chart isn't crushed on a phone-width card, same
+  // problem a longer default window ran into here before.
+  const [balanceWindow, setBalanceWindow] = useState<BalanceWindow>("30d");
+  const filteredBalanceData = useMemo(() => {
+    if (balanceWindow === "all" || balanceData.length === 0) return balanceData;
+    const days = BALANCE_WINDOW_DAYS[balanceWindow];
+    const cutoff = new Date(balanceData[balanceData.length - 1].date);
+    cutoff.setDate(cutoff.getDate() - days);
+    const found = balanceData.findIndex((p) => new Date(p.date) >= cutoff);
+    return found === -1 ? balanceData : balanceData.slice(found);
+  }, [balanceData, balanceWindow]);
+
   const spendDelta = useMemo(() => {
     if (!summary || summary.spend_change_percent === null) return undefined;
     const pct = summary.spend_change_percent;
@@ -593,18 +635,20 @@ export function ExpensesApp() {
         <p>{intro}</p>
         <div className="flex flex-col gap-0.5 border-t border-border pt-1.5">
           <span>
-            Balance: {summary.current_balance} {summary.currency}
+            Balance: {formatPrice(parseFloat(summary.current_balance), summary.currency)}
           </span>
           <span>
-            − Expected remaining spend: {summary.expected_remaining_spend} {summary.currency}
+            − Expected remaining spend:{" "}
+            {formatPrice(parseFloat(summary.expected_remaining_spend), summary.currency)}
           </span>
           {hasSavings && (
             <span>
-              − Savings goals: {summary.savings_reserve} {summary.currency}
+              − Savings goals:{" "}
+              {formatPrice(parseFloat(summary.savings_reserve), summary.currency)}
             </span>
           )}
           <span className="font-medium">
-            = Safe to spend: {summary.safe_to_spend} {summary.currency}
+            = Safe to spend: {formatPrice(parseFloat(summary.safe_to_spend), summary.currency)}
           </span>
         </div>
         <p className="border-t border-border pt-1.5 text-muted-foreground">
@@ -620,7 +664,7 @@ export function ExpensesApp() {
     if (Math.abs(diff) < 0.005)
       return { value: "No change this month", positive: true };
     return {
-      value: `${summary.balance_change_this_month} ${summary.currency} this month`,
+      value: `${formatPrice(diff, summary.currency)} this month`,
       positive: diff >= 0,
     };
   }, [summary]);
@@ -638,8 +682,13 @@ export function ExpensesApp() {
     hasActiveFilters(filters);
 
   return (
-    <main className="relative flex min-w-0 flex-1 flex-col overflow-auto bg-background">
-      <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-4">
+    <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      {/* shrink-0 + its own translucent material, pinned above the
+          independently-scrolling content below - was previously scrolling
+          away with the page (overflow-auto lived on <main> itself, not a
+          nested wrapper), the one page in the app that didn't follow
+          home-view.tsx/items-view.tsx's sticky-header shape. */}
+      <div className="flex shrink-0 items-center justify-between border-b border-border bg-surface/80 px-6 py-4 backdrop-blur-xl">
         <h1 className="text-[18px] font-medium tracking-tight text-foreground">
           Expenses
         </h1>
@@ -666,9 +715,10 @@ export function ExpensesApp() {
         </Button>
       </div>
 
-      <div className="mx-auto w-full max-w-5xl flex-1 p-6">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-5xl p-6">
         {pageLoading ? (
-          <ExpensesSkeleton />
+          <ExpensesSpinner />
         ) : !hasData ? (
           <div className="flex flex-col items-center gap-2 py-16 text-center">
             <Receipt className="size-8 text-faint" />
@@ -678,12 +728,12 @@ export function ExpensesApp() {
           </div>
         ) : (
           <div className="animate-fade-in">
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               <StatTile
                 label="Spent this month"
                 value={
                   summary
-                    ? `${summary.this_month_spend} ${summary.currency}`
+                    ? formatPrice(parseFloat(summary.this_month_spend), summary.currency)
                     : "—"
                 }
                 hint={spentThisMonthHint}
@@ -692,7 +742,9 @@ export function ExpensesApp() {
               <StatTile
                 label="Safe to spend"
                 value={
-                  summary ? `${summary.safe_to_spend} ${summary.currency}` : "—"
+                  summary
+                    ? formatPrice(parseFloat(summary.safe_to_spend), summary.currency)
+                    : "—"
                 }
                 hint={safeToSpendHint}
                 delta={safeToSpendDelta}
@@ -701,7 +753,7 @@ export function ExpensesApp() {
                 label="Balance"
                 value={
                   summary
-                    ? `${summary.current_balance} ${summary.currency}`
+                    ? formatPrice(parseFloat(summary.current_balance), summary.currency)
                     : "—"
                 }
                 hint={balanceHint}
@@ -752,7 +804,7 @@ export function ExpensesApp() {
                       />
                       <Bar
                         dataKey="amount"
-                        radius={3}
+                        radius={4}
                         barSize={14}
                         isAnimationActive={false}
                       >
@@ -773,6 +825,7 @@ export function ExpensesApp() {
                     data={trendData}
                     margin={{ left: 0, right: 0, top: 4, bottom: 0 }}
                   >
+                    <CartesianGrid vertical={false} className="stroke-border/40" />
                     <ChartTooltip
                       content={<ChartTooltipContent className="min-w-56" />}
                     />
@@ -785,8 +838,18 @@ export function ExpensesApp() {
                     {/* domain forces the scale to start at 0 - Recharts'
                         default 'auto' domain doesn't guarantee a zero floor
                         for a bar chart, so without this the bars floated
-                        mid-height instead of sitting on a baseline. */}
-                    <YAxis hide domain={[0, "auto"]} />
+                        mid-height instead of sitting on a baseline. A light
+                        reference axis (Tremor's charts always show one)
+                        replaces the fully-hidden one so the bar heights
+                        mean something at a glance instead of only on hover. */}
+                    <YAxis
+                      width={36}
+                      domain={[0, "auto"]}
+                      tickLine={false}
+                      axisLine={false}
+                      tick={{ fontSize: 11 }}
+                      tickFormatter={compactAmount}
+                    />
                     {trendKeys.map((key, i) => (
                       <Bar
                         key={key}
@@ -805,15 +868,26 @@ export function ExpensesApp() {
             </div>
 
             {balanceData.length > 1 && (
-              <ChartCard title="Balance over time" className="mt-4">
+              <ChartCard
+                title="Balance over time"
+                className="mt-4"
+                action={
+                  <SortSelect
+                    ariaLabel="Time range"
+                    value={balanceWindow}
+                    options={BALANCE_WINDOW_OPTIONS}
+                    onChange={setBalanceWindow}
+                  />
+                }
+              >
                 <ChartContainer
                   config={{
                     balance: { label: "Balance", color: CHART_BALANCE_COLOR },
                   }}
-                  className="h-[220px] w-full"
+                  className="h-64 w-full"
                 >
                   <AreaChart
-                    data={balanceData}
+                    data={filteredBalanceData}
                     margin={{ left: 4, right: 12, top: 16, bottom: 0 }}
                   >
                     <CartesianGrid
@@ -859,6 +933,7 @@ export function ExpensesApp() {
                       fill={CHART_BALANCE_COLOR}
                       fillOpacity={0.15}
                       dot={false}
+                      activeDot={{ r: 4, strokeWidth: 2, stroke: "var(--background)" }}
                       isAnimationActive={false}
                     />
                   </AreaChart>
@@ -867,9 +942,12 @@ export function ExpensesApp() {
             )}
 
             <Card className="mt-4">
-              <CardHeader>
-                <CardTitle>All transactions</CardTitle>
-                <CardAction className="flex items-center gap-1">
+            <CardContent className="flex flex-col gap-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[10px] font-medium uppercase tracking-widest text-faint">
+                  All transactions
+                </h3>
+                <div className="flex items-center gap-1">
                   <SortSelect
                     ariaLabel="Rows per page"
                     value={String(filters.limit)}
@@ -895,15 +973,15 @@ export function ExpensesApp() {
                       <Download className="size-4" />
                     )}
                   </Button>
-                </CardAction>
-              </CardHeader>
-              <CardContent>
-                <TransactionsFilterBar
-                  filters={filters}
-                  onChange={setFilters}
-                />
+                </div>
+              </div>
 
-                {noFilterResults ? (
+              <TransactionsFilterBar
+                filters={filters}
+                onChange={setFilters}
+              />
+
+              {noFilterResults ? (
                   <div className="flex flex-col items-center gap-2 py-12 text-center">
                     <p className="text-[13px] text-muted-foreground">
                       No transactions match these filters.
@@ -928,6 +1006,61 @@ export function ExpensesApp() {
                       Clear filters
                     </button>
                   </div>
+                ) : isDesktop === false ? (
+                  // Stacked rows, not a scrolling table - a multi-column
+                  // table has no honest phone-width equivalent (iOS itself
+                  // never uses one; Wallet/Mail-style two-line rows are
+                  // the native pattern). The whole row is the tap target
+                  // (opens the same edit modal the desktop table's
+                  // hover-only pencil button does), since a touch device
+                  // never has a hover state to reveal it in.
+                  <ul className="flex flex-col divide-y divide-border/50">
+                    {transactions.map((tx) => (
+                      <li key={tx.id}>
+                        <button
+                          type="button"
+                          onClick={() => setEditingTxId(tx.id)}
+                          className="flex w-full items-center gap-3 py-3 text-left active:opacity-70"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <span className="flex items-center gap-1.5">
+                              {tx.tracked_item_id && (
+                                <Link2
+                                  className="size-3 shrink-0 text-muted-foreground"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span className="min-w-0 flex-1 truncate text-[14px] text-foreground">
+                                {truncateDisplayName(displayName(tx)) || "—"}
+                              </span>
+                            </span>
+                            <span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
+                              <span
+                                className="size-1.5 shrink-0 rounded-full"
+                                style={{
+                                  backgroundColor: tx.category
+                                    ? categoryColor(tx.category)
+                                    : UNCATEGORIZED_COLOR,
+                                }}
+                              />
+                              <span className="truncate">{tx.category ?? "Uncategorized"}</span>
+                              <span className="shrink-0 text-faint">·</span>
+                              <span className="shrink-0">{tx.booking_date ?? "—"}</span>
+                            </span>
+                          </div>
+                          <span
+                            className={cn(
+                              "shrink-0 text-[14px] tabular-nums",
+                              tx.credit_debit === "DBIT" ? "text-foreground" : "text-type-consumable",
+                            )}
+                          >
+                            {tx.credit_debit === "DBIT" ? "-" : "+"}
+                            {formatPrice(parseFloat(tx.amount), tx.currency)}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-[13px]">
@@ -1035,7 +1168,7 @@ export function ExpensesApp() {
                               }`}
                             >
                               {tx.credit_debit === "DBIT" ? "-" : "+"}
-                              {tx.amount} {tx.currency}
+                              {formatPrice(parseFloat(tx.amount), tx.currency)}
                             </td>
                             {showBalanceColumn && (
                               <td
@@ -1043,7 +1176,10 @@ export function ExpensesApp() {
                                 title="Balance after this transaction"
                               >
                                 {tx.balance_after_amount != null
-                                  ? `${tx.balance_after_amount} ${tx.balance_after_currency ?? ""}`
+                                  ? formatPrice(
+                                      parseFloat(tx.balance_after_amount),
+                                      tx.balance_after_currency ?? summary?.currency,
+                                    )
                                   : "—"}
                               </td>
                             )}
@@ -1082,10 +1218,11 @@ export function ExpensesApp() {
                     </Button>
                   </div>
                 )}
-              </CardContent>
+            </CardContent>
             </Card>
           </div>
         )}
+        </div>
       </div>
       {editingTx && (
         <TransactionEditModal

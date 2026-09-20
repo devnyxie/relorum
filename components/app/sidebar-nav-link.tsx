@@ -22,8 +22,8 @@ export function SidebarNavLink({
       className={cn(
         "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition-colors",
         active
-          ? "bg-card text-foreground"
-          : "text-muted-foreground hover:bg-card/60 hover:text-foreground",
+          ? "bg-raised text-foreground"
+          : "text-muted-foreground hover:bg-raised/60 hover:text-foreground",
       )}
     >
       <Icon className="h-4 w-4" />

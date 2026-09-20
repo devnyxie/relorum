@@ -4,7 +4,10 @@ import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { AppStateProvider, useAppState } from "@/lib/app-state";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
+import { useIsDesktop } from "@/lib/use-is-desktop";
+import { cn } from "@/lib/utils";
 import { Sidebar, type Page } from "@/components/app/sidebar";
+import { BottomTabBar } from "@/components/app/bottom-tab-bar";
 import { AddItemModal } from "@/components/app/add-item-modal";
 import { LogEventModal } from "@/components/app/log-event-modal";
 import { CommandPalette } from "@/components/app/command-palette";
@@ -31,7 +34,6 @@ function AppShell({ children, modal }: { children: React.ReactNode; modal: React
   const {
     items,
     selectedItem,
-    filter,
     setFilter,
     addOpen,
     setAddOpen,
@@ -50,6 +52,7 @@ function AppShell({ children, modal }: { children: React.ReactNode; modal: React
   const pathname = usePathname();
   const router = useRouter();
   const currentPage = pageForPathname(pathname);
+  const isDesktop = useIsDesktop();
 
   // middleware.ts already redirects signed-out visitors to /marketing based
   // on cookie *presence* (cheap, no DB round-trip at the edge) - this is
@@ -72,25 +75,39 @@ function AppShell({ children, modal }: { children: React.ReactNode; modal: React
     );
   }
 
-  return (
-    <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
-      <Sidebar
-        items={items}
-        filter={filter}
-        currentPage={currentPage}
-        activeItem={selectedItem}
-        cursor={cursor}
-        onSelectDay={(d) => {
-          setCursor(d);
-          if (currentPage !== "calendar") router.push("/calendar");
-        }}
-        onFilter={setFilter}
-        onAdd={() => setAddOpen(true)}
-        onOpenPalette={() => palette.setOpen(true)}
-      />
+  // isDesktop is null for one tick until the media query resolves - default
+  // to the desktop row layout meanwhile rather than a blank shell, since
+  // most sessions load on desktop width anyway.
+  const nav = isDesktop === false ? (
+    <BottomTabBar currentPage={currentPage} />
+  ) : (
+    <Sidebar
+      items={items}
+      currentPage={currentPage}
+      activeItem={selectedItem}
+      cursor={cursor}
+      onSelectDay={(d) => {
+        setCursor(d);
+        if (currentPage !== "calendar") router.push("/calendar");
+      }}
+      onAdd={() => setAddOpen(true)}
+      onOpenPalette={() => palette.setOpen(true)}
+    />
+  );
 
-      {children}
+  return (
+    <div
+      className={cn(
+        "flex h-dvh w-full overflow-hidden bg-background text-foreground",
+        isDesktop === false ? "flex-col" : "flex-row",
+      )}
+    >
+      {isDesktop !== false && nav}
+
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
       {modal}
+
+      {isDesktop === false && nav}
 
       <AddItemModal
         open={addOpen}

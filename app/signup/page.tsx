@@ -61,7 +61,7 @@ function SignUpForm() {
           <CardTitle>Sign up</CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+          <form onSubmit={handleSubmit} method="post" className="flex flex-col gap-3">
             <div className="flex gap-3">
               <Input
                 type="text"

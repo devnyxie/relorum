@@ -263,7 +263,7 @@ export function IconPickerGrid({
       role="grid"
       aria-label="Icon picker"
       onKeyDown={handleKeyDown}
-      className="min-h-0 flex-1 overflow-y-auto p-1"
+      className="min-h-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto p-1"
     >
       <div style={{ height: rowVirtualizer.getTotalSize(), position: "relative", width: "100%" }}>
         {virtualRows.map((virtualRow) => {

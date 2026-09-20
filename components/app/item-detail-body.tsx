@@ -2,12 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Trash2, X } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { type Item, CATEGORIES, TYPE_META, formatPrice, isLinked } from "@/lib/domain";
 import type { ItemBinding } from "@/lib/items-api";
 import type { IconSelection } from "@/lib/icon-selection";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
+import { CloseButton } from "@/components/ui/close-button";
 import { InfoTooltip } from "@/components/ui/tooltip";
 import { ItemIcon } from "./item-icon";
 import { IconPickerModal } from "./icon-picker-modal";
@@ -97,10 +98,10 @@ export function ItemDetailBody({
     <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-8 px-6 py-10 md:px-16 md:py-14">
         {header}
-        {/* Icon above title, Notion-page style. Close (sheet only) and
-            Delete are the only header actions - Delete is a distinct
-            destructive action, not a data edit, so it stays explicit
-            rather than becoming "inline". */}
+        {/* Icon above title, Notion-page style. Close (sheet only) is the
+            only header action - Delete lives in its own "Danger zone" at
+            the bottom of the page instead of sitting next to Close, where
+            a mis-tap could delete the item while trying to dismiss it. */}
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-1 flex-col items-start gap-4">
             <button
@@ -118,22 +119,7 @@ export function ItemDetailBody({
               className="text-4xl font-semibold tracking-tight text-foreground"
             />
           </div>
-          <div className="flex shrink-0 items-center gap-1 pt-1">
-            {onClose && (
-              <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}>
-                <X className="h-3.5 w-3.5" />
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Delete "${item.name}"`}
-              onClick={handleDelete}
-              className="hover:bg-destructive/10 hover:text-destructive"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
-          </div>
+          {onClose && <CloseButton onClick={onClose} className="mt-1" />}
         </div>
 
         {/* Properties - a plain property list, each value editable right
@@ -213,6 +199,20 @@ export function ItemDetailBody({
             onRemoveHistoryEvent={onRemoveHistoryEvent}
             onRemoveHistoryEvents={onRemoveHistoryEvents}
           />
+        </div>
+
+        {/* Danger zone - isolated at the very bottom, away from every other
+            action on the page (iOS Settings' own convention for
+            destructive actions), so Delete can't be mis-tapped in passing. */}
+        <div className="flex items-center justify-between gap-4 rounded-xl border border-destructive/30 bg-destructive/5 p-4">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-[13px] font-medium text-foreground">Delete this item</span>
+            <span className="text-[12px] text-muted-foreground">This can&apos;t be undone.</span>
+          </div>
+          <Button variant="destructive" size="sm" onClick={handleDelete}>
+            <Trash2 className="h-3.5 w-3.5" />
+            Delete
+          </Button>
         </div>
       </div>
       <IconPickerModal

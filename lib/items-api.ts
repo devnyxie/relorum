@@ -1,13 +1,7 @@
 import type { Item, ItemType } from "./domain";
 import type { PaymentSeries } from "./bank-api";
 import { toIconPatchBody, type IconSelection } from "./icon-selection";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
-
-function apiUrl(path: string): string {
-  if (!API_URL) throw new Error("NEXT_PUBLIC_API_URL is not configured");
-  return `${API_URL}${path}`;
-}
+import { apiUrl } from "./api-config";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(apiUrl(path), { credentials: "include", ...init });

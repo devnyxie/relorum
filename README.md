@@ -29,7 +29,14 @@ Free tier or $4.99/month — keep it simple.
 - Idea: cap free-tier history retention (e.g. rolling 30-60 days) instead of gating features outright
 - Idea: an annual price alongside monthly, since that's the actual retention lever competitors like Monarch lean on
 
+## Setup
+
+- **Backend** — see [server/README.md](server/README.md) (Postgres via Colima, migrations).
+- **Merchant places data (FSQ)** — the server auto-loads `server/db/fsq_import/fsq_places_pl.parquet` into `fsq_places` on first boot against an empty table; it never calls Foursquare itself at runtime. Extracting that parquet file from Foursquare's dataset is its own multi-step process (currently only reliable from a Linux box, not this Mac) — see [server/db/fsq_import/README.md](server/db/fsq_import/README.md).
+- **Brand icons (thesvg)** — item icons pull from [glincker/thesvg](https://github.com/glincker/thesvg). One-time/occasional setup:
+  1. `scripts/pull-icons.sh` — sparse-clones thesvg's icons into `public/icons/` (gitignored, only new folders are added, existing ones are left alone) and saves its raw manifest to `scripts/thesvg-icons-manifest.json`.
+  2. `node scripts/build-icon-manifest.mjs` — derives the two committed, app-facing manifests from that raw pull (`lib/generated/icon-render-hints.json` for eager per-row rendering, `lib/generated/icon-catalog.json` for the lazy-loaded icon picker). Re-run this after step 1 whenever new icons are pulled.
+
 ## Useful links
 
 - [dbdiagram.io](https://dbdiagram.io/d/6a47fa4c36d348d12063d8dc)
-- [server/README.md](server/README.md) — backend setup (Postgres via Colima, migrations)

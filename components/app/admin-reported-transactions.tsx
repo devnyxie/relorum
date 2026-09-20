@@ -10,6 +10,7 @@ import {
   listReportedTransactions,
   type ReportedTransaction,
 } from "@/lib/admin-api";
+import { formatPrice } from "@/lib/domain";
 
 export function AdminReportedTransactions() {
   const [reports, setReports] = useState<ReportedTransaction[] | null>(null);
@@ -80,7 +81,7 @@ export function AdminReportedTransactions() {
                         {r.amount && (
                           <span>
                             {" "}
-                            · {r.amount} {r.currency}
+                            · {formatPrice(parseFloat(r.amount), r.currency ?? undefined)}
                           </span>
                         )}
                       </div>

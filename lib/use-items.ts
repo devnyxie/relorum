@@ -39,7 +39,13 @@ export function useItems() {
   const router = useRouter();
   const pathname = usePathname();
   const [items, setItems] = useState<Item[]>([]);
-  const [loading, setLoading] = useState(false);
+  // Starts true, not false - same reasoning as expenses-app.tsx's
+  // summaryLoading/settings-app.tsx's statusLoading: the effect below
+  // early-returns without touching this while auth is still resolving (no
+  // user yet), so starting at false let Home/Items briefly render their
+  // real "nothing here" empty states with a still-empty items array,
+  // before the actual fetch had even started.
+  const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   // Seeds the Add Item modal's inline series picker with a preselected

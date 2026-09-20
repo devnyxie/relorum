@@ -1,8 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Plus } from "lucide-react";
 import { type Item, fromISO } from "@/lib/domain";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { CategoryFilterSheet } from "./category-filter-sheet";
 import {
   DensityToggle,
   EmptyState,
@@ -58,8 +61,10 @@ function sortItems(items: Item[], sort: SortKey): Item[] {
 // the same URL - see app/(app)/@modal/(.)items/[id]/page.tsx.
 export function ItemsView({
   items,
+  allItems,
   loading,
   filter,
+  onFilter,
   currency,
   selectedId,
   onOpenItem,
@@ -67,8 +72,10 @@ export function ItemsView({
   hasItems,
 }: {
   items: Item[];
+  allItems: Item[];
   loading: boolean;
   filter: string | null;
+  onFilter: (c: string | null) => void;
   currency?: string;
   selectedId?: string | null;
   onOpenItem: (id: string) => void;
@@ -81,7 +88,7 @@ export function ItemsView({
   const filtered = Boolean(filter);
 
   return (
-    <main className="relative flex min-w-0 flex-1 flex-col bg-background">
+    <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       {loading ? (
         <ItemsSkeleton />
       ) : (
@@ -100,8 +107,25 @@ export function ItemsView({
                     {sorted.length} items
                   </span>
                   <div className="flex items-center gap-2">
+                    <div className="md:hidden">
+                      <CategoryFilterSheet items={allItems} filter={filter} onFilter={onFilter} />
+                    </div>
                     <SortSelect value={sort} options={SORT_OPTIONS} onChange={setSort} />
                     <DensityToggle density={density} onChange={setDensity} />
+                    {/* Add's mobile entry point - no raised tab bar button
+                        for it (see bottom-tab-bar.tsx), so it lives here
+                        instead, the same way Reminders/Notes put "+" in
+                        the relevant list's own header rather than in the
+                        tab bar. Desktop still has the sidebar's button. */}
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Add item"
+                      onClick={onAdd}
+                      className="md:hidden"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </Button>
                   </div>
                 </div>
                 {density === "grid" ? (

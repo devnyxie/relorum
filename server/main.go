@@ -197,7 +197,7 @@ func main() {
 	// Cookies require an explicit origin - Echo panics at startup if
 	// AllowOrigins contains "*" together with AllowCredentials: true.
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
-		AllowOrigins:     []string{config.FrontendURL()},
+		AllowOrigins:     config.AllowedOrigins(),
 		AllowCredentials: true,
 	}))
 

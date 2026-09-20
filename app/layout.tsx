@@ -19,11 +19,19 @@ export const metadata: Metadata = {
     icon: "/icon.svg",
     apple: "/apple-icon.png",
   },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Relorum",
+  },
 };
 
 export const viewport: Viewport = {
   colorScheme: "dark",
   themeColor: "#0e0e0f",
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({

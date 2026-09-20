@@ -82,7 +82,7 @@ export function DayPopover({
                 <button
                   type="button"
                   onClick={() => onSelectItem(o.item.id)}
-                  className="flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-card"
+                  className="flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-raised"
                 >
                   <span
                     className={cn(

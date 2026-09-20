@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { X } from "lucide-react";
 import { LOG_ACTION_LABELS, toISO, type Item } from "@/lib/domain";
+import { CloseButton } from "@/components/ui/close-button";
 
 // Shared "Log {noun}" date picker for every item type's log action
 // (subscription "Log renewal", consumable "Used", durable "Replaced",
@@ -44,14 +44,7 @@ export function LogEventModal({
           <h2 className="text-[15px] font-medium text-foreground">
             {LOG_ACTION_LABELS[item.type]} — {item.name}
           </h2>
-          <button
-            type="button"
-            aria-label="Close"
-            onClick={onClose}
-            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
 
         <div className="flex flex-col gap-1.5">
@@ -79,7 +72,7 @@ export function LogEventModal({
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 rounded-md border border-border py-2 text-[13px] text-muted-foreground transition-colors hover:bg-card"
+            className="flex-1 rounded-md border border-border py-2 text-[13px] text-muted-foreground transition-colors hover:bg-raised"
           >
             Cancel
           </button>

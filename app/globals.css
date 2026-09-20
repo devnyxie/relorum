@@ -67,10 +67,17 @@
 :root {
   color-scheme: dark;
 
+  /* Resolve to the real notch/home-indicator insets on iOS since
+     viewport-fit=cover is set in app/layout.tsx; 0px elsewhere. */
+  --safe-area-top: env(safe-area-inset-top, 0px);
+  --safe-area-right: env(safe-area-inset-right, 0px);
+  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-area-left: env(safe-area-inset-left, 0px);
+
   --background: #0e0e0f;
   --foreground: #f0f0f0;
   --surface: #141416;
-  --card: #1c1c1f;
+  --card: #17171a;
   --card-foreground: #f0f0f0;
   --raised: #262629;
   --popover: #1c1c1f;
@@ -99,45 +106,37 @@
   --type-durable: #f97316;
   --type-obligation: #ec4899;
 
-  /* Fixed 11-hue categorical order, originally seeded from the dataviz
-     skill's validated 8-hue default palette (dark-surface steps only -
-     this app is dark-only, see above), extended with a 9th hue for
-     "Health" (drugstore/pharmacy/skincare merchants, e.g. Rossman) as a
-     category distinct from "Services" (non-health service merchants, e.g.
-     Zeccer printing), a 10th for "Debt & Loans" (a fixed recurring
-     obligation, not discretionary spend - see merchants/seed.go's SPŁATY
-     RATY pattern), and an 11th for "Transfer" (a real transfer to a
-     person or account, distinct from the unidentified-purchase catch-all
-     "Other"). Order is the CVD-safety mechanism, not cosmetic: don't
-     reorder without re-running the palette validator against all 11 hues -
-     --expense-debt and --expense-transfer were both hand-picked for hue
-     distance from the rest (a muted olive and a slate blue, the two
-     desaturated hues in an otherwise vivid set) but were NOT run through
-     that validator (no such tool exists in this repo), so treat both as
-     provisional until someone does. "Uncategorized" and "Other"
-     deliberately don't get a slot here - they're fold-in/excluded
-     buckets, not real categories, and render in --muted-foreground
-     instead (see components/app/expenses-app.tsx). */
-  --expense-groceries: #3987e5;
-  --expense-dining: #d95926;
-  --expense-transport: #199e70;
-  --expense-shopping: #c98500;
-  --expense-bills: #d55181;
-  --expense-income: #008300;
-  --expense-services: #9085e9;
-  --expense-health: #06b6d4;
-  --expense-entertainment: #e66767;
-  --expense-debt: #8a7a3f;
-  --expense-transfer: #5b7fa6;
+  /* Fixed 11-hue categorical order, built from Apple's own iOS/macOS
+     "system colors" (Human Interface Guidelines, dark-appearance variants -
+     this app is dark-only, see above) rather than a generic Tailwind swatch
+     set - the /apple-design direction this whole UI pass follows extends to
+     chart color too, not just chrome. These are the same 12 hues Swift
+     Charts cycles through by default, already tuned by Apple for vibrancy
+     on a dark surface. systemRed is the one hue deliberately left unused
+     (reserved for --destructive elsewhere in the app - a category bar
+     shouldn't read as an error/danger state). "Uncategorized" and "Other"
+     deliberately don't get a slot here - they're fold-in/excluded buckets,
+     not real categories, and render in --muted-foreground instead (see
+     components/app/expenses-app.tsx). */
+  --expense-groceries: #30d158; /* systemGreen (dark) */
+  --expense-dining: #ff9f0a; /* systemOrange (dark) */
+  --expense-transport: #40c8e0; /* systemTeal (dark) */
+  --expense-shopping: #bf5af2; /* systemPurple (dark) */
+  --expense-bills: #ff375f; /* systemPink (dark) */
+  --expense-income: #66d4cf; /* systemMint (dark) */
+  --expense-services: #5e5ce6; /* systemIndigo (dark) */
+  --expense-health: #64d2ff; /* systemCyan (dark) */
+  --expense-entertainment: #ffd60a; /* systemYellow (dark) */
+  --expense-debt: #ac8e68; /* systemBrown (dark) */
+  --expense-transfer: #0a84ff; /* systemBlue (dark) */
 
-  /* Deliberately outside the 8-hue categorical set above - a balance line
-     isn't a category, so it gets its own color rather than borrowing a
-     category hue (which would visually conflate it with that category).
-     Green fits (money, growth) but --expense-income (#008300) is a
-     saturated "matrix terminal" green that's too loud for a chart fill -
-     this is the same hue family, desaturated and lightened for a chart
-     that should read as calm background context, not an alert. */
-  --chart-balance: #6fae87;
+  /* Balance isn't a category, so it doesn't need a slot in the 11-hue set
+     above - Apple's systemGreen (dark), the same "money, growth"
+     association Swift Charts itself would reach for on a balance/net-worth
+     line. Reused as-is (not desaturated) since this chart never appears
+     alongside the category breakdown above it - no shared legend for the
+     two greens to be confused across. */
+  --chart-balance: #30d158;
 
   /* GitHub-style markdown alert (> [!NOTE] etc.) colors - see
      components/app/markdown-view.tsx and remark-github-blockquote-alert's

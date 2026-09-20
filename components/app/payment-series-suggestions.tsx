@@ -192,14 +192,14 @@ export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: num
               <button
                 type="button"
                 onClick={() => startTracking(s)}
-                className="rounded-md border border-dashed border-border px-2.5 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+                className="rounded-md border border-dashed border-border px-2.5 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
               >
                 Track as item
               </button>
               <button
                 type="button"
                 onClick={() => startCategorizing(s)}
-                className="rounded-md border border-dashed border-border px-2.5 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+                className="rounded-md border border-dashed border-border px-2.5 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
               >
                 Just categorize
               </button>

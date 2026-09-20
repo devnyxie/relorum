@@ -7,8 +7,7 @@ import { ArrowRight, Check, Loader2, Mail } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+import { apiUrl, isApiConfigured } from "@/lib/api-config";
 
 function openMailtoFallback(email: string) {
   const subject = encodeURIComponent("Waitlist");
@@ -38,7 +37,7 @@ export function WaitlistForm() {
 
     // No API configured yet (or this build never got NEXT_PUBLIC_API_URL) —
     // straight to the mailto fallback, no network call to fail first.
-    if (!API_URL) {
+    if (!isApiConfigured()) {
       openMailtoFallback(trimmed);
       toast.info("We'll add you by hand", {
         description: "Send the email that just opened and you're on the list.",
@@ -48,7 +47,7 @@ export function WaitlistForm() {
 
     setLoading(true);
     try {
-      const res = await fetch(`${API_URL}/waitlist`, {
+      const res = await fetch(apiUrl("/waitlist"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: trimmed }),

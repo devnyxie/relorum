@@ -45,6 +45,7 @@ export function AddItemSeriesPicker({
   itemType,
   onSelect,
   onTrackMerchant,
+  autoFocusSearch,
 }: {
   // Used only to apply the type-aware quality bar to the un-searched
   // default view - the modal's current `type` selection, defaulting to
@@ -58,6 +59,9 @@ export function AddItemSeriesPicker({
   // one-click action for a multi-series merchant now; picking a single
   // band moves behind a secondary expand toggle below.
   onTrackMerchant: (merchantId: string, displayName: string) => void;
+  // Only true on desktop width - autofocusing on mobile pops the keyboard
+  // and jumps the viewport the instant this tab is opened.
+  autoFocusSearch: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [candidates, setCandidates] = useState<PaymentSeries[] | null>(null);
@@ -82,7 +86,7 @@ export function AddItemSeriesPicker({
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
         <input
-          autoFocus
+          autoFocus={autoFocusSearch}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search your recurring payments…"

@@ -20,6 +20,7 @@ import {
 } from "@/lib/domain";
 import { useAuth } from "@/lib/auth-context";
 import { pickGreeting } from "@/lib/greeting";
+import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ItemRow } from "./item-list";
 
@@ -69,6 +70,26 @@ function MonthlySpendChart({ data }: { data: MonthlySpend[] }) {
   );
 }
 
+// The one hero number for this page - pulled out of the old cram-everything-
+// into-one-row header bar into its own minimal widget, first thing on the
+// page, matching an iOS Home Screen widget's "one big number" shape rather
+// than Expenses' smaller StatTile (that page has three co-equal stats;
+// this page has one that matters most).
+function MonthlySpendWidget({ value }: { value: string }) {
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-1">
+        <span className="text-[10px] font-medium uppercase tracking-widest text-faint">
+          Monthly recurring
+        </span>
+        <span className="text-[28px] font-semibold leading-none tabular-nums text-foreground">
+          {value}
+        </span>
+      </CardContent>
+    </Card>
+  );
+}
+
 function DueList({
   items,
   currency,
@@ -79,7 +100,7 @@ function DueList({
   selectedId?: string | null;
 }) {
   return (
-    <div className="rounded-xl border border-border">
+    <Card className="py-0">
       <h2 className="border-b border-border px-4 py-3 text-[11px] font-medium uppercase tracking-widest text-faint">
         Due soon
       </h2>
@@ -92,13 +113,13 @@ function DueList({
           ))}
         </ul>
       )}
-    </div>
+    </Card>
   );
 }
 
-// The financial pulse: one slim sticky bar with the number that matters
-// most (monthly recurring spend, what's due this week), then what's due
-// and upcoming below it. Pure inventory browsing lives on Items instead
+// The financial pulse: a plain page-title header (like every other page),
+// then the number that matters most as its own widget, what's due, and
+// the spend trend below it. Pure inventory browsing lives on Items instead
 // (see items-view.tsx).
 export function HomeView({
   items,
@@ -121,15 +142,16 @@ export function HomeView({
   );
 
   return (
-    <main className="relative flex min-w-0 flex-1 flex-col bg-background">
-      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border bg-raised/40 px-6 py-3">
-        <span className="text-[13px] text-muted-foreground">{greeting}</span>
-        <span className="mx-1 hidden h-4 w-px bg-border sm:block" />
-        <span className="text-[20px] font-semibold leading-none tabular-nums text-foreground">
-          {formatPrice(stats.monthlySpend, currency)}
-        </span>
-        <span className="text-[12px] text-muted-foreground">monthly recurring</span>
-        <span className="mx-1 hidden h-4 w-px bg-border sm:block" />
+    <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      {/* Matches every other page's header shape (shrink-0, bordered,
+          translucent material, a title) - this used to be its own thing, a
+          dense stats bar crammed into one row, the one page whose header
+          didn't read like the rest of the app. The stats it carried moved
+          into content below: the hero number gets its own widget, "due
+          this week" is now this header's subtitle line instead of a third
+          inline stat. */}
+      <div className="flex shrink-0 flex-col justify-center gap-0.5 border-b border-border bg-surface/80 px-6 py-3 backdrop-blur-xl">
+        <h1 className="text-[18px] font-medium tracking-tight text-foreground">{greeting}</h1>
         <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
           <Clock className="h-3.5 w-3.5 text-accent" />
           {stats.dueThisWeek} due this week
@@ -143,15 +165,16 @@ export function HomeView({
         // elements - see items-view.tsx's identical comment.
         <div className="min-h-0 flex-1 overflow-y-auto animate-fade-in">
           <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
+            <MonthlySpendWidget value={formatPrice(stats.monthlySpend, currency)} />
             <DueList items={stats.dueSoon} currency={currency} selectedId={selectedId} />
-            <div className="rounded-xl border border-border">
+            <Card className="py-0">
               <h2 className="border-b border-border px-4 py-3 text-[11px] font-medium uppercase tracking-widest text-faint">
                 Monthly spend trend
               </h2>
-              <div className="p-4">
+              <CardContent className="py-4">
                 <MonthlySpendChart data={stats.monthlyByType} />
-              </div>
-            </div>
+              </CardContent>
+            </Card>
           </div>
         </div>
       )}
@@ -165,15 +188,25 @@ function HomeSkeleton() {
   return (
     <div className="p-6">
       <div className="mx-auto flex max-w-2xl flex-col gap-6">
-        <div className="rounded-xl border border-border p-3">
-          {Array.from({ length: 3 }, (_, i) => (
-            <Skeleton key={i} className="mb-2 h-10 w-full last:mb-0" />
-          ))}
-        </div>
-        <div className="rounded-xl border border-border p-4">
-          <Skeleton className="mb-3 h-3 w-32" />
-          <Skeleton className="h-[180px] w-full" />
-        </div>
+        <Card>
+          <CardContent className="flex flex-col gap-1">
+            <Skeleton className="h-3 w-32" />
+            <Skeleton className="h-7 w-40" />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent>
+            {Array.from({ length: 3 }, (_, i) => (
+              <Skeleton key={i} className="mb-2 h-10 w-full last:mb-0" />
+            ))}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent>
+            <Skeleton className="mb-3 h-3 w-32" />
+            <Skeleton className="h-[180px] w-full" />
+          </CardContent>
+        </Card>
       </div>
     </div>
   );

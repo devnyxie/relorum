@@ -185,14 +185,17 @@ export function ItemStatCards({
 // Hover-reveal pencil affordance for a property row that needs a boxed
 // mini-form (Cadence, Stock range) instead of a single click-to-edit
 // value - copies item-history-timeline.tsx's existing hover-reveal
-// pencil styling rather than inventing a new one.
+// pencil styling rather than inventing a new one. Hidden-until-hover only
+// kicks in at md (this app's desktop breakpoint, see lib/use-is-desktop.ts) -
+// below that there's no pointer to hover with, so it defaults visible or a
+// touch user could never discover it exists.
 function RowEditButton({ onClick }: { onClick: () => void }) {
   return (
     <button
       type="button"
       aria-label="Edit"
       onClick={onClick}
-      className="rounded-md p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-card hover:text-foreground group-hover/row:opacity-100"
+      className="rounded-md p-1 text-muted-foreground transition-opacity hover:bg-card hover:text-foreground md:opacity-0 md:group-hover/row:opacity-100"
     >
       <Pencil className="h-3 w-3" />
     </button>

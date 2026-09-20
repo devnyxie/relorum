@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
+import { useIsDesktop } from "@/lib/use-is-desktop";
 import { CATEGORIES, TODAY, TYPE_META, formatPrice, toISO, type ItemType } from "@/lib/domain";
 import {
   CUSTOM_INTERVAL_VALUE as CUSTOM_VALUE,
@@ -84,6 +85,7 @@ export function AddItemModal({
   // entry behind a link for what's likely the more common case (physical
   // items have no payment series to find). initialSeries (opened from a
   // "Track as item" suggestion) still starts on its own series directly.
+  const isDesktop = useIsDesktop();
   const [mode, setMode] = useState<Mode>(initialSeries ? "series" : "manual");
   const [selectedSeries, setSelectedSeries] = useState<PaymentSeries | null>(initialSeries ?? null);
   // The binding half of "what's selected" - set the moment a merchant/
@@ -293,13 +295,19 @@ export function AddItemModal({
                   itemType={type}
                   onSelect={selectSeries}
                   onTrackMerchant={(merchantId, label) => selectBinding({ kind: "merchant", merchantId }, label)}
+                  autoFocusSearch={isDesktop === true}
                 />
               )}
 
               {mode === "category" && <CategoryBindingPicker onSelect={selectBinding} />}
 
               {mode === "keyword" && (
-                <KeywordBindingPicker onSelect={selectBinding} currency={currency} submitLabel="Track this keyword" />
+                <KeywordBindingPicker
+                  onSelect={selectBinding}
+                  autoFocusSearch={isDesktop === true}
+                  currency={currency}
+                  submitLabel="Track this keyword"
+                />
               )}
             </>
           ) : (
@@ -324,7 +332,10 @@ export function AddItemModal({
                     />
                   </button>
                   <input
-                    autoFocus={mode === "manual" && !selectedSeries}
+                    // Autofocusing on mobile pops the keyboard and jumps
+                    // the viewport the instant the sheet opens, before the
+                    // user has even seen it - iOS's own forms avoid that.
+                    autoFocus={mode === "manual" && !selectedSeries && isDesktop === true}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g. Toothpaste, Netflix…"

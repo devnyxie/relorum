@@ -145,7 +145,10 @@ export function ItemHistoryTimeline({
                   </span>
                 )}
                 {historyEditable && !selectMode && (
-                  <div className="flex shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100">
+                  // Hidden-until-hover only above md (desktop) - see
+                  // item-detail-shared.tsx's RowEditButton for the same
+                  // reasoning, a touch user has no pointer to hover with.
+                  <div className="flex shrink-0 items-center transition-opacity md:opacity-0 md:group-hover:opacity-100">
                     <button
                       type="button"
                       aria-label="Edit history entry"

@@ -1,9 +1,4 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
-
-function apiUrl(path: string): string {
-  if (!API_URL) throw new Error("NEXT_PUBLIC_API_URL is not configured");
-  return `${API_URL}${path}`;
-}
+import { apiUrl } from "./api-config";
 
 // Every function here hits an /admin/* route (see server/admin.go and
 // server/merchant_categories.go) - all gated server-side by requireAdmin,

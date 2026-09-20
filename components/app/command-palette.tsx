@@ -187,7 +187,7 @@ function PaletteRow({
       type="button"
       onClick={onClick}
       className={cn(
-        "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-card",
+        "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-raised",
       )}
     >
       <span className="flex h-6 w-6 shrink-0 items-center justify-center text-muted-foreground [&>span]:h-6 [&>span]:w-6">

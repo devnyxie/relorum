@@ -160,8 +160,8 @@ export function ItemRow({
   return (
     <li
       className={cn(
-        "border-l-2",
-        selected && "bg-card ring-1 ring-inset ring-accent/50",
+        "border-l-2 transition-colors hover:bg-raised",
+        selected && "bg-raised ring-1 ring-inset ring-accent/50",
       )}
       style={{ borderLeftColor: TYPE_META[item.type].colorVar }}
     >
@@ -220,8 +220,8 @@ export function ItemCard({
     <Link
       href={`/items/${item.id}`}
       className={cn(
-        "group relative flex flex-col overflow-hidden rounded-lg border text-left transition-colors hover:bg-card",
-        selected ? "border-accent bg-card" : "border-border",
+        "group relative flex flex-col overflow-hidden rounded-lg bg-card text-left ring-1 ring-foreground/10 transition-colors hover:bg-raised",
+        selected && "ring-accent/50",
       )}
     >
       <div

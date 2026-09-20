@@ -57,7 +57,7 @@ function SignInForm() {
           <CardTitle>Sign in</CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+          <form onSubmit={handleSubmit} method="post" className="flex flex-col gap-3">
             <Input
               type="email"
               name="email"
