@@ -261,12 +261,31 @@ export function agoLabel(iso: string): string {
   return `${n} days ago`;
 }
 
+// Symbol placement/style ("94,94 zł" vs "PLN 94.94") is an ICU *locale*
+// convention, independent of the currency code - Intl.NumberFormat(undefined,
+// ...) follows the browser/runtime's language, not the currency, so a PLN
+// price would print as "PLN 94.94" on an English-language browser instead
+// of the native "94,94 zł". Pairing each currency this app supports (see
+// CURRENCIES in settings-app.tsx) with a locale that natively uses it keeps
+// formatting correct regardless of the viewer's own language setting.
+const CURRENCY_LOCALES: Record<string, string> = {
+  USD: "en-US",
+  EUR: "de-DE",
+  GBP: "en-GB",
+  PLN: "pl-PL",
+  CZK: "cs-CZ",
+  HUF: "hu-HU",
+  RON: "ro-RO",
+  DKK: "da-DK",
+};
+
 // Defaults to USD only when no user (or a user whose currency hasn't
 // loaded yet) is available - every real call site has a signed-in user by
 // the time money is actually shown.
 export function formatPrice(p?: number, currency = "USD"): string {
   if (p == null) return "";
-  return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(p);
+  const locale = CURRENCY_LOCALES[currency];
+  return new Intl.NumberFormat(locale, { style: "currency", currency }).format(p);
 }
 
 // Normalizes an item's stable price to a monthly figure so items with

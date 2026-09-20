@@ -5,7 +5,6 @@ import { usePathname, useRouter } from "next/navigation";
 import { AppStateProvider, useAppState } from "@/lib/app-state";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { Sidebar, type Page } from "@/components/app/sidebar";
-import { DetailPanel } from "@/components/app/detail-panel";
 import { AddItemModal } from "@/components/app/add-item-modal";
 import { LogEventModal } from "@/components/app/log-event-modal";
 import { CommandPalette } from "@/components/app/command-palette";
@@ -20,25 +19,18 @@ function pageForPathname(pathname: string): Page {
   return "home";
 }
 
-// A full item detail page already shows everything the mini panel does
-// (and more) - showing the panel on top of it for the same item would be
-// redundant. Navigating back to /items reopens the panel naturally since
-// selectedId isn't touched by this route change.
-function isItemDetailPathname(pathname: string): boolean {
-  return /^\/items\/[^/]+$/.test(pathname);
-}
-
-// Renders Sidebar/DetailPanel/AddItemModal/CommandPalette once, shared by
-// every page under this route group, so they stay mounted across
-// client-side navigation instead of remounting (and replaying entrance
-// animations) on every route change - see the plan doc for why this
-// couldn't be fixed by patching DetailPanel alone.
-function AppShell({ children }: { children: React.ReactNode }) {
+// Renders Sidebar/AddItemModal/CommandPalette once, shared by every page
+// under this route group, so they stay mounted across client-side
+// navigation instead of remounting (and replaying entrance animations) on
+// every route change. `modal` is the @modal parallel-route slot - it
+// renders the item detail sheet (see app/(app)/@modal/(.)items/[id]) on
+// top of whatever `children` is currently showing; the item's own
+// selection state (selectedItem) is derived from the URL in
+// lib/use-items.ts, not owned here.
+function AppShell({ children, modal }: { children: React.ReactNode; modal: React.ReactNode }) {
   const {
     items,
     selectedItem,
-    setSelectedId,
-    selectItem,
     filter,
     setFilter,
     addOpen,
@@ -51,12 +43,6 @@ function AppShell({ children }: { children: React.ReactNode }) {
     addItem,
     trackSeries,
     trackBinding,
-    linkSeries,
-    linkBinding,
-    unlinkSeries,
-    unbind,
-    extendInterval,
-    addStock,
     cursor,
     setCursor,
     palette,
@@ -64,10 +50,6 @@ function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const currentPage = pageForPathname(pathname);
-  const isItemDetailRoute = isItemDetailPathname(pathname);
-  const activeItem = isItemDetailRoute
-    ? items.find((i) => i.id === pathname.slice("/items/".length)) ?? null
-    : null;
 
   // middleware.ts already redirects signed-out visitors to /marketing based
   // on cookie *presence* (cheap, no DB round-trip at the edge) - this is
@@ -96,7 +78,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
         items={items}
         filter={filter}
         currentPage={currentPage}
-        activeItem={activeItem}
+        activeItem={selectedItem}
         cursor={cursor}
         onSelectDay={(d) => {
           setCursor(d);
@@ -108,25 +90,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
       />
 
       {children}
-
-      {/* Settings has no item concept - hide the panel there without
-          touching selectedId, so it's exactly as the user left it on
-          returning to a page where items live. Also hidden on an item's own
-          full detail page - see isItemDetailPathname above. */}
-      {selectedItem && currentPage !== "settings" && !isItemDetailRoute && (
-        <DetailPanel
-          item={selectedItem}
-          onClose={() => setSelectedId(null)}
-          onLog={() => setLogModalItemId(selectedItem.id)}
-          onLinkSeries={(seriesId) => linkSeries(selectedItem.id, seriesId)}
-          onLinkBinding={(binding) => linkBinding(selectedItem.id, binding)}
-          onUnlinkSeries={() => unlinkSeries(selectedItem.id)}
-          onUnbind={() => unbind(selectedItem.id)}
-          onExtend={() => extendInterval(selectedItem.id)}
-          onAddStock={(quantity, price) => addStock(selectedItem.id, quantity, price)}
-          onOpenFull={() => router.push(`/items/${selectedItem.id}`)}
-        />
-      )}
+      {modal}
 
       <AddItemModal
         open={addOpen}
@@ -156,18 +120,24 @@ function AppShell({ children }: { children: React.ReactNode }) {
         items={items}
         open={palette.open}
         onOpenChange={palette.setOpen}
-        onSelectItem={selectItem}
+        onSelectItem={(id) => router.push(`/items/${id}`)}
         onAdd={() => setAddOpen(true)}
       />
     </div>
   );
 }
 
-export default function AppLayout({ children }: { children: React.ReactNode }) {
+export default function AppLayout({
+  children,
+  modal,
+}: {
+  children: React.ReactNode;
+  modal: React.ReactNode;
+}) {
   return (
     <AuthProvider>
       <AppStateProvider>
-        <AppShell>{children}</AppShell>
+        <AppShell modal={modal}>{children}</AppShell>
       </AppStateProvider>
     </AuthProvider>
   );

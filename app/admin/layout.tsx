@@ -6,8 +6,8 @@ import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { AdminSidebar } from "@/components/app/admin-sidebar";
 
 // Separate from app/(app)/layout.tsx on purpose - that shell bundles
-// AppStateProvider/DetailPanel/AddItemModal/CommandPalette, all item-
-// tracking concerns irrelevant here. This is a UX-only gate (redirect a
+// AppStateProvider/the item detail sheet/AddItemModal/CommandPalette, all
+// item-tracking concerns irrelevant here. This is a UX-only gate (redirect a
 // signed-in non-admin back into the regular app); the real enforcement is
 // server-side requireAdmin on every /admin/* API route (see server/admin.go).
 function AdminShell({ children }: { children: React.ReactNode }) {

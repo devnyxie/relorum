@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { type Item, formatPrice } from "@/lib/domain";
 import type { PaymentSeries } from "@/lib/bank-api";
 import type { ItemBinding } from "@/lib/items-api";
@@ -14,14 +14,12 @@ export function BankLinksSection({
   onLinkBinding,
   onUnlinkSeries,
   onUnbind,
-  variant = "panel",
 }: {
   item: Item;
   onLinkSeries: (seriesId: string) => void;
   onLinkBinding: (binding: ItemBinding) => void;
   onUnlinkSeries: () => void;
   onUnbind: () => void;
-  variant?: "panel" | "page";
 }) {
   const [adding, setAdding] = useState(false);
   const { user } = useAuth();
@@ -44,89 +42,18 @@ export function BankLinksSection({
   // is linked.
   const canLink = !item.bankLink && !item.binding;
 
-  if (variant === "page") {
-    return (
-      <>
-        <BankBindingChip item={item} currency={currency} onUnlinkSeries={onUnlinkSeries} onUnbind={onUnbind} />
-        {canLink && (
-          <button
-            type="button"
-            onClick={() => setAdding(true)}
-            className="text-[13px] text-muted-foreground transition-colors hover:text-foreground"
-          >
-            + Link a payment
-          </button>
-        )}
-        <LinkPaymentModal
-          item={item}
-          open={adding}
-          onClose={() => setAdding(false)}
-          onSelect={selectSeries}
-          onSelectBinding={selectBinding}
-        />
-      </>
-    );
-  }
-
-  const panelChip = item.binding ? (
-    <div className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md border border-border px-2.5 py-2">
-      <span className="min-w-0 flex-1 truncate text-[12px] text-foreground">
-        {item.binding.kind === "category" && `Category: ${item.binding.category}`}
-        {item.binding.kind === "merchant" && (item.binding.merchantName ?? "Merchant")}
-        {item.binding.kind === "keyword" && `Keyword: "${item.binding.keyword}"`}
-      </span>
-      <span className="shrink-0 text-[12px] tabular-nums text-muted-foreground">
-        {formatPrice(item.binding.amountMean, currency)} · {item.binding.occurrenceCount}×
-      </span>
-      <button
-        type="button"
-        aria-label="Remove binding"
-        onClick={onUnbind}
-        className="shrink-0 text-muted-foreground transition-colors hover:text-destructive"
-      >
-        <Trash2 className="h-3.5 w-3.5" />
-      </button>
-    </div>
-  ) : item.bankLink ? (
-    <div className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md border border-border px-2.5 py-2">
-      <span className="min-w-0 flex-1 truncate text-[12px] text-foreground">
-        {item.bankLink.displayName}
-      </span>
-      <span className="shrink-0 text-[12px] tabular-nums text-muted-foreground">
-        {item.bankLink.amountVaries ? "~" : ""}
-        {formatPrice(item.bankLink.amountMean, item.bankLink.currency)}
-      </span>
-      <button
-        type="button"
-        aria-label="Remove link"
-        onClick={onUnlinkSeries}
-        className="shrink-0 text-muted-foreground transition-colors hover:text-destructive"
-      >
-        <Trash2 className="h-3.5 w-3.5" />
-      </button>
-    </div>
-  ) : null;
-
   return (
-    <div className="border-t border-border px-4 py-3">
-      <div className="flex items-center justify-between">
-        <h3 className="text-[11px] font-medium uppercase tracking-widest text-faint">
-          Linked bank payment
-        </h3>
-        {canLink && (
-          <button
-            type="button"
-            onClick={() => setAdding(true)}
-            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
-            aria-label="Link a payment"
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </button>
-        )}
-      </div>
-
-      {panelChip && <div className="mt-2">{panelChip}</div>}
-
+    <>
+      <BankBindingChip item={item} currency={currency} onUnlinkSeries={onUnlinkSeries} onUnbind={onUnbind} />
+      {canLink && (
+        <button
+          type="button"
+          onClick={() => setAdding(true)}
+          className="text-[13px] text-muted-foreground transition-colors hover:text-foreground"
+        >
+          + Link a payment
+        </button>
+      )}
       <LinkPaymentModal
         item={item}
         open={adding}
@@ -134,16 +61,13 @@ export function BankLinksSection({
         onSelect={selectSeries}
         onSelectBinding={selectBinding}
       />
-    </div>
+    </>
   );
 }
 
-// A dedicated, compact rendering for the page's "Bank" property row - the
-// panel's chip above is a bordered mini-card sized to fill a 300px rail;
-// dropped into a plain property-row value it either stretches empty-looking
-// across the page or clashes with the row's borderless layout. This sizes
-// to its own content (inline-flex, no flex-1/justify-between) and reads as
-// a pill inline with the rest of the row, not a nested card.
+// A dedicated, compact rendering for the "Bank" property row - sizes to
+// its own content (inline-flex, no flex-1/justify-between) and reads as a
+// pill inline with the rest of the row, not a nested card.
 function BankBindingChip({
   item,
   currency,

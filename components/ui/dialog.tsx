@@ -41,7 +41,14 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Popup> & VariantProps<typeof dialogContentVariants>) {
   return (
     <DialogPrimitive.Portal>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      {/* pointer-events-auto: Vaul's drawer sets body.style.pointerEvents =
+          "none" while a modal drawer is open (standard Radix Dialog
+          behavior it inherits internally) - any dialog opened from inside
+          the item detail sheet would otherwise inherit that "none" and be
+          unclickable despite rendering on top. Explicitly re-asserting
+          "auto" here breaks that inheritance regardless of what the drawer
+          set on body. */}
+      <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center p-4">
         <DialogPrimitive.Backdrop className="absolute inset-0 bg-background/70 backdrop-blur-sm transition-opacity duration-150 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0" />
         <DialogPrimitive.Popup className={cn(dialogContentVariants({ size }), className)} {...props}>
           {children}

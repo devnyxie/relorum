@@ -297,7 +297,8 @@
 .markdown-body ol,
 .markdown-body blockquote,
 .markdown-body table,
-.markdown-body pre {
+.markdown-body pre,
+.markdown-body .markdown-alert {
   margin-top: 0;
   margin-bottom: 0.85em;
 }
@@ -385,10 +386,8 @@
 /* GitHub-style alert callouts (> [!NOTE], [!TIP], [!IMPORTANT], [!WARNING],
    [!CAUTION]) - classes/structure from remark-github-blockquote-alert. */
 .markdown-body .markdown-alert {
-  border-left: 3px solid var(--md-alert-note);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--md-alert-note) 8%, transparent);
-  padding: 0.6em 1em;
+  border-left: 2px solid var(--border-strong);
+  padding-left: 1em;
 }
 .markdown-body .markdown-alert-title {
   display: flex;
@@ -409,30 +408,14 @@
   margin-bottom: 0;
 }
 
-.markdown-body .markdown-alert-tip {
-  border-left-color: var(--md-alert-tip);
-  background: color-mix(in srgb, var(--md-alert-tip) 8%, transparent);
-}
 .markdown-body .markdown-alert-tip .markdown-alert-title {
   color: var(--md-alert-tip);
-}
-.markdown-body .markdown-alert-important {
-  border-left-color: var(--md-alert-important);
-  background: color-mix(in srgb, var(--md-alert-important) 8%, transparent);
 }
 .markdown-body .markdown-alert-important .markdown-alert-title {
   color: var(--md-alert-important);
 }
-.markdown-body .markdown-alert-warning {
-  border-left-color: var(--md-alert-warning);
-  background: color-mix(in srgb, var(--md-alert-warning) 8%, transparent);
-}
 .markdown-body .markdown-alert-warning .markdown-alert-title {
   color: var(--md-alert-warning);
-}
-.markdown-body .markdown-alert-caution {
-  border-left-color: var(--md-alert-caution);
-  background: color-mix(in srgb, var(--md-alert-caution) 8%, transparent);
 }
 .markdown-body .markdown-alert-caution .markdown-alert-title {
   color: var(--md-alert-caution);

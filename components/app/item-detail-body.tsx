@@ -1,9 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { useState } from "react";
-import { ChevronRight, Trash2 } from "lucide-react";
+import { Trash2, X } from "lucide-react";
 import { type Item, CATEGORIES, TYPE_META, formatPrice, isLinked } from "@/lib/domain";
 import type { ItemBinding } from "@/lib/items-api";
 import type { IconSelection } from "@/lib/icon-selection";
@@ -25,15 +24,21 @@ import {
   type EditPayload,
 } from "./item-detail-shared";
 
-// The full item page - a real document page (icon above title, properties
-// underneath, the "Page" content as the primary body), not the mini side
-// panel's markup stretched wide. Every property here is Notion-style
-// inline-editable exactly where it's displayed - there is no separate
-// "Edit item" mode/form, since that used to duplicate whatever it was
-// editing (the read-only property stayed on screen right next to the
-// form asking for the same value).
-export function ItemDetailView({
+// The item's full detail content - icon above title, properties
+// underneath, the "Page" content as the primary body. Every property here
+// is Notion-style inline-editable exactly where it's displayed - there is
+// no separate "Edit item" mode/form, since that used to duplicate whatever
+// it was editing (the read-only property stayed on screen right next to
+// the form asking for the same value).
+//
+// This is pure content with no outer page/sheet chrome - it's rendered
+// identically by the standalone /items/[id] page (wrapped in that page's
+// own max-w-4xl + breadcrumb) and by the @modal intercepted route (wrapped
+// in ItemDetailSheet instead). onClose is only passed by the sheet.
+export function ItemDetailBody({
   item,
+  header,
+  onClose,
   onLog,
   onExtend,
   onAddStock,
@@ -50,6 +55,11 @@ export function ItemDetailView({
   onSetIcon,
 }: {
   item: Item;
+  // Page-only breadcrumb nav, rendered inside this component's own
+  // max-w-4xl wrapper rather than a second one in the caller - the sheet
+  // route omits it entirely.
+  header?: React.ReactNode;
+  onClose?: () => void;
   onLog: () => void;
   onExtend: () => void;
   onAddStock: (quantity?: number, price?: number) => void;
@@ -86,17 +96,11 @@ export function ItemDetailView({
   return (
     <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-8 px-6 py-10 md:px-16 md:py-14">
-        <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Link href="/items" className="transition-colors hover:text-foreground">
-            Items
-          </Link>
-          <ChevronRight className="h-3 w-3 shrink-0 text-faint" />
-          <span className="truncate text-foreground">{item.name}</span>
-        </nav>
-
-        {/* Icon above title, Notion-page style. Delete is the only header
-            action now - it's a distinct destructive action, not a data
-            edit, so it stays explicit rather than becoming "inline". */}
+        {header}
+        {/* Icon above title, Notion-page style. Close (sheet only) and
+            Delete are the only header actions - Delete is a distinct
+            destructive action, not a data edit, so it stays explicit
+            rather than becoming "inline". */}
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-1 flex-col items-start gap-4">
             <button
@@ -115,6 +119,11 @@ export function ItemDetailView({
             />
           </div>
           <div className="flex shrink-0 items-center gap-1 pt-1">
+            {onClose && (
+              <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}>
+                <X className="h-3.5 w-3.5" />
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon-sm"
@@ -150,7 +159,7 @@ export function ItemDetailView({
               <InfoTooltip content="Type is fixed when an item is created and can't be changed - it determines how recurrence and stock are tracked." />
             </span>
           </PropertyRow>
-          <ItemStatCards item={item} variant="page" onEdit={onEdit} onAdjustStockCount={onAdjustStockCount} />
+          <ItemStatCards item={item} onEdit={onEdit} onAdjustStockCount={onAdjustStockCount} />
           {!isLinked(item) && (
             <PropertyRow label="Price">
               <InlineEditableText
@@ -178,14 +187,13 @@ export function ItemDetailView({
               onLinkBinding={onLinkBinding}
               onUnlinkSeries={onUnlinkSeries}
               onUnbind={onUnbind}
-              variant="page"
             />
           </PropertyRow>
         </div>
 
-        <ItemStockOverrunPrompt item={item} onExtend={onExtend} onLog={onLog} variant="page" />
+        <ItemStockOverrunPrompt item={item} onExtend={onExtend} onLog={onLog} />
 
-        <ItemQuickActions item={item} onLog={onLog} onAddStock={onAddStock} variant="page" />
+        <ItemQuickActions item={item} onLog={onLog} onAddStock={onAddStock} />
 
         {/* The page - the primary content, given the most room on the
             screen. A live-preview markdown editor (headings/lists/`code`/

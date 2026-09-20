@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { toISO, type Item, type ItemType } from "./domain";
 import { useAuth } from "./auth-context";
@@ -28,11 +29,17 @@ import {
   type ItemBinding,
 } from "./items-api";
 
+// Matches an item detail route regardless of whether it's rendered as the
+// standalone page or intercepted as the modal sheet (see
+// app/(app)/@modal/(.)items/[id]/page.tsx) - both keep the same URL.
+const ITEM_DETAIL_PATTERN = /^\/items\/([^/]+)$/;
+
 export function useItems() {
   const { user } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filter, setFilter] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   // Seeds the Add Item modal's inline series picker with a preselected
@@ -62,6 +69,13 @@ export function useItems() {
     [items, filter],
   );
 
+  // "Selected" is which item's detail is currently open - derived from the
+  // URL (not its own state) since that's now the one source of truth for
+  // whichever surface is showing it (the /items/[id] page or the @modal
+  // sheet intercepting it). Every read-only consumer (row/card highlight,
+  // Sidebar's activeItem) keeps working unchanged; only the old setters are
+  // gone, replaced by real navigation at the call sites below.
+  const selectedId = useMemo(() => ITEM_DETAIL_PATTERN.exec(pathname)?.[1] ?? null, [pathname]);
   const selectedItem = useMemo(
     () => items.find((i) => i.id === selectedId) ?? null,
     [items, selectedId],
@@ -70,12 +84,6 @@ export function useItems() {
   function replaceItem(updated: Item) {
     setItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
   }
-
-  // Clicking the already-selected item again closes it, rather than
-  // re-opening the same panel it's already showing.
-  const selectItem = useCallback((id: string) => {
-    setSelectedId((current) => (current === id ? null : id));
-  }, []);
 
   // occurredAt is required and comes from LogEventModal (the sole caller,
   // see logModalItemId above) - it defaults to the *local* calendar day
@@ -123,12 +131,12 @@ export function useItems() {
         if (iconSelection) created = await apiSetItemIcon(created.id, iconSelection);
         setItems((prev) => [created, ...prev]);
         closeAddItem();
-        setSelectedId(created.id);
+        router.push(`/items/${created.id}`);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Couldn't create item");
       }
     },
-    [closeAddItem],
+    [closeAddItem, router],
   );
 
   // The series-linked counterpart to addItem - creates the item pre-linked
@@ -147,12 +155,12 @@ export function useItems() {
         if (iconSelection) created = await apiSetItemIcon(created.id, iconSelection);
         setItems((prev) => [created, ...prev]);
         closeAddItem();
-        setSelectedId(created.id);
+        router.push(`/items/${created.id}`);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Couldn't track this item");
       }
     },
-    [closeAddItem],
+    [closeAddItem, router],
   );
 
   // The binding counterpart to trackSeries - creates the item pre-bound to
@@ -170,12 +178,12 @@ export function useItems() {
         if (iconSelection) created = await apiSetItemIcon(created.id, iconSelection);
         setItems((prev) => [created, ...prev]);
         closeAddItem();
-        setSelectedId(created.id);
+        router.push(`/items/${created.id}`);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Couldn't track this item");
       }
     },
-    [closeAddItem],
+    [closeAddItem, router],
   );
 
   const editItem = useCallback(
@@ -248,7 +256,6 @@ export function useItems() {
       try {
         await apiDeleteItem(id);
         setItems((prev) => prev.filter((it) => it.id !== id));
-        setSelectedId((current) => (current === id ? null : current));
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Couldn't delete item");
       }
@@ -345,8 +352,6 @@ export function useItems() {
     visibleItems,
     selectedItem,
     selectedId,
-    setSelectedId,
-    selectItem,
     filter,
     setFilter,
     addOpen,

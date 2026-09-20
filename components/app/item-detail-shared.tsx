@@ -17,31 +17,18 @@ import {
   usesQuantityStock,
 } from "@/lib/domain";
 import { CUSTOM_INTERVAL_VALUE, MAX_STOCK_COUNT, cadenceOptionsFor } from "@/lib/items-api";
-import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { StockGauge } from "./stock-gauge";
 import { QuantityGauge } from "./quantity-gauge";
 
-// Pieces shared between the mini side panel (detail-panel.tsx) and the
-// full item page (item-detail-view.tsx) - both need identical stat/
-// quick-action rendering, so this is the one place that owns it rather
-// than two copies drifting apart.
+// Pieces shared between the item detail sheet and the standalone item page
+// (item-detail-body.tsx) - both render the exact same content, so this is
+// the one place that owns the stat/quick-action rendering rather than two
+// copies drifting apart.
 
-// Groups Stat siblings into one card with internal dividers instead of
-// three separate bordered boxes - stacked rows (label left, value right)
-// read cleaner than 3 squeezed columns at the mini panel's 300px width.
-export function StatRow({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border">
-      {children}
-    </div>
-  );
-}
-
-// The full page's "properties" idiom (label column + value column, no
-// enclosing card) - siblings sit in a plain divide-y list at the call
-// site, not boxed the way the mini panel's Stat/StatRow are.
+// The item page's "properties" idiom (label column + value column, no
+// enclosing card) - siblings sit in a plain divide-y list at the call site.
 export function PropertyRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-start gap-4 py-3 text-xs">
@@ -97,148 +84,101 @@ export function buildEditPayload(
   };
 }
 
-export function Stat({ label, value, bare }: { label: string; value: string; bare?: boolean }) {
-  return (
-    <div
-      className={cn(
-        "flex min-w-0 items-center justify-between gap-3",
-        bare ? "px-3.5 py-2.5" : "flex-col items-start gap-1 rounded-lg border border-border bg-card/40 p-3",
-      )}
-    >
-      <span className="truncate text-[10px] font-medium uppercase tracking-wide text-faint">{label}</span>
-      <span className="truncate text-[13px] font-medium tabular-nums text-foreground/80">{value}</span>
-    </div>
-  );
-}
-
 // Consumable gets a real discrete-quantity gauge (QuantityGauge), durable
 // with a real stored range gets the day-based StockGauge, everything else
-// gets the fixed-cadence "Avg interval"/"Predicted" cards. `variant="page"`
-// keeps this same branching but renders as PropertyRow siblings instead of
-// the mini panel's padded/bordered stat-card wrapper, and - when `onEdit`/
-// `onAdjustStockCount` are passed (the page always passes both, the panel
-// never does) - makes the Stock/Avg-interval row inline-editable via a
-// hover-reveal pencil, matching item-history-timeline.tsx's convention.
+// gets the fixed-cadence "Avg interval"/"Predicted" rows. Renders as
+// PropertyRow siblings and makes the Stock/Avg-interval row
+// inline-editable via a hover-reveal pencil, matching
+// item-history-timeline.tsx's convention.
 export function ItemStatCards({
   item,
-  variant = "panel",
   onEdit,
   onAdjustStockCount,
 }: {
   item: Item;
-  variant?: "panel" | "page";
-  onEdit?: (input: EditPayload) => void;
-  onAdjustStockCount?: (count: number) => void;
+  onEdit: (input: EditPayload) => void;
+  onAdjustStockCount: (count: number) => void;
 }) {
   const meta = TYPE_META[item.type];
   const hasHistory = item.history.length > 0;
   const [editingStock, setEditingStock] = useState(false);
   const [editingCadence, setEditingCadence] = useState(false);
-  const canEditStock = variant === "page" && !!onEdit && !!onAdjustStockCount;
-  const canEditCadence = variant === "page" && !!onEdit && !isLinked(item) && !isStockType(item);
+  const canEditCadence = !isLinked(item) && !isStockType(item);
 
   if (usesQuantityStock(item)) {
-    if (variant === "page") {
-      return (
-        <>
-          <PropertyRow label="Stock">
-            {editingStock ? (
-              <ItemStockRangeEditor
-                item={item}
-                onSave={(input) => {
-                  onEdit!(buildEditPayload(item, input));
-                  setEditingStock(false);
-                }}
-                onAdjustStockCount={onAdjustStockCount!}
-                onCancel={() => setEditingStock(false)}
-              />
-            ) : (
-              <div className="group/row flex items-center gap-2">
-                <QuantityGauge item={item} color={meta.colorVar} />
-                {canEditStock && <RowEditButton onClick={() => setEditingStock(true)} />}
-              </div>
-            )}
-          </PropertyRow>
-          <PropertyRow label="Last used">{hasHistory ? agoLabel(item.lastLogged) : "No history yet"}</PropertyRow>
-        </>
-      );
-    }
     return (
-      <div className="flex flex-col gap-2.5 p-4">
-        <QuantityGauge item={item} color={meta.colorVar} />
-        <Stat label="Last used" value={hasHistory ? agoLabel(item.lastLogged) : "No history yet"} />
-      </div>
+      <>
+        <PropertyRow label="Stock">
+          {editingStock ? (
+            <ItemStockRangeEditor
+              item={item}
+              onSave={(input) => {
+                onEdit(buildEditPayload(item, input));
+                setEditingStock(false);
+              }}
+              onAdjustStockCount={onAdjustStockCount}
+              onCancel={() => setEditingStock(false)}
+            />
+          ) : (
+            <div className="group/row flex items-center gap-2">
+              <QuantityGauge item={item} color={meta.colorVar} />
+              <RowEditButton onClick={() => setEditingStock(true)} />
+            </div>
+          )}
+        </PropertyRow>
+        <PropertyRow label="Last used">{hasHistory ? agoLabel(item.lastLogged) : "No history yet"}</PropertyRow>
+      </>
     );
   }
 
   if (hasStockRange(item)) {
-    if (variant === "page") {
-      return (
-        <>
-          <PropertyRow label="Stock">
-            {editingStock ? (
-              <ItemStockRangeEditor
-                item={item}
-                onSave={(input) => {
-                  onEdit!(buildEditPayload(item, input));
-                  setEditingStock(false);
-                }}
-                onAdjustStockCount={onAdjustStockCount!}
-                onCancel={() => setEditingStock(false)}
-              />
-            ) : (
-              <div className="group/row flex items-center gap-2">
-                <StockGauge item={item} color={meta.colorVar} />
-                {canEditStock && <RowEditButton onClick={() => setEditingStock(true)} />}
-              </div>
-            )}
-          </PropertyRow>
-          <PropertyRow label="Last logged">{hasHistory ? agoLabel(item.lastLogged) : "No history yet"}</PropertyRow>
-        </>
-      );
-    }
-    return (
-      <div className="flex flex-col gap-2.5 p-4">
-        <StockGauge item={item} color={meta.colorVar} />
-        <Stat label="Last logged" value={hasHistory ? agoLabel(item.lastLogged) : "No history yet"} />
-      </div>
-    );
-  }
-
-  if (variant === "page") {
     return (
       <>
-        <PropertyRow label="Avg interval">
-          {editingCadence ? (
-            <ItemCadenceEditor
+        <PropertyRow label="Stock">
+          {editingStock ? (
+            <ItemStockRangeEditor
               item={item}
-              onSave={(intervalDays) => {
-                onEdit!(buildEditPayload(item, { intervalDays }));
-                setEditingCadence(false);
+              onSave={(input) => {
+                onEdit(buildEditPayload(item, input));
+                setEditingStock(false);
               }}
-              onCancel={() => setEditingCadence(false)}
+              onAdjustStockCount={onAdjustStockCount}
+              onCancel={() => setEditingStock(false)}
             />
           ) : (
             <div className="group/row flex items-center gap-2">
-              <span>{item.avgIntervalDays} days</span>
-              {canEditCadence && <RowEditButton onClick={() => setEditingCadence(true)} />}
+              <StockGauge item={item} color={meta.colorVar} />
+              <RowEditButton onClick={() => setEditingStock(true)} />
             </div>
           )}
         </PropertyRow>
         <PropertyRow label="Last logged">{hasHistory ? agoLabel(item.lastLogged) : "No history yet"}</PropertyRow>
-        <PropertyRow label="Predicted">{shortDate(item.predictedNext)}</PropertyRow>
       </>
     );
   }
 
   return (
-    <div className="p-4">
-      <StatRow>
-        <Stat bare label="Avg interval" value={`${item.avgIntervalDays} days`} />
-        <Stat bare label="Last logged" value={hasHistory ? agoLabel(item.lastLogged) : "No history yet"} />
-        <Stat bare label="Predicted" value={shortDate(item.predictedNext)} />
-      </StatRow>
-    </div>
+    <>
+      <PropertyRow label="Avg interval">
+        {editingCadence ? (
+          <ItemCadenceEditor
+            item={item}
+            onSave={(intervalDays) => {
+              onEdit(buildEditPayload(item, { intervalDays }));
+              setEditingCadence(false);
+            }}
+            onCancel={() => setEditingCadence(false)}
+          />
+        ) : (
+          <div className="group/row flex items-center gap-2">
+            <span>{item.avgIntervalDays} days</span>
+            {canEditCadence && <RowEditButton onClick={() => setEditingCadence(true)} />}
+          </div>
+        )}
+      </PropertyRow>
+      <PropertyRow label="Last logged">{hasHistory ? agoLabel(item.lastLogged) : "No history yet"}</PropertyRow>
+      <PropertyRow label="Predicted">{shortDate(item.predictedNext)}</PropertyRow>
+    </>
   );
 }
 
@@ -266,12 +206,10 @@ export function ItemStockOverrunPrompt({
   item,
   onExtend,
   onLog,
-  variant = "panel",
 }: {
   item: Item;
   onExtend: () => void;
   onLog: () => void;
-  variant?: "panel" | "page";
 }) {
   const show =
     item.type === "durable" &&
@@ -281,28 +219,21 @@ export function ItemStockOverrunPrompt({
     item.stockCount === 0;
   if (!show) return null;
 
-  const textSize = variant === "page" ? "text-[13px]" : "text-[12px]";
-
   return (
-    <div
-      className={cn(
-        "mb-2 flex flex-col gap-2 rounded-md border border-border bg-card p-3",
-        variant === "panel" && "mx-4",
-      )}
-    >
-      <p className={cn(textSize, "text-muted-foreground")}>Still have some left?</p>
+    <div className="mb-2 flex flex-col gap-2 rounded-md border border-border bg-card p-3">
+      <p className="text-[13px] text-muted-foreground">Still have some left?</p>
       <div className="flex gap-2">
         <button
           type="button"
           onClick={onExtend}
-          className={cn(textSize, "flex-1 rounded-md border border-border py-1.5 text-foreground transition-colors hover:bg-popover")}
+          className="flex-1 rounded-md border border-border py-1.5 text-[13px] text-foreground transition-colors hover:bg-popover"
         >
           Not yet
         </button>
         <button
           type="button"
           onClick={onLog}
-          className={cn(textSize, "flex-1 rounded-md bg-accent py-1.5 font-medium text-accent-foreground transition-opacity hover:opacity-90")}
+          className="flex-1 rounded-md bg-accent py-1.5 text-[13px] font-medium text-accent-foreground transition-opacity hover:opacity-90"
         >
           I&apos;m out
         </button>
@@ -312,46 +243,33 @@ export function ItemStockOverrunPrompt({
 }
 
 // Log button + Restock/"Add backup" (with its inline AddStockForm) - the
-// one-tap actions both the mini panel and the full page expose identically,
-// so neither surface forces the user elsewhere just to log or restock.
-// `variant="page"` keeps the same disabled/label logic but renders a
-// compact horizontal button row instead of the panel's stacked full-width
-// blocks in a bordered card.
+// one-tap actions the item detail exposes identically whether it's shown
+// as the sheet or the standalone page.
 export function ItemQuickActions({
   item,
   onLog,
   onAddStock,
-  variant = "panel",
 }: {
   item: Item;
   onLog: () => void;
   onAddStock: (quantity?: number, price?: number) => void;
-  variant?: "panel" | "page";
 }) {
   const [addingStock, setAddingStock] = useState(false);
   const { user } = useAuth();
   const currency = user?.currency || "USD";
 
-  // Mirrors detail-panel.tsx's own reset: this block can stay mounted
-  // across an item switch (mini panel) or a client-side nav (full page),
-  // so in-progress "add stock" UI shouldn't carry over to a different item.
+  // In-progress "add stock" UI shouldn't carry over to a different item
+  // when this stays mounted across a client-side item switch.
   useEffect(() => {
     setAddingStock(false);
   }, [item.id]);
 
   if (isLinked(item)) {
-    return variant === "page" ? (
+    return (
       <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
         <Link2 className="h-3.5 w-3.5" />
         Tracked automatically from linked bank payments
       </p>
-    ) : (
-      <div className="flex flex-col gap-2 border-t border-border p-4">
-        <p className="flex items-center justify-center gap-1.5 py-2.5 text-[12px] text-muted-foreground">
-          <Link2 className="h-3.5 w-3.5" />
-          Tracked automatically from linked bank payments
-        </p>
-      </div>
     );
   }
 
@@ -385,57 +303,26 @@ export function ItemQuickActions({
     />
   );
 
-  if (variant === "page") {
-    return (
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center gap-2">
-          <Button size="sm" onClick={onLog} disabled={logDisabled} title={logTitle}>
-            <RefreshCw className="h-3.5 w-3.5" />
-            {logLabel}
-          </Button>
-          {hasStockRange(item) && !addingStock && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={item.stockCount >= MAX_STOCK_COUNT}
-              onClick={() => setAddingStock(true)}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              {restockLabel}
-            </Button>
-          )}
-        </div>
-        {addingStock && addStockForm}
-      </div>
-    );
-  }
-
   return (
-    <div className="flex flex-col gap-2 border-t border-border p-4">
-      <button
-        type="button"
-        onClick={onLog}
-        disabled={logDisabled}
-        title={logTitle}
-        className="flex w-full items-center justify-center gap-1.5 rounded-md bg-accent py-2.5 text-[13px] font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        <RefreshCw className="h-3.5 w-3.5" />
-        {logLabel}
-      </button>
-      {hasStockRange(item) &&
-        (addingStock ? (
-          addStockForm
-        ) : (
-          <button
-            type="button"
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <Button size="sm" onClick={onLog} disabled={logDisabled} title={logTitle}>
+          <RefreshCw className="h-3.5 w-3.5" />
+          {logLabel}
+        </Button>
+        {hasStockRange(item) && !addingStock && (
+          <Button
+            variant="outline"
+            size="sm"
             disabled={item.stockCount >= MAX_STOCK_COUNT}
             onClick={() => setAddingStock(true)}
-            className="flex w-full items-center justify-center gap-1.5 rounded-md border border-border py-2 text-[12px] text-muted-foreground transition-colors hover:bg-card hover:text-foreground disabled:opacity-40"
           >
             <Plus className="h-3.5 w-3.5" />
             {restockLabel}
-          </button>
-        ))}
+          </Button>
+        )}
+      </div>
+      {addingStock && addStockForm}
     </div>
   );
 }

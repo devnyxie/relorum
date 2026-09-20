@@ -68,9 +68,13 @@ export function CommandPalette({
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      {/* pointer-events-auto on both: overrides the "none" Vaul's drawer
+          sets on body while open (see dialog.tsx's identical comment) -
+          the palette is reachable (sidebar button, keyboard shortcut)
+          even while the item detail sheet is open. */}
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-50 bg-background/70 backdrop-blur-sm" />
-        <Dialog.Popup className="fixed left-1/2 top-[18vh] z-50 w-full max-w-lg -translate-x-1/2 rounded-xl border border-border bg-popover shadow-[var(--shadow-elevated)] duration-150 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95">
+        <Dialog.Backdrop className="pointer-events-auto fixed inset-0 z-50 bg-background/70 backdrop-blur-sm" />
+        <Dialog.Popup className="pointer-events-auto fixed left-1/2 top-[18vh] z-50 w-full max-w-lg -translate-x-1/2 rounded-xl border border-border bg-popover shadow-[var(--shadow-elevated)] duration-150 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95">
           <Dialog.Title className="sr-only">Command palette</Dialog.Title>
           <div className="flex items-center gap-2 border-b border-border px-4 py-3">
             <Search className="h-4 w-4 text-faint" />

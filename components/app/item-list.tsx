@@ -1,15 +1,17 @@
 "use client";
 
-import { ArrowUpRight, ChevronDown, LayoutGrid, List as ListIcon, Repeat } from "lucide-react";
+import { useId } from "react";
+import Link from "next/link";
+import { ChevronDown, LayoutGrid, List as ListIcon, Repeat } from "lucide-react";
+import { Area, AreaChart } from "recharts";
 import {
   type Item,
   type ItemType,
   TYPE_META,
   agoLabel,
-  isOutOfStock,
+  formatPrice,
   relativeLabel,
   shortDate,
-  subscriptionRenewalLocked,
 } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { ItemIcon } from "./item-icon";
@@ -91,77 +93,99 @@ export function SortSelect<K extends string>({
   );
 }
 
+// A quiet, axis-less price trend - GitHub-activity-graph-style filler for
+// the blank space a row otherwise leaves between its text and its due
+// date, not a chart meant to be read precisely. Fewer than two logged
+// prices isn't enough to draw a real trend, so it falls back to a flat
+// line at the item's current price - a brand-new or once-logged item then
+// reads the same as a genuinely stable one, instead of blank space that
+// looks broken next to rows that do have a line. Only a truly priceless
+// item (no history, no stored price) renders nothing.
+function PriceSparkline({ item }: { item: Pick<Item, "history" | "price"> }) {
+  const gradientId = useId();
+  const logged = item.history
+    .filter((e): e is typeof e & { price: number } => e.price != null)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(-10);
+  const points = logged.length >= 2 ? logged : item.price != null ? [{ price: item.price }, { price: item.price }] : [];
+
+  if (points.length < 2) return null;
+
+  // pointer-events-none + activeDot=false: purely decorative, so hovering
+  // it must not pop recharts' default active-point dot or eat the row's
+  // own click target.
+  return (
+    <div className="pointer-events-none shrink-0">
+      <AreaChart width={72} height={28} data={points} margin={{ top: 3, right: 0, bottom: 3, left: 0 }}>
+        <defs>
+          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="5%" stopColor="var(--muted-foreground)" stopOpacity={0.35} />
+            <stop offset="95%" stopColor="var(--muted-foreground)" stopOpacity={0} />
+          </linearGradient>
+        </defs>
+        <Area
+          type="monotone"
+          dataKey="price"
+          stroke="var(--muted-foreground)"
+          strokeWidth={1.25}
+          fill={`url(#${gradientId})`}
+          isAnimationActive={false}
+          activeDot={false}
+        />
+      </AreaChart>
+    </div>
+  );
+}
+
 // One row of the shared compact list presentation - a type-colored left
-// border (scan-by-type), the item's name/category/relative due date, and
-// an inline Log action. Used both by the full sorted item list (list
-// density) and by any "due soon"-style preview list, which used to each
-// carry their own near-identical markup.
+// border (scan-by-type), the item's name/price/relative due date. Used
+// both by the full sorted item list (list density) and by any "due
+// soon"-style preview list, which used to each carry their own
+// near-identical markup. A real Link (not an onClick handler) so
+// ctrl/cmd-click opens the standalone item page in a new tab, while a
+// plain click gets intercepted as the item detail sheet - see
+// app/(app)/@modal/(.)items/[id]/page.tsx.
 export function ItemRow({
   item,
+  currency,
   selected,
-  onSelect,
-  onLog,
 }: {
   item: Item;
+  currency?: string;
   selected?: boolean;
-  onSelect: () => void;
-  onLog: () => void;
 }) {
   const rel = relativeLabel(item.predictedNext);
   const isSoon = rel === "today" || rel === "tomorrow";
-  // Either linking mechanism (one series, or a category/merchant/keyword
-  // binding) derives history/cadence/price live from real transactions -
-  // detail-panel.tsx already hides manual Log entirely for these; this row
-  // had no equivalent check, so a linked item's Log button looked
-  // available (and, for non-subscription types, actually was clickable).
-  const isLinked = item.bankLinked || !!item.binding;
 
   return (
     <li
       className={cn(
-        "flex items-center gap-3 border-l-2 px-4 py-2.5",
+        "border-l-2",
         selected && "bg-card ring-1 ring-inset ring-accent/50",
       )}
       style={{ borderLeftColor: TYPE_META[item.type].colorVar }}
     >
-      <button
-        type="button"
-        onClick={onSelect}
-        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+      <Link
+        href={`/items/${item.id}`}
+        className="flex min-w-0 items-center gap-3 px-4 py-2.5 text-left"
       >
         <ItemIcon item={item} size="md" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13px] text-foreground">{item.name}</span>
           <span className="block truncate text-[11px] text-muted-foreground">
-            {item.category}
+            {formatPrice(item.price, currency)}
           </span>
         </span>
+        <PriceSparkline item={item} />
         <span
           className={cn(
-            "shrink-0 text-[12px] tabular-nums",
+            "w-16 shrink-0 text-right text-[12px] tabular-nums",
             isSoon ? "text-accent" : "text-muted-foreground",
           )}
         >
           {rel}
         </span>
-      </button>
-      <button
-        type="button"
-        onClick={onLog}
-        disabled={isLinked || subscriptionRenewalLocked(item) || isOutOfStock(item)}
-        title={
-          isLinked
-            ? "Tracked automatically from linked bank payments"
-            : subscriptionRenewalLocked(item)
-              ? `Next renewal available ${shortDate(item.predictedNext)}`
-              : isOutOfStock(item)
-                ? "Out of stock - log a purchase first"
-                : undefined
-        }
-        className="shrink-0 rounded-md border border-border px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-card hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        Log
-      </button>
+      </Link>
     </li>
   );
 }
@@ -183,48 +207,23 @@ export function TypePill({ type }: { type: ItemType }) {
 
 export function ItemCard({
   item,
+  currency,
   selected,
-  onClick,
-  onOpenFull,
 }: {
   item: Item;
+  currency?: string;
   selected?: boolean;
-  onClick: () => void;
-  onOpenFull?: () => void;
 }) {
   const meta = TYPE_META[item.type];
 
   return (
-    <button
-      type="button"
-      onClick={onClick}
+    <Link
+      href={`/items/${item.id}`}
       className={cn(
         "group relative flex flex-col overflow-hidden rounded-lg border text-left transition-colors hover:bg-card",
         selected ? "border-accent bg-card" : "border-border",
       )}
     >
-      {onOpenFull && (
-        <span
-          role="button"
-          tabIndex={0}
-          aria-label="Open in full"
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpenFull();
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.stopPropagation();
-              e.preventDefault();
-              onOpenFull();
-            }
-          }}
-          className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-md border border-border bg-surface/90 text-muted-foreground opacity-0 shadow-sm backdrop-blur-sm transition-opacity hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
-        >
-          <ArrowUpRight className="h-3.5 w-3.5" />
-        </span>
-      )}
-
       <div
         className="flex aspect-square items-center justify-center border-b border-border"
         style={{
@@ -238,25 +237,30 @@ export function ItemCard({
         <span className="truncate text-[13px] text-foreground">
           {item.name}
         </span>
-        <div className="flex items-center">
+        <div className="flex items-center justify-between gap-2">
           <TypePill type={item.type} />
+          {item.price != null && (
+            <span className="shrink-0 truncate text-[11px] tabular-nums text-muted-foreground">
+              {formatPrice(item.price, currency)}
+            </span>
+          )}
         </div>
         <span className="text-[11px] text-faint">{shortDate(item.predictedNext)}</span>
       </div>
-    </button>
+    </Link>
   );
 }
 
 export function ItemsTable({
   items,
+  currency,
   selectedId,
   onSelectItem,
-  onOpenFull,
 }: {
   items: Item[];
+  currency?: string;
   selectedId?: string | null;
   onSelectItem: (id: string) => void;
-  onOpenFull?: (id: string) => void;
 }) {
   return (
     <table className="w-full border-collapse">
@@ -265,9 +269,10 @@ export function ItemsTable({
           <Th className="w-[40%]">Name</Th>
           <Th>Type</Th>
           <Th>Category</Th>
+          <Th>Price</Th>
           <Th>Next predicted</Th>
           <Th>Last logged</Th>
-          {onOpenFull && <Th className="w-8" />}
+          <Th>Trend</Th>
         </tr>
       </thead>
       <tbody>
@@ -279,7 +284,7 @@ export function ItemsTable({
               key={item.id}
               onClick={() => onSelectItem(item.id)}
               className={cn(
-                "group cursor-pointer border-b border-border transition-colors hover:bg-card",
+                "cursor-pointer border-b border-border transition-colors hover:bg-card",
                 selected && "bg-card ring-1 ring-inset ring-accent/50",
               )}
             >
@@ -298,26 +303,17 @@ export function ItemsTable({
                 {item.category}
               </td>
               <td className="px-3 py-2.5 text-[12px] tabular-nums text-muted-foreground">
+                {formatPrice(item.price, currency)}
+              </td>
+              <td className="px-3 py-2.5 text-[12px] tabular-nums text-muted-foreground">
                 {shortDate(item.predictedNext)}
               </td>
               <td className="px-3 py-2.5 text-[12px] text-muted-foreground">
                 {hasHistory ? agoLabel(item.lastLogged) : "No history yet"}
               </td>
-              {onOpenFull && (
-                <td className="px-3 py-2.5">
-                  <button
-                    type="button"
-                    aria-label="Open in full"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenFull(item.id);
-                    }}
-                    className="flex h-7 w-7 items-center justify-center rounded-md border border-border text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
-                  >
-                    <ArrowUpRight className="h-3.5 w-3.5" />
-                  </button>
-                </td>
-              )}
+              <td className="px-3 py-2.5">
+                <PriceSparkline item={item} />
+              </td>
             </tr>
           );
         })}

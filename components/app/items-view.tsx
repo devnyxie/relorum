@@ -52,26 +52,26 @@ function sortItems(items: Item[], sort: SortKey): Item[] {
 // table. The financial pulse (monthly recurring spend, what's due soon)
 // lives on Home instead (see home-view.tsx) - this page is just the list.
 //
-// A click always opens the mini side panel, same as Home's due list and
-// the command palette - one consistent rule app-wide (click = peek). The
-// only way to the item's full page is the explicit "open in full" arrow
-// on each row/card, which every one of those surfaces also carries.
+// A click always opens the item's detail - a dismissible sheet when
+// navigated to client-side (from here, Home's due list, or the command
+// palette), or the real standalone page on a direct link/refresh/share of
+// the same URL - see app/(app)/@modal/(.)items/[id]/page.tsx.
 export function ItemsView({
   items,
   loading,
   filter,
+  currency,
   selectedId,
   onOpenItem,
-  onOpenItemFull,
   onAdd,
   hasItems,
 }: {
   items: Item[];
   loading: boolean;
   filter: string | null;
+  currency?: string;
   selectedId?: string | null;
   onOpenItem: (id: string) => void;
-  onOpenItemFull: (id: string) => void;
   onAdd: () => void;
   hasItems: boolean;
 }) {
@@ -113,9 +113,8 @@ export function ItemsView({
                       <ItemCard
                         key={item.id}
                         item={item}
+                        currency={currency}
                         selected={item.id === selectedId}
-                        onClick={() => onOpenItem(item.id)}
-                        onOpenFull={() => onOpenItemFull(item.id)}
                       />
                     ))}
                   </div>
@@ -123,9 +122,9 @@ export function ItemsView({
                   <div className="-mx-6">
                     <ItemsTable
                       items={sorted}
+                      currency={currency}
                       selectedId={selectedId}
                       onSelectItem={onOpenItem}
-                      onOpenFull={onOpenItemFull}
                     />
                   </div>
                 )}

@@ -71,14 +71,12 @@ function MonthlySpendChart({ data }: { data: MonthlySpend[] }) {
 
 function DueList({
   items,
+  currency,
   selectedId,
-  onSelectItem,
-  onLog,
 }: {
   items: Item[];
+  currency: string;
   selectedId?: string | null;
-  onSelectItem: (id: string) => void;
-  onLog: (id: string) => void;
 }) {
   return (
     <div className="rounded-xl border border-border">
@@ -90,13 +88,7 @@ function DueList({
       ) : (
         <ul className="divide-y divide-border">
           {items.map((item) => (
-            <ItemRow
-              key={item.id}
-              item={item}
-              selected={item.id === selectedId}
-              onSelect={() => onSelectItem(item.id)}
-              onLog={() => onLog(item.id)}
-            />
+            <ItemRow key={item.id} item={item} currency={currency} selected={item.id === selectedId} />
           ))}
         </ul>
       )}
@@ -112,14 +104,10 @@ export function HomeView({
   items,
   loading,
   selectedId,
-  onSelectItem,
-  onLog,
 }: {
   items: Item[];
   loading: boolean;
   selectedId?: string | null;
-  onSelectItem: (id: string) => void;
-  onLog: (id: string) => void;
 }) {
   const { user } = useAuth();
   const currency = user?.currency || "USD";
@@ -155,12 +143,7 @@ export function HomeView({
         // elements - see items-view.tsx's identical comment.
         <div className="min-h-0 flex-1 overflow-y-auto animate-fade-in">
           <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
-            <DueList
-              items={stats.dueSoon}
-              selectedId={selectedId}
-              onSelectItem={onSelectItem}
-              onLog={onLog}
-            />
+            <DueList items={stats.dueSoon} currency={currency} selectedId={selectedId} />
             <div className="rounded-xl border border-border">
               <h2 className="border-b border-border px-4 py-3 text-[11px] font-medium uppercase tracking-widest text-faint">
                 Monthly spend trend
