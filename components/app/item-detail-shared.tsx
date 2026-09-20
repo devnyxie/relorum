@@ -436,6 +436,7 @@ function ItemCadenceEditor({
           autoFocus
           value={cadence}
           onChange={(e) => setCadence(e.target.value)}
+          data-base-ui-swipe-ignore
           className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-[12px] text-foreground focus:border-accent focus:outline-none"
         >
           {cadenceOptions.map((o) => (

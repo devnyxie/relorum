@@ -1,14 +1,8 @@
 'use client'
 
 import { useLayoutEffect, useRef, useState } from 'react'
-import {
-  type Item,
-  monthName,
-  occurrencesOn,
-  TYPE_META,
-  EVENT_LABELS,
-} from '@/lib/domain'
-import { cn } from '@/lib/utils'
+import { type Item, monthName, occurrencesOn } from '@/lib/domain'
+import { DayAgendaList } from './day-agenda-list'
 
 export function DayPopover({
   date,
@@ -71,39 +65,7 @@ export function DayPopover({
           </span>
         </div>
 
-        {occ.length === 0 ? (
-          <p className="py-3 text-center text-[12px] text-faint">
-            Nothing due
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-0.5">
-            {occ.map((o, idx) => (
-              <li key={`${o.item.id}-${idx}`}>
-                <button
-                  type="button"
-                  onClick={() => onSelectItem(o.item.id)}
-                  className="flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-raised"
-                >
-                  <span
-                    className={cn(
-                      'h-1.5 w-1.5 shrink-0 rounded-full',
-                      TYPE_META[o.item.type].dotClass,
-                    )}
-                  />
-                  <span className="flex-1 truncate text-[13px] text-foreground">
-                    {o.item.name}
-                    {o.count && <span className="text-faint"> ×{o.count}</span>}
-                  </span>
-                  <span className="shrink-0 text-[11px] text-muted-foreground">
-                    {o.kind === 'predicted'
-                      ? 'due'
-                      : EVENT_LABELS[o.event!.kind]}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <DayAgendaList date={date} items={items} onSelectItem={onSelectItem} />
       </div>
     </>
   )

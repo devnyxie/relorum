@@ -24,6 +24,7 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose, DialogBody } from "@/components/ui/dialog";
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription, EmptyContent } from "@/components/ui/empty";
 import { ChartCard, StatTile } from "@/components/app/items-insights";
 import { SortSelect } from "@/components/app/item-list";
 import { Field } from "@/components/app/item-form-field";
@@ -720,12 +721,22 @@ export function ExpensesApp() {
         {pageLoading ? (
           <ExpensesSpinner />
         ) : !hasData ? (
-          <div className="flex flex-col items-center gap-2 py-16 text-center">
-            <Receipt className="size-8 text-faint" />
-            <p className="text-[13px] text-muted-foreground">
-              No expenses yet — connect a bank and sync in Settings first.
-            </p>
-          </div>
+          <Empty className="py-16">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Receipt />
+              </EmptyMedia>
+              <EmptyTitle>No expenses yet</EmptyTitle>
+              <EmptyDescription>
+                Connect a bank and sync to see your spending here.
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button size="sm" nativeButton={false} render={<Link href="/settings" />}>
+                Go to Settings
+              </Button>
+            </EmptyContent>
+          </Empty>
         ) : (
           <div className="animate-fade-in">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
@@ -785,6 +796,7 @@ export function ExpensesApp() {
                       data={breakdownData}
                       layout="vertical"
                       margin={{ left: 0, right: 12, top: 0, bottom: 0 }}
+                      accessibilityLayer={false}
                     >
                       <ChartTooltip
                         content={<ChartTooltipContent hideLabel />}
@@ -824,6 +836,7 @@ export function ExpensesApp() {
                   <BarChart
                     data={trendData}
                     margin={{ left: 0, right: 0, top: 4, bottom: 0 }}
+                    accessibilityLayer={false}
                   >
                     <CartesianGrid vertical={false} className="stroke-border/40" />
                     <ChartTooltip
@@ -889,6 +902,7 @@ export function ExpensesApp() {
                   <AreaChart
                     data={filteredBalanceData}
                     margin={{ left: 4, right: 12, top: 16, bottom: 0 }}
+                    accessibilityLayer={false}
                   >
                     <CartesianGrid
                       vertical={false}
@@ -1045,7 +1059,9 @@ export function ExpensesApp() {
                               />
                               <span className="truncate">{tx.category ?? "Uncategorized"}</span>
                               <span className="shrink-0 text-faint">·</span>
-                              <span className="shrink-0">{tx.booking_date ?? "—"}</span>
+                              <span className="shrink-0">
+                                {tx.booking_date ? dayLabel(tx.booking_date) : "—"}
+                              </span>
                             </span>
                           </div>
                           <span
@@ -1108,7 +1124,7 @@ export function ExpensesApp() {
                             className="group last:[&_td]:border-b-0"
                           >
                             <td className="whitespace-nowrap border-b border-border/50 py-1.5 pr-3 text-muted-foreground">
-                              {tx.booking_date ?? "—"}
+                              {tx.booking_date ? dayLabel(tx.booking_date) : "—"}
                             </td>
                             <td
                               className="border-b border-border/50 py-1.5 pr-3 text-foreground"

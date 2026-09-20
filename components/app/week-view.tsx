@@ -10,8 +10,11 @@ import {
   occurrencesOn,
   isTentativeOccurrence,
   TYPE_META,
+  monthName,
 } from "@/lib/domain";
 import { cn } from "@/lib/utils";
+import { useIsDesktop } from "@/lib/use-is-desktop";
+import { DayAgendaList } from "./day-agenda-list";
 
 export function WeekView({
   items,
@@ -28,6 +31,64 @@ export function WeekView({
 }) {
   const start = startOfWeek(cursor);
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  const isDesktop = useIsDesktop();
+
+  // Seven parallel columns don't fit a phone width - a day-selector strip
+  // plus a single day's agenda below reuses the same days/occurrencesOn
+  // data as the desktop grid, just presented one day at a time.
+  if (isDesktop === false) {
+    return (
+      <div className="flex h-full flex-col">
+        <div className="flex items-center justify-between gap-1 border-b border-border px-2 py-3">
+          {days.map((day, i) => {
+            const isToday = sameDay(day, TODAY);
+            const isSelected = sameDay(day, selectedDay);
+            const occ = occurrencesOn(items, day);
+            return (
+              <button
+                type="button"
+                key={day.toISOString()}
+                onClick={() => onSelectDay(day)}
+                className="flex flex-1 flex-col items-center gap-1"
+              >
+                <span className="text-[10px] font-medium uppercase tracking-wider text-faint">
+                  {WEEKDAYS[i][0]}
+                </span>
+                <span
+                  className={cn(
+                    "flex h-7 w-7 items-center justify-center rounded-full text-[13px] tabular-nums transition-colors",
+                    isToday
+                      ? "bg-accent text-accent-foreground"
+                      : isSelected
+                        ? "bg-card text-foreground"
+                        : "text-foreground hover:bg-card",
+                  )}
+                >
+                  {day.getDate()}
+                </span>
+                <span className="flex h-1 items-center gap-0.5">
+                  {occ.slice(0, 3).map((o, idx) => (
+                    <span
+                      key={idx}
+                      className="h-1 w-1 rounded-full"
+                      style={{ backgroundColor: TYPE_META[o.item.type].colorVar }}
+                    />
+                  ))}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto p-3">
+          <div className="mb-2 text-[13px] font-medium text-foreground">
+            {monthName(selectedDay.getMonth())} {selectedDay.getDate()}
+          </div>
+          <DayAgendaList date={selectedDay} items={items} onSelectItem={onSelectItem} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="grid h-full grid-cols-7">

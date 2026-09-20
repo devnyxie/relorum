@@ -42,7 +42,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geist.variable} ${geistMono.variable}`}
+      className={`dark ${geist.variable} ${geistMono.variable}`}
     >
       <body className="bg-background font-sans antialiased">
         {children}

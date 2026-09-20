@@ -12,6 +12,7 @@ import {
 } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
+import { useConfirm } from "@/lib/use-confirm";
 
 // The item's full event history + inline per-event editing and bulk
 // delete - only reachable from the item's own full page now, not the mini
@@ -36,6 +37,7 @@ export function ItemHistoryTimeline({
   const [selectedEventIds, setSelectedEventIds] = useState<Set<string>>(new Set());
   const { user } = useAuth();
   const currency = user?.currency || "USD";
+  const { confirm, dialog: confirmDialog } = useConfirm();
   // A bank-linked item's history is matched live from real transactions,
   // not backed by an item_events row at all - nothing there to edit/delete.
   const historyEditable = !(item.bankLinked || !!item.binding);
@@ -56,6 +58,7 @@ export function ItemHistoryTimeline({
 
   return (
     <div className="flex flex-col">
+      {confirmDialog}
       <div className="flex items-center justify-between pb-3">
         <div className="flex items-center gap-2">
           <h2 className="text-[15px] font-semibold tracking-tight text-foreground">History</h2>
@@ -161,9 +164,14 @@ export function ItemHistoryTimeline({
                       <button
                         type="button"
                         aria-label="Delete history entry"
-                        onClick={() => {
-                          if (window.confirm("Delete this history entry? This can't be undone."))
-                            onRemoveHistoryEvent(e.id);
+                        onClick={async () => {
+                          const confirmed = await confirm({
+                            title: "Delete this history entry?",
+                            description: "This can't be undone.",
+                            confirmLabel: "Delete",
+                            destructive: true,
+                          });
+                          if (confirmed) onRemoveHistoryEvent(e.id);
                         }}
                         className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-card hover:text-destructive"
                       >
@@ -183,12 +191,14 @@ export function ItemHistoryTimeline({
           <button
             type="button"
             disabled={selectedEventIds.size >= item.history.length}
-            onClick={() => {
-              if (
-                window.confirm(
-                  `Delete ${selectedEventIds.size} history ${selectedEventIds.size === 1 ? "entry" : "entries"}? This can't be undone.`,
-                )
-              ) {
+            onClick={async () => {
+              const confirmed = await confirm({
+                title: `Delete ${selectedEventIds.size} history ${selectedEventIds.size === 1 ? "entry" : "entries"}?`,
+                description: "This can't be undone.",
+                confirmLabel: "Delete",
+                destructive: true,
+              });
+              if (confirmed) {
                 onRemoveHistoryEvents(Array.from(selectedEventIds));
                 setSelectMode(false);
                 setSelectedEventIds(new Set());

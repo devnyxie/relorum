@@ -163,6 +163,12 @@ export function InlineEditableSelect({
       onChange={(e) => {
         if (e.target.value !== value) onSave(e.target.value);
       }}
+      // A native <select>'s OS-level dropdown can report its closing
+      // pointer event at coordinates that Base UI's Drawer resolves back
+      // to elementFromPoint() as *outside* the popup, misreading it as a
+      // swipe-to-dismiss start - this opts the control out of that check
+      // entirely (see components/app/item-detail-sheet-baseui.tsx).
+      data-base-ui-swipe-ignore
       className={cn(
         "inline-block max-w-full rounded-md bg-transparent px-2 py-1 text-left text-foreground transition-colors hover:bg-card focus:outline-none",
         className,

@@ -97,6 +97,7 @@ function AppShell({ children, modal }: { children: React.ReactNode; modal: React
 
   return (
     <div
+      data-vaul-drawer-wrapper
       className={cn(
         "flex h-dvh w-full overflow-hidden bg-background text-foreground",
         isDesktop === false ? "flex-col" : "flex-row",

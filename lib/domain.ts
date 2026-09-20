@@ -281,9 +281,14 @@ const CURRENCY_LOCALES: Record<string, string> = {
 
 // Defaults to USD only when no user (or a user whose currency hasn't
 // loaded yet) is available - every real call site has a signed-in user by
-// the time money is actually shown.
+// the time money is actually shown. The `|| "USD"` (not just a default
+// param) matters: a fresh account with no expense data yet gets back an
+// empty-string currency from the summary API, which the default param
+// alone doesn't catch (it only fires for `undefined`) - `new
+// Intl.NumberFormat(locale, { currency: "" })` throws a RangeError.
 export function formatPrice(p?: number, currency = "USD"): string {
   if (p == null) return "";
+  currency = currency || "USD";
   const locale = CURRENCY_LOCALES[currency];
   return new Intl.NumberFormat(locale, { style: "currency", currency }).format(p);
 }

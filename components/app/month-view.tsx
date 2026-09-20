@@ -5,6 +5,7 @@ import {
   TODAY,
   WEEKDAYS,
   monthGrid,
+  monthName,
   sameDay,
   diffDays,
   occurrencesOn,
@@ -12,6 +13,8 @@ import {
   TYPE_META,
 } from "@/lib/domain";
 import { cn } from "@/lib/utils";
+import { useIsDesktop } from "@/lib/use-is-desktop";
+import { DayAgendaList } from "./day-agenda-list";
 
 export function MonthView({
   items,
@@ -27,6 +30,78 @@ export function MonthView({
   onDayClick: (date: Date, el: HTMLElement) => void;
 }) {
   const grid = monthGrid(cursor);
+  const isDesktop = useIsDesktop();
+
+  // Narrow viewports can't fit event chips into a 7-column grid (cells
+  // shrink to ~55px) - drop to a compact grid with just a due-count dot per
+  // day, matching iOS Calendar's own month view, plus an inline agenda for
+  // the selected day below it instead of the desktop grid's per-cell chips.
+  if (isDesktop === false) {
+    return (
+      <div className="flex flex-col">
+        <div className="grid grid-cols-7 border-b border-border">
+          {WEEKDAYS.map((d) => (
+            <div
+              key={d}
+              className="py-2 text-center text-[10px] font-medium uppercase tracking-wider text-faint"
+            >
+              {d[0]}
+            </div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-7">
+          {grid.map((day, i) => {
+            const inMonth = day.getMonth() === cursor.getMonth();
+            const isToday = sameDay(day, TODAY);
+            const isSelected = sameDay(day, selectedDay);
+            const occ = occurrencesOn(items, day);
+
+            return (
+              <button
+                type="button"
+                key={day.toISOString()}
+                onClick={(e) => onDayClick(day, e.currentTarget)}
+                className={cn(
+                  "flex flex-col items-center gap-1 border-b border-border py-2 transition-colors",
+                  (i + 1) % 7 !== 0 && "border-r",
+                  !inMonth && "opacity-35",
+                  "hover:bg-card/40",
+                )}
+              >
+                <span
+                  className={cn(
+                    "flex h-7 w-7 items-center justify-center rounded-full text-[13px] tabular-nums",
+                    isToday && "bg-accent text-accent-foreground",
+                    !isToday && isSelected && "bg-card text-foreground",
+                    !isToday && !isSelected && "text-foreground",
+                  )}
+                >
+                  {day.getDate()}
+                </span>
+                <span className="flex h-1 items-center gap-0.5">
+                  {occ.slice(0, 3).map((o, idx) => (
+                    <span
+                      key={idx}
+                      className="h-1 w-1 rounded-full"
+                      style={{ backgroundColor: TYPE_META[o.item.type].colorVar }}
+                    />
+                  ))}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="border-t border-border p-3">
+          <div className="mb-2 text-[13px] font-medium text-foreground">
+            {monthName(selectedDay.getMonth())} {selectedDay.getDate()}
+          </div>
+          <DayAgendaList date={selectedDay} items={items} onSelectItem={onSelectItem} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full flex-col">

@@ -3,12 +3,12 @@
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { Loader2, OctagonX } from "lucide-react";
 import { SiGoogle, SiGithub } from "@icons-pack/react-simple-icons";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { signup, googleAuthURL, githubAuthURL } from "@/lib/auth-api";
 
 const oauthErrorMessages: Record<string, string> = {
@@ -35,20 +35,22 @@ function SignUpForm() {
   const [password, setPassword] = useState("");
   const [inviteCode, setInviteCode] = useState("");
   const [loading, setLoading] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
     const error = searchParams.get("error");
-    if (error) toast.error(oauthErrorMessages[error] ?? "Sign-in failed. Please try again.");
+    if (error) setFormError(oauthErrorMessages[error] ?? "Sign-in failed. Please try again.");
   }, [searchParams]);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
+    setFormError(null);
     try {
       await signup({ firstName, lastName, email, password, inviteCode });
       router.push("/");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Sign up failed");
+      setFormError(err instanceof Error ? err.message : "Sign up failed");
     } finally {
       setLoading(false);
     }
@@ -61,6 +63,12 @@ function SignUpForm() {
           <CardTitle>Sign up</CardTitle>
         </CardHeader>
         <CardContent>
+          {formError && (
+            <Alert variant="destructive" className="mb-3">
+              <OctagonX />
+              <AlertDescription>{formError}</AlertDescription>
+            </Alert>
+          )}
           <form onSubmit={handleSubmit} method="post" className="flex flex-col gap-3">
             <div className="flex gap-3">
               <Input
@@ -87,7 +95,10 @@ function SignUpForm() {
               required
               placeholder="Email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setFormError(null);
+              }}
               autoComplete="email"
             />
             <Input
@@ -97,7 +108,10 @@ function SignUpForm() {
               minLength={8}
               placeholder="Password (min. 8 characters)"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setFormError(null);
+              }}
               autoComplete="new-password"
             />
             <Input
@@ -106,7 +120,10 @@ function SignUpForm() {
               required
               placeholder="Invite code"
               value={inviteCode}
-              onChange={(e) => setInviteCode(e.target.value)}
+              onChange={(e) => {
+                setInviteCode(e.target.value);
+                setFormError(null);
+              }}
             />
             <Button type="submit" disabled={loading} className="mt-1 justify-center">
               {loading && <Loader2 className="size-3.5 animate-spin" />}

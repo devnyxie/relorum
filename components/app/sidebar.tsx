@@ -66,9 +66,9 @@ export function Sidebar({
         <IconTooltip
           label="Expand sidebar"
           onClick={toggleCollapsed}
-          className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
+          className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
         >
-          <PanelLeftOpen className="h-4 w-4" />
+          <PanelLeftOpen className="h-3.5 w-3.5" />
         </IconTooltip>
 
         <IconTooltip
@@ -146,7 +146,7 @@ export function Sidebar({
             type="button"
             onClick={toggleCollapsed}
             aria-label="Collapse sidebar"
-            className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
+            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
           >
             <PanelLeftClose className="h-3.5 w-3.5" />
           </button>

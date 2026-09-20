@@ -3,12 +3,12 @@
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
+import { Loader2, OctagonX } from "lucide-react";
 import { SiGoogle, SiGithub } from "@icons-pack/react-simple-icons";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { login, googleAuthURL, githubAuthURL } from "@/lib/auth-api";
 
 const oauthErrorMessages: Record<string, string> = {
@@ -31,20 +31,22 @@ function SignInForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
     const error = searchParams.get("error");
-    if (error) toast.error(oauthErrorMessages[error] ?? "Sign-in failed. Please try again.");
+    if (error) setFormError(oauthErrorMessages[error] ?? "Sign-in failed. Please try again.");
   }, [searchParams]);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
+    setFormError(null);
     try {
       await login({ email, password });
       router.push("/");
     } catch {
-      toast.error("Invalid email or password");
+      setFormError("Invalid email or password");
     } finally {
       setLoading(false);
     }
@@ -57,6 +59,12 @@ function SignInForm() {
           <CardTitle>Sign in</CardTitle>
         </CardHeader>
         <CardContent>
+          {formError && (
+            <Alert variant="destructive" className="mb-3">
+              <OctagonX />
+              <AlertDescription>{formError}</AlertDescription>
+            </Alert>
+          )}
           <form onSubmit={handleSubmit} method="post" className="flex flex-col gap-3">
             <Input
               type="email"
@@ -64,7 +72,10 @@ function SignInForm() {
               required
               placeholder="Email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setFormError(null);
+              }}
               autoComplete="email"
             />
             <Input
@@ -73,7 +84,10 @@ function SignInForm() {
               required
               placeholder="Password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setFormError(null);
+              }}
               autoComplete="current-password"
             />
             <Button type="submit" disabled={loading} className="mt-1 justify-center">

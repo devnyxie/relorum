@@ -52,7 +52,11 @@ function MonthlySpendChart({ data }: { data: MonthlySpend[] }) {
 
   return (
     <ChartContainer config={spendChartConfig} className="aspect-auto h-[180px] w-full">
-      <LineChart data={chartData} margin={{ left: 16, right: 16, top: 8, bottom: 0 }}>
+      <LineChart
+        data={chartData}
+        margin={{ left: 16, right: 16, top: 8, bottom: 0 }}
+        accessibilityLayer={false}
+      >
         <CartesianGrid vertical={false} />
         <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
         <YAxis hide domain={["dataMin - 60", "dataMax + 60"]} />
@@ -148,12 +152,12 @@ export function HomeView({
           dense stats bar crammed into one row, the one page whose header
           didn't read like the rest of the app. The stats it carried moved
           into content below: the hero number gets its own widget, "due
-          this week" is now this header's subtitle line instead of a third
-          inline stat. */}
-      <div className="flex shrink-0 flex-col justify-center gap-0.5 border-b border-border bg-surface/80 px-6 py-3 backdrop-blur-xl">
+          this week" is a self-contained tinted chip beside the greeting
+          rather than a subtitle line implying it continues the sentence. */}
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-surface/80 px-6 py-3 backdrop-blur-xl">
         <h1 className="text-[18px] font-medium tracking-tight text-foreground">{greeting}</h1>
-        <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
-          <Clock className="h-3.5 w-3.5 text-accent" />
+        <span className="flex shrink-0 items-center gap-1 rounded-full bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent">
+          <Clock className="h-3 w-3" />
           {stats.dueThisWeek} due this week
         </span>
       </div>

@@ -13,6 +13,7 @@ import {
 } from "@/lib/domain";
 import type { ViewMode } from "@/lib/app-state";
 import { cn } from "@/lib/utils";
+import { useIsDesktop } from "@/lib/use-is-desktop";
 import { MonthView } from "./month-view";
 import { WeekView } from "./week-view";
 import { YearView } from "./year-view";
@@ -70,6 +71,7 @@ export function MainCalendar({
     date: Date;
     rect: DOMRect;
   } | null>(null);
+  const isDesktop = useIsDesktop();
 
   function navigate(dir: -1 | 1) {
     if (view === "year") setCursor(new Date(cursor.getFullYear() + dir, 0, 1));
@@ -77,9 +79,13 @@ export function MainCalendar({
     else setCursor(addMonths(cursor, dir));
   }
 
+  // On mobile, MonthView renders its own inline agenda for selectedDay
+  // below the grid - a floating popover anchored to a ~50px-wide day cell
+  // has nowhere good to go on that width, so it's desktop-only; the tap
+  // still needs to move the cursor either way.
   function openDayPopover(date: Date, el: HTMLElement) {
     setCursor(date);
-    setDayPopover({ date, rect: el.getBoundingClientRect() });
+    if (isDesktop !== false) setDayPopover({ date, rect: el.getBoundingClientRect() });
   }
 
   function handleSelectMonth(monthIndex: number) {
@@ -87,58 +93,81 @@ export function MainCalendar({
     setView("month");
   }
 
+  const navControls = (
+    <div className="flex items-center gap-1">
+      <button
+        type="button"
+        aria-label="Previous"
+        onClick={() => navigate(-1)}
+        className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+      >
+        <ChevronLeft className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        aria-label="Next"
+        onClick={() => navigate(1)}
+        className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+      >
+        <ChevronRight className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        onClick={() => setCursor(TODAY)}
+        className="ml-1 rounded-full border border-border px-3 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+      >
+        Today
+      </button>
+    </div>
+  );
+
+  const viewSwitch = (
+    <div className="flex shrink-0 items-center rounded-full border border-border p-0.5">
+      {VIEWS.map((v) => (
+        <button
+          key={v}
+          type="button"
+          onClick={() => setView(v)}
+          className={cn(
+            "rounded-full px-3 py-1 text-[12px] capitalize transition-colors",
+            view === v
+              ? "bg-card text-foreground"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {v}
+        </button>
+      ))}
+    </div>
+  );
+
+  const title = (
+    <h1 className="min-w-0 truncate text-[18px] font-medium tracking-tight text-foreground">
+      {periodLabel(view, cursor)}
+    </h1>
+  );
+
   return (
     <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-      {/* Top bar */}
-      <div className="flex shrink-0 items-center justify-between border-b border-border bg-surface/80 px-6 py-4 backdrop-blur-xl">
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            aria-label="Previous"
-            onClick={() => navigate(-1)}
-            className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            aria-label="Next"
-            onClick={() => navigate(1)}
-            className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setCursor(TODAY)}
-            className="ml-1 rounded-full border border-border px-3 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
-          >
-            Today
-          </button>
+      {/* Top bar - three items (nav, title, view switch) don't fit one row
+          at phone width, so mobile stacks them into two: controls + view
+          switch on top, the title (which can run long, e.g. a week range)
+          on its own full-width row underneath. */}
+      {isDesktop === false ? (
+        <div className="flex shrink-0 flex-col gap-2 border-b border-border bg-surface/80 px-4 py-3 backdrop-blur-xl">
+          <div className="flex items-center justify-between gap-2">
+            {navControls}
+            {viewSwitch}
+          </div>
+          {title}
         </div>
-
-        <h1 className="text-[18px] font-medium tracking-tight text-foreground">
-          {periodLabel(view, cursor)}
-        </h1>
-
-        <div className="flex items-center rounded-full border border-border p-0.5">
-          {VIEWS.map((v) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => setView(v)}
-              className={cn(
-                "rounded-full px-3 py-1 text-[12px] capitalize transition-colors",
-                view === v
-                  ? "bg-card text-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {v}
-            </button>
-          ))}
+      ) : (
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-surface/80 px-6 py-4 backdrop-blur-xl">
+          {navControls}
+          {title}
+          {viewSwitch}
         </div>
-      </div>
+      )}
 
       {/* Body */}
       <div className="min-h-0 flex-1 overflow-auto">

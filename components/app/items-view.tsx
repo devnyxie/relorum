@@ -116,13 +116,17 @@ export function ItemsView({
                         for it (see bottom-tab-bar.tsx), so it lives here
                         instead, the same way Reminders/Notes put "+" in
                         the relevant list's own header rather than in the
-                        tab bar. Desktop still has the sidebar's button. */}
+                        tab bar. Desktop still has the sidebar's button.
+                        Filled (matching the sidebar's own accent-filled add
+                        button) and a size step up from the read-only
+                        sort/density toggles beside it - it's the one
+                        primary action in this row, not another view option. */}
                     <Button
-                      variant="ghost"
-                      size="icon-sm"
+                      variant="default"
+                      size="icon-lg"
                       aria-label="Add item"
                       onClick={onAdd}
-                      className="md:hidden"
+                      className="ml-1 rounded-full md:hidden"
                     >
                       <Plus className="h-4 w-4" />
                     </Button>

@@ -7,6 +7,7 @@ import { type Item, CATEGORIES, TYPE_META, formatPrice, isLinked } from "@/lib/d
 import type { ItemBinding } from "@/lib/items-api";
 import type { IconSelection } from "@/lib/icon-selection";
 import { useAuth } from "@/lib/auth-context";
+import { useConfirm } from "@/lib/use-confirm";
 import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { InfoTooltip } from "@/components/ui/tooltip";
@@ -84,9 +85,16 @@ export function ItemDetailBody({
   const { user } = useAuth();
   const currency = user?.currency || "USD";
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
+  const { confirm, dialog: confirmDialog } = useConfirm();
 
-  function handleDelete() {
-    if (window.confirm(`Delete "${item.name}"? This can't be undone.`)) {
+  async function handleDelete() {
+    const confirmed = await confirm({
+      title: `Delete "${item.name}"?`,
+      description: "This can't be undone.",
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (confirmed) {
       onDelete();
       router.push("/items");
     }
@@ -96,6 +104,7 @@ export function ItemDetailBody({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+      {confirmDialog}
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-8 px-6 py-10 md:px-16 md:py-14">
         {header}
         {/* Icon above title, Notion-page style. Close (sheet only) is the
@@ -181,10 +190,9 @@ export function ItemDetailBody({
 
         <ItemQuickActions item={item} onLog={onLog} onAddStock={onAddStock} />
 
-        {/* The page - the primary content, given the most room on the
-            screen. A live-preview markdown editor (headings/lists/`code`/
-            GitHub-style callouts render as you type), autosaved on a
-            debounce - see item-page-editor.tsx. */}
+        {/* The description - the primary content, given the most room on
+            the screen. A live markdown editor, autosaved on a debounce -
+            see item-page-editor.tsx. */}
         <ItemPageEditor
           page={item.page}
           onSave={(page) => onEdit(buildEditPayload(item, { page: page || undefined }))}
