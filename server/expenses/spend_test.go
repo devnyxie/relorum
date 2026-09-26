@@ -136,15 +136,32 @@ func TestSpendLedger_ByMonthAndCategory(t *testing.T) {
 		{accountID: accountID, bookingDate: day(2026, 6, 1), category: "Dining", amount: 999, creditDebit: "DBIT"}, // before `from`
 	}}
 
-	got := ledger.byMonthAndCategory(day(2026, 7, 1))
+	got := ledger.byMonthAndCategory(day(2026, 7, 1), day(2026, 9, 1))
 	if len(got) != 2 {
-		t.Fatalf("got %d months, want 2 (June excluded, before `from`): %+v", len(got), got)
+		t.Fatalf("got %d months, want 2 (June excluded, before `from`; September excluded, at `to`): %+v", len(got), got)
 	}
 	if got[0].Month != "2026-07" || len(got[0].ByCategory) != 1 || got[0].ByCategory[0].Amount != "40.00" {
 		t.Errorf("got[0] = %+v, want July with 40.00 Dining", got[0])
 	}
 	if got[1].Month != "2026-08" || len(got[1].ByCategory) != 1 || got[1].ByCategory[0].Amount != "150.00" {
 		t.Errorf("got[1] = %+v, want August with 150.00 Groceries (combined)", got[1])
+	}
+}
+
+func TestSpendLedger_ByMonthAndCategory_ZeroFillsQuietMonth(t *testing.T) {
+	accountID := uuid.New()
+	ledger := spendLedger{transactions: []spendTx{
+		{accountID: accountID, bookingDate: day(2026, 7, 10), category: "Dining", amount: 40, creditDebit: "DBIT"},
+		// August has no eligible transactions at all.
+		{accountID: accountID, bookingDate: day(2026, 9, 5), category: "Groceries", amount: 60, creditDebit: "DBIT"},
+	}}
+
+	got := ledger.byMonthAndCategory(day(2026, 7, 1), day(2026, 10, 1))
+	if len(got) != 3 {
+		t.Fatalf("got %d months, want 3 (July, August, September - August included with zero spend): %+v", len(got), got)
+	}
+	if got[1].Month != "2026-08" || len(got[1].ByCategory) != 0 {
+		t.Errorf("got[1] = %+v, want August present with no categories, not omitted", got[1])
 	}
 }
 

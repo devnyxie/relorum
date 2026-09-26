@@ -19,8 +19,14 @@ export function InfoTooltip({ content }: { content: React.ReactNode }) {
           <Info className="size-3" />
         </Tooltip.Trigger>
         <Tooltip.Portal>
-          <Tooltip.Positioner sideOffset={8}>
-            <Tooltip.Popup className="z-50 w-72 rounded-lg border border-border bg-popover px-3 py-2.5 text-[12px] leading-relaxed text-popover-foreground shadow-(--shadow-elevated) duration-100 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0">
+          {/* pointer-events-auto: guards against inheriting
+              body.style.pointerEvents = "none" from an ancestor
+              Dialog/Drawer, same as popover.tsx/dialog.tsx.
+              z-(--z-popover) lives on the Positioner (see popover.tsx's
+              identical comment) - the Popup underneath computes as
+              position: static, where z-index has no effect. */}
+          <Tooltip.Positioner sideOffset={8} className="pointer-events-auto z-(--z-popover)">
+            <Tooltip.Popup className="w-72 rounded-lg border border-border bg-popover px-3 py-2.5 text-[12px] leading-relaxed text-popover-foreground shadow-(--shadow-elevated) duration-100 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0">
               {content}
             </Tooltip.Popup>
           </Tooltip.Positioner>
@@ -67,8 +73,8 @@ export function IconTooltip({
           {children}
         </Tooltip.Trigger>
         <Tooltip.Portal>
-          <Tooltip.Positioner side={side} sideOffset={10}>
-            <Tooltip.Popup className="z-50 whitespace-nowrap rounded-md border border-border bg-popover px-2 py-1 text-[12px] text-popover-foreground shadow-(--shadow-elevated) duration-100 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0">
+          <Tooltip.Positioner side={side} sideOffset={10} className="pointer-events-auto z-(--z-popover)">
+            <Tooltip.Popup className="whitespace-nowrap rounded-md border border-border bg-popover px-2 py-1 text-[12px] text-popover-foreground shadow-(--shadow-elevated) duration-100 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0">
               {label}
             </Tooltip.Popup>
           </Tooltip.Positioner>

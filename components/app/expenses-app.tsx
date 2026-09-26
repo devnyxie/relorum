@@ -20,7 +20,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import {
   ChartContainer,
   ChartTooltip,
-  ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose, DialogBody } from "@/components/ui/dialog";
@@ -170,14 +169,46 @@ function compactAmount(value: number): string {
   }).format(value);
 }
 
+// Only one of the three expenses charts should show its tooltip at a time -
+// on mobile, tapping a bar leaves that chart's Recharts-internal `active`
+// state true indefinitely (there's no "tap elsewhere to dismiss" the way
+// hover has a natural mouseleave), so tapping a second chart previously left
+// both tooltips visible at once. Each chart's tooltip content reports here
+// when it becomes active and checks before rendering, rather than trusting
+// its own `active` prop alone.
+type ChartId = "category" | "trend" | "balance";
+
+function useTooltipActivation(
+  chartId: ChartId,
+  active: boolean | undefined,
+  activeChartId: ChartId | null,
+  onActivate: (id: ChartId | null) => void,
+) {
+  useEffect(() => {
+    if (active) {
+      if (activeChartId !== chartId) onActivate(chartId);
+    } else if (activeChartId === chartId) {
+      onActivate(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, chartId]);
+}
+
 function BalanceTooltip({
   active,
   payload,
+  chartId,
+  activeChartId,
+  onActivate,
 }: {
   active?: boolean;
   payload?: { payload: { date: string; balance: number; currency: string } }[];
+  chartId: ChartId;
+  activeChartId: ChartId | null;
+  onActivate: (id: ChartId | null) => void;
 }) {
-  if (!active || !payload?.length) return null;
+  useTooltipActivation(chartId, active, activeChartId, onActivate);
+  if (!active || !payload?.length || activeChartId !== chartId) return null;
   const point = payload[0].payload;
   return (
     <div className="min-w-36 overflow-hidden rounded-lg border border-border/50 bg-background text-xs shadow-xl">
@@ -195,6 +226,104 @@ function BalanceTooltip({
         <span className="font-mono font-medium tabular-nums text-foreground">
           {formatPrice(point.balance, point.currency)}
         </span>
+      </div>
+    </div>
+  );
+}
+
+// "By category this month" - just a color swatch (matching the bar's own
+// fill) and the amount, no "Amount" label: the category name is already the
+// bar's own YAxis tick, and hideLabel on the old generic tooltip already
+// dropped it, so this just replaces the leftover placeholder label.
+function CategoryTooltip({
+  active,
+  payload,
+  currency,
+  chartId,
+  activeChartId,
+  onActivate,
+}: {
+  active?: boolean;
+  payload?: { payload: { category: string; amount: number; fill: string } }[];
+  currency?: string;
+  chartId: ChartId;
+  activeChartId: ChartId | null;
+  onActivate: (id: ChartId | null) => void;
+}) {
+  useTooltipActivation(chartId, active, activeChartId, onActivate);
+  if (!active || !payload?.length || activeChartId !== chartId) return null;
+  const point = payload[0].payload;
+  return (
+    <div className="overflow-hidden rounded-lg border border-border/50 bg-background text-xs shadow-xl">
+      <div className="flex items-center gap-1.5 px-2.5 py-1.5">
+        <span
+          className="size-2 shrink-0 rounded-xs"
+          style={{ backgroundColor: point.fill }}
+        />
+        <span className="font-mono font-medium tabular-nums text-foreground">
+          {formatPrice(point.amount, currency)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// "Last N months" - every month lists the same full category set in the
+// same order (sorted by that month's amount, descending), zero-filled for
+// a category with no spend that month, instead of only listing whichever
+// categories happened to have a row - a month missing a category it had
+// spend in every other month read as a data bug, not "zero this month".
+function TrendTooltip({
+  active,
+  payload,
+  trendKeys,
+  config,
+  currency,
+  chartId,
+  activeChartId,
+  onActivate,
+}: {
+  active?: boolean;
+  payload?: { payload: Record<string, number | string> }[];
+  trendKeys: string[];
+  config: ChartConfig;
+  currency?: string;
+  chartId: ChartId;
+  activeChartId: ChartId | null;
+  onActivate: (id: ChartId | null) => void;
+}) {
+  useTooltipActivation(chartId, active, activeChartId, onActivate);
+  if (!active || !payload?.length || activeChartId !== chartId) return null;
+  const row = payload[0].payload;
+  const entries = trendKeys
+    .map((key) => ({
+      key,
+      label: config[key]?.label ?? key,
+      color: config[key]?.color,
+      amount: typeof row[key] === "number" ? row[key] : 0,
+    }))
+    .sort((a, b) => b.amount - a.amount);
+
+  return (
+    <div className="min-w-48 overflow-hidden rounded-lg border border-border/50 bg-background text-xs shadow-xl">
+      <div className="border-b border-border/50 px-2.5 py-1.5 font-medium text-foreground">
+        {row.month}
+      </div>
+      <div className="flex flex-col gap-1 px-2.5 py-1.5">
+        {entries.map((entry) => (
+          <div key={entry.key} className="flex items-center justify-between gap-3">
+            <span className="flex items-center gap-1.5 text-muted-foreground">
+              <span
+                className="size-2 shrink-0 rounded-xs"
+                style={{ backgroundColor: entry.color }}
+              />
+              {entry.label}
+            </span>
+            <span className="font-mono font-medium tabular-nums text-foreground">
+              {formatPrice(entry.amount, currency)}
+            </span>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -573,6 +702,7 @@ export function ExpensesApp() {
   // enough that the chart isn't crushed on a phone-width card, same
   // problem a longer default window ran into here before.
   const [balanceWindow, setBalanceWindow] = useState<BalanceWindow>("30d");
+  const [activeChartId, setActiveChartId] = useState<ChartId | null>(null);
   const filteredBalanceData = useMemo(() => {
     if (balanceWindow === "all" || balanceData.length === 0) return balanceData;
     const days = BALANCE_WINDOW_DAYS[balanceWindow];
@@ -799,7 +929,14 @@ export function ExpensesApp() {
                       accessibilityLayer={false}
                     >
                       <ChartTooltip
-                        content={<ChartTooltipContent hideLabel />}
+                        content={
+                          <CategoryTooltip
+                            currency={summary?.currency}
+                            chartId="category"
+                            activeChartId={activeChartId}
+                            onActivate={setActiveChartId}
+                          />
+                        }
                       />
                       <XAxis type="number" hide />
                       <YAxis
@@ -840,7 +977,16 @@ export function ExpensesApp() {
                   >
                     <CartesianGrid vertical={false} className="stroke-border/40" />
                     <ChartTooltip
-                      content={<ChartTooltipContent className="min-w-56" />}
+                      content={
+                        <TrendTooltip
+                          trendKeys={trendKeys}
+                          config={TREND_CHART_CONFIG}
+                          currency={summary?.currency}
+                          chartId="trend"
+                          activeChartId={activeChartId}
+                          onActivate={setActiveChartId}
+                        />
+                      }
                     />
                     <XAxis
                       dataKey="month"
@@ -913,7 +1059,13 @@ export function ExpensesApp() {
                         stroke: "var(--border)",
                         strokeDasharray: "3 3",
                       }}
-                      content={<BalanceTooltip />}
+                      content={
+                        <BalanceTooltip
+                          chartId="balance"
+                          activeChartId={activeChartId}
+                          onActivate={setActiveChartId}
+                        />
+                      }
                     />
                     <XAxis
                       dataKey="date"

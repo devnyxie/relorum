@@ -60,7 +60,7 @@ export function WeekView({
                     isToday
                       ? "bg-accent text-accent-foreground"
                       : isSelected
-                        ? "bg-card text-foreground"
+                        ? "border-2 border-accent text-foreground"
                         : "text-foreground hover:bg-card",
                   )}
                 >
@@ -116,7 +116,7 @@ export function WeekView({
                   isToday
                     ? "bg-accent text-accent-foreground"
                     : isSelected
-                      ? "bg-card text-foreground"
+                      ? "border-2 border-accent text-foreground"
                       : "text-foreground hover:bg-card",
                 )}
               >

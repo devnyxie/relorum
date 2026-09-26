@@ -21,7 +21,7 @@ const TABS = [...NAV, SETTINGS_LINK];
 export function BottomTabBar({ currentPage }: { currentPage: Page }) {
   return (
     <nav
-      className="relative z-30 flex shrink-0 items-stretch justify-around border-t border-border bg-surface/80 backdrop-blur-xl"
+      className="relative z-(--z-nav) flex shrink-0 items-stretch justify-around border-t border-border bg-surface/80 backdrop-blur-xl"
       style={{ paddingBottom: "var(--safe-area-bottom)" }}
     >
       {TABS.map((item) => (

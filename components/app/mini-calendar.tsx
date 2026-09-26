@@ -84,7 +84,7 @@ export function MiniCalendar({
                   !inMonth && 'text-faint/60',
                   inMonth && !isToday && 'text-muted-foreground',
                   isToday && 'bg-accent text-accent-foreground',
-                  !isToday && isSelected && 'bg-card text-foreground',
+                  !isToday && isSelected && 'border-2 border-accent text-foreground',
                   !isToday && inMonth && 'hover:bg-card hover:text-foreground',
                 )}
               >

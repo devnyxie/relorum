@@ -45,7 +45,7 @@ export function DayPopover({
   return (
     <>
       <div
-        className="fixed inset-0 z-40"
+        className="pointer-events-auto fixed inset-0 z-(--z-overlay-backdrop)"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -54,7 +54,7 @@ export function DayPopover({
         role="dialog"
         aria-label={`Items on ${monthName(date.getMonth())} ${date.getDate()}`}
         style={{ top: pos.top, left: pos.left }}
-        className="fixed z-50 w-64 rounded-lg border border-border bg-popover p-3 shadow-xl shadow-black/40"
+        className="pointer-events-auto fixed z-(--z-overlay-content) w-64 rounded-lg border border-border bg-popover p-3 shadow-xl shadow-black/40"
       >
         <div className="mb-2 flex items-baseline justify-between">
           <span className="text-[13px] font-medium text-foreground">

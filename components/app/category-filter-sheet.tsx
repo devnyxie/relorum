@@ -36,9 +36,9 @@ export function CategoryFilterSheet({
         </button>
       </Drawer.Trigger>
       <Drawer.Portal>
-        <Drawer.Overlay className="fixed inset-0 z-40 bg-black/40" />
+        <Drawer.Overlay className="fixed inset-0 z-(--z-overlay-backdrop) bg-black/40" />
         <Drawer.Content
-          className="fixed inset-x-0 bottom-0 z-50 flex max-h-[70vh] flex-col overflow-hidden rounded-t-2xl border-t border-border bg-surface outline-none"
+          className="fixed inset-x-0 bottom-0 z-(--z-overlay-content) flex max-h-[70vh] flex-col overflow-hidden rounded-t-2xl border-t border-border bg-surface outline-none"
           aria-describedby={undefined}
         >
           <Drawer.Handle className="mx-auto mt-3 h-1.5 w-10 shrink-0 rounded-full bg-border" />

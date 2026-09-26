@@ -73,7 +73,7 @@ export function MonthView({
                   className={cn(
                     "flex h-7 w-7 items-center justify-center rounded-full text-[13px] tabular-nums",
                     isToday && "bg-accent text-accent-foreground",
-                    !isToday && isSelected && "bg-card text-foreground",
+                    !isToday && isSelected && "border-2 border-accent text-foreground",
                     !isToday && !isSelected && "text-foreground",
                   )}
                 >
@@ -145,7 +145,7 @@ export function MonthView({
                   className={cn(
                     "flex h-5 w-5 items-center justify-center rounded-full text-[12px] tabular-nums",
                     isToday && "bg-accent text-accent-foreground",
-                    !isToday && isSelected && "bg-card text-foreground",
+                    !isToday && isSelected && "border-2 border-accent text-foreground",
                     !isToday && !isSelected && isPast && inMonth && "text-muted-foreground",
                     !isToday && !isSelected && !isPast && inMonth && "text-foreground",
                     !isToday && !isSelected && !inMonth && "text-muted-foreground",

@@ -90,6 +90,20 @@
   --shadow-elevated:
     0 1px 1px rgba(0, 0, 0, 0.15), 0 8px 24px rgba(0, 0, 0, 0.35);
 
+  /* Single source of truth for overlay stacking - every dialog/drawer/
+     popover/tooltip in the app should reference these instead of
+     hardcoding z-30/40/50 independently, which is how the mobile filters
+     modal ended up with a popover that could render behind/without the
+     same pointer-events guard as its dialog. Popover/tooltip get their own
+     tier strictly above dialog/drawer content, not the same number - a
+     popover can always be triggered from inside a dialog but never the
+     reverse, and relying on portal mount order to break same-value ties
+     instead of a real tier turned out to pick the wrong element on top. */
+  --z-nav: 30;
+  --z-overlay-backdrop: 40;
+  --z-overlay-content: 50;
+  --z-popover: 60;
+
   --primary: #3b82f6;
   --primary-foreground: #ffffff;
   --secondary: #1e1e20;

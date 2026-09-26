@@ -120,7 +120,7 @@ function PriceSparkline({ item }: { item: Pick<Item, "history" | "price"> }) {
         <defs>
           <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="5%" stopColor="var(--muted-foreground)" stopOpacity={0.35} />
-            <stop offset="95%" stopColor="var(--muted-foreground)" stopOpacity={0} />
+            <stop offset="45%" stopColor="var(--muted-foreground)" stopOpacity={0} />
           </linearGradient>
         </defs>
         <Area

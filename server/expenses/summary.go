@@ -46,7 +46,10 @@ type expensesSummary struct {
 func (s *Service) computeExpensesSummary(userID uuid.UUID, now time.Time) (expensesSummary, error) {
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
 	monthEnd := monthStart.AddDate(0, 1, 0)
-	trendStart := monthStart.AddDate(0, -5, 0)
+	// Current month + 2 previous = 3 calendar months, always - see
+	// byMonthAndCategory's own comment for why this needs to be a fixed
+	// window rather than "however far back until data runs out".
+	trendStart := monthStart.AddDate(0, -2, 0)
 	avgWindowStart := monthStart.AddDate(0, -6, 0)
 	daysElapsed := now.Day()
 	prevMonthStart := monthStart.AddDate(0, -1, 0)
@@ -127,7 +130,7 @@ func (s *Service) computeExpensesSummary(userID uuid.UUID, now time.Time) (expen
 		Currency:               currency,
 		TransactionCount:       transactionCount,
 		ByCategory:             byCategoryThisMonth,
-		MonthlyTrend:           ledger.byMonthAndCategory(trendStart),
+		MonthlyTrend:           ledger.byMonthAndCategory(trendStart, monthEnd),
 		BalanceHistory:         balanceHistory,
 	}, nil
 }

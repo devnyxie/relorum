@@ -28,7 +28,7 @@ export function LogEventModal({
     // pointer-events-auto: overrides the "none" Vaul's drawer sets on
     // body while open (see dialog.tsx's identical comment) - this modal
     // predates that shared component and isn't portaled through it.
-    <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="pointer-events-auto fixed inset-0 z-(--z-overlay-content) flex items-center justify-center p-4">
       <div
         className="absolute inset-0 bg-background/70 backdrop-blur-sm"
         onClick={onClose}

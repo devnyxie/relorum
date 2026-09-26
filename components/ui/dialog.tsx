@@ -49,7 +49,7 @@ function DialogContent({
           unclickable despite rendering on top. Explicitly re-asserting
           "auto" here breaks that inheritance regardless of what the drawer
           set on body. */}
-      <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="pointer-events-auto fixed inset-0 z-(--z-overlay-content) flex items-center justify-center p-4">
         <DialogPrimitive.Backdrop className="absolute inset-0 bg-background/70 backdrop-blur-sm transition-opacity duration-150 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0" />
         <DialogPrimitive.Popup className={cn(dialogContentVariants({ size }), className)} {...props}>
           {children}

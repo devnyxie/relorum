@@ -19,10 +19,25 @@ function PopoverContent({
   Pick<React.ComponentProps<typeof PopoverPrimitive.Positioner>, "sideOffset" | "align">) {
   return (
     <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Positioner sideOffset={sideOffset} align={align}>
+      {/* pointer-events-auto: without this, a popover opened from inside a
+          Dialog/Drawer that's set body.style.pointerEvents = "none" for its
+          own modal behavior inherits that "none" - it renders on top but is
+          fully inert. Same fix as dialog.tsx's DialogContent.
+          z-(--z-popover) belongs on the Positioner, not the Popup: Base UI
+          applies the actual `position: fixed` (for floating-ui anchoring) to
+          the Positioner, while the Popup underneath it computes as
+          `position: static` - z-index has no effect on a statically
+          positioned element, so putting the token there silently did
+          nothing and let a dialog's own (fixed + explicit z-index) content
+          win the stacking comparison instead. */}
+      <PopoverPrimitive.Positioner
+        sideOffset={sideOffset}
+        align={align}
+        className="pointer-events-auto z-(--z-popover)"
+      >
         <PopoverPrimitive.Popup
           className={cn(
-            "z-50 w-64 rounded-lg border border-border bg-popover p-3 text-foreground shadow-(--shadow-elevated) outline-none duration-100 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0",
+            "w-64 rounded-lg border border-border bg-popover p-3 text-foreground shadow-(--shadow-elevated) outline-none duration-100 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0",
             className,
           )}
           {...props}

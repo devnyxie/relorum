@@ -210,36 +210,42 @@ func (l spendLedger) byCategory(from, to time.Time) []categoryAmount {
 	return result
 }
 
-// byMonthAndCategory sums real spend per (month, category) from `from`
-// onward (open-ended, matching the old monthlyTrend query), ordered by
-// month then category.
-func (l spendLedger) byMonthAndCategory(from time.Time) []monthlyTrendPoint {
+// byMonthAndCategory sums real spend per (month, category) for every
+// calendar month in [from, to), always emitting exactly that many points in
+// order - including a point with no categories for a month that happened to
+// have zero eligible spend - rather than only emitting months that had a
+// matching transaction. The old open-ended version silently shrank (or
+// grew) whatever "last N months" the caller's title claimed to show,
+// depending on which months happened to have data.
+func (l spendLedger) byMonthAndCategory(from, to time.Time) []monthlyTrendPoint {
 	from = dateOnly(from)
+	to = dateOnly(to)
+
+	var monthOrder []string
+	for m := time.Date(from.Year(), from.Month(), 1, 0, 0, 0, 0, from.Location()); m.Before(to); m = m.AddDate(0, 1, 0) {
+		monthOrder = append(monthOrder, monthKey(m))
+	}
+
 	type key struct{ month, category string }
 	totals := map[key]float64{}
-	var monthOrder []string
-	seenMonth := map[string]bool{}
+	categoriesByMonth := map[string][]string{}
+	seenCategory := map[key]bool{}
 	for _, tx := range l.transactions {
-		if dateOnly(tx.bookingDate).Before(from) || !tx.isEligibleSpend() {
+		if !inRange(tx.bookingDate, from, to) || !tx.isEligibleSpend() {
 			continue
 		}
 		mk := monthKey(tx.bookingDate)
-		if !seenMonth[mk] {
-			seenMonth[mk] = true
-			monthOrder = append(monthOrder, mk)
+		k := key{mk, tx.category}
+		if !seenCategory[k] {
+			seenCategory[k] = true
+			categoriesByMonth[mk] = append(categoriesByMonth[mk], tx.category)
 		}
-		totals[key{mk, tx.category}] += tx.amount
+		totals[k] += tx.amount
 	}
-	sort.Strings(monthOrder)
 
 	points := make([]monthlyTrendPoint, 0, len(monthOrder))
 	for _, mk := range monthOrder {
-		var cats []string
-		for k := range totals {
-			if k.month == mk {
-				cats = append(cats, k.category)
-			}
-		}
+		cats := categoriesByMonth[mk]
 		sort.Strings(cats)
 		point := monthlyTrendPoint{Month: mk}
 		for _, cat := range cats {
