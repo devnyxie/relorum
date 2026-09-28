@@ -12,16 +12,10 @@ package items
 import (
 	"database/sql"
 	"errors"
-	"regexp"
 
+	"github.com/devnyxie/relorum/iconkey"
 	"github.com/google/uuid"
 )
-
-// iconKeyPattern mirrors tracked_items_icon_key's DB-level CHECK
-// (00021_item_icons.sql) - validated here too so a malformed key produces
-// a clean 400 instead of surfacing as a raw constraint-violation 500 from
-// mapItemError's default case.
-var iconKeyPattern = regexp.MustCompile(`^[a-z]+:[a-z0-9_-]+$`)
 
 // ErrInvalidIconKey is returned when iconKey doesn't match the catalog key
 // format (e.g. "brand:netflix").
@@ -37,7 +31,7 @@ func SetIcon(q Querier, userID, itemID uuid.UUID, iconKey sql.NullString, custom
 	if iconKey.Valid && customIconID.Valid {
 		return ErrIconConflict
 	}
-	if iconKey.Valid && !iconKeyPattern.MatchString(iconKey.String) {
+	if iconKey.Valid && !iconkey.Valid(iconKey.String) {
 		return ErrInvalidIconKey
 	}
 	if customIconID.Valid {

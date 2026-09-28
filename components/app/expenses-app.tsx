@@ -25,6 +25,8 @@ import {
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose, DialogBody } from "@/components/ui/dialog";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription, EmptyContent } from "@/components/ui/empty";
 import { ChartCard, StatTile } from "@/components/app/items-insights";
+import { GoalsWidget } from "@/components/app/goals-widget";
+import { BalanceAllocation } from "@/components/app/balance-allocation";
 import { SortSelect } from "@/components/app/item-list";
 import { Field } from "@/components/app/item-form-field";
 import { formatPrice } from "@/lib/domain";
@@ -32,6 +34,7 @@ import { DotMatrixLoader } from "@/components/ui/dot-matrix-loader";
 import { SortableHeader } from "@/components/app/sortable-header";
 import { TransactionsFilterBar } from "@/components/app/transactions-filter-bar";
 import { useTransactionsPage } from "@/components/app/use-transactions-page";
+import { useAppState } from "@/lib/app-state";
 import { useAuth } from "@/lib/auth-context";
 import { useIsDesktop } from "@/lib/use-is-desktop";
 import { cn } from "@/lib/utils";
@@ -474,6 +477,7 @@ function TransactionEditModal({
 
 export function ExpensesApp() {
   const { user } = useAuth();
+  const { goals, openAddGoal, openGoalDetail } = useAppState();
   const isDesktop = useIsDesktop();
   const router = useRouter();
   const pathname = usePathname();
@@ -738,8 +742,7 @@ export function ExpensesApp() {
     return (
       <p>
         Combined balance across your connected accounts, as of each
-        account&apos;s last sync. The change shown compares to your balance
-        at the start of this month.
+        account&apos;s last sync.
       </p>
     );
   }, [summary]);
@@ -756,11 +759,8 @@ export function ExpensesApp() {
     if (!summary) return null;
     const months = summary.avg_window_months;
     const days = summary.days_remaining;
-    const hasSavings = parseFloat(summary.savings_reserve) > 0;
+    const hasGoals = parseFloat(summary.goals_reserve) > 0;
     const intro = `Balance minus what's still expected before month-end: daily spending paced for the ${days} day${days === 1 ? "" : "s"} left, plus any recurring bill (loans, subscriptions) that hasn't landed yet this cycle, based on your last ${months} month${months === 1 ? "" : "s"}. A bill already paid this month isn't counted again — your balance already reflects it.`;
-    const savingsExplainer = hasSavings
-      ? "Savings goals are already subtracted below, so they're protected."
-      : "No savings goals set — add one in Settings to reserve part of this automatically.";
     return (
       <div className="flex flex-col gap-1.5">
         <p>{intro}</p>
@@ -772,10 +772,9 @@ export function ExpensesApp() {
             − Expected remaining spend:{" "}
             {formatPrice(parseFloat(summary.expected_remaining_spend), summary.currency)}
           </span>
-          {hasSavings && (
+          {hasGoals && (
             <span>
-              − Savings goals:{" "}
-              {formatPrice(parseFloat(summary.savings_reserve), summary.currency)}
+              − Goals: {formatPrice(parseFloat(summary.goals_reserve), summary.currency)}
             </span>
           )}
           <span className="font-medium">
@@ -783,21 +782,12 @@ export function ExpensesApp() {
           </span>
         </div>
         <p className="border-t border-border pt-1.5 text-muted-foreground">
-          {savingsExplainer}
+          {hasGoals
+            ? "Money set aside for your goals is already subtracted below, so it's protected."
+            : "No goals set - anything you're saving toward (a phone, a trip, a car) can reserve part of this automatically."}
         </p>
       </div>
     );
-  }, [summary]);
-
-  const balanceDelta = useMemo(() => {
-    if (!summary) return undefined;
-    const diff = parseFloat(summary.balance_change_this_month);
-    if (Math.abs(diff) < 0.005)
-      return { value: "No change this month", positive: true };
-    return {
-      value: `${formatPrice(diff, summary.currency)} this month`,
-      positive: diff >= 0,
-    };
   }, [summary]);
 
   // Gated on the summary's total, not the (now filtered) transactions
@@ -898,7 +888,24 @@ export function ExpensesApp() {
                     : "—"
                 }
                 hint={balanceHint}
-                delta={balanceDelta}
+              >
+                {summary && (
+                  <BalanceAllocation
+                    balance={parseFloat(summary.current_balance)}
+                    goals={parseFloat(summary.goals_reserve)}
+                    upcoming={parseFloat(summary.expected_remaining_spend)}
+                    currency={summary.currency}
+                  />
+                )}
+              </StatTile>
+            </div>
+
+            <div className="mt-3">
+              <GoalsWidget
+                goals={goals}
+                currency={summary?.currency || user?.currency || "USD"}
+                onOpen={openGoalDetail}
+                onNew={openAddGoal}
               />
             </div>
 

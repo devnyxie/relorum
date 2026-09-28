@@ -17,23 +17,23 @@ import (
 
 	"github.com/devnyxie/relorum/auth"
 	"github.com/devnyxie/relorum/fsq"
+	"github.com/devnyxie/relorum/goals"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/devnyxie/relorum/moneyfmt"
 	"github.com/devnyxie/relorum/payments"
-	"github.com/devnyxie/relorum/savings"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )
 
 type Service struct {
 	DB       *sql.DB
-	Savings  *savings.Service
+	Goals    *goals.Service
 	FSQ      *fsq.Service
 	Payments *payments.Service
 }
 
-func NewService(db *sql.DB, savingsSvc *savings.Service, fsqSvc *fsq.Service, paymentsSvc *payments.Service) *Service {
-	return &Service{DB: db, Savings: savingsSvc, FSQ: fsqSvc, Payments: paymentsSvc}
+func NewService(db *sql.DB, goalsSvc *goals.Service, fsqSvc *fsq.Service, paymentsSvc *payments.Service) *Service {
+	return &Service{DB: db, Goals: goalsSvc, FSQ: fsqSvc, Payments: paymentsSvc}
 }
 
 const defaultExpensesPageSize = 50
@@ -801,35 +801,15 @@ type expensesSummaryResponse struct {
 	AvgWindowMonths        int      `json:"avg_window_months"`
 	ExpectedRemainingSpend string   `json:"expected_remaining_spend"`
 	DaysRemaining          int      `json:"days_remaining"`
-	// SavingsReserve is the total across every savings goal (see
-	// server/savings) - per-goal detail lives in GET /users/me/savings-goals,
-	// not here.
-	SavingsReserve   string              `json:"savings_reserve"`
+	// GoalsReserve is the total across every non-completed goal (see
+	// server/goals) - per-goal detail lives in GET /users/me/goals, not
+	// here.
+	GoalsReserve     string              `json:"goals_reserve"`
 	Currency         string              `json:"currency"`
 	TransactionCount int                 `json:"transaction_count"`
 	ByCategory       []categoryAmount    `json:"by_category"`
 	MonthlyTrend     []monthlyTrendPoint `json:"monthly_trend"`
 	BalanceHistory   []balancePoint      `json:"balance_history"`
-}
-
-// currentBalance approximates a user's balance from each account's most
-// recent synced balance_after_amount (no live-balance API call, only
-// transactions are pulled), summed across accounts.
-func (s *Service) currentBalance(userID uuid.UUID) (float64, error) {
-	var balance sql.NullFloat64
-	err := s.DB.QueryRow(
-		`SELECT SUM(latest.balance_after_amount)
-		 FROM (
-		   SELECT DISTINCT ON (t.account_id) t.balance_after_amount
-		   FROM bank_transactions t
-		   JOIN bank_accounts ba ON ba.id = t.account_id
-		   JOIN bank_connections bc ON bc.id = ba.connection_id
-		   WHERE bc.user_id = $1 AND t.balance_after_amount IS NOT NULL
-		   ORDER BY t.account_id, t.booking_date DESC NULLS LAST, t.created_at DESC
-		 ) latest`,
-		userID,
-	).Scan(&balance)
-	return balance.Float64, err
 }
 
 // balanceAtMonthStart approximates the summed balance as of the start of
@@ -895,7 +875,7 @@ func (s *Service) GetExpensesSummary(c *echo.Context) error {
 		AvgWindowMonths:        summary.AvgWindowMonths,
 		ExpectedRemainingSpend: moneyfmt.FormatAmount(summary.ExpectedRemainingSpend),
 		DaysRemaining:          summary.DaysRemaining,
-		SavingsReserve:         moneyfmt.FormatAmount(summary.SavingsReserve),
+		GoalsReserve:           moneyfmt.FormatAmount(summary.GoalsReserve),
 		Currency:               summary.Currency,
 		TransactionCount:       summary.TransactionCount,
 		ByCategory:             summary.ByCategory,

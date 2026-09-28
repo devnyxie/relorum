@@ -1,3 +1,5 @@
+import { emojiIconKey } from "./icon-map";
+
 /**
  * A transient UI selection made in IconPickerModal — distinct from
  * `Item.iconKey`/`Item.customIconId` (the persisted wire shape, which
@@ -12,11 +14,13 @@
 export type IconSelection =
   | { kind: "catalog"; iconKey: string }
   | { kind: "custom"; customIconId: string }
+  | { kind: "emoji"; emoji: string }
   | { kind: "auto" };
 
 export const IconSelection = {
   catalog: (iconKey: string): IconSelection => ({ kind: "catalog", iconKey }),
   custom: (customIconId: string): IconSelection => ({ kind: "custom", customIconId }),
+  emoji: (emoji: string): IconSelection => ({ kind: "emoji", emoji }),
   auto: (): IconSelection => ({ kind: "auto" }),
 };
 
@@ -29,6 +33,10 @@ export function toIconPatchBody(
       return { iconKey: selection.iconKey };
     case "custom":
       return { customIconId: selection.customIconId };
+    // Encoded through the same iconKey channel as "catalog" - see
+    // lib/icon-map.ts's emojiIconKey/decodeEmojiIconKey.
+    case "emoji":
+      return { iconKey: emojiIconKey(selection.emoji) };
     case "auto":
       return {};
   }

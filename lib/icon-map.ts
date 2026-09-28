@@ -244,7 +244,24 @@ const TYPE_KEYS: Record<ItemType, string> = {
 export type ResolvedIcon =
   | { kind: "brand-svg"; slug: string; hasDarkVariant: boolean; lowContrast: boolean }
   | { kind: "generic"; Icon: LucideIcon }
-  | { kind: "lucide-dynamic"; name: IconName };
+  | { kind: "lucide-dynamic"; name: IconName }
+  | { kind: "emoji"; emoji: string };
+
+// An emoji selection round-trips through the same "namespace:key" iconKey
+// shape every other catalog choice uses (see server/items/icon.go's
+// iconKeyPattern) - the codepoint, hex-encoded, is the key. codePointAt(0)
+// only covers a single Unicode codepoint, so a multi-codepoint sequence
+// (a ZWJ family emoji, a flag) won't round-trip exactly - an accepted
+// limitation for the curated single-codepoint set EMOJI_CATALOG offers.
+export function emojiIconKey(emoji: string): string {
+  return `emoji:${emoji.codePointAt(0)!.toString(16)}`;
+}
+
+function decodeEmojiIconKey(key: string): string | undefined {
+  const hex = key.slice("emoji:".length);
+  const codePoint = parseInt(hex, 16);
+  return Number.isNaN(codePoint) ? undefined : String.fromCodePoint(codePoint);
+}
 
 /** Every lucide icon name (~1,994), for the picker's "Basic icons" tab -
  * loaded via lucide-react's own dynamic-import mechanism (DynamicIcon,
@@ -318,6 +335,10 @@ export function resolveIconByKey(key: string): ResolvedIcon | undefined {
   if (key.startsWith("lucide:")) {
     const name = key.slice("lucide:".length) as IconName;
     return LUCIDE_NAME_SET.has(name) ? { kind: "lucide-dynamic", name } : undefined;
+  }
+  if (key.startsWith("emoji:")) {
+    const emoji = decodeEmojiIconKey(key);
+    return emoji ? { kind: "emoji", emoji } : undefined;
   }
   const resolvedKey = LEGACY_KEY_ALIASES[key] ?? key;
   const brandHint = BRAND_HINTS_BY_KEY.get(resolvedKey);

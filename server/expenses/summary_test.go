@@ -6,7 +6,7 @@ package expenses
 // before Candidate 2 of the architecture review, nobody had ever tested
 // GetExpensesSummary as a whole, because the only way in was through the
 // full HTTP handler. It still needs a real Postgres (currentBalance,
-// balanceAtMonthStart and TotalSavingsReserve aren't pure functions, only
+// balanceAtMonthStart and TotalGoalsReserve aren't pure functions, only
 // the spend-ledger arithmetic inside is - see spend_test.go for that), so
 // this connects to the same dev Postgres server/main.go uses (see
 // server/.env) and skips cleanly if it isn't reachable.
@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"github.com/devnyxie/relorum/fsq"
+	"github.com/devnyxie/relorum/goals"
 	"github.com/devnyxie/relorum/payments"
-	"github.com/devnyxie/relorum/savings"
 	"github.com/google/uuid"
 )
 
@@ -39,7 +39,7 @@ func TestComputeExpensesSummary_EndToEnd(t *testing.T) {
 	db := testDB(t)
 	userID := testUser(t, db)
 	accountID := testBankAccount(t, db, userID)
-	svc := &Service{DB: db, Savings: &savings.Service{DB: db}, FSQ: fsq.NewService(db, false), Payments: payments.NewService(db)}
+	svc := &Service{DB: db, Goals: &goals.Service{DB: db}, FSQ: fsq.NewService(db, false), Payments: payments.NewService(db)}
 
 	// "Now" is fixed (not time.Now()) so this test is fully deterministic:
 	// September 15, day 15 of a 30-day month.
@@ -73,7 +73,7 @@ func TestComputeExpensesSummary_EndToEnd(t *testing.T) {
 		{"AvgMonthlySpend", summary.AvgMonthlySpend, 1000},               // median(1000, 1200, 1000)
 		{"SafeToSpend", summary.SafeToSpend, 3400},                       // 3900 - (1000/30*15) - 0
 		{"ExpectedRemainingSpend", summary.ExpectedRemainingSpend, 500},
-		{"SavingsReserve", summary.SavingsReserve, 0},
+		{"GoalsReserve", summary.GoalsReserve, 0},
 	}
 	for _, c := range checks {
 		if diff := c.got - c.want; diff > 0.01 || diff < -0.01 {

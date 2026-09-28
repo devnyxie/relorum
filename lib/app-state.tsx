@@ -3,17 +3,19 @@
 import { createContext, useContext, useState } from "react";
 import { TODAY } from "./domain";
 import { useItems } from "./use-items";
+import { useGoals } from "./use-goals";
 import { useCommandPalette } from "@/components/app/command-palette";
 
 export type ViewMode = "week" | "month" | "year";
 
-type AppState = ReturnType<typeof useItems> & {
-  cursor: Date;
-  setCursor: (d: Date) => void;
-  view: ViewMode;
-  setView: (v: ViewMode) => void;
-  palette: ReturnType<typeof useCommandPalette>;
-};
+type AppState = ReturnType<typeof useItems> &
+  ReturnType<typeof useGoals> & {
+    cursor: Date;
+    setCursor: (d: Date) => void;
+    view: ViewMode;
+    setView: (v: ViewMode) => void;
+    palette: ReturnType<typeof useCommandPalette>;
+  };
 
 const AppStateContext = createContext<AppState | null>(null);
 
@@ -35,12 +37,15 @@ const AppStateContext = createContext<AppState | null>(null);
 // separate from "which day is selected."
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const itemsState = useItems();
+  const goalsState = useGoals();
   const [cursor, setCursor] = useState<Date>(TODAY);
   const [view, setView] = useState<ViewMode>("month");
   const palette = useCommandPalette();
 
   return (
-    <AppStateContext.Provider value={{ ...itemsState, cursor, setCursor, view, setView, palette }}>
+    <AppStateContext.Provider
+      value={{ ...itemsState, ...goalsState, cursor, setCursor, view, setView, palette }}
+    >
       {children}
     </AppStateContext.Provider>
   );

@@ -497,7 +497,15 @@ func (s *Service) bestPlaceMatch(name, city string) (*fsqPlaceMatch, error) {
 		bases = append(bases, cleaned)
 		tryCandidate(cleaned)
 	}
-	for _, base := range bases {
+	// Index-based, not "for _, base := range bases": bases grows inside this
+	// loop, and a plain range snapshots its length up front, so a variant's
+	// output would never get its own turn through nameVariants. Indexing
+	// live off len(bases) lets independent strips compose within one pass
+	// (e.g. stripGatewayPrefixVariant's "PayU*rossmann.pl" -> "rossmann.pl"
+	// then getting picked up by stripDomainSuffixVariant -> "rossmann"),
+	// instead of needing one combined regex per combination.
+	for i := 0; i < len(bases); i++ {
+		base := bases[i]
 		for _, variant := range nameVariants {
 			altName, ok := variant(base)
 			if !ok {

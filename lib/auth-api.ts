@@ -1,7 +1,7 @@
 import { apiUrl } from "./api-config";
 
-// Savings config lives in its own resource now - see lib/savings-api.ts -
-// a user can have several goals, so it's not a field on AuthUser, same as
+// Goals config lives in its own resource now - see lib/goals-api.ts - a
+// user can have several goals, so it's not a field on AuthUser, same as
 // items aren't embedded here either.
 export interface AuthUser {
   id: string;

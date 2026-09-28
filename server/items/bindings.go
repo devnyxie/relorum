@@ -17,7 +17,7 @@ import (
 // bindingKind - the DB CHECK constraint is the actual enforcement; this
 // function trusts its caller the same way CreateFromSeries trusts its own
 // arguments.
-func CreateFromBinding(q Querier, userID uuid.UUID, itemType, name, category, bindingKind, bindingCategory string, bindingMerchantID uuid.NullUUID, bindingKeyword string) (uuid.UUID, error) {
+func CreateFromBinding(q Querier, userID uuid.UUID, itemType, name, category, bindingKind, bindingCategory string, bindingMerchantID uuid.NullUUID, bindingKeyword, planningVisibility string) (uuid.UUID, error) {
 	itemID, err := uuid.NewRandom()
 	if err != nil {
 		return uuid.Nil, err
@@ -30,9 +30,9 @@ func CreateFromBinding(q Querier, userID uuid.UUID, itemType, name, category, bi
 		keywordArg = sql.NullString{String: bindingKeyword, Valid: true}
 	}
 	_, err = q.Exec(
-		`INSERT INTO tracked_items (id, user_id, name, type, category, binding_kind, binding_category, binding_merchant_id, binding_keyword, created_at)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-		itemID, userID, name, itemType, category, bindingKind, categoryArg, bindingMerchantID, keywordArg, time.Now().UTC(),
+		`INSERT INTO tracked_items (id, user_id, name, type, category, binding_kind, binding_category, binding_merchant_id, binding_keyword, created_at, planning_visibility)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+		itemID, userID, name, itemType, category, bindingKind, categoryArg, bindingMerchantID, keywordArg, time.Now().UTC(), planningVisibility,
 	)
 	if err != nil {
 		return uuid.Nil, err

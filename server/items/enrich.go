@@ -84,6 +84,19 @@ type Item struct {
 	// handling of this field is Phase 2 work - present today only via
 	// direct API use, not yet reachable through any UI creation flow.
 	Binding *BindingInfo `json:"binding,omitempty"`
+	// ShowInPlanning/PlanningVisibility/PredictionConfidence are all
+	// server-computed - the frontend must not re-derive them. ShowInPlanning
+	// is Core.ShowInPlanning()'s result: whether Calendar/Due Soon/any future
+	// planning view should surface this item. PlanningVisibility is the raw
+	// "auto"/"always"/"never" override value, shipped so the edit form can
+	// display the current setting without re-deriving it. PredictionConfidence
+	// is "measured" (a real computed average) or "estimated" (a fabricated
+	// placeholder cadence, e.g. a binding or brand-new series with fewer than
+	// 2 real data points) - lets the UI badge a predictedNext that isn't
+	// reliable instead of presenting it as fact.
+	ShowInPlanning       bool   `json:"showInPlanning"`
+	PlanningVisibility   string `json:"planningVisibility"`
+	PredictionConfidence string `json:"predictionConfidence"`
 	// IconKey is set when the user has explicitly overridden this item's
 	// icon with a built-in catalog icon (see lib/icon-map.ts's
 	// resolveIconByKey) - nil means "use the auto-derived icon" (today's
@@ -107,6 +120,18 @@ type BindingInfo struct {
 	Keyword         *string    `json:"keyword,omitempty"`
 	OccurrenceCount int        `json:"occurrenceCount"`
 	AmountMean      float64    `json:"amountMean"`
+	// MonthlySpend is the real sum of matching transactions in the
+	// trailing 30 days - what a category/merchant/keyword binding
+	// contributes to a "monthly recurring" total. Deliberately not
+	// AmountMean * 30/avgIntervalDays (what monthlyEquivalent uses for
+	// every other item type): a binding matches every transaction in a
+	// category, not one bill per cycle, so avgIntervalDays measures the
+	// gap between routine day-to-day purchases (often <2 days for
+	// something like Groceries) - extrapolating a single purchase's price
+	// across a 30-day cycle from that gap overstates real spend by an
+	// order of magnitude, confirmed against real data (see lib/domain.ts's
+	// monthlyEquivalent, which reads this field for a binding instead).
+	MonthlySpend float64 `json:"monthlySpend"`
 }
 
 // BankLink describes the one payment_series an item is tracked from -
@@ -165,7 +190,7 @@ const TrackedColumns = `
 	       ti.cadence_interval_days, ti.cadence_last_logged, ti.cadence_predicted_next,
 	       ti.interval_min_days, ti.interval_max_days, ti.stock_last_logged, ti.stock_predicted_next,
 	       ti.binding_kind, ti.binding_category, ti.binding_merchant_id, ti.binding_keyword,
-	       ti.icon_key, ti.custom_icon_id
+	       ti.icon_key, ti.custom_icon_id, ti.planning_visibility
 	FROM tracked_items_full ti`
 
 func ScanRow(scan func(dest ...any) error) (RawRow, error) {
@@ -175,7 +200,7 @@ func ScanRow(scan func(dest ...any) error) (RawRow, error) {
 		&r.CadenceIntervalDays, &r.CadenceLastLogged, &r.CadencePredictedNext,
 		&r.StockMinDays, &r.StockMaxDays, &r.StockLastLogged, &r.StockPredictedNext,
 		&r.BindingKind, &r.BindingCategory, &r.BindingMerchantID, &r.BindingKeyword,
-		&r.IconKey, &r.CustomIconID,
+		&r.IconKey, &r.CustomIconID, &r.PlanningVisibility,
 	)
 	return r, err
 }
@@ -367,12 +392,15 @@ func EnrichItems(q Querier, userID uuid.UUID, today time.Time, rows []RawRow) ([
 	result := make([]Item, 0, len(rows))
 	for _, r := range rows {
 		out := Item{
-			ID:       r.ID,
-			Name:     r.Name,
-			Type:     r.Type,
-			Category: r.Category,
-			Page:     NullStringPtr(r.Page),
-			Price:    NullFloatPtr(r.Price),
+			ID:                   r.ID,
+			Name:                 r.Name,
+			Type:                 r.Type,
+			Category:             r.Category,
+			Page:                 NullStringPtr(r.Page),
+			Price:                NullFloatPtr(r.Price),
+			ShowInPlanning:       r.Core.ShowInPlanning(),
+			PlanningVisibility:   r.Core.PlanningVisibility,
+			PredictionConfidence: "measured",
 		}
 		hydrateIcon(&out, r.IconKey, r.CustomIconID)
 
@@ -433,8 +461,11 @@ func EnrichItems(q Querier, userID uuid.UUID, today time.Time, rows []RawRow) ([
 					lastLogged = linkInfoBySeries[r.SeriesID.UUID].lastSeen
 				}
 			default:
-				// Tier 3: brand-new series, no cadence signal anywhere yet.
+				// Tier 3: brand-new series, no cadence signal anywhere yet -
+				// out.AvgIntervalDays below is a fabricated placeholder, not
+				// a real measurement.
 				out.AvgIntervalDays = 30
+				out.PredictionConfidence = "estimated"
 				if len(dates) > 0 {
 					lastLogged = dates[0]
 				} else {
@@ -489,12 +520,23 @@ func EnrichItems(q Querier, userID uuid.UUID, today time.Time, rows []RawRow) ([
 
 			var dates []time.Time
 			history := make([]HistoryEvent, 0, maxItemBankHistory)
+			// monthlySpendSince: real trailing-30-day spend, summed over
+			// every matching transaction (agg.Transactions is unbounded,
+			// unlike history/dates below which cap at maxItemBankHistory/
+			// maxGapSamples) - see BindingInfo.MonthlySpend's doc comment
+			// for why this, not a cadence extrapolation, is what a binding
+			// contributes to a monthly total.
+			monthlySpendSince := today.AddDate(0, 0, -30)
+			var monthlySpend float64
 			for _, t := range agg.Transactions {
 				if !t.BookingDate.Valid {
 					continue
 				}
 				d := t.BookingDate.Time.UTC()
 				dates = append(dates, d)
+				if !d.Before(monthlySpendSince) {
+					monthlySpend += t.Amount
+				}
 				if len(history) < maxItemBankHistory {
 					amount := t.Amount
 					history = append(history, HistoryEvent{
@@ -502,6 +544,7 @@ func EnrichItems(q Querier, userID uuid.UUID, today time.Time, rows []RawRow) ([
 					})
 				}
 			}
+			binding.MonthlySpend = monthlySpend
 			// Two-tier derivation (no series-level tier 2 equivalent exists
 			// for a binding - nothing precomputes/caches its avg_interval_days
 			// the way payment_series does for a single series; see
@@ -514,6 +557,7 @@ func EnrichItems(q Querier, userID uuid.UUID, today time.Time, rows []RawRow) ([
 				lastLogged = dates[0]
 			} else {
 				out.AvgIntervalDays = 30
+				out.PredictionConfidence = "estimated"
 				if len(dates) > 0 {
 					lastLogged = dates[0]
 				} else {

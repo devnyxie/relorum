@@ -17,15 +17,15 @@ import (
 // CreateFromSeries inserts a new item pre-linked to seriesID - no
 // price/interval fields (NULL for any bank-linked row, always computed
 // live by EnrichItems) and no subtype row, for the same reason.
-func CreateFromSeries(q Querier, userID, seriesID uuid.UUID, itemType, name, category string) (uuid.UUID, error) {
+func CreateFromSeries(q Querier, userID, seriesID uuid.UUID, itemType, name, category, planningVisibility string) (uuid.UUID, error) {
 	itemID, err := uuid.NewRandom()
 	if err != nil {
 		return uuid.Nil, err
 	}
 	_, err = q.Exec(
-		`INSERT INTO tracked_items (id, user_id, name, type, category, series_id, created_at)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-		itemID, userID, name, itemType, category, seriesID, time.Now().UTC(),
+		`INSERT INTO tracked_items (id, user_id, name, type, category, series_id, created_at, planning_visibility)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		itemID, userID, name, itemType, category, seriesID, time.Now().UTC(), planningVisibility,
 	)
 	if err != nil {
 		return uuid.Nil, err

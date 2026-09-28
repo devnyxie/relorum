@@ -8,6 +8,7 @@ import { EditorView } from "@codemirror/view";
 import { syntaxHighlighting } from "@codemirror/language";
 import { markdownHighlightStyle } from "@/lib/markdown/highlight-style";
 import { liveMarkdownPreview } from "@/lib/markdown/live-preview";
+import { InfoTooltip } from "@/components/ui/tooltip";
 
 // Autosave debounce - long enough that a normal typing burst doesn't spam
 // PATCH /items/:id (see buildEditPayload's full-replace body), short enough
@@ -107,13 +108,11 @@ export function ItemPageEditor({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-center gap-1.5">
         <span className="text-[13px] font-medium text-muted-foreground">
           Description
         </span>
-        <span className="rounded-full bg-raised px-2 py-0.5 text-2xs font-medium tracking-wide text-faint uppercase">
-          Markdown
-        </span>
+        <InfoTooltip content="Supports advanced formatting: headings, bold/italic, lists, tables, and code blocks." />
       </div>
       <CodeMirror
         value={value}

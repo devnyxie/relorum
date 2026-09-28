@@ -15,6 +15,7 @@ import {
 } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { ItemIcon } from "./item-icon";
+import { EstimatedBadge } from "./item-detail-shared";
 
 // Shared item grid/table presentation - used identically by the Items tab
 // and the Overview tab (which is meant to inherit Items' list behavior
@@ -172,18 +173,21 @@ export function ItemRow({
         <ItemIcon item={item} size="md" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13px] text-foreground">{item.name}</span>
-          <span className="block truncate text-[11px] text-muted-foreground">
+          <span className="flex items-center truncate text-[11px] text-muted-foreground">
             {formatPrice(item.price, currency)}
+            <EstimatedBadge item={item} />
           </span>
         </span>
         <PriceSparkline item={item} />
-        <span
-          className={cn(
-            "w-16 shrink-0 text-right text-[12px] tabular-nums",
-            isSoon ? "text-accent" : "text-muted-foreground",
-          )}
-        >
-          {rel}
+        <span className="flex w-20 shrink-0 items-center justify-end">
+          <span
+            className={cn(
+              "text-right text-[12px] tabular-nums",
+              isSoon ? "text-accent" : "text-muted-foreground",
+            )}
+          >
+            {rel}
+          </span>
         </span>
       </Link>
     </li>
@@ -245,7 +249,10 @@ export function ItemCard({
             </span>
           )}
         </div>
-        <span className="text-[11px] text-faint">{shortDate(item.predictedNext)}</span>
+        <span className="text-[11px] text-faint">
+          {shortDate(item.predictedNext)}
+          <EstimatedBadge item={item} />
+        </span>
       </div>
     </Link>
   );
@@ -307,6 +314,7 @@ export function ItemsTable({
               </td>
               <td className="px-3 py-2.5 text-[12px] tabular-nums text-muted-foreground">
                 {shortDate(item.predictedNext)}
+                <EstimatedBadge item={item} />
               </td>
               <td className="px-3 py-2.5 text-[12px] text-muted-foreground">
                 {hasHistory ? agoLabel(item.lastLogged) : "No history yet"}

@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils";
 import { Sidebar, type Page } from "@/components/app/sidebar";
 import { BottomTabBar } from "@/components/app/bottom-tab-bar";
 import { AddItemModal } from "@/components/app/add-item-modal";
+import { GoalFormModal } from "@/components/app/goal-form-modal";
+import { GoalDetailSheet } from "@/components/app/goal-detail-sheet";
 import { LogEventModal } from "@/components/app/log-event-modal";
 import { CommandPalette } from "@/components/app/command-palette";
 import { DotMatrixLoader } from "@/components/ui/dot-matrix-loader";
@@ -48,6 +50,20 @@ function AppShell({ children, modal }: { children: React.ReactNode; modal: React
     cursor,
     setCursor,
     palette,
+    goals,
+    addGoalOpen,
+    viewingGoalId,
+    closeGoalForm,
+    createGoal,
+    updateGoal,
+    setGoalSchedule,
+    removeGoalSchedule,
+    closeGoalDetail,
+    contributeGoal,
+    adjustGoalProgress,
+    completeGoal,
+    reopenGoal,
+    deleteGoal,
   } = useAppState();
   const pathname = usePathname();
   const router = useRouter();
@@ -118,6 +134,33 @@ function AppShell({ children, modal }: { children: React.ReactNode; modal: React
         onTrackBinding={trackBinding}
         initialSeries={presetSeries}
       />
+
+      <GoalFormModal
+        open={addGoalOpen}
+        onClose={closeGoalForm}
+        onCreate={createGoal}
+        onSetSchedule={setGoalSchedule}
+      />
+
+      {viewingGoalId && (() => {
+        const viewedGoal = goals.find((g) => g.id === viewingGoalId);
+        if (!viewedGoal) return null;
+        return (
+          <GoalDetailSheet
+            goal={viewedGoal}
+            currency={user?.currency || "USD"}
+            onClose={closeGoalDetail}
+            onDeposit={contributeGoal}
+            onAdjustProgress={adjustGoalProgress}
+            onUpdate={updateGoal}
+            onSetSchedule={setGoalSchedule}
+            onRemoveSchedule={removeGoalSchedule}
+            onComplete={completeGoal}
+            onReopen={reopenGoal}
+            onDelete={deleteGoal}
+          />
+        );
+      })()}
 
       {logModalItemId && (() => {
         const logItem = items.find((i) => i.id === logModalItemId);

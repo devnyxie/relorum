@@ -176,9 +176,9 @@ export interface ExpensesSummary {
   // days_remaining, since current_balance already reflects spend-to-date.
   expected_remaining_spend: string;
   days_remaining: number;
-  // Total across every savings goal (see lib/savings-api.ts) - per-goal
-  // detail isn't in this response, fetch it separately in Settings.
-  savings_reserve: string;
+  // Total across every non-completed goal (see lib/goals-api.ts) - per-goal
+  // detail isn't in this response, fetch it separately.
+  goals_reserve: string;
   currency: string;
   transaction_count: number;
   by_category: CategoryAmount[];

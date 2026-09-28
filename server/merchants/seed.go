@@ -105,6 +105,11 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	{Pattern: "LPP HOUSE", Category: "Shopping", CleanName: "House (LPP)", Priority: 5},
 	{Pattern: "ALLEGRO", Category: "Shopping", CleanName: "Allegro"},
 	{Pattern: "ALIEXPRESS", Category: "Shopping", CleanName: "AliExpress"},
+	// OLX (classifieds marketplace) has no physical storefront - confirmed
+	// zero rows in fsq_places for it, so unlike the chains excluded above,
+	// FSQ structurally can never resolve it. Same reasoning as Allegro/
+	// AliExpress just above.
+	{Pattern: "OLX", Category: "Shopping", CleanName: "OLX", WholeWord: true},
 
 	// Transport
 	{Pattern: "UBER TRIP", Category: "Transport", CleanName: "Uber Taxi", Priority: 5},

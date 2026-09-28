@@ -15,19 +15,19 @@ import (
 // This file is the HTTP layer for tracked-item category/merchant/keyword
 // bindings (see server/db/migrations/00012_item_bindings.sql) - the
 // category/merchant/keyword sibling of POST /payment-series/:id/track
-// (items.go's trackPaymentSeries). Kept as its own file rather than added
-// to items.go, which is frozen (see server/app_compat.go) - new logic goes
-// here, matching how linking.go's domain functions already sit alongside
-// items.go's own without being part of it.
+// (items.go's trackPaymentSeries). Kept as its own file rather than folded
+// into items.go, matching how linking.go's domain functions already sit
+// alongside items.go's own without being part of it.
 
 type createItemFromBindingRequest struct {
-	Kind         string `json:"kind"` // "category" | "merchant" | "keyword"
-	Category     string `json:"category,omitempty"`
-	MerchantID   string `json:"merchantId,omitempty"`
-	Keyword      string `json:"keyword,omitempty"`
-	ItemName     string `json:"itemName"`
-	ItemType     string `json:"itemType"`
-	ItemCategory string `json:"itemCategory"`
+	Kind               string `json:"kind"` // "category" | "merchant" | "keyword"
+	Category           string `json:"category,omitempty"`
+	MerchantID         string `json:"merchantId,omitempty"`
+	Keyword            string `json:"keyword,omitempty"`
+	ItemName           string `json:"itemName"`
+	ItemType           string `json:"itemType"`
+	ItemCategory       string `json:"itemCategory"`
+	PlanningVisibility string `json:"planningVisibility,omitempty"`
 }
 
 // POST /items/from-binding - wrapped in requireAuth. Creates a tracked
@@ -56,6 +56,10 @@ func (a *App) createItemFromBinding(c *echo.Context) error {
 	}
 	if req.ItemCategory == "" {
 		return c.JSON(400, "category is required")
+	}
+	planningVisibility, err := resolvePlanningVisibility(req.PlanningVisibility)
+	if err != nil {
+		return c.JSON(400, err.Error())
 	}
 
 	req.Category = strings.TrimSpace(req.Category)
@@ -90,7 +94,7 @@ func (a *App) createItemFromBinding(c *echo.Context) error {
 	}
 	defer tx.Rollback()
 
-	itemID, err := items.CreateFromBinding(tx, userID, req.ItemType, req.ItemName, req.ItemCategory, req.Kind, req.Category, bindingMerchantID, req.Keyword)
+	itemID, err := items.CreateFromBinding(tx, userID, req.ItemType, req.ItemName, req.ItemCategory, req.Kind, req.Category, bindingMerchantID, req.Keyword, planningVisibility)
 	if err != nil {
 		log.Println("Error creating item from binding:", err)
 		return c.JSON(500, "internal server error")

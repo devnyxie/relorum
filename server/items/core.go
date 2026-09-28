@@ -116,6 +116,11 @@ type Core struct {
 	// resolveItemIcon), today's unchanged default.
 	IconKey      sql.NullString
 	CustomIconID uuid.NullUUID
+
+	// PlanningVisibility is one of "auto"/"always"/"never"
+	// (00022_item_planning_visibility.sql), NOT NULL DEFAULT 'auto' - see
+	// ShowInPlanning for how it resolves.
+	PlanningVisibility string
 }
 
 // IsLinked reports whether this item's price/cadence are derived live from
@@ -123,6 +128,42 @@ type Core struct {
 // keyword binding - rather than set manually.
 func (c Core) IsLinked() bool {
 	return c.SeriesID.Valid || c.BindingKind.Valid
+}
+
+// IsBindingTracked reports whether this item's price/cadence are derived
+// from aggregating a whole category/merchant/keyword's bank transactions,
+// rather than one specific scheduled obligation - see ShowInPlanning.
+func (c Core) IsBindingTracked() bool {
+	return c.BindingKind.Valid
+}
+
+// ShowInPlanning resolves PlanningVisibility into whether this item should
+// surface on a "planning" view (Calendar, Due Soon, and any future one) -
+// computed once here so no caller re-derives the rule. A binding-tracked
+// item aggregates live bank spend rather than representing one real
+// scheduled obligation, so its predictedNext is frequently a fabricated
+// placeholder (see enrich.go's PredictionConfidence) - not worth cluttering
+// a calendar with by default.
+func (c Core) ShowInPlanning() bool {
+	switch c.PlanningVisibility {
+	case "always":
+		return true
+	case "never":
+		return false
+	default: // "auto"
+		return !c.IsBindingTracked()
+	}
+}
+
+// IsValidPlanningVisibility reports whether v is one of the three values
+// tracked_items_planning_visibility_chk allows.
+func IsValidPlanningVisibility(v string) bool {
+	switch v {
+	case "auto", "always", "never":
+		return true
+	default:
+		return false
+	}
 }
 
 // RequireNotBankLinked rejects a mutation that only applies to a manually-
@@ -152,12 +193,12 @@ func LoadOwned(q Querier, userID, itemID uuid.UUID) (*Row, error) {
 	err := q.QueryRow(
 		`SELECT id, name, type, category, page, price, series_id,
 		        binding_kind, binding_category, binding_merchant_id, binding_keyword,
-		        icon_key, custom_icon_id
+		        icon_key, custom_icon_id, planning_visibility
 		 FROM tracked_items WHERE id=$1 AND user_id=$2`,
 		itemID, userID,
 	).Scan(&r.ID, &r.Name, &r.Type, &r.Category, &r.Page, &r.Price, &r.SeriesID,
 		&r.BindingKind, &r.BindingCategory, &r.BindingMerchantID, &r.BindingKeyword,
-		&r.IconKey, &r.CustomIconID)
+		&r.IconKey, &r.CustomIconID, &r.PlanningVisibility)
 	if err == sql.ErrNoRows {
 		return nil, ErrNotFound
 	}
@@ -167,14 +208,15 @@ func LoadOwned(q Querier, userID, itemID uuid.UUID) (*Row, error) {
 	return &r, nil
 }
 
-// UpdateBasicFields updates the name/category/page fields every item type
-// shares, regardless of bank-link status - a bank-linked item's cadence/
-// price are derived live from its series, so this is its whole update;
-// each type's fuller update also calls this for a manually-tracked item.
-func UpdateBasicFields(q Querier, userID, itemID uuid.UUID, name, category string, page sql.NullString) error {
+// UpdateBasicFields updates the name/category/page/planningVisibility
+// fields every item type shares, regardless of bank-link status - a
+// bank-linked item's cadence/price are derived live from its series, so
+// this is its whole update; each type's fuller update also calls this for
+// a manually-tracked item.
+func UpdateBasicFields(q Querier, userID, itemID uuid.UUID, name, category string, page sql.NullString, planningVisibility string) error {
 	res, err := q.Exec(
-		`UPDATE tracked_items SET name=$1, category=$2, page=$3 WHERE id=$4 AND user_id=$5`,
-		name, category, page, itemID, userID,
+		`UPDATE tracked_items SET name=$1, category=$2, page=$3, planning_visibility=$4 WHERE id=$5 AND user_id=$6`,
+		name, category, page, planningVisibility, itemID, userID,
 	)
 	if err != nil {
 		return err

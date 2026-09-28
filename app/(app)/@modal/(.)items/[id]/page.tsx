@@ -2,10 +2,8 @@
 
 import { useParams, useRouter } from "next/navigation";
 import { useItemDetail } from "@/lib/use-item-detail";
-import { useIsDesktop } from "@/lib/use-is-desktop";
 import { ItemDetailBody } from "@/components/app/item-detail-body";
-import { ItemDetailSheetDesktop } from "@/components/app/item-detail-sheet-baseui";
-import { ItemDetailSheetMobile } from "@/components/app/item-detail-sheet-mobile";
+import { ItemDetailSheet as Sheet } from "@/components/app/item-detail-sheet";
 import { DotMatrixLoader } from "@/components/ui/dot-matrix-loader";
 
 // Intercepts client-side navigation to /items/[id] (from anywhere under
@@ -15,21 +13,13 @@ import { DotMatrixLoader } from "@/components/ui/dot-matrix-loader";
 // for a direct link, refresh, or share of the same URL, since interception
 // only applies to in-app client-side transitions.
 //
-// Which sheet: a floating right-side panel on desktop/laptop width, a
-// bottom sheet with a drag handle on phone width (the native iOS
-// convention for this interaction). isDesktop is null until the media
-// query resolves on mount; rendering nothing for that one tick avoids
-// flashing the wrong variant before flipping.
+// The sheet itself (item-detail-sheet.tsx) picks floating right-side panel
+// vs. bottom sheet internally based on width - nothing to branch on here.
 export default function ItemDetailModal() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const result = useItemDetail(id);
-  const isDesktop = useIsDesktop();
   const close = () => router.back();
-
-  if (isDesktop === null) return null;
-
-  const Sheet = isDesktop ? ItemDetailSheetDesktop : ItemDetailSheetMobile;
 
   if (result.status === "loading") {
     return (
@@ -56,7 +46,7 @@ export default function ItemDetailModal() {
 
   return (
     <Sheet open onOpenChange={(open) => !open && close()} title={bodyProps.item.name}>
-      <ItemDetailBody {...bodyProps} onClose={close} />
+      <ItemDetailBody {...bodyProps} onClose={close} compact />
     </Sheet>
   );
 }

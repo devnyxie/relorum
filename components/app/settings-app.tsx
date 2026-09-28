@@ -10,12 +10,9 @@ import {
   Loader2,
   LogOut,
   Mail,
-  Pencil,
-  PiggyBank,
   RefreshCw,
   ShieldCheck,
   Tag,
-  Trash2,
   User as UserIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -25,16 +22,6 @@ import {
   updateCountry,
   updateCurrency,
 } from "@/lib/auth-api";
-import {
-  contributeSavingsGoal,
-  createSavingsGoal,
-  deleteSavingsGoal,
-  getSavingsGoals,
-  resetSavingsGoal,
-  updateSavingsGoal,
-  type SavingsGoal,
-} from "@/lib/savings-api";
-import { SavingsBattery } from "@/components/app/savings-battery";
 import { formatPrice } from "@/lib/domain";
 import { PaymentSeriesSuggestions } from "@/components/app/payment-series-suggestions";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -164,213 +151,6 @@ export function SettingsApp() {
     }
   }
 
-  const [goals, setGoals] = useState<SavingsGoal[]>([]);
-
-  // goalFormOpen is "add" (creating a new goal), an existing goal's id
-  // (editing that row in place), or null (nothing open). One shared set of
-  // form fields covers both add and edit - only one form is ever open at a
-  // time.
-  const [goalFormOpen, setGoalFormOpen] = useState<"add" | string | null>(null);
-  const [goalFormName, setGoalFormName] = useState("");
-  const [goalFormValue, setGoalFormValue] = useState("");
-  const [goalFormTarget, setGoalFormTarget] = useState("");
-  const [goalFormBusy, setGoalFormBusy] = useState(false);
-  const [goalActionBusyId, setGoalActionBusyId] = useState<string | null>(null);
-  const [contributingGoalId, setContributingGoalId] = useState<string | null>(
-    null,
-  );
-  const [contributeAmountInput, setContributeAmountInput] = useState("");
-  const [contributeBusy, setContributeBusy] = useState(false);
-
-  const refreshGoals = useCallback(async () => {
-    if (!user) return;
-    try {
-      setGoals(await getSavingsGoals());
-    } catch {
-      // Bank sync isn't configured, or nothing's connected yet - leave the
-      // list empty rather than erroring the page.
-    }
-  }, [user]);
-
-  useEffect(() => {
-    refreshGoals();
-  }, [refreshGoals]);
-
-  function openAddGoalForm() {
-    setGoalFormOpen("add");
-    setGoalFormName("");
-    setGoalFormValue("");
-    setGoalFormTarget("");
-  }
-
-  function openEditGoalForm(goal: SavingsGoal) {
-    setGoalFormOpen(goal.id);
-    setGoalFormName(goal.name);
-    setGoalFormValue(goal.value);
-    setGoalFormTarget(goal.target ?? "");
-  }
-
-  async function handleSubmitGoalForm() {
-    const value = parseFloat(goalFormValue);
-    if (Number.isNaN(value) || value < 0) {
-      toast.error("Enter a valid amount");
-      return;
-    }
-    const name = goalFormName.trim();
-    if (name === "") {
-      toast.error("Give this goal a name");
-      return;
-    }
-    let target: number | undefined;
-    if (goalFormTarget.trim() !== "") {
-      target = parseFloat(goalFormTarget);
-      if (Number.isNaN(target) || target < 0) {
-        toast.error("Enter a valid target");
-        return;
-      }
-    }
-    setGoalFormBusy(true);
-    try {
-      const updated =
-        goalFormOpen === "add"
-          ? await createSavingsGoal({ name, value, target })
-          : await updateSavingsGoal(goalFormOpen!, { name, value, target });
-      setGoals(updated);
-      setGoalFormOpen(null);
-      toast.success("Savings goal saved");
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Couldn't save savings goal",
-      );
-    } finally {
-      setGoalFormBusy(false);
-    }
-  }
-
-  async function handleDeleteGoal(goal: SavingsGoal) {
-    if (
-      !(await confirm({
-        title: `Delete ${goal.name}?`,
-        description: "This can't be undone.",
-        confirmLabel: "Delete",
-        destructive: true,
-      }))
-    )
-      return;
-    setGoalActionBusyId(goal.id);
-    try {
-      setGoals(await deleteSavingsGoal(goal.id));
-    } catch {
-      toast.error("Couldn't delete");
-    } finally {
-      setGoalActionBusyId(null);
-    }
-  }
-
-  // Restarts an active goal's schedule from now and clears accumulated
-  // contributions - confirmed like handleDisconnect below, since it
-  // discards real accrued progress.
-  async function handleResetGoal(goal: SavingsGoal) {
-    if (
-      !(await confirm({
-        title: "Reset this goal?",
-        description:
-          "This clears what's accrued so far and starts the schedule fresh from today.",
-        confirmLabel: "Reset",
-        destructive: true,
-      }))
-    )
-      return;
-    setGoalActionBusyId(goal.id);
-    try {
-      setGoals(await resetSavingsGoal(goal.id));
-      toast.success("Goal reset");
-    } catch {
-      toast.error("Couldn't reset goal");
-    } finally {
-      setGoalActionBusyId(null);
-    }
-  }
-
-  async function handleContribute(goalId: string) {
-    const amount = parseFloat(contributeAmountInput);
-    if (Number.isNaN(amount) || amount <= 0) {
-      toast.error("Enter a valid amount");
-      return;
-    }
-    setContributeBusy(true);
-    try {
-      setGoals(await contributeSavingsGoal(goalId, amount));
-      setContributingGoalId(null);
-      toast.success("Contribution added");
-    } catch {
-      toast.error("Couldn't add contribution");
-    } finally {
-      setContributeBusy(false);
-    }
-  }
-
-  // Shared by both "add" and "edit" - only one of either is ever open at a
-  // time (see goalFormOpen), so one set of fields covers both instead of
-  // two near-identical forms.
-  function renderGoalForm() {
-    return (
-      <div className="flex flex-col gap-2 rounded-md border border-dashed border-border p-2.5">
-        <input
-          value={goalFormName}
-          onChange={(e) => setGoalFormName(e.target.value)}
-          placeholder="Name (e.g. iPhone, Car, Emergency fund)"
-          className="h-8 rounded-md border border-border bg-card px-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
-        />
-
-        <div className="grid grid-cols-2 gap-2">
-          <input
-            type="number"
-            min={0}
-            step="0.01"
-            value={goalFormValue}
-            onChange={(e) => setGoalFormValue(e.target.value)}
-            placeholder="Monthly amount"
-            className="h-8 w-full rounded-md border border-border bg-card px-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
-          />
-          <input
-            type="number"
-            min={0}
-            step="0.01"
-            value={goalFormTarget}
-            onChange={(e) => setGoalFormTarget(e.target.value)}
-            placeholder="Target (optional)"
-            className="h-8 w-full rounded-md border border-border bg-card px-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
-          />
-        </div>
-
-        <p className="text-[11px] text-muted-foreground">
-          {goalFormTarget.trim()
-            ? "Sets aside the monthly amount starting this month, then every month after, until it reaches your target — set the target equal to the amount to reserve it all immediately, or leave it higher to build up over time."
-            : "Sets aside the monthly amount starting this month, then every month after — it adds up over time, with no cap."}
-        </p>
-
-        <div className="flex gap-2">
-          <Button
-            size="sm"
-            onClick={handleSubmitGoalForm}
-            disabled={goalFormBusy}
-          >
-            {goalFormBusy && <Loader2 className="size-3.5 animate-spin" />}
-            Save
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setGoalFormOpen(null)}
-          >
-            Cancel
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
   const [categorizationOptIn, setCategorizationOptIn] = useState(true);
   const [savingCategorizationOptIn, setSavingCategorizationOptIn] =
     useState(false);
@@ -479,7 +259,7 @@ export function SettingsApp() {
 
   async function handleConnect(tile: PolandBankTile) {
     if (!user || !tile.aspsp) return;
-    setConnectingName(tile.bank.name);
+    setConnectingName(tile.name);
     try {
       const { url } = await connectBank(tile.aspsp.name, tile.aspsp.country);
       window.location.href = url;
@@ -925,14 +705,14 @@ export function SettingsApp() {
                         ) : (
                           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                             {bankTiles.map((tile) => (
-                              <li key={tile.bank.name}>
+                              <li key={tile.name}>
                                 <button
                                   type="button"
                                   onClick={() => handleConnect(tile)}
                                   disabled={
                                     connectingName !== null || !tile.aspsp
                                   }
-                                  className="flex w-full flex-col items-center gap-3 rounded-xl bg-raised p-4 text-center transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+                                  className="flex w-full flex-col items-center gap-3 rounded-xl bg-card p-4 text-center ring-1 ring-foreground/10 transition-colors hover:bg-raised disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   {/* Bank logos are only ever designed against a white background, so
                                     this swatch stays white in both app themes - a fixed box also
@@ -940,20 +720,24 @@ export function SettingsApp() {
                                     row reading as the same visual weight instead of whichever
                                     logo happens to be wider or squarer. */}
                                   <span className="flex h-14 w-full items-center justify-center rounded-lg border border-black/5 bg-white p-2">
-                                    <img
-                                      src={tile.bank.logo}
-                                      alt={tile.bank.name}
-                                      className="max-h-10 max-w-full object-contain"
-                                    />
+                                    {tile.logo ? (
+                                      <img
+                                        src={tile.logo}
+                                        alt={tile.name}
+                                        className="max-h-10 max-w-full object-contain"
+                                      />
+                                    ) : (
+                                      <Landmark className="size-6 text-neutral-400" />
+                                    )}
                                   </span>
                                   <span className="text-[12px] font-medium text-foreground">
-                                    {connectingName === tile.bank.name ? (
+                                    {connectingName === tile.name ? (
                                       <span className="flex items-center gap-1.5">
                                         <Loader2 className="size-3.5 animate-spin" />
                                         Connecting…
                                       </span>
                                     ) : (
-                                      tile.bank.name
+                                      tile.name
                                     )}
                                   </span>
                                 </button>
@@ -963,167 +747,6 @@ export function SettingsApp() {
                         ))
                       )}
                     </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <PiggyBank className="size-4 text-muted-foreground" />
-                    Savings goals
-                  </CardTitle>
-                  <CardDescription>
-                    Reserved from &quot;Safe to spend&quot; on the Expenses
-                    page, so that number reflects money you actually want to
-                    spend rather than everything left in the account.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-3">
-                  {statusLoading ? null : !hasConnection ? (
-                    <p className="text-[13px] text-muted-foreground">
-                      Connect a bank above to enable savings goals — they
-                      reserve money out of your real balance, so there&apos;s
-                      nothing to reserve from until one&apos;s connected.
-                    </p>
-                  ) : (
-                    <>
-                      {goals.length === 0 && goalFormOpen === null && (
-                        <p className="text-[13px] text-muted-foreground">
-                          No savings goals yet.
-                        </p>
-                      )}
-
-                      {goals.length > 0 && (
-                        <ul className="flex flex-col gap-2">
-                          {goals.map((goal) => {
-                            const reserve = parseFloat(goal.reserve);
-                            const target = goal.target
-                              ? parseFloat(goal.target)
-                              : null;
-                            return (
-                              <li
-                                key={goal.id}
-                                className="rounded-md border border-border p-2.5"
-                              >
-                                {goalFormOpen === goal.id ? (
-                                  renderGoalForm()
-                                ) : (
-                                  <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <div className="flex min-w-0 items-center gap-2.5">
-                                      {target != null && (
-                                        <SavingsBattery
-                                          reserve={reserve}
-                                          target={target}
-                                        />
-                                      )}
-                                      <div className="flex min-w-0 flex-col">
-                                        <span className="truncate text-[13px] font-medium text-foreground">
-                                          {goal.name}
-                                        </span>
-                                        <span className="text-[12px] text-muted-foreground">
-                                          {formatPrice(reserve, user?.currency)}
-                                          {target != null
-                                            ? ` of ${formatPrice(target, user?.currency)}`
-                                            : ""}{" "}
-                                          reserved
-                                        </span>
-                                      </div>
-                                    </div>
-                                    <div className="flex shrink-0 items-center gap-1">
-                                      <Button
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={() => {
-                                          setContributingGoalId(goal.id);
-                                          setContributeAmountInput("");
-                                        }}
-                                      >
-                                        Add
-                                      </Button>
-                                      <Button
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={() => handleResetGoal(goal)}
-                                        disabled={goalActionBusyId === goal.id}
-                                      >
-                                        Reset
-                                      </Button>
-                                      <button
-                                        type="button"
-                                        onClick={() => openEditGoalForm(goal)}
-                                        aria-label="Edit"
-                                        className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
-                                      >
-                                        <Pencil className="size-3.5" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleDeleteGoal(goal)}
-                                        aria-label="Delete"
-                                        disabled={goalActionBusyId === goal.id}
-                                        className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-raised hover:text-destructive disabled:opacity-60"
-                                      >
-                                        <Trash2 className="size-3.5" />
-                                      </button>
-                                    </div>
-                                  </div>
-                                )}
-
-                                {contributingGoalId === goal.id && (
-                                  <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border pt-2">
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      step="0.01"
-                                      placeholder="Amount"
-                                      value={contributeAmountInput}
-                                      onChange={(e) =>
-                                        setContributeAmountInput(e.target.value)
-                                      }
-                                      disabled={contributeBusy}
-                                      className="h-8 w-28 rounded-md border border-border bg-card px-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none disabled:opacity-60"
-                                    />
-                                    <Button
-                                      size="sm"
-                                      onClick={() => handleContribute(goal.id)}
-                                      disabled={contributeBusy}
-                                    >
-                                      {contributeBusy && (
-                                        <Loader2 className="size-3.5 animate-spin" />
-                                      )}
-                                      Add
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() =>
-                                        setContributingGoalId(null)
-                                      }
-                                    >
-                                      Cancel
-                                    </Button>
-                                  </div>
-                                )}
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      )}
-
-                      {goalFormOpen === "add" ? (
-                        renderGoalForm()
-                      ) : (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={openAddGoalForm}
-                          className="self-start"
-                        >
-                          Add goal
-                        </Button>
-                      )}
-                    </>
                   )}
                 </CardContent>
               </Card>

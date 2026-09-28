@@ -8,8 +8,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { downloadEnableBankingExport } from "@/lib/admin-api";
 import { MarkdownView } from "./markdown-view";
 import { ItemDetailSheet } from "./item-detail-sheet";
-import { ItemDetailSheetDesktop } from "./item-detail-sheet-baseui";
-import { ItemDetailSheetMobile } from "./item-detail-sheet-mobile";
 
 const PREVIEW_NOTES = `Cancelled the ad-supported tier and moved to Standard after the
 password-sharing crackdown - shared with my sister's household, split
@@ -80,9 +78,7 @@ export function AdminDevelopment() {
           </CardContent>
         </Card>
 
-        <DesktopDrawerPreview />
-        <MobileDrawerPreview />
-        <VaulRightDrawerPreview />
+        <DrawerPreview />
       </div>
     </main>
   );
@@ -155,81 +151,22 @@ function PreviewItemContent({ onClose }: { onClose: () => void }) {
   );
 }
 
-// Live preview of the real desktop/laptop item detail sheet
-// (item-detail-sheet-baseui.tsx) used in production - a floating panel
-// with a margin on every edge, Base UI-native. This page has no
-// AppStateProvider (see app/admin/layout.tsx), so the content inside is
-// placeholder markup rather than a real wired-up item.
-function DesktopDrawerPreview() {
+// Live preview of the real item detail sheet (item-detail-sheet.tsx) used
+// in production - one Base UI Drawer that picks a floating right-side
+// panel or a bottom sheet with a swipe handle by width on its own, so
+// there's nothing to force here; resize the window to see it switch. This
+// page has no AppStateProvider (see app/admin/layout.tsx), so the content
+// inside is placeholder markup rather than a real wired-up item.
+function DrawerPreview() {
   const [open, setOpen] = useState(false);
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Item detail sheet - laptop/desktop (production)</CardTitle>
+        <CardTitle>Item detail sheet (production)</CardTitle>
         <CardDescription>
-          Shown at ≥768px width - floating right-side panel with a margin
-          on every edge, Base UI-native.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-          Open drawer
-        </Button>
-      </CardContent>
-
-      <ItemDetailSheetDesktop open={open} onOpenChange={setOpen} title="Netflix">
-        <PreviewItemContent onClose={() => setOpen(false)} />
-      </ItemDetailSheetDesktop>
-    </Card>
-  );
-}
-
-// Live preview of the real phone-width item detail sheet
-// (item-detail-sheet-mobile.tsx) used in production - a Vaul bottom sheet
-// with a drag handle, the native iOS convention for this interaction.
-// Narrow the browser window below 768px (or open on a phone) to see this
-// variant used for real in the app.
-function MobileDrawerPreview() {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Item detail sheet - phone width (production)</CardTitle>
-        <CardDescription>
-          Shown at &lt;768px width - Vaul bottom sheet with a drag handle,
-          swipe-to-dismiss.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-          Open drawer
-        </Button>
-      </CardContent>
-
-      <ItemDetailSheetMobile open={open} onOpenChange={setOpen} title="Netflix">
-        <PreviewItemContent onClose={() => setOpen(false)} />
-      </ItemDetailSheetMobile>
-    </Card>
-  );
-}
-
-// item-detail-sheet.tsx - the original Vaul-based right-side panel this
-// app used before splitting into responsive desktop/mobile variants above.
-// Kept only as a reference/comparison point, not wired into production
-// anywhere anymore.
-function VaulRightDrawerPreview() {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Right drawer preview - Vaul (reference only)</CardTitle>
-        <CardDescription>
-          The original single right-side panel, kept for comparison - no
-          longer used in production now that desktop/mobile have their own
-          variants above.
+          Right-side panel at desktop width, bottom sheet with a swipe
+          handle below it - same Base UI Drawer either way.
         </CardDescription>
       </CardHeader>
       <CardContent>

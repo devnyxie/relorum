@@ -60,7 +60,7 @@ func TestCreateFromBinding_CategoryDerivesLiveStats(t *testing.T) {
 	// A Dining transaction must never count toward a Groceries binding.
 	testBankTransactionForUser(t, db, userID, "Dining", 999.00, 0)
 
-	itemID, err := items.CreateFromBinding(db, userID, "obligation", "Groceries tracker", "Household", "category", "Groceries", uuid.NullUUID{}, "")
+	itemID, err := items.CreateFromBinding(db, userID, "obligation", "Groceries tracker", "Household", "category", "Groceries", uuid.NullUUID{}, "", "auto")
 	if err != nil {
 		t.Fatalf("CreateFromBinding: %v", err)
 	}
@@ -95,6 +95,46 @@ func TestCreateFromBinding_CategoryDerivesLiveStats(t *testing.T) {
 	}
 }
 
+// TestCreateFromBinding_MonthlySpendIsTrailing30DaySum guards the fix for a
+// real bug: a category binding's monthly total must be the actual sum of
+// matching transactions in the last 30 days, not AmountMean extrapolated by
+// avgIntervalDays (which collapses to ~1 day for a routinely-purchased
+// category like Groceries, wildly overstating "monthly recurring" - see
+// BindingInfo.MonthlySpend's doc comment). A transaction older than 30 days
+// must be excluded from MonthlySpend but must still count toward
+// AmountMean/OccurrenceCount (those describe the whole binding, not a
+// window).
+func TestCreateFromBinding_MonthlySpendIsTrailing30DaySum(t *testing.T) {
+	db := testDB(t)
+	userID := testUser(t, db)
+
+	testBankTransactionForUser(t, db, userID, "Groceries", 50.00, 45) // outside the 30-day window
+	testBankTransactionForUser(t, db, userID, "Groceries", 20.00, 10)
+	testBankTransactionForUser(t, db, userID, "Groceries", 30.00, 1)
+
+	itemID, err := items.CreateFromBinding(db, userID, "obligation", "Groceries tracker", "Household", "category", "Groceries", uuid.NullUUID{}, "", "auto")
+	if err != nil {
+		t.Fatalf("CreateFromBinding: %v", err)
+	}
+
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	item, err := items.LoadSingleItem(db, today, userID, itemID)
+	if err != nil {
+		t.Fatalf("LoadSingleItem: %v", err)
+	}
+
+	if item.Binding == nil {
+		t.Fatalf("expected item.Binding to be set, got nil")
+	}
+	if item.Binding.OccurrenceCount != 3 {
+		t.Errorf("expected occurrenceCount=3 (all-time, including the 45-day-old txn), got %d", item.Binding.OccurrenceCount)
+	}
+	wantMonthlySpend := 20.00 + 30.00 // the 45-day-old transaction must be excluded
+	if diff := item.Binding.MonthlySpend - wantMonthlySpend; diff > 0.01 || diff < -0.01 {
+		t.Errorf("expected monthlySpend=%.2f (excluding the 45-day-old txn), got %.2f", wantMonthlySpend, item.Binding.MonthlySpend)
+	}
+}
+
 // TestDetachBinding_CadenceType_RevertsToManualTracking covers the
 // non-stock (subscription/obligation) path: after detaching, the item's
 // binding_* columns must be cleared, price/cadence must carry over the
@@ -109,7 +149,7 @@ func TestDetachBinding_CadenceType_RevertsToManualTracking(t *testing.T) {
 	testBankTransactionForUser(t, db, userID, "Groceries", 30.00, 6)
 	testBankTransactionForUser(t, db, userID, "Groceries", 40.00, 0)
 
-	itemID, err := items.CreateFromBinding(db, userID, "obligation", "Groceries tracker", "Household", "category", "Groceries", uuid.NullUUID{}, "")
+	itemID, err := items.CreateFromBinding(db, userID, "obligation", "Groceries tracker", "Household", "category", "Groceries", uuid.NullUUID{}, "", "auto")
 	if err != nil {
 		t.Fatalf("CreateFromBinding: %v", err)
 	}
@@ -169,7 +209,7 @@ func TestDetachBinding_StockType_RevertsToManualTracking(t *testing.T) {
 	testBankTransactionForUser(t, db, userID, "Groceries", 30.00, 6)
 	testBankTransactionForUser(t, db, userID, "Groceries", 40.00, 0)
 
-	itemID, err := items.CreateFromBinding(db, userID, "consumable", "Groceries tracker", "Household", "category", "Groceries", uuid.NullUUID{}, "")
+	itemID, err := items.CreateFromBinding(db, userID, "consumable", "Groceries tracker", "Household", "category", "Groceries", uuid.NullUUID{}, "", "auto")
 	if err != nil {
 		t.Fatalf("CreateFromBinding: %v", err)
 	}

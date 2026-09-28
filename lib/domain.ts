@@ -2,6 +2,17 @@ export type ItemType = "consumable" | "subscription" | "durable" | "obligation";
 
 export type EventKind = "purchase" | "consumed" | "replacement" | "renewal" | "payment" | "adjustment";
 
+// Whether an item should surface on a "planning" view (Calendar, Due Soon,
+// and any future one) - one column covering any such view rather than a
+// flag per surface. "auto" derives the answer from what the item
+// structurally is (see Item.showInPlanning); "always"/"never" are explicit
+// per-item overrides for the rare case "auto" guesses wrong.
+export type PlanningVisibility = "auto" | "always" | "never";
+
+// Whether a predicted date is a real computed average ("measured") or a
+// fabricated placeholder cadence ("estimated") - see Item.predictionConfidence.
+export type PredictionConfidence = "measured" | "estimated";
+
 export interface HistoryEvent {
   id: string;
   date: string; // ISO yyyy-mm-dd
@@ -41,6 +52,10 @@ export interface ItemBindingInfo {
   keyword?: string;
   occurrenceCount: number;
   amountMean: number;
+  // Real sum of matching transactions in the trailing 30 days - what
+  // monthlyEquivalent reads for a binding instead of extrapolating
+  // amountMean by avgIntervalDays (see that function's comment for why).
+  monthlySpend: number;
 }
 
 export interface Item {
@@ -82,6 +97,18 @@ export interface Item {
   // aren't linked to one series, but their price/cadence/history are
   // equally live-derived and equally not manually loggable.
   binding?: ItemBindingInfo;
+  // Server-computed - do not re-derive these client-side. showInPlanning is
+  // the resolved auto/always/never rule (server/items/core.go's
+  // ShowInPlanning): whether Calendar/Due Soon/any future planning view
+  // should surface this item. planningVisibility is the raw override value,
+  // shipped so an edit form can display the current setting.
+  showInPlanning: boolean;
+  planningVisibility: PlanningVisibility;
+  // "estimated" means predictedNext/avgIntervalDays come from a fabricated
+  // placeholder cadence (a binding or brand-new bank-linked series with
+  // fewer than 2 real data points), not a real measurement - UI should badge
+  // it rather than present it as fact.
+  predictionConfidence: PredictionConfidence;
   // Explicit icon override, set via IconPickerModal - undefined means "use
   // the auto-derived icon" (lib/icon-map.ts's resolveItemIcon), today's
   // unchanged default. Mutually exclusive with customIconId - see
@@ -317,13 +344,25 @@ export function formatPrice(p?: number, currency = "USD"): string {
 // genuinely different cadence we've only seen twice" without also weighing
 // how far off the preset it is and how much history backs the measurement -
 // worth revisiting with that nuance, not as a blind nearest-neighbor snap.)
+//
+// A category/merchant/keyword binding (item.binding) matches every
+// transaction in its category, not one bill per cycle - avgIntervalDays
+// there measures the gap between routine day-to-day purchases (often <2
+// days for something like Groceries), so extrapolating a single purchase's
+// price across a 30-day cycle from that gap overstated real spend by an
+// order of magnitude (confirmed: a 118 zł Shopping average with a 1-day
+// gap was inflating to 3,548 zł/month against ~506 zł of real trailing-30-
+// day Shopping spend). item.binding.monthlySpend is the real trailing-30-
+// day sum instead - read that for a binding, never the cadence formula.
 export function monthlyEquivalent(item: Item): number {
+  if (item.binding) return item.binding.monthlySpend;
   if (item.price == null) return 0;
   return item.price * (30 / item.avgIntervalDays);
 }
 
 export function dueWithinDays(items: Item[], days: number): number {
   return items.filter((i) => {
+    if (!i.showInPlanning) return false;
     const n = diffDays(fromISO(i.predictedNext), TODAY);
     return n >= 0 && n <= days;
   }).length;
@@ -454,6 +493,32 @@ export function isTentativeOccurrence(o: Occurrence): boolean {
   return o.kind === "predicted" && (o.item.type === "consumable" || o.item.type === "durable");
 }
 
+// A goal's next auto-save contribution landing on `date`, deliberately
+// not folded into Occurrence/occurrencesOn above - a goal isn't an Item
+// (no type/category/TYPE_META), and the backend already computed the one
+// next date per goal (server/goals/goals.go's nextScheduledDate), so there
+// is no recurrence rule to expand here, just a same-day check.
+export function goalContributionsOn(
+  goals: {
+    id: string;
+    name: string;
+    iconKey?: string;
+    customIconId?: string;
+    nextContribution?: { date: string; amount: string };
+  }[],
+  date: Date,
+): { id: string; name: string; iconKey?: string; customIconId?: string; amount: string }[] {
+  return goals
+    .filter((g) => g.nextContribution && sameDay(fromISO(g.nextContribution.date), date))
+    .map((g) => ({
+      id: g.id,
+      name: g.name,
+      iconKey: g.iconKey,
+      customIconId: g.customIconId,
+      amount: g.nextContribution!.amount,
+    }));
+}
+
 export type StockPhase = "full" | "draining" | "overrun";
 
 // Whether an item has a real stored stock range - gates gauge rendering.
@@ -532,6 +597,7 @@ export function stockDaysLeft(item: Item, today: Date = TODAY): number {
 export function occurrencesOn(items: Item[], date: Date): Occurrence[] {
   const out: Occurrence[] = [];
   for (const item of items) {
+    if (!item.showInPlanning) continue;
     if (sameDay(fromISO(item.predictedNext), date)) {
       out.push({ item, kind: "predicted" });
     }
@@ -551,7 +617,7 @@ export function occurrencesOn(items: Item[], date: Date): Occurrence[] {
 // The next N upcoming predicted items, sorted by date (today onward).
 export function upcoming(items: Item[], n: number): Item[] {
   return [...items]
-    .filter((i) => diffDays(fromISO(i.predictedNext), TODAY) >= 0)
+    .filter((i) => i.showInPlanning && diffDays(fromISO(i.predictedNext), TODAY) >= 0)
     .sort(
       (a, b) =>
         fromISO(a.predictedNext).getTime() - fromISO(b.predictedNext).getTime(),

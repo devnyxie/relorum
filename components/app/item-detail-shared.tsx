@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Link2, Pencil, Plus, RefreshCw } from "lucide-react";
 import {
   type Item,
+  type PlanningVisibility,
   TYPE_META,
   LOG_ACTION_LABELS,
   agoLabel,
@@ -26,6 +27,23 @@ import { QuantityGauge } from "./quantity-gauge";
 // (item-detail-body.tsx) - both render the exact same content, so this is
 // the one place that owns the stat/quick-action rendering rather than two
 // copies drifting apart.
+
+// A predicted date derived from a fabricated placeholder cadence (see
+// server/items/enrich.go's PredictionConfidence) rather than a real
+// measurement - badges it instead of presenting it as fact. Small/muted by
+// design: this is routine for a freshly-bound category/merchant/keyword
+// item or a brand-new bank-linked series, not an error state.
+export function EstimatedBadge({ item }: { item: Item }) {
+  if (item.predictionConfidence !== "estimated") return null;
+  return (
+    <span
+      title="Not enough history yet - this date is a rough guess, not a real schedule"
+      className="ml-1.5 rounded-full bg-card px-1.5 py-0.5 text-[10px] font-medium text-faint"
+    >
+      est.
+    </span>
+  );
+}
 
 // The item page's "properties" idiom (label column + value column, no
 // enclosing card) - siblings sit in a plain divide-y list at the call site.
@@ -51,6 +69,7 @@ export type EditPayload = {
   intervalMinDays?: number;
   intervalMaxDays?: number;
   price?: number;
+  planningVisibility?: PlanningVisibility;
 };
 
 export function buildEditPayload(
@@ -63,6 +82,7 @@ export function buildEditPayload(
     intervalDays?: number;
     intervalMinDays?: number;
     intervalMaxDays?: number;
+    planningVisibility?: PlanningVisibility;
   }>,
 ): EditPayload {
   const linked = isLinked(item);
@@ -81,6 +101,7 @@ export function buildEditPayload(
       ? (overrides.intervalMaxDays ?? item.intervalMaxDays ?? item.avgIntervalDays)
       : undefined,
     price: linked ? undefined : (overrides.price ?? item.price),
+    planningVisibility: overrides.planningVisibility ?? item.planningVisibility,
   };
 }
 
@@ -177,7 +198,10 @@ export function ItemStatCards({
         )}
       </PropertyRow>
       <PropertyRow label="Last logged">{hasHistory ? agoLabel(item.lastLogged) : "No history yet"}</PropertyRow>
-      <PropertyRow label="Predicted">{shortDate(item.predictedNext)}</PropertyRow>
+      <PropertyRow label="Predicted">
+        {shortDate(item.predictedNext)}
+        <EstimatedBadge item={item} />
+      </PropertyRow>
     </>
   );
 }
@@ -189,7 +213,7 @@ export function ItemStatCards({
 // kicks in at md (this app's desktop breakpoint, see lib/use-is-desktop.ts) -
 // below that there's no pointer to hover with, so it defaults visible or a
 // touch user could never discover it exists.
-function RowEditButton({ onClick }: { onClick: () => void }) {
+export function RowEditButton({ onClick }: { onClick: () => void }) {
   return (
     <button
       type="button"
@@ -223,7 +247,7 @@ export function ItemStockOverrunPrompt({
   if (!show) return null;
 
   return (
-    <div className="mb-2 flex flex-col gap-2 rounded-md border border-border bg-card p-3">
+    <div className="mb-2 flex flex-col gap-2 rounded-md bg-raised p-3">
       <p className="text-[13px] text-muted-foreground">Still have some left?</p>
       <div className="flex gap-2">
         <button
@@ -358,7 +382,7 @@ function AddStockForm({
     price.trim() === "" || (parsedPrice !== null && !Number.isNaN(parsedPrice) && parsedPrice >= 0);
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-md border border-border p-2">
+    <div className="flex flex-col gap-1.5 rounded-md bg-raised p-2">
       <div className="flex items-center gap-2">
         <input
           autoFocus
@@ -430,7 +454,7 @@ function ItemCadenceEditor({
   const valid = resolvedIntervalDays !== null && resolvedIntervalDays > 0;
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-md border border-border p-2">
+    <div className="flex flex-col gap-1.5 rounded-md bg-raised p-2">
       <div className="flex gap-2">
         <select
           autoFocus
@@ -522,7 +546,7 @@ function ItemStockRangeEditor({
   }
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-md border border-border p-2">
+    <div className="flex flex-col gap-1.5 rounded-md bg-raised p-2">
       <div className="flex items-center gap-2">
         <input
           autoFocus

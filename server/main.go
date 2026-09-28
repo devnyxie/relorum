@@ -20,11 +20,11 @@ import (
 	"github.com/devnyxie/relorum/debug"
 	"github.com/devnyxie/relorum/expenses"
 	"github.com/devnyxie/relorum/fsq"
+	"github.com/devnyxie/relorum/goals"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/devnyxie/relorum/oauth"
 	"github.com/devnyxie/relorum/objectstore"
 	"github.com/devnyxie/relorum/payments"
-	"github.com/devnyxie/relorum/savings"
 	"github.com/devnyxie/relorum/user"
 	"github.com/devnyxie/relorum/waitlist"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -46,7 +46,7 @@ type App struct {
 	Admin       *admin.Service
 	Debug       *debug.Service
 	Waitlist    *waitlist.Service
-	Savings     *savings.Service
+	Goals       *goals.Service
 	Merchants   *merchants.Service
 	FSQ         *fsq.Service
 	Payments    *payments.Service
@@ -114,7 +114,7 @@ func (a *App) init() error {
 	a.Admin = admin.NewService(db)
 	a.Debug = debug.NewService(db)
 	a.Waitlist = waitlist.NewService(db)
-	a.Savings = savings.NewService(db)
+	a.Goals = goals.NewService(db)
 	a.Merchants = merchants.NewService(db)
 
 	fsqFallbackEnabled := os.Getenv("FSQ_FALLBACK_ENABLED") == "true"
@@ -131,7 +131,7 @@ func (a *App) init() error {
 	}
 	a.Bank = bank.NewService(db, eb, a.Merchants, a.FSQ, a.Payments, a.Debug)
 
-	a.Expenses = expenses.NewService(db, a.Savings, a.FSQ, a.Payments)
+	a.Expenses = expenses.NewService(db, a.Goals, a.FSQ, a.Payments)
 
 	// Optional: custom icon uploads only work once MinIO is configured (see
 	// server/.env.example, docker-compose.yml's minio service). Its absence
@@ -214,12 +214,16 @@ func main() {
 	e.GET("/auth/github/callback", app.User.GitHubCallback)
 	e.PATCH("/users/me/currency", app.Auth.RequireAuth(app.User.UpdateCurrency))
 	e.PATCH("/users/me/country", app.Auth.RequireAuth(app.User.UpdateCountry))
-	e.GET("/users/me/savings-goals", app.Auth.RequireAuth(app.Savings.GetGoals))
-	e.POST("/users/me/savings-goals", app.Auth.RequireAuth(app.Savings.CreateGoal))
-	e.PATCH("/users/me/savings-goals/:id", app.Auth.RequireAuth(app.Savings.UpdateGoal))
-	e.DELETE("/users/me/savings-goals/:id", app.Auth.RequireAuth(app.Savings.DeleteGoal))
-	e.POST("/users/me/savings-goals/:id/reset", app.Auth.RequireAuth(app.Savings.ResetGoal))
-	e.POST("/users/me/savings-goals/:id/contribute", app.Auth.RequireAuth(app.Savings.ContributeGoal))
+	e.GET("/users/me/goals", app.Auth.RequireAuth(app.Goals.GetGoals))
+	e.POST("/users/me/goals", app.Auth.RequireAuth(app.Goals.CreateGoal))
+	e.PATCH("/users/me/goals/:id", app.Auth.RequireAuth(app.Goals.UpdateGoal))
+	e.DELETE("/users/me/goals/:id", app.Auth.RequireAuth(app.Goals.DeleteGoal))
+	e.POST("/users/me/goals/:id/contribute", app.Auth.RequireAuth(app.Goals.ContributeGoal))
+	e.PATCH("/users/me/goals/:id/progress", app.Auth.RequireAuth(app.Goals.AdjustGoalProgress))
+	e.PUT("/users/me/goals/:id/schedule", app.Auth.RequireAuth(app.Goals.SetGoalSchedule))
+	e.DELETE("/users/me/goals/:id/schedule", app.Auth.RequireAuth(app.Goals.RemoveGoalSchedule))
+	e.POST("/users/me/goals/:id/complete", app.Auth.RequireAuth(app.Goals.CompleteGoal))
+	e.DELETE("/users/me/goals/:id/complete", app.Auth.RequireAuth(app.Goals.ReopenGoal))
 	e.PATCH("/users/me/categorization-opt-in", app.Auth.RequireAuth(app.User.UpdateCategorizationOptIn))
 
 	e.GET("/bank/aspsps", app.Bank.ListBankASPSPs)

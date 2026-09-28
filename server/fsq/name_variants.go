@@ -14,6 +14,7 @@ import (
 var nameVariants = []func(name string) (variant string, ok bool){
 	arabicNumeralToRomanVariant,
 	stripGatewayPrefixVariant,
+	stripDomainSuffixVariant,
 	stripCorporateSuffixVariant,
 	stripLeadingCorporateEntityVariant,
 	stripLeadingStoreCodeVariant,
@@ -33,6 +34,35 @@ func stripGatewayPrefixVariant(name string) (variant string, ok bool) {
 	}
 	stripped := strings.TrimSpace(name[loc[1]:])
 	if stripped == "" {
+		return "", false
+	}
+	return stripped, true
+}
+
+// domainWwwPrefixRe/domainSuffixRe strip a leading "www." and/or a trailing
+// TLD from an online-purchase descriptor (e.g. "www.helios.pl",
+// "rossmann.pl" once stripGatewayPrefixVariant has already removed a
+// "PayU*"-style gateway token) - card-not-present transactions carry the
+// merchant's bare domain, not a spelled-out business name, so without this
+// the trailing ".pl" stays glued to the brand token and fails
+// allQueryWordsPresent's whole-word check even at a high word_sim score.
+// Small curated TLD list, grown only from a confirmed real case - same
+// policy as this file's other variants.
+var domainWwwPrefixRe = regexp.MustCompile(`(?i)^\s*www\.`)
+var domainSuffixRe = regexp.MustCompile(`(?i)\.(pl|com)\s*$`)
+
+func stripDomainSuffixVariant(name string) (variant string, ok bool) {
+	stripped := name
+	if loc := domainWwwPrefixRe.FindStringIndex(stripped); loc != nil {
+		stripped = stripped[loc[1]:]
+		ok = true
+	}
+	if loc := domainSuffixRe.FindStringIndex(stripped); loc != nil {
+		stripped = stripped[:loc[0]]
+		ok = true
+	}
+	stripped = strings.TrimSpace(stripped)
+	if !ok || stripped == "" {
 		return "", false
 	}
 	return stripped, true

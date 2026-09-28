@@ -41,11 +41,13 @@ export function StatTile({
   value,
   hint,
   delta,
+  children,
 }: {
   label: string;
   value: string;
   hint?: React.ReactNode;
   delta?: { value: string; positive: boolean };
+  children?: React.ReactNode;
 }) {
   return (
     <Card size="sm">
@@ -64,6 +66,7 @@ export function StatTile({
             {delta.value}
           </span>
         )}
+        {children}
       </CardContent>
     </Card>
   );

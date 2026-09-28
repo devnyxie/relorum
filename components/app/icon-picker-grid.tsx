@@ -241,6 +241,12 @@ export function IconPickerGrid({
             <BrandIcon slug={cell.item.resolved.slug} hasDarkVariant={cell.item.resolved.hasDarkVariant} size="md" />
           ) : cell.item.resolved.kind === "lucide-dynamic" ? (
             <DynamicIcon name={cell.item.resolved.name} size={18} />
+          ) : cell.item.resolved.kind === "emoji" ? (
+            // Never actually produced by getGenericIconCatalog/the brand
+            // catalog (the picker's own Emoji tab renders separately, not
+            // through this grid) - only here so ResolvedIcon's union stays
+            // exhaustively handled.
+            <span className="text-[16px] leading-none">{cell.item.resolved.emoji}</span>
           ) : (
             <cell.item.resolved.Icon size={18} />
           ))}

@@ -180,7 +180,7 @@ func stockMidpoint(minDays, maxDays int) int {
 // always seeds last_logged and a real item_events row; predictedNext is
 // anchor+maxDays (the "should really have refilled/replaced by" end of the
 // range, not the averaged midpoint).
-func StockCreate(q Querier, userID uuid.UUID, itemType, name, category string, page sql.NullString, price *float64, minDays, maxDays int, anchorDate time.Time) (uuid.UUID, error) {
+func StockCreate(q Querier, userID uuid.UUID, itemType, name, category string, page sql.NullString, price *float64, minDays, maxDays int, anchorDate time.Time, planningVisibility string) (uuid.UUID, error) {
 	predictedNext := anchorDate.AddDate(0, 0, maxDays)
 
 	itemID, err := uuid.NewRandom()
@@ -188,9 +188,9 @@ func StockCreate(q Querier, userID uuid.UUID, itemType, name, category string, p
 		return uuid.Nil, err
 	}
 	if _, err := q.Exec(
-		`INSERT INTO tracked_items (id, user_id, name, type, category, page, price, created_at)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-		itemID, userID, name, itemType, category, page, price, time.Now().UTC(),
+		`INSERT INTO tracked_items (id, user_id, name, type, category, page, price, created_at, planning_visibility)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		itemID, userID, name, itemType, category, page, price, time.Now().UTC(), planningVisibility,
 	); err != nil {
 		return uuid.Nil, err
 	}
@@ -216,11 +216,11 @@ func StockCreate(q Querier, userID uuid.UUID, itemType, name, category string, p
 }
 
 // StockUpdate edits a manually-tracked consumable/durable's
-// name/category/page/price/range - a direct manual edit, so it doesn't
-// go through RecomputeStockStats' usage-derived blending. minDays/maxDays
-// nil means "leave unchanged" (partial PATCH); providing either validates
-// both together.
-func StockUpdate(q Querier, userID, itemID uuid.UUID, name, category string, page sql.NullString, price *float64, minDays, maxDays *int) error {
+// name/category/page/price/range/planningVisibility - a direct manual edit,
+// so it doesn't go through RecomputeStockStats' usage-derived blending.
+// minDays/maxDays nil means "leave unchanged" (partial PATCH); providing
+// either validates both together.
+func StockUpdate(q Querier, userID, itemID uuid.UUID, name, category string, page sql.NullString, price *float64, minDays, maxDays *int, planningVisibility string) error {
 	row, err := LoadOwnedStock(q, userID, itemID)
 	if err != nil {
 		return err
@@ -238,8 +238,8 @@ func StockUpdate(q Querier, userID, itemID uuid.UUID, name, category string, pag
 	predictedNext := row.LastLogged.AddDate(0, 0, newMax)
 
 	res, err := q.Exec(
-		`UPDATE tracked_items SET name=$1, category=$2, page=$3, price=$4 WHERE id=$5 AND user_id=$6`,
-		name, category, page, price, itemID, userID,
+		`UPDATE tracked_items SET name=$1, category=$2, page=$3, price=$4, planning_visibility=$5 WHERE id=$6 AND user_id=$7`,
+		name, category, page, price, planningVisibility, itemID, userID,
 	)
 	if err != nil {
 		return err

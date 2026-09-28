@@ -1,19 +1,22 @@
 'use client'
 
 import { useLayoutEffect, useRef, useState } from 'react'
-import { type Item, monthName, occurrencesOn } from '@/lib/domain'
+import { type Item, monthName, occurrencesOn, goalContributionsOn } from '@/lib/domain'
+import type { Goal } from '@/lib/goals-api'
 import { DayAgendaList } from './day-agenda-list'
 
 export function DayPopover({
   date,
   rect,
   items,
+  goals,
   onClose,
   onSelectItem,
 }: {
   date: Date
   rect: DOMRect
   items: Item[]
+  goals: Goal[]
   onClose: () => void
   onSelectItem: (id: string) => void
 }) {
@@ -24,6 +27,7 @@ export function DayPopover({
   })
 
   const occ = occurrencesOn(items, date)
+  const goalOcc = goalContributionsOn(goals, date)
 
   useLayoutEffect(() => {
     const el = ref.current
@@ -61,11 +65,11 @@ export function DayPopover({
             {monthName(date.getMonth())} {date.getDate()}
           </span>
           <span className="text-[11px] text-faint">
-            {occ.length} {occ.length === 1 ? 'item' : 'items'}
+            {occ.length + goalOcc.length} {occ.length + goalOcc.length === 1 ? 'item' : 'items'}
           </span>
         </div>
 
-        <DayAgendaList date={date} items={items} onSelectItem={onSelectItem} />
+        <DayAgendaList date={date} items={items} goals={goals} onSelectItem={onSelectItem} />
       </div>
     </>
   )

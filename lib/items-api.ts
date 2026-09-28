@@ -1,4 +1,4 @@
-import type { Item, ItemType } from "./domain";
+import type { Item, ItemType, PlanningVisibility } from "./domain";
 import type { PaymentSeries } from "./bank-api";
 import { toIconPatchBody, type IconSelection } from "./icon-selection";
 import { apiUrl } from "./api-config";
@@ -32,6 +32,7 @@ export type CreateItemDraft =
       intervalMinDays: number;
       intervalMaxDays: number;
       price?: number;
+      planningVisibility?: PlanningVisibility;
     }
   | {
       type: "subscription" | "obligation";
@@ -41,6 +42,7 @@ export type CreateItemDraft =
       anchorDate: string;
       intervalDays: number;
       price: number;
+      planningVisibility?: PlanningVisibility;
     };
 
 export function createItem(draft: CreateItemDraft): Promise<Item> {
@@ -64,6 +66,7 @@ export function updateItem(
     intervalMinDays?: number;
     intervalMaxDays?: number;
     price?: number;
+    planningVisibility?: PlanningVisibility;
   },
 ): Promise<Item> {
   return request(`/items/${itemId}`, { method: "PATCH", body: JSON.stringify(input) });
@@ -202,10 +205,18 @@ export function passesLinkQualityBar(s: PaymentSeries, itemType: ItemType): bool
 // item's own small taxonomy (see CATEGORIES in lib/domain.ts), unrelated
 // to the Expense-page category - use categorizePaymentSeries
 // (lib/bank-api.ts) separately for that.
-export function trackPaymentSeries(
-  seriesId: string,
-  input: { itemName: string; itemType: ItemType; category: string },
-): Promise<Item> {
+// Shared by every "create/track a new item as..." call site (series,
+// category/merchant/keyword binding) - they all name the same three basics
+// plus the optional planning-visibility override, so this is declared once
+// instead of repeated as an inline shape at each call site.
+export type NewItemBasics = {
+  itemName: string;
+  itemType: ItemType;
+  category: string;
+  planningVisibility?: PlanningVisibility;
+};
+
+export function trackPaymentSeries(seriesId: string, input: NewItemBasics): Promise<Item> {
   return request(`/payment-series/${seriesId}/track`, { method: "POST", body: JSON.stringify(input) });
 }
 
@@ -233,13 +244,16 @@ export type ItemBinding =
 
 // Creates a new item bound to a whole category/merchant/keyword pattern in
 // one step - the binding sibling of trackPaymentSeries.
-export function createItemFromBinding(
-  binding: ItemBinding,
-  input: { itemName: string; itemType: ItemType; category: string },
-): Promise<Item> {
+export function createItemFromBinding(binding: ItemBinding, input: NewItemBasics): Promise<Item> {
   return request("/items/from-binding", {
     method: "POST",
-    body: JSON.stringify({ ...binding, itemName: input.itemName, itemType: input.itemType, itemCategory: input.category }),
+    body: JSON.stringify({
+      ...binding,
+      itemName: input.itemName,
+      itemType: input.itemType,
+      itemCategory: input.category,
+      planningVisibility: input.planningVisibility,
+    }),
   });
 }
 

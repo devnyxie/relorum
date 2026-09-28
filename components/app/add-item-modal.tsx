@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
 import { useIsDesktop } from "@/lib/use-is-desktop";
-import { CATEGORIES, TODAY, TYPE_META, formatPrice, toISO, type ItemType } from "@/lib/domain";
+import { CATEGORIES, TODAY, TYPE_META, formatPrice, toISO, type ItemType, type PlanningVisibility } from "@/lib/domain";
 import {
   CUSTOM_INTERVAL_VALUE as CUSTOM_VALUE,
   ITEM_TYPE_OPTIONS,
@@ -11,6 +11,7 @@ import {
   SUBSCRIPTION_CADENCES,
   type CreateItemDraft,
   type ItemBinding,
+  type NewItemBasics,
 } from "@/lib/items-api";
 import { CATEGORY_ICONS, TYPE_ICON_FALLBACK } from "@/lib/icon-map";
 import type { PaymentSeries } from "@/lib/bank-api";
@@ -58,19 +59,11 @@ export function AddItemModal({
   // lib/items-api.ts's trackPaymentSeries) - fired instead of onSave
   // whenever a series is selected, whether from the inline picker below or
   // seeded via initialSeries.
-  onTrack: (
-    seriesId: string,
-    input: { itemName: string; itemType: ItemType; category: string },
-    iconSelection?: IconSelection,
-  ) => void;
+  onTrack: (seriesId: string, input: NewItemBasics, iconSelection?: IconSelection) => void;
   // The binding counterpart to onTrack - fired instead of onSave/onTrack
   // whenever a category/merchant/keyword binding is picked (see
   // lib/items-api.ts's createItemFromBinding).
-  onTrackBinding: (
-    binding: ItemBinding,
-    input: { itemName: string; itemType: ItemType; category: string },
-    iconSelection?: IconSelection,
-  ) => void;
+  onTrackBinding: (binding: ItemBinding, input: NewItemBasics, iconSelection?: IconSelection) => void;
   // Preselects a series (e.g. opened from a "Track as item" suggestion card,
   // see payment-series-suggestions.tsx) instead of starting on the search
   // view - the same modal instance either way, not a second one.
@@ -105,6 +98,7 @@ export function AddItemModal({
   });
   const [pendingIcon, setPendingIcon] = useState<IconSelection | undefined>(undefined);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
+  const [planningVisibility, setPlanningVisibility] = useState<PlanningVisibility>("auto");
 
   function patchFields(patch: Partial<ManualFieldsState>) {
     setFields((prev) => ({ ...prev, ...patch }));
@@ -124,6 +118,7 @@ export function AddItemModal({
     setPendingBindingLabel("");
     setName(initialSeries?.displayName ?? "");
     setPendingIcon(undefined);
+    setPlanningVisibility("auto");
     setFields(() => {
       const base = seedFields();
       if (initialSeries) {
@@ -224,14 +219,18 @@ export function AddItemModal({
   function handleSave() {
     if (!canSave) return;
     if (selectedSeries) {
-      onTrack(selectedSeries.id, { itemName: name.trim(), itemType: type, category }, pendingIcon);
+      onTrack(selectedSeries.id, { itemName: name.trim(), itemType: type, category, planningVisibility }, pendingIcon);
       return;
     }
     if (pendingBinding) {
-      onTrackBinding(pendingBinding, { itemName: name.trim(), itemType: type, category }, pendingIcon);
+      onTrackBinding(
+        pendingBinding,
+        { itemName: name.trim(), itemType: type, category, planningVisibility },
+        pendingIcon,
+      );
       return;
     }
-    const base = { name: name.trim(), category, page: page.trim() || undefined, anchorDate };
+    const base = { name: name.trim(), category, page: page.trim() || undefined, anchorDate, planningVisibility };
     if (isStockType) {
       onSave(
         {
@@ -459,6 +458,28 @@ export function AddItemModal({
                   );
                 })()}
               </div>
+
+              <Field label="Show on Calendar & Due Soon">
+                <div className="relative inline-flex items-center">
+                  <select
+                    aria-label="Planning visibility"
+                    value={planningVisibility}
+                    onChange={(e) => setPlanningVisibility(e.target.value as PlanningVisibility)}
+                    className="appearance-none rounded-md border border-border bg-card py-1.5 pr-7 pl-3 text-[12px] font-medium text-foreground transition-colors focus:border-accent focus:outline-none"
+                  >
+                    <option value="auto" className="bg-popover">
+                      Auto (recommended)
+                    </option>
+                    <option value="always" className="bg-popover">
+                      Always
+                    </option>
+                    <option value="never" className="bg-popover">
+                      Never
+                    </option>
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2 h-3 w-3 text-faint" />
+                </div>
+              </Field>
 
               {/* Height-animated: the manual field set (schedule/cost/page)
                   expands in when entering manual mode, collapses away the

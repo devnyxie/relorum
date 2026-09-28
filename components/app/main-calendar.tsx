@@ -12,6 +12,7 @@ import {
   startOfWeek,
 } from "@/lib/domain";
 import type { ViewMode } from "@/lib/app-state";
+import type { Goal } from "@/lib/goals-api";
 import { cn } from "@/lib/utils";
 import { useIsDesktop } from "@/lib/use-is-desktop";
 import { MonthView } from "./month-view";
@@ -47,6 +48,7 @@ const VIEWS: ViewMode[] = ["week", "month", "year"];
 
 export function MainCalendar({
   items,
+  goals,
   view,
   setView,
   cursor,
@@ -57,6 +59,7 @@ export function MainCalendar({
   hasItems,
 }: {
   items: Item[];
+  goals: Goal[];
   allCount: number;
   view: ViewMode;
   setView: (v: ViewMode) => void;
@@ -176,6 +179,7 @@ export function MainCalendar({
         ) : view === "month" ? (
           <MonthView
             items={items}
+            goals={goals}
             cursor={cursor}
             selectedDay={cursor}
             onSelectItem={onSelectItem}
@@ -204,6 +208,7 @@ export function MainCalendar({
           date={dayPopover.date}
           rect={dayPopover.rect}
           items={items}
+          goals={goals}
           onClose={() => setDayPopover(null)}
           onSelectItem={(id) => {
             setDayPopover(null);

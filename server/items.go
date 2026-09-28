@@ -59,6 +59,20 @@ func (a *App) userToday(userID uuid.UUID) time.Time {
 	return startOfUTCDay(time.Now().UTC())
 }
 
+// resolvePlanningVisibility defaults an empty planningVisibility field to
+// "auto" (its DB column default) and validates it against
+// tracked_items_planning_visibility_chk - shared by every handler that
+// creates or edits an item's supertype fields.
+func resolvePlanningVisibility(v string) (string, error) {
+	if v == "" {
+		v = "auto"
+	}
+	if !items.IsValidPlanningVisibility(v) {
+		return "", fmt.Errorf("invalid planningVisibility")
+	}
+	return v, nil
+}
+
 // mapItemError translates a server/items package error into the HTTP
 // response every handler below already expects - centralizing this
 // mapping is what keeps each handler a thin decode -> call -> encode
@@ -112,15 +126,16 @@ func (a *App) getItems(c *echo.Context) error {
 }
 
 type createItemRequest struct {
-	Type            string   `json:"type"`
-	Name            string   `json:"name"`
-	Category        string   `json:"category"`
-	Page            string   `json:"page"`
-	AnchorDate      string   `json:"anchorDate"`
-	IntervalDays    *int     `json:"intervalDays"`
-	IntervalMinDays *int     `json:"intervalMinDays"`
-	IntervalMaxDays *int     `json:"intervalMaxDays"`
-	Price           *float64 `json:"price"`
+	Type               string   `json:"type"`
+	Name               string   `json:"name"`
+	Category           string   `json:"category"`
+	Page               string   `json:"page"`
+	AnchorDate         string   `json:"anchorDate"`
+	IntervalDays       *int     `json:"intervalDays"`
+	IntervalMinDays    *int     `json:"intervalMinDays"`
+	IntervalMaxDays    *int     `json:"intervalMaxDays"`
+	Price              *float64 `json:"price"`
+	PlanningVisibility string   `json:"planningVisibility"`
 }
 
 // POST /items - wrapped in requireAuth. Recurrence differs by type:
@@ -175,6 +190,11 @@ func (a *App) createItem(c *echo.Context) error {
 	page := sql.NullString{String: trimmedPage, Valid: trimmedPage != ""}
 	today := a.userToday(userID)
 
+	planningVisibility, err := resolvePlanningVisibility(req.PlanningVisibility)
+	if err != nil {
+		return c.JSON(400, err.Error())
+	}
+
 	tx, err := a.DB.Begin()
 	if err != nil {
 		log.Println("Error starting transaction:", err)
@@ -184,9 +204,9 @@ func (a *App) createItem(c *echo.Context) error {
 
 	var itemID uuid.UUID
 	if items.IsStockType(req.Type) {
-		itemID, err = items.StockCreate(tx, userID, req.Type, req.Name, req.Category, page, req.Price, stockMin, stockMax, anchorDate)
+		itemID, err = items.StockCreate(tx, userID, req.Type, req.Name, req.Category, page, req.Price, stockMin, stockMax, anchorDate, planningVisibility)
 	} else {
-		itemID, err = items.CadenceCreate(tx, userID, req.Type, req.Name, req.Category, page, req.Price, cadenceInterval, anchorDate, today)
+		itemID, err = items.CadenceCreate(tx, userID, req.Type, req.Name, req.Category, page, req.Price, cadenceInterval, anchorDate, today, planningVisibility)
 	}
 	if err != nil {
 		log.Println("Error creating item:", err)
@@ -394,13 +414,14 @@ func (a *App) deleteItemEvent(c *echo.Context) error {
 }
 
 type updateItemRequest struct {
-	Name            string   `json:"name"`
-	Category        string   `json:"category"`
-	Page            string   `json:"page"`
-	IntervalDays    *int     `json:"intervalDays"`
-	IntervalMinDays *int     `json:"intervalMinDays"`
-	IntervalMaxDays *int     `json:"intervalMaxDays"`
-	Price           *float64 `json:"price"`
+	Name               string   `json:"name"`
+	Category           string   `json:"category"`
+	Page               string   `json:"page"`
+	IntervalDays       *int     `json:"intervalDays"`
+	IntervalMinDays    *int     `json:"intervalMinDays"`
+	IntervalMaxDays    *int     `json:"intervalMaxDays"`
+	Price              *float64 `json:"price"`
+	PlanningVisibility string   `json:"planningVisibility"`
 }
 
 // PATCH /items/:id - wrapped in requireAuth. Name/category/page always
@@ -431,6 +452,11 @@ func (a *App) updateItem(c *echo.Context) error {
 	trimmedPage := strings.TrimSpace(req.Page)
 	page := sql.NullString{String: trimmedPage, Valid: trimmedPage != ""}
 
+	planningVisibility, err := resolvePlanningVisibility(req.PlanningVisibility)
+	if err != nil {
+		return c.JSON(400, err.Error())
+	}
+
 	row, err := items.LoadOwned(a.DB, userID, itemID)
 	if err != nil {
 		return mapItemError(c, err)
@@ -438,21 +464,21 @@ func (a *App) updateItem(c *echo.Context) error {
 	today := a.userToday(userID)
 
 	if row.IsLinked() {
-		if err := items.UpdateBasicFields(a.DB, userID, itemID, req.Name, req.Category, page); err != nil {
+		if err := items.UpdateBasicFields(a.DB, userID, itemID, req.Name, req.Category, page, planningVisibility); err != nil {
 			return mapItemError(c, err)
 		}
 	} else if items.IsStockType(row.Type) {
 		if req.IntervalDays != nil {
 			return c.JSON(400, row.Type+" items use intervalMinDays/intervalMaxDays, not intervalDays")
 		}
-		if err := items.StockUpdate(a.DB, userID, itemID, req.Name, req.Category, page, req.Price, req.IntervalMinDays, req.IntervalMaxDays); err != nil {
+		if err := items.StockUpdate(a.DB, userID, itemID, req.Name, req.Category, page, req.Price, req.IntervalMinDays, req.IntervalMaxDays, planningVisibility); err != nil {
 			return mapItemError(c, err)
 		}
 	} else {
 		if req.IntervalMinDays != nil || req.IntervalMaxDays != nil {
 			return c.JSON(400, "intervalMinDays/intervalMaxDays only apply to consumable/durable items")
 		}
-		if err := items.CadenceUpdate(a.DB, userID, itemID, req.Name, req.Category, page, req.Price, req.IntervalDays, today); err != nil {
+		if err := items.CadenceUpdate(a.DB, userID, itemID, req.Name, req.Category, page, req.Price, req.IntervalDays, today, planningVisibility); err != nil {
 			return mapItemError(c, err)
 		}
 	}
@@ -636,9 +662,10 @@ func (a *App) deleteItem(c *echo.Context) error {
 }
 
 type trackPaymentSeriesRequest struct {
-	ItemName string `json:"itemName"`
-	ItemType string `json:"itemType"`
-	Category string `json:"category"`
+	ItemName           string `json:"itemName"`
+	ItemType           string `json:"itemType"`
+	Category           string `json:"category"`
+	PlanningVisibility string `json:"planningVisibility"`
 }
 
 var validTrackItemTypes = map[string]bool{"consumable": true, "subscription": true, "durable": true, "obligation": true}
@@ -672,6 +699,10 @@ func (a *App) trackPaymentSeries(c *echo.Context) error {
 	if req.Category == "" {
 		return c.JSON(400, "category is required")
 	}
+	planningVisibility, err := resolvePlanningVisibility(req.PlanningVisibility)
+	if err != nil {
+		return c.JSON(400, err.Error())
+	}
 
 	var seriesExists, alreadyTracked bool
 	err = a.DB.QueryRow(
@@ -697,7 +728,7 @@ func (a *App) trackPaymentSeries(c *echo.Context) error {
 	}
 	defer tx.Rollback()
 
-	itemID, err := items.CreateFromSeries(tx, userID, seriesID, req.ItemType, req.ItemName, req.Category)
+	itemID, err := items.CreateFromSeries(tx, userID, seriesID, req.ItemType, req.ItemName, req.Category, planningVisibility)
 	if err != nil {
 		log.Println("Error creating tracked item from payment series:", err)
 		return c.JSON(500, "internal server error")

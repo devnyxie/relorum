@@ -19,7 +19,7 @@ func TestSafeToSpendProjection(t *testing.T) {
 		currentBalance     float64
 		discretionary      float64
 		unfiredLumpSum     float64
-		savingsReserve     float64
+		goalsReserve       float64
 		daysElapsed        int
 		daysInMonth        int
 		wantSafeToSpend    float64
@@ -71,18 +71,18 @@ func TestSafeToSpendProjection(t *testing.T) {
 			wantSafeToSpend:    -400,
 		},
 		{
-			name:               "no spend history - only savings reserved",
+			name:               "no spend history - only goals reserved",
 			currentBalance:     1000,
-			savingsReserve:     200,
+			goalsReserve:       200,
 			daysElapsed:        10,
 			daysInMonth:        30,
 			wantExpectedRemain: 0,
 			wantSafeToSpend:    800,
 		},
 		{
-			name:               "savings reserve is not pace-adjusted",
+			name:               "goals reserve is not pace-adjusted",
 			currentBalance:     1000,
-			savingsReserve:     300,
+			goalsReserve:       300,
 			daysElapsed:        1,
 			daysInMonth:        30,
 			wantExpectedRemain: 0,
@@ -132,7 +132,7 @@ func TestSafeToSpendProjection(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			safeToSpend, expectedRemaining := safeToSpendProjection(
-				tc.currentBalance, tc.discretionary, tc.unfiredLumpSum, tc.savingsReserve, tc.daysElapsed, tc.daysInMonth,
+				tc.currentBalance, tc.discretionary, tc.unfiredLumpSum, tc.goalsReserve, tc.daysElapsed, tc.daysInMonth,
 			)
 			if diff := safeToSpend - tc.wantSafeToSpend; diff > epsilon || diff < -epsilon {
 				t.Errorf("safeToSpend = %.4f, want %.4f", safeToSpend, tc.wantSafeToSpend)
@@ -146,7 +146,7 @@ func TestSafeToSpendProjection(t *testing.T) {
 
 // TestSafeToSpendProjection_MidMonth_ImprovesOnFlatAverage pins the actual
 // regression: the old flat formula (currentBalance - avgMonthlySpend -
-// savingsReserve) double-counts once a chunk of the month has already
+// goalsReserve) double-counts once a chunk of the month has already
 // passed, since currentBalance already reflects that spending. The new
 // pro-rated formula must land strictly above the old one whenever
 // daysElapsed > 0, and the two must converge on day 1 (nothing spent yet,

@@ -9,21 +9,25 @@ import {
   sameDay,
   diffDays,
   occurrencesOn,
+  goalContributionsOn,
   isTentativeOccurrence,
   TYPE_META,
 } from "@/lib/domain";
+import type { Goal } from "@/lib/goals-api";
 import { cn } from "@/lib/utils";
 import { useIsDesktop } from "@/lib/use-is-desktop";
 import { DayAgendaList } from "./day-agenda-list";
 
 export function MonthView({
   items,
+  goals,
   cursor,
   selectedDay,
   onSelectItem,
   onDayClick,
 }: {
   items: Item[];
+  goals: Goal[];
   cursor: Date;
   selectedDay: Date;
   onSelectItem: (id: string) => void;
@@ -56,6 +60,7 @@ export function MonthView({
             const isToday = sameDay(day, TODAY);
             const isSelected = sameDay(day, selectedDay);
             const occ = occurrencesOn(items, day);
+            const goalOcc = goalContributionsOn(goals, day);
 
             return (
               <button
@@ -87,6 +92,9 @@ export function MonthView({
                       style={{ backgroundColor: TYPE_META[o.item.type].colorVar }}
                     />
                   ))}
+                  {goalOcc.length > 0 && (
+                    <span className="h-1 w-1 rounded-full" style={{ backgroundColor: "var(--goals)" }} />
+                  )}
                 </span>
               </button>
             );
@@ -97,7 +105,7 @@ export function MonthView({
           <div className="mb-2 text-[13px] font-medium text-foreground">
             {monthName(selectedDay.getMonth())} {selectedDay.getDate()}
           </div>
-          <DayAgendaList date={selectedDay} items={items} onSelectItem={onSelectItem} />
+          <DayAgendaList date={selectedDay} items={items} goals={goals} onSelectItem={onSelectItem} />
         </div>
       </div>
     );
@@ -125,8 +133,10 @@ export function MonthView({
           const isPast = diffDays(day, TODAY) < 0;
           const isSelected = sameDay(day, selectedDay);
           const occ = occurrencesOn(items, day);
+          const goalOcc = goalContributionsOn(goals, day);
           const visible = occ.slice(0, 3);
-          const overflow = occ.length - visible.length;
+          const visibleGoals = goalOcc.slice(0, Math.max(0, 3 - visible.length));
+          const overflow = occ.length + goalOcc.length - visible.length - visibleGoals.length;
 
           return (
             <button
@@ -186,6 +196,15 @@ export function MonthView({
                     {o.count && (
                       <span className="shrink-0 text-faint">×{o.count}</span>
                     )}
+                  </span>
+                ))}
+                {visibleGoals.map((g) => (
+                  <span
+                    key={`goal-${g.id}`}
+                    className="flex gap-1 truncate rounded-[3px] bg-card py-0.5 px-1 text-[12px] text-foreground/90"
+                  >
+                    <div className="h-full w-1 shrink-0 rounded" style={{ backgroundColor: "var(--goals)" }} />
+                    <span className="min-w-0 truncate">{g.name}</span>
                   </span>
                 ))}
                 {overflow > 0 && (

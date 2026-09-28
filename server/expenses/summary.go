@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/devnyxie/relorum/balance"
 	"github.com/devnyxie/relorum/moneyfmt"
 	"github.com/google/uuid"
 )
@@ -35,7 +36,7 @@ type expensesSummary struct {
 	AvgWindowMonths        int
 	ExpectedRemainingSpend float64
 	DaysRemaining          int
-	SavingsReserve         float64
+	GoalsReserve           float64
 	Currency               string
 	TransactionCount       int
 	ByCategory             []categoryAmount
@@ -74,7 +75,7 @@ func (s *Service) computeExpensesSummary(userID uuid.UUID, now time.Time) (expen
 		spendChangePct = &pct
 	}
 
-	currentBalance, err := s.currentBalance(userID)
+	currentBalance, err := balance.Current(s.DB, userID)
 	if err != nil {
 		return expensesSummary{}, fmt.Errorf("querying current balance: %w", err)
 	}
@@ -96,16 +97,16 @@ func (s *Service) computeExpensesSummary(userID uuid.UUID, now time.Time) (expen
 	}
 	discretionaryMedian, avgMonthlySpendValue, unfiredLumpSumTotal, avgWindowMonths := ledger.projectSpend(avgWindowStart, monthStart, firedThisMonth)
 
-	// Sum of every savings goal's reserve (see server/savings) - per-goal
-	// detail lives in GET /users/me/savings-goals, this endpoint only
+	// Sum of every non-completed goal's reserve (see server/goals) -
+	// per-goal detail lives in GET /users/me/goals, this endpoint only
 	// needs the total to compute "safe to spend".
-	savingsReserve, err := s.Savings.TotalSavingsReserve(userID)
+	goalsReserve, err := s.Goals.TotalGoalsReserve(userID)
 	if err != nil {
-		return expensesSummary{}, fmt.Errorf("querying savings reserve: %w", err)
+		return expensesSummary{}, fmt.Errorf("querying goals reserve: %w", err)
 	}
 
 	daysInMonth := int(monthEnd.Sub(monthStart).Hours() / 24)
-	safeToSpend, expectedRemainingSpend := safeToSpendProjection(currentBalance, discretionaryMedian, unfiredLumpSumTotal, savingsReserve, daysElapsed, daysInMonth)
+	safeToSpend, expectedRemainingSpend := safeToSpendProjection(currentBalance, discretionaryMedian, unfiredLumpSumTotal, goalsReserve, daysElapsed, daysInMonth)
 	daysRemaining := daysInMonth - daysElapsed
 	if daysRemaining < 0 {
 		daysRemaining = 0
@@ -126,7 +127,7 @@ func (s *Service) computeExpensesSummary(userID uuid.UUID, now time.Time) (expen
 		AvgWindowMonths:        avgWindowMonths,
 		ExpectedRemainingSpend: expectedRemainingSpend,
 		DaysRemaining:          daysRemaining,
-		SavingsReserve:         savingsReserve,
+		GoalsReserve:           goalsReserve,
 		Currency:               currency,
 		TransactionCount:       transactionCount,
 		ByCategory:             byCategoryThisMonth,

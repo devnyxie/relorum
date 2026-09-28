@@ -1,36 +1,48 @@
 import { DynamicIcon } from "lucide-react/dynamic";
-import { resolveItemIcon, resolveIconByKey } from "@/lib/icon-map";
+import { resolveItemIcon, resolveIconByKey, type ResolvedIcon } from "@/lib/icon-map";
 import { TYPE_META, type Item } from "@/lib/domain";
 import { customIconUrl } from "@/lib/items-api";
 import { cn } from "@/lib/utils";
 import { BrandIcon } from "./brand-icon";
 
-const SIZES = {
-  sm: { tile: "h-6 w-6 rounded-md", icon: 12 },
-  md: { tile: "h-9 w-9 rounded-lg", icon: 16 },
-  lg: { tile: "h-12 w-12 rounded-xl", icon: 20 },
-  xl: { tile: "h-16 w-16 rounded-2xl", icon: 28 },
+export const ICON_TILE_SIZES = {
+  sm: { tile: "h-6 w-6 rounded-md", icon: 12, emoji: "text-[13px]" },
+  md: { tile: "h-9 w-9 rounded-lg", icon: 16, emoji: "text-[18px]" },
+  lg: { tile: "h-12 w-12 rounded-xl", icon: 20, emoji: "text-[24px]" },
+  xl: { tile: "h-16 w-16 rounded-2xl", icon: 28, emoji: "text-[32px]" },
 } as const;
+export type IconSize = keyof typeof ICON_TILE_SIZES;
 
-// Accepts iconKey/customIconId as part of the same `item` object (rather
-// than as separate top-level props) so every call site that already
-// passes a real Item needs zero changes once Item carries these fields -
-// only the two call sites building a synthetic {name, category, type}
-// literal for a not-yet-tracked PaymentSeries preview are excluded, since
-// those have no icon-override concept at all.
-export function ItemIcon({
-  item,
+// The one place a ResolvedIcon (or a custom upload) actually becomes
+// pixels - shared by ItemIcon below and GoalIcon (goal-icon.tsx), which is
+// the point: items and goals pick icons through the exact same
+// IconPickerModal and render the result through this exact same tile, not
+// two look-alike implementations. `tint` is the color the tile's
+// background wash and any monochrome icon draw in - ItemIcon derives it
+// from the item's type (TYPE_META), GoalIcon passes var(--goals), goals'
+// one identity color, since goals have no "type" to tint by.
+export function IconTile({
+  customIconId,
+  resolved,
+  tint,
   size = "md",
   className,
+  bare = false,
 }: {
-  item: Pick<Item, "name" | "category" | "type" | "iconKey" | "customIconId">;
-  size?: keyof typeof SIZES;
+  customIconId?: string;
+  resolved?: ResolvedIcon;
+  tint: string;
+  size?: IconSize;
   className?: string;
+  // Skips the tinted background wash, matching how a brand-svg icon
+  // already renders with none - for a spot (the icon-picker trigger
+  // button) that already has its own bordered/bg-card frame, so the icon
+  // itself shouldn't add a second background inside it.
+  bare?: boolean;
 }) {
-  const dims = SIZES[size];
-  const typeColor = TYPE_META[item.type].colorVar;
+  const dims = ICON_TILE_SIZES[size];
 
-  if (item.customIconId) {
+  if (customIconId) {
     return (
       <span
         className={cn(
@@ -40,12 +52,12 @@ export function ItemIcon({
         )}
         style={{ backgroundColor: "var(--card)" }}
       >
-        <img src={customIconUrl(item.customIconId)} alt="" className="h-full w-full object-contain p-1" />
+        <img src={customIconUrl(customIconId)} alt="" className="h-full w-full object-contain p-1" />
       </span>
     );
   }
 
-  const resolved = (item.iconKey && resolveIconByKey(item.iconKey)) || resolveItemIcon(item);
+  if (!resolved) return null;
 
   if (resolved.kind === "brand-svg") {
     return (
@@ -60,18 +72,41 @@ export function ItemIcon({
 
   return (
     <span
-      className={cn(
-        "flex shrink-0 items-center justify-center",
-        dims.tile,
-        className,
-      )}
-      style={{ backgroundColor: `color-mix(in oklab, ${typeColor} 16%, transparent)` }}
+      className={cn("flex shrink-0 items-center justify-center", dims.tile, className)}
+      style={bare ? undefined : { backgroundColor: `color-mix(in oklab, ${tint} 16%, transparent)` }}
     >
-      {resolved.kind === "lucide-dynamic" ? (
-        <DynamicIcon name={resolved.name} size={dims.icon} style={{ color: typeColor }} />
+      {resolved.kind === "emoji" ? (
+        <span className={cn("leading-none", dims.emoji)}>{resolved.emoji}</span>
+      ) : resolved.kind === "lucide-dynamic" ? (
+        <DynamicIcon name={resolved.name} size={dims.icon} style={{ color: tint }} />
       ) : (
-        <resolved.Icon size={dims.icon} style={{ color: typeColor }} />
+        <resolved.Icon size={dims.icon} style={{ color: tint }} />
       )}
     </span>
   );
+}
+
+// Accepts iconKey/customIconId as part of the same `item` object (rather
+// than as separate top-level props) so every call site that already
+// passes a real Item needs zero changes once Item carries these fields -
+// only the two call sites building a synthetic {name, category, type}
+// literal for a not-yet-tracked PaymentSeries preview are excluded, since
+// those have no icon-override concept at all.
+export function ItemIcon({
+  item,
+  size = "md",
+  className,
+}: {
+  item: Pick<Item, "name" | "category" | "type" | "iconKey" | "customIconId">;
+  size?: IconSize;
+  className?: string;
+}) {
+  const typeColor = TYPE_META[item.type].colorVar;
+
+  if (item.customIconId) {
+    return <IconTile customIconId={item.customIconId} tint={typeColor} size={size} className={className} />;
+  }
+
+  const resolved = (item.iconKey && resolveIconByKey(item.iconKey)) || resolveItemIcon(item);
+  return <IconTile resolved={resolved} tint={typeColor} size={size} className={className} />;
 }

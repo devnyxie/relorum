@@ -3,6 +3,7 @@ package fsq
 import (
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/devnyxie/relorum/merchants"
 )
@@ -90,11 +91,112 @@ func trimToKnownLocality(tail string, knownLocalities map[string]bool) (city str
 	words := strings.Fields(tail)
 	for end := len(words); end >= 1; end-- {
 		candidate := strings.Join(words[:end], " ")
-		if knownLocalities[candidate] {
-			return candidate, true
+		if matched, ok := matchKnownLocality(candidate, knownLocalities); ok {
+			return matched, true
 		}
 	}
 	return "", false
+}
+
+// matchKnownLocality resolves candidate against real known localities,
+// tolerating two distinct failure modes real synced data exhibits: a plain
+// (uncorrupted) Polish diacritic Enable Banking sends through as-is rather
+// than the plain-ASCII form knownLocalities' keys use (fold via
+// polishDiacriticFold, defined in places_lookup.go), and a diacritic
+// character replaced outright by a corrupted control byte in transit
+// (confirmed real case: "Łódź" arriving as "L<0x7F>łdz", the 0x7F where
+// "ó" should be) - no fold can repair a byte that isn't a valid alternate
+// character to begin with. Tries progressively looser matches, cheapest
+// first, only falling to the edit-distance scan once the exact and folded
+// lookups both miss. Returns the canonical known-locality string (not
+// candidate) so the caller can scope an FSQ query by it directly.
+func matchKnownLocality(candidate string, knownLocalities map[string]bool) (city string, ok bool) {
+	if knownLocalities[candidate] {
+		return candidate, true
+	}
+	folded := foldLocalityCandidate(candidate)
+	if knownLocalities[folded] {
+		return folded, true
+	}
+	return fuzzyMatchKnownLocality(folded, knownLocalities)
+}
+
+// foldLocalityCandidate diacritic-folds and uppercases candidate like
+// matchKnownLocality's plain-diacritic tier needs, and additionally drops
+// any rune that isn't a letter, digit, or space - a corrupted transmission
+// byte (e.g. the 0x7F confirmed in "Łódź" -> "L<0x7F>łdz") carries no real
+// character at all, so counting it as a substitution/insertion in the
+// edit-distance fallback would overstate the true distance by one. Spaces
+// are preserved (unlike merchants matching's normalizeMatchWord, which
+// drops them) since a multi-word city name is a knownLocalities map key in
+// its own right (e.g. "NOWY SACZ").
+func foldLocalityCandidate(s string) string {
+	folded := polishDiacriticFold.Replace(s)
+	var b strings.Builder
+	for _, r := range folded {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == ' ' {
+			b.WriteRune(unicode.ToUpper(r))
+		}
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+// fuzzyMatchKnownLocality is matchKnownLocality's last-resort fallback for
+// the corrupted-byte case. Scoped to localities within one rune of
+// candidate's length, both to keep the ~10k-locality scan cheap and to
+// avoid matching an unrelated same-length city - only reached a handful of
+// times per sync/recategorize run, never on a hot path.
+func fuzzyMatchKnownLocality(candidate string, knownLocalities map[string]bool) (city string, ok bool) {
+	candidateLen := len([]rune(candidate))
+	for locality := range knownLocalities {
+		if d := len([]rune(locality)) - candidateLen; d < -1 || d > 1 {
+			continue
+		}
+		if withinEditDistanceOne(candidate, locality) {
+			return locality, true
+		}
+	}
+	return "", false
+}
+
+// withinEditDistanceOne reports whether a and b differ by at most one
+// single-character insertion, deletion, or substitution - the classic
+// "one edit away" check, done in O(len) without a full edit-distance
+// table, since that's all fuzzyMatchKnownLocality ever needs.
+func withinEditDistanceOne(a, b string) bool {
+	ra, rb := []rune(a), []rune(b)
+	if len(ra) == len(rb) {
+		mismatches := 0
+		for i := range ra {
+			if ra[i] != rb[i] {
+				mismatches++
+				if mismatches > 1 {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	if len(ra) < len(rb) {
+		ra, rb = rb, ra
+	}
+	if len(ra)-len(rb) != 1 {
+		return false
+	}
+	i, j, skipped := 0, 0, false
+	for i < len(ra) && j < len(rb) {
+		if ra[i] == rb[j] {
+			i++
+			j++
+			continue
+		}
+		if skipped {
+			return false
+		}
+		skipped = true
+		i++
+	}
+	return true
 }
 
 func normalizeWhitespace(s string) string {
@@ -207,8 +309,8 @@ func trimSuffixToKnownLocality(chunk string, knownLocalities map[string]bool, ma
 	}
 	for cityLen := maxLen; cityLen >= 1; cityLen-- {
 		candidateCity := strings.Join(words[len(words)-cityLen:], " ")
-		if knownLocalities[candidateCity] {
-			return strings.Join(words[:len(words)-cityLen], " "), candidateCity, true
+		if matched, ok := matchKnownLocality(candidateCity, knownLocalities); ok {
+			return strings.Join(words[:len(words)-cityLen], " "), matched, true
 		}
 	}
 	return "", "", false

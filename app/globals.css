@@ -152,6 +152,13 @@
      two greens to be confused across. */
   --chart-balance: #30d158;
 
+  /* Goals' one identity color - progress bars, icon tint, calendar chips,
+     and the Goals segment of the Balance card's allocation bar all use it,
+     so "money set aside for a goal" reads as the same thing everywhere. */
+  --goals: #5e5ce6; /* systemIndigo (dark) */
+  /* The Balance card's other filled segment (expected_remaining_spend). */
+  --expected-spend: #ff9f0a; /* systemOrange (dark) */
+
   /* GitHub-style markdown alert (> [!NOTE] etc.) colors - see
      components/app/markdown-view.tsx and remark-github-blockquote-alert's
      .markdown-alert-{type} classes below. Deliberately its own token set
@@ -179,6 +186,17 @@
   }
   ::selection {
     background: rgba(59, 130, 246, 0.3);
+  }
+  /* iOS Safari zooms the whole page in on focus of any input under 16px -
+     the app's own type scale runs smaller than that everywhere (13px is
+     the default field size), so this can't be fixed field-by-field. Scoped
+     to phone widths only; desktop keeps the smaller size. */
+  @media (max-width: 767px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px;
+    }
   }
 }
 

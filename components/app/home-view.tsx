@@ -23,6 +23,8 @@ import { pickGreeting } from "@/lib/greeting";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ItemRow } from "./item-list";
+import { GoalsWidget } from "./goals-widget";
+import type { Goal } from "@/lib/goals-api";
 
 interface HomeStats {
   monthlySpend: number;
@@ -129,10 +131,16 @@ export function HomeView({
   items,
   loading,
   selectedId,
+  goals,
+  onNewGoal,
+  onOpenGoal,
 }: {
   items: Item[];
   loading: boolean;
   selectedId?: string | null;
+  goals: Goal[];
+  onNewGoal: () => void;
+  onOpenGoal: (id: string) => void;
 }) {
   const { user } = useAuth();
   const currency = user?.currency || "USD";
@@ -170,6 +178,13 @@ export function HomeView({
         <div className="min-h-0 flex-1 overflow-y-auto animate-fade-in">
           <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
             <MonthlySpendWidget value={formatPrice(stats.monthlySpend, currency)} />
+            <GoalsWidget
+              variant="compact"
+              goals={goals}
+              currency={currency}
+              onOpen={onOpenGoal}
+              onNew={onNewGoal}
+            />
             <DueList items={stats.dueSoon} currency={currency} selectedId={selectedId} />
             <Card className="py-0">
               <h2 className="border-b border-border px-4 py-3 text-[11px] font-medium uppercase tracking-widest text-faint">

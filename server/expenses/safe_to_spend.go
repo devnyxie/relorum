@@ -26,7 +26,7 @@ var lumpSumCategories = map[string]bool{
 }
 
 // safeToSpendProjection projects the money still likely to leave the
-// account before month-end, then subtracts it (and any savings reserve)
+// account before month-end, then subtracts it (and any goals reserve)
 // from the current balance. currentBalance already reflects spend-to-date,
 // so the projection only needs to cover what's still ahead - split into
 // two genuinely different shapes rather than one flat prorated number:
@@ -40,14 +40,14 @@ var lumpSumCategories = map[string]bool{
 //   - Everything else (discretionaryMedianMonthly) genuinely is closer to
 //     an even daily rate, so it's the only part pro-rated by days
 //     remaining.
-func safeToSpendProjection(currentBalance, discretionaryMedianMonthly, unfiredLumpSumTotal, savingsReserve float64, daysElapsed, daysInMonth int) (safeToSpend, expectedRemainingSpend float64) {
+func safeToSpendProjection(currentBalance, discretionaryMedianMonthly, unfiredLumpSumTotal, goalsReserve float64, daysElapsed, daysInMonth int) (safeToSpend, expectedRemainingSpend float64) {
 	daysRemaining := daysInMonth - daysElapsed
 	if daysRemaining < 0 {
 		daysRemaining = 0
 	}
 	discretionaryDaily := discretionaryMedianMonthly / float64(daysInMonth)
 	expectedRemainingSpend = discretionaryDaily*float64(daysRemaining) + unfiredLumpSumTotal
-	safeToSpend = currentBalance - expectedRemainingSpend - savingsReserve
+	safeToSpend = currentBalance - expectedRemainingSpend - goalsReserve
 	return safeToSpend, expectedRemainingSpend
 }
 

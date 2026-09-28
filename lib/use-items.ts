@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { toISO, type Item, type ItemType } from "./domain";
+import { toISO, type Item, type PlanningVisibility } from "./domain";
 import { useAuth } from "./auth-context";
 import type { PaymentSeries } from "./bank-api";
 import type { IconSelection } from "./icon-selection";
@@ -27,6 +27,7 @@ import {
   getItems,
   type CreateItemDraft,
   type ItemBinding,
+  type NewItemBasics,
 } from "./items-api";
 
 // Matches an item detail route regardless of whether it's rendered as the
@@ -151,11 +152,7 @@ export function useItems() {
   // is selected. Reachable from every global "Add" entry point now, not
   // just payment-series-suggestions.tsx's suggestion cards.
   const trackSeries = useCallback(
-    async (
-      seriesId: string,
-      input: { itemName: string; itemType: ItemType; category: string },
-      iconSelection?: IconSelection,
-    ) => {
+    async (seriesId: string, input: NewItemBasics, iconSelection?: IconSelection) => {
       try {
         let created = await apiTrackPaymentSeries(seriesId, input);
         if (iconSelection) created = await apiSetItemIcon(created.id, iconSelection);
@@ -174,11 +171,7 @@ export function useItems() {
   // lib/items-api.ts's createItemFromBinding), fired by AddItemModal's
   // onTrackBinding.
   const trackBinding = useCallback(
-    async (
-      binding: ItemBinding,
-      input: { itemName: string; itemType: ItemType; category: string },
-      iconSelection?: IconSelection,
-    ) => {
+    async (binding: ItemBinding, input: NewItemBasics, iconSelection?: IconSelection) => {
       try {
         let created = await apiCreateItemFromBinding(binding, input);
         if (iconSelection) created = await apiSetItemIcon(created.id, iconSelection);
@@ -203,6 +196,7 @@ export function useItems() {
         intervalMinDays?: number;
         intervalMaxDays?: number;
         price?: number;
+        planningVisibility?: PlanningVisibility;
       },
     ) => {
       try {
