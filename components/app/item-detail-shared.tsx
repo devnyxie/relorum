@@ -49,7 +49,7 @@ export function EstimatedBadge({ item }: { item: Item }) {
 // enclosing card) - siblings sit in a plain divide-y list at the call site.
 export function PropertyRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-start gap-4 py-3 text-xs">
+    <div className="flex min-h-12 items-start gap-4 px-4 py-3 text-[14px]">
       <span className="w-28 shrink-0 pt-0.5 text-muted-foreground">{label}</span>
       <div className="min-w-0 flex-1 text-foreground">{children}</div>
     </div>

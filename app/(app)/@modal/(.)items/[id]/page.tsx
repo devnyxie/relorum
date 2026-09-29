@@ -1,6 +1,7 @@
 "use client";
 
 import { useParams, useRouter } from "next/navigation";
+import { useRef } from "react";
 import { useItemDetail } from "@/lib/use-item-detail";
 import { ItemDetailBody } from "@/components/app/item-detail-body";
 import { ItemDetailSheet as Sheet } from "@/components/app/item-detail-sheet";
@@ -20,6 +21,11 @@ export default function ItemDetailModal() {
   const router = useRouter();
   const result = useItemDetail(id);
   const close = () => router.back();
+  // Guards against a "not found" flash: the delete request's app-state
+  // update can land while this route is still mounted (e.g. during the
+  // sheet's close animation), which would otherwise re-derive not-found
+  // for the item that's being deleted right as it's closing.
+  const deletingRef = useRef(false);
 
   if (result.status === "loading") {
     return (
@@ -32,6 +38,7 @@ export default function ItemDetailModal() {
   }
 
   if (result.status === "not-found") {
+    if (deletingRef.current) return null;
     return (
       <Sheet open onOpenChange={(open) => !open && close()} title="Item not found">
         <div className="flex flex-1 flex-col items-center justify-center gap-1 py-16 text-center">
@@ -42,11 +49,20 @@ export default function ItemDetailModal() {
     );
   }
 
-  const { status: _status, ...bodyProps } = result;
+  const { status: _status, onDelete: deleteItem, ...bodyProps } = result;
 
   return (
     <Sheet open onOpenChange={(open) => !open && close()} title={bodyProps.item.name}>
-      <ItemDetailBody {...bodyProps} onClose={close} compact />
+      <ItemDetailBody
+        {...bodyProps}
+        onClose={close}
+        onDelete={() => {
+          deletingRef.current = true;
+          close();
+          deleteItem();
+        }}
+        compact
+      />
     </Sheet>
   );
 }

@@ -153,10 +153,10 @@
   --chart-balance: #30d158;
 
   /* Goals' one identity color - progress bars, icon tint, calendar chips,
-     and the Goals segment of the Balance card's allocation bar all use it,
+     and the Balance card's goals pill all use it,
      so "money set aside for a goal" reads as the same thing everywhere. */
   --goals: #5e5ce6; /* systemIndigo (dark) */
-  /* The Balance card's other filled segment (expected_remaining_spend). */
+  /* Caution/secondary amount: the Flexible safety cushion, goal schedule notes. */
   --expected-spend: #ff9f0a; /* systemOrange (dark) */
 
   /* GitHub-style markdown alert (> [!NOTE] etc.) colors - see

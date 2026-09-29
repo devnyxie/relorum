@@ -4,12 +4,14 @@ import { createContext, useContext, useState } from "react";
 import { TODAY } from "./domain";
 import { useItems } from "./use-items";
 import { useGoals } from "./use-goals";
+import { useExpensesSummary } from "./use-expenses-summary";
 import { useCommandPalette } from "@/components/app/command-palette";
 
 export type ViewMode = "week" | "month" | "year";
 
 type AppState = ReturnType<typeof useItems> &
-  ReturnType<typeof useGoals> & {
+  ReturnType<typeof useGoals> &
+  ReturnType<typeof useExpensesSummary> & {
     cursor: Date;
     setCursor: (d: Date) => void;
     view: ViewMode;
@@ -38,13 +40,23 @@ const AppStateContext = createContext<AppState | null>(null);
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const itemsState = useItems();
   const goalsState = useGoals();
+  const expensesSummaryState = useExpensesSummary(goalsState.goals);
   const [cursor, setCursor] = useState<Date>(TODAY);
   const [view, setView] = useState<ViewMode>("month");
   const palette = useCommandPalette();
 
   return (
     <AppStateContext.Provider
-      value={{ ...itemsState, ...goalsState, cursor, setCursor, view, setView, palette }}
+      value={{
+        ...itemsState,
+        ...goalsState,
+        ...expensesSummaryState,
+        cursor,
+        setCursor,
+        view,
+        setView,
+        palette,
+      }}
     >
       {children}
     </AppStateContext.Provider>

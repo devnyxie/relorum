@@ -1,22 +1,23 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Loader2, Trash2, Undo2 } from "lucide-react";
+import { Check, ChevronDown, Loader2, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { useConfirm } from "@/lib/use-confirm";
 import { formatPrice } from "@/lib/domain";
+import { DAY_OPTIONS, goalPaceCaption, ordinal } from "@/lib/goal-pace";
 import { goalIconInputFromSelection } from "@/lib/goal-icon-selection";
 import { IconSelection } from "@/lib/icon-selection";
-import type { Goal, GoalIconInput, NeedsConfirmation } from "@/lib/goals-api";
+import type { Goal, GoalContribution, GoalIconInput, NeedsConfirmation } from "@/lib/goals-api";
 import { GoalIcon } from "./goal-icon";
 import { GoalProgressBar } from "./goal-progress-bar";
-import { DAY_OPTIONS } from "./goal-schedule-fields";
 import { IconPickerModal } from "./icon-picker-modal";
 import { InlineEditableSelect, InlineEditableText } from "./inline-editable";
-import { PropertyRow, RowEditButton } from "./item-detail-shared";
+import { RowEditButton } from "./item-detail-shared";
 import { ItemDetailSheet } from "./item-detail-sheet";
+import { SettingsGroup, SettingsNote, SettingsRow } from "./settings-group";
 
 type GoalEditPayload = { name: string; target?: number; targetDate?: string } & GoalIconInput;
 type SetScheduleInput = { mode: "fixed" | "auto"; amount?: number; dayOfMonth: number; active: boolean };
@@ -26,7 +27,7 @@ type SetScheduleInput = { mode: "fixed" | "auto"; amount?: number; dayOfMonth: n
 // picked by the sheet itself. Unlike items, a goal has no standalone route
 // to intercept - nothing deep-links to a single goal yet - so this is
 // driven by plain state (use-goals.ts's viewingGoalId) the same way
-// LogEventModal/GoalFormModal already are, rather than a @modal route.
+// LogEventModal/NewGoalSheet already are, rather than a @modal route.
 export function GoalDetailSheet({
   goal,
   currency,
@@ -35,7 +36,7 @@ export function GoalDetailSheet({
   onAdjustProgress,
   onUpdate,
   onSetSchedule,
-  onRemoveSchedule,
+  onPauseSchedule,
   onComplete,
   onReopen,
   onDelete,
@@ -47,7 +48,7 @@ export function GoalDetailSheet({
   onAdjustProgress: (id: string, progress: number, force?: boolean) => Promise<Goal | NeedsConfirmation>;
   onUpdate: (id: string, input: GoalEditPayload) => Promise<void>;
   onSetSchedule: (id: string, input: SetScheduleInput) => Promise<Goal>;
-  onRemoveSchedule: (id: string) => Promise<void>;
+  onPauseSchedule: (id: string) => Promise<void>;
   onComplete: (id: string) => Promise<void>;
   onReopen: (id: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
@@ -62,39 +63,13 @@ export function GoalDetailSheet({
         onAdjustProgress={onAdjustProgress}
         onUpdate={onUpdate}
         onSetSchedule={onSetSchedule}
-        onRemoveSchedule={onRemoveSchedule}
+        onPauseSchedule={onPauseSchedule}
         onComplete={onComplete}
         onReopen={onReopen}
         onDelete={onDelete}
       />
     </ItemDetailSheet>
   );
-}
-
-function ordinal(day: number): string {
-  if (day > 3 && day < 21) return `${day}th`;
-  switch (day % 10) {
-    case 1:
-      return `${day}st`;
-    case 2:
-      return `${day}nd`;
-    case 3:
-      return `${day}rd`;
-    default:
-      return `${day}th`;
-  }
-}
-
-function paceCaption(goal: Goal, currency: string): string | null {
-  if (goal.completed) return null;
-  if (goal.nextContribution) {
-    const amount = formatPrice(parseFloat(goal.nextContribution.amount), currency);
-    return `${amount} auto-saves on the ${ordinal(new Date(goal.nextContribution.date).getDate())}`;
-  }
-  if (goal.suggestedMonthlyPace) {
-    return `About ${formatPrice(parseFloat(goal.suggestedMonthlyPace), currency)} a month to hit your date`;
-  }
-  return null;
 }
 
 // updateGoal is a full-replace PATCH (goals-api.ts), not per-field - every
@@ -236,7 +211,7 @@ function GoalDetailBody({
   onAdjustProgress,
   onUpdate,
   onSetSchedule,
-  onRemoveSchedule,
+  onPauseSchedule,
   onComplete,
   onReopen,
   onDelete,
@@ -248,7 +223,7 @@ function GoalDetailBody({
   onAdjustProgress: (id: string, progress: number, force?: boolean) => Promise<Goal | NeedsConfirmation>;
   onUpdate: (id: string, input: GoalEditPayload) => Promise<void>;
   onSetSchedule: (id: string, input: SetScheduleInput) => Promise<Goal>;
-  onRemoveSchedule: (id: string) => Promise<void>;
+  onPauseSchedule: (id: string) => Promise<void>;
   onComplete: (id: string) => Promise<void>;
   onReopen: (id: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
@@ -260,7 +235,7 @@ function GoalDetailBody({
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const progress = parseFloat(goal.progress);
   const target = goal.target != null ? parseFloat(goal.target) : null;
-  const caption = paceCaption(goal, currency);
+  const caption = goalPaceCaption(goal, currency);
 
   // This app can only read your bank, never move money - a deposit is a
   // reservation against your real, unchanged balance. Reserving more than
@@ -274,7 +249,7 @@ function GoalDetailBody({
       if ("needsConfirmation" in result) {
         const proceed = await confirm({
           title: "Reserve more than your balance?",
-          description: `Your goals would hold ${formatPrice(parseFloat(result.resultingReserve), currency)} against a ${formatPrice(parseFloat(result.currentBalance), currency)} balance, so Safe to spend goes negative. No money moves either way.`,
+          description: `Your goals would hold ${formatPrice(parseFloat(result.resultingReserve), currency)} against a ${formatPrice(parseFloat(result.currentBalance), currency)} balance, which is more than you have. No money moves either way.`,
           confirmLabel: "Deposit anyway",
           destructive: true,
         });
@@ -297,7 +272,7 @@ function GoalDetailBody({
       if ("needsConfirmation" in result) {
         const proceed = await confirm({
           title: "Reserve more than your balance?",
-          description: `Your goals would hold ${formatPrice(parseFloat(result.resultingReserve), currency)} against a ${formatPrice(parseFloat(result.currentBalance), currency)} balance, so Safe to spend goes negative. No money moves either way.`,
+          description: `Your goals would hold ${formatPrice(parseFloat(result.resultingReserve), currency)} against a ${formatPrice(parseFloat(result.currentBalance), currency)} balance, which is more than you have. No money moves either way.`,
           confirmLabel: "Correct anyway",
           destructive: true,
         });
@@ -330,19 +305,35 @@ function GoalDetailBody({
     }
   }
 
-  const showActions = target != null || goal.completed;
+  const scheduleOn = goal.schedule?.active === true;
 
+  function handleScheduleMode(value: string) {
+    if (value === "off") {
+      onPauseSchedule(goal.id);
+      return;
+    }
+    if (value === "auto") {
+      onSetSchedule(goal.id, { mode: "auto", dayOfMonth: goal.schedule?.dayOfMonth ?? 1, active: true });
+      return;
+    }
+    const amount = goal.schedule?.amount ?? goal.suggestedMonthlyPace;
+    onSetSchedule(goal.id, {
+      mode: "fixed",
+      amount: amount ? parseFloat(amount) : 1,
+      dayOfMonth: goal.schedule?.dayOfMonth ?? 1,
+      active: true,
+    });
+  }
+
+  // Mobile-first order: what you have, then adding money, then the
+  // settings you rarely touch, then history. Settings sit in grouped
+  // full-width rows (iOS Settings style) instead of a two-column form.
   return (
     <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
       {confirmDialog}
-      <div className="mx-auto flex w-full max-w-xl flex-col gap-6 px-5 py-6 md:px-8 md:py-8">
-        {/* Icon-then-title, Close as the only header action - same shape as
-            item-detail-body.tsx; Delete lives in its own danger zone below,
-            never next to Close where a mis-tap could delete in passing.
-            Both icon and name are inline-editable here now, the same
-            Notion-style "no separate edit modal" rule items already
-            follow - there used to be an Edit button opening a form for
-            this. */}
+      <div className="mx-auto flex w-full max-w-xl flex-col gap-7 px-5 py-6 md:px-8 md:py-8">
+        {/* Icon and name are inline-editable; Close is the only header
+            action, so a mis-tap never lands on Delete. */}
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <button
@@ -365,9 +356,7 @@ function GoalDetailBody({
                 ariaLabel="Goal name"
                 className="truncate text-[20px] font-semibold tracking-tight text-foreground"
               />
-              {goal.completed && (
-                <span className="text-[12px] font-medium text-muted-foreground">Done</span>
-              )}
+              {goal.completed && <span className="text-[12px] font-medium text-muted-foreground">Done</span>}
             </div>
           </div>
           <CloseButton onClick={onClose} className="mt-1" />
@@ -383,21 +372,19 @@ function GoalDetailBody({
             />
           ) : (
             <div className="group/row flex items-baseline justify-between gap-3">
-              <span className="flex items-center gap-1.5 text-[26px] font-semibold tabular-nums tracking-tight text-foreground">
+              <span className="flex items-center gap-1.5 text-[30px] font-semibold tabular-nums tracking-tight text-foreground">
                 {formatPrice(progress, currency)}
                 <RowEditButton onClick={() => setEditingProgress(true)} />
               </span>
               {target != null && (
-                <span className="text-[13px] tabular-nums text-muted-foreground">
-                  of {formatPrice(target, currency)}
-                </span>
+                <span className="text-[13px] tabular-nums text-muted-foreground">of {formatPrice(target, currency)}</span>
               )}
             </div>
           )}
           {target != null && !goal.completed && (
             <GoalProgressBar progress={progress} target={target} className="h-2 w-full" />
           )}
-          {caption && <p className="text-[13px] text-muted-foreground">{caption}</p>}
+          {caption && <p className="text-[13.5px] leading-relaxed text-muted-foreground">{caption}</p>}
         </div>
 
         {!goal.completed && (
@@ -409,8 +396,76 @@ function GoalDetailBody({
           />
         )}
 
-        <div className="flex flex-col divide-y divide-border/60">
-          <PropertyRow label="Target">
+        {!goal.completed && (
+          <SettingsGroup title="Auto-save">
+            <SettingsRow label="Auto-save">
+              <InlineEditableSelect
+                value={scheduleOn ? goal.schedule!.mode : "off"}
+                options={[
+                  { value: "off", label: "Off" },
+                  { value: "fixed", label: "Fixed amount" },
+                  ...(target != null && goal.targetDate ? [{ value: "auto", label: "Automatic" }] : []),
+                ]}
+                onSave={handleScheduleMode}
+                ariaLabel="Auto-save"
+              />
+            </SettingsRow>
+            {scheduleOn && goal.schedule!.mode === "fixed" && (
+              <SettingsRow label="Amount">
+                <InlineEditableText
+                  value={goal.schedule!.amount ?? ""}
+                  displayValue={goal.schedule!.amount ? formatPrice(parseFloat(goal.schedule!.amount), currency) : undefined}
+                  type="number"
+                  parse={(raw) => {
+                    const trimmed = raw.trim();
+                    const parsed = Number(trimmed);
+                    return trimmed === "" || Number.isNaN(parsed) || parsed <= 0 ? null : trimmed;
+                  }}
+                  onSave={(amount) =>
+                    onSetSchedule(goal.id, {
+                      mode: "fixed",
+                      amount: parseFloat(amount),
+                      dayOfMonth: goal.schedule!.dayOfMonth,
+                      active: true,
+                    })
+                  }
+                  ariaLabel="Auto-save amount"
+                />
+              </SettingsRow>
+            )}
+            {scheduleOn && goal.schedule!.mode === "auto" && (
+              <SettingsRow label="Amount">
+                <span className="tabular-nums">
+                  {goal.schedule!.amount ? formatPrice(parseFloat(goal.schedule!.amount), currency) : "Nothing needed"}
+                </span>
+              </SettingsRow>
+            )}
+            {scheduleOn && (
+              <SettingsRow label="Day of the month">
+                <InlineEditableSelect
+                  value={String(goal.schedule!.dayOfMonth)}
+                  options={DAY_OPTIONS.map((d) => ({ value: String(d), label: ordinal(d) }))}
+                  onSave={(day) =>
+                    onSetSchedule(goal.id, {
+                      mode: goal.schedule!.mode,
+                      amount: goal.schedule!.mode === "fixed" ? parseFloat(goal.schedule!.amount ?? "0") : undefined,
+                      dayOfMonth: parseInt(day, 10),
+                      active: true,
+                    })
+                  }
+                  ariaLabel="Auto-save day"
+                />
+              </SettingsRow>
+            )}
+            {scheduleOn && goal.schedule!.mode === "auto" && (
+              <SettingsNote>Adjusts by itself as you save or the date gets closer.</SettingsNote>
+            )}
+            {scheduleOn && <SettingsNote>Changes apply from the next auto-save date.</SettingsNote>}
+          </SettingsGroup>
+        )}
+
+        <SettingsGroup title="Goal">
+          <SettingsRow label="Target">
             <InlineEditableText
               value={goal.target ?? ""}
               displayValue={target != null ? formatPrice(target, currency) : undefined}
@@ -428,174 +483,42 @@ function GoalDetailBody({
                   goal.id,
                   buildGoalEditPayload(goal, {
                     target: newTarget,
-                    // A date needs a target - clearing the amount clears
-                    // the date row below with it rather than leaving a
-                    // dangling date on a goal with no cap anymore.
+                    // A date needs a target - clearing the amount clears the date too.
                     targetDate: newTarget != null ? goal.targetDate : undefined,
                   }),
                 );
               }}
               ariaLabel="Target amount"
             />
-          </PropertyRow>
+          </SettingsRow>
           {target != null && (
-            <PropertyRow label="Target date">
+            <SettingsRow label="Target date">
               <InlineEditableText
                 value={goal.targetDate ?? ""}
                 type="date"
                 emptyLabel="No date"
                 parse={(raw) => raw.trim()}
-                onSave={(targetDate) =>
-                  onUpdate(goal.id, buildGoalEditPayload(goal, { targetDate: targetDate || undefined }))
-                }
+                onSave={(targetDate) => onUpdate(goal.id, buildGoalEditPayload(goal, { targetDate: targetDate || undefined }))}
                 ariaLabel="Target date"
               />
-            </PropertyRow>
+            </SettingsRow>
           )}
-          <PropertyRow label="Auto-save">
-            {/* Off/On/Auto, reading straight from the server's mode now -
-                On is a fixed number you commit to; Auto is never a stored
-                number at all, it's goal.suggestedMonthlyPace's own live
-                formula, so it keeps adjusting on its own. Auto is only
-                offered once there's actually a target + date to derive a
-                pace from. */}
-            <InlineEditableSelect
-              value={!goal.schedule ? "off" : goal.schedule.mode}
-              options={[
-                { value: "off", label: "Off" },
-                { value: "fixed", label: "On" },
-                ...(target != null && goal.targetDate ? [{ value: "auto", label: "Auto" }] : []),
-              ]}
-              onSave={(value) => {
-                if (value === "off") {
-                  onRemoveSchedule(goal.id);
-                  return;
-                }
-                if (value === "auto") {
-                  onSetSchedule(goal.id, { mode: "auto", dayOfMonth: goal.schedule?.dayOfMonth ?? 1, active: true });
-                  return;
-                }
-                const amount = goal.schedule?.amount ?? goal.suggestedMonthlyPace;
-                onSetSchedule(goal.id, {
-                  mode: "fixed",
-                  amount: amount ? parseFloat(amount) : 1,
-                  dayOfMonth: goal.schedule?.dayOfMonth ?? 1,
-                  active: true,
-                });
-              }}
-              ariaLabel="Auto-save"
-            />
-          </PropertyRow>
-          {goal.schedule?.mode === "fixed" && (
-            <PropertyRow label="Auto-save amount">
-              <div className="flex flex-col gap-1">
-                <InlineEditableText
-                  value={goal.schedule.amount ?? ""}
-                  displayValue={goal.schedule.amount ? formatPrice(parseFloat(goal.schedule.amount), currency) : undefined}
-                  type="number"
-                  parse={(raw) => {
-                    const trimmed = raw.trim();
-                    const parsed = Number(trimmed);
-                    return trimmed === "" || Number.isNaN(parsed) || parsed <= 0 ? null : trimmed;
-                  }}
-                  onSave={(amount) =>
-                    onSetSchedule(goal.id, {
-                      mode: "fixed",
-                      amount: parseFloat(amount),
-                      dayOfMonth: goal.schedule!.dayOfMonth,
-                      active: true,
-                    })
-                  }
-                  ariaLabel="Auto-save amount"
-                />
-                {/* Advisory only - never blocks committing a lower amount,
-                    that's a legitimate choice, not an error. */}
-                {goal.suggestedMonthlyPace &&
-                  goal.schedule.amount != null &&
-                  parseFloat(goal.schedule.amount) < parseFloat(goal.suggestedMonthlyPace) && (
-                    <span className="text-[11px]" style={{ color: "var(--expected-spend)" }}>
-                      At this pace you&apos;d fall short of {formatPrice(target!, currency)} by {goal.targetDate}.
-                    </span>
-                  )}
-              </div>
-            </PropertyRow>
-          )}
-          {goal.schedule?.mode === "auto" && (
-            <PropertyRow label="Auto-save amount">
-              <div className="flex flex-col gap-0.5">
-                <span>
-                  {goal.schedule.amount ? formatPrice(parseFloat(goal.schedule.amount), currency) : "—"}
-                </span>
-                <span className="text-[11px] text-muted-foreground">
-                  {goal.schedule.amount
-                    ? "Adjusts automatically as you save or the date gets closer."
-                    : "Nothing to auto-save yet - already met, or no target set."}
-                </span>
-              </div>
-            </PropertyRow>
-          )}
-          {goal.schedule && (
-            <PropertyRow label="Auto-save day">
-              <InlineEditableSelect
-                value={String(goal.schedule.dayOfMonth)}
-                options={DAY_OPTIONS.map((d) => ({ value: String(d), label: ordinal(d) }))}
-                onSave={(day) =>
-                  onSetSchedule(goal.id, {
-                    mode: goal.schedule!.mode,
-                    amount: goal.schedule!.mode === "fixed" ? parseFloat(goal.schedule!.amount ?? "0") : undefined,
-                    dayOfMonth: parseInt(day, 10),
-                    active: true,
-                  })
-                }
-                ariaLabel="Auto-save day"
-              />
-            </PropertyRow>
-          )}
-        </div>
+        </SettingsGroup>
 
-        {showActions && (
-          <div className="flex flex-wrap gap-2">
-            {!goal.completed && target != null && (
-              <Button variant="outline" size="sm" onClick={() => onComplete(goal.id)}>
-                <Check />
-                Mark done
-              </Button>
-            )}
-            {goal.completed && (
-              <Button variant="outline" size="sm" onClick={() => onReopen(goal.id)}>
-                <Undo2 />
-                Reopen
-              </Button>
-            )}
-          </div>
+        {!goal.completed && target != null && (
+          <Button variant="outline" size="lg" className="h-11" onClick={() => onComplete(goal.id)}>
+            <Check />
+            Mark as done
+          </Button>
+        )}
+        {goal.completed && (
+          <Button variant="outline" size="lg" className="h-11" onClick={() => onReopen(goal.id)}>
+            <Undo2 />
+            Reopen
+          </Button>
         )}
 
-        {goal.contributions.length > 0 && (
-          <div className="flex flex-col gap-2">
-            <h2 className="text-[11px] font-medium uppercase tracking-widest text-faint">
-              Deposits
-            </h2>
-            <ul className="flex flex-col gap-1.5 text-[13px] tabular-nums text-muted-foreground">
-              {[...goal.contributions].reverse().map((c) => {
-                const amount = parseFloat(c.amount);
-                const negative = amount < 0;
-                return (
-                  <li key={c.id} className="flex justify-between gap-3">
-                    <span>
-                      {c.occurredAt}
-                      {c.source === "scheduled" && ", auto-saved"}
-                      {c.source === "adjustment" && ", correction"}
-                    </span>
-                    <span className={negative ? "text-destructive" : "text-foreground"}>
-                      {negative ? "−" : "+"}
-                      {formatPrice(Math.abs(amount), currency)}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
+        {goal.contributions.length > 0 && <GoalHistory contributions={goal.contributions} currency={currency} />}
 
         <div className="flex items-center justify-between gap-4 rounded-xl bg-destructive/5 p-4">
           <div className="flex flex-col gap-0.5">
@@ -616,5 +539,113 @@ function GoalDetailBody({
         currentCustomIconId={goal.customIconId}
       />
     </div>
+  );
+}
+
+
+type HistoryMonth = {
+  key: string;
+  label: string;
+  total: number;
+  entries: GoalContribution[];
+  correction: number;
+};
+
+// Deposits grouped by month, newest first. Corrections (progress edits) are
+// bookkeeping, not money anyone saved, so each month folds them into one
+// net line instead of listing every edit.
+function groupHistory(contributions: GoalContribution[]): HistoryMonth[] {
+  const byMonth = new Map<string, HistoryMonth>();
+  for (const c of contributions) {
+    const key = c.occurredAt.slice(0, 7);
+    let month = byMonth.get(key);
+    if (!month) {
+      const [y, m] = key.split("-").map(Number);
+      month = {
+        key,
+        label: new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" }),
+        total: 0,
+        entries: [],
+        correction: 0,
+      };
+      byMonth.set(key, month);
+    }
+    const amount = parseFloat(c.amount);
+    month.total += amount;
+    if (c.source === "adjustment") month.correction += amount;
+    else month.entries.push(c);
+  }
+  const months = [...byMonth.values()].sort((a, b) => b.key.localeCompare(a.key));
+  for (const m of months) m.entries.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  return months;
+}
+
+function shortDate(occurredAt: string): string {
+  const [y, m, d] = occurredAt.slice(0, 10).split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function signed(amount: number, currency: string): string {
+  return `${amount < 0 ? "−" : "+"}${formatPrice(Math.abs(amount), currency)}`;
+}
+
+function GoalHistory({ contributions, currency }: { contributions: GoalContribution[]; currency: string }) {
+  const months = groupHistory(contributions);
+  const [open, setOpen] = useState<Set<string>>(() => new Set(months.slice(0, 1).map((m) => m.key)));
+
+  function toggle(key: string) {
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="px-1 text-[12px] font-medium uppercase tracking-wide text-faint">History</h3>
+      <div className="flex flex-col divide-y divide-border/60 rounded-xl bg-muted/40">
+        {months.map((m) => {
+          const expanded = open.has(m.key);
+          return (
+            <div key={m.key}>
+              <button
+                type="button"
+                onClick={() => toggle(m.key)}
+                aria-expanded={expanded}
+                className="flex min-h-12 w-full items-center justify-between gap-4 px-4 py-2.5 text-left text-[14px]"
+              >
+                <span className="text-foreground">{m.label}</span>
+                <span className="flex items-center gap-2 tabular-nums text-muted-foreground">
+                  {signed(m.total, currency)}
+                  <ChevronDown className={`size-4 text-faint transition-transform ${expanded ? "rotate-180" : ""}`} />
+                </span>
+              </button>
+              {expanded && (
+                <ul className="flex flex-col gap-2 px-4 pb-3 text-[13px] tabular-nums">
+                  {m.entries.map((c) => (
+                    <li key={c.id} className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">
+                        {shortDate(c.occurredAt)} · {c.source === "scheduled" ? "Auto-saved" : "Deposit"}
+                      </span>
+                      <span className="text-foreground">{signed(parseFloat(c.amount), currency)}</span>
+                    </li>
+                  ))}
+                  {Math.abs(m.correction) >= 0.005 && (
+                    <li className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Corrections</span>
+                      <span className={m.correction < 0 ? "text-destructive" : "text-foreground"}>
+                        {signed(m.correction, currency)}
+                      </span>
+                    </li>
+                  )}
+                </ul>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }

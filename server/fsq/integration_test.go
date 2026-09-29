@@ -81,7 +81,7 @@ func TestCategorizeWithFallback_RealTransactionShapes(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			category, _, _, _ := svc.CategorizeWithFallback(patterns, tt.counterparty, tt.description, "DBIT")
+			category, _, _, _ := svc.CategorizeWithFallback(patterns, tt.counterparty, tt.description, "DBIT", "PL")
 			if category != tt.wantCategory {
 				t.Errorf("CategorizeWithFallback(%q, ...) category = %q, want %q", tt.counterparty, category, tt.wantCategory)
 			}

@@ -164,21 +164,37 @@ export interface BalancePoint {
   balance: string;
 }
 
+// How much the user can move toward a goal or savings without running short.
+// null on the summary while there is under two weeks of history.
+export interface FlexibleSummary {
+  lowest_balance: string;
+  goals_reserve: string;
+  cushion: string;
+  // What "Automatic" would give, even while a custom amount is in effect.
+  auto_cushion: string;
+  // Share of typical_month_spend that "Automatic" keeps, e.g. 0.15.
+  auto_cushion_share: number;
+  typical_month_spend: string;
+  // true = the app-chosen cushion, false = one the user set themselves.
+  cushion_is_auto: boolean;
+  ready_now: string;
+  // null until there are 60+ days of history to compare against.
+  monthly_extra: string | null;
+  lowest_is_dropping: boolean;
+  history_days: number;
+}
+
 export interface ExpensesSummary {
   this_month_spend: string;
   spend_change_percent: number | null;
-  safe_to_spend: string;
   current_balance: string;
-  balance_change_this_month: string;
-  avg_monthly_spend: string;
-  avg_window_months: number;
-  // What safe_to_spend actually subtracts: avg_monthly_spend pro-rated by
-  // days_remaining, since current_balance already reflects spend-to-date.
-  expected_remaining_spend: string;
-  days_remaining: number;
+  // Booked minus available: money on hold (card authorisations etc.) that
+  // current_balance still includes. "0.00" when the bank reports none.
+  pending_amount: string;
   // Total across every non-completed goal (see lib/goals-api.ts) - per-goal
   // detail isn't in this response, fetch it separately.
   goals_reserve: string;
+  flexible: FlexibleSummary | null;
   currency: string;
   transaction_count: number;
   by_category: CategoryAmount[];

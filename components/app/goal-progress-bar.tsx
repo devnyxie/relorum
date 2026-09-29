@@ -1,7 +1,5 @@
-// No outline - the track alone reads as the bar's extent, the same way the
-// Balance card's allocation bar draws it (balance-allocation.tsx), so the
-// two bars look like one family. Fill is var(--goals), goals' one identity
-// color.
+// No outline - the track alone reads as the bar's extent. Fill is
+// var(--goals), goals' one identity color.
 export function GoalProgressBar({
   progress,
   target,

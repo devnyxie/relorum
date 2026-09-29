@@ -108,10 +108,8 @@ export function ItemPageEditor({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-1.5">
-        <span className="text-[13px] font-medium text-muted-foreground">
-          Description
-        </span>
+      <div className="flex items-center gap-1.5 px-1">
+        <span className="text-[12px] font-medium uppercase tracking-wide text-faint">Description</span>
         <InfoTooltip content="Supports advanced formatting: headings, bold/italic, lists, tables, and code blocks." />
       </div>
       <CodeMirror

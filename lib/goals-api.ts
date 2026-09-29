@@ -166,8 +166,9 @@ export function setGoalSchedule(
   return request(`/users/me/goals/${id}/schedule`, jsonInit("PUT", input));
 }
 
-export function removeGoalSchedule(id: string): Promise<Goal> {
-  return request(`/users/me/goals/${id}/schedule`, { method: "DELETE" });
+// Turns auto-save off without forgetting which month it already saved for.
+export function pauseGoalSchedule(id: string): Promise<Goal> {
+  return request(`/users/me/goals/${id}/schedule/pause`, { method: "POST" });
 }
 
 // Marks a goal done (the thing was bought/paid for) - releases its

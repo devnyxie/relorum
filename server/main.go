@@ -14,6 +14,7 @@ import (
 
 	"github.com/devnyxie/relorum/admin"
 	"github.com/devnyxie/relorum/auth"
+	"github.com/devnyxie/relorum/balance"
 	"github.com/devnyxie/relorum/bank"
 	"github.com/devnyxie/relorum/config"
 	"github.com/devnyxie/relorum/customicons"
@@ -93,6 +94,12 @@ func (a *App) init() error {
 		return err
 	}
 	a.DB = db
+
+	// Best-effort: unsequenced rows only degrade same-day ordering, which
+	// isn't worth refusing to boot over.
+	if err := balance.ResequenceUnsequenced(db); err != nil {
+		log.Printf("Sequencing transactions failed: %v", err)
+	}
 
 	a.Auth = auth.NewService(db)
 	a.OAuth = oauth.NewService(db)
@@ -214,6 +221,7 @@ func main() {
 	e.GET("/auth/github/callback", app.User.GitHubCallback)
 	e.PATCH("/users/me/currency", app.Auth.RequireAuth(app.User.UpdateCurrency))
 	e.PATCH("/users/me/country", app.Auth.RequireAuth(app.User.UpdateCountry))
+	e.PATCH("/users/me/flexible-cushion", app.Auth.RequireAuth(app.User.UpdateFlexibleCushion))
 	e.GET("/users/me/goals", app.Auth.RequireAuth(app.Goals.GetGoals))
 	e.POST("/users/me/goals", app.Auth.RequireAuth(app.Goals.CreateGoal))
 	e.PATCH("/users/me/goals/:id", app.Auth.RequireAuth(app.Goals.UpdateGoal))
@@ -221,7 +229,7 @@ func main() {
 	e.POST("/users/me/goals/:id/contribute", app.Auth.RequireAuth(app.Goals.ContributeGoal))
 	e.PATCH("/users/me/goals/:id/progress", app.Auth.RequireAuth(app.Goals.AdjustGoalProgress))
 	e.PUT("/users/me/goals/:id/schedule", app.Auth.RequireAuth(app.Goals.SetGoalSchedule))
-	e.DELETE("/users/me/goals/:id/schedule", app.Auth.RequireAuth(app.Goals.RemoveGoalSchedule))
+	e.POST("/users/me/goals/:id/schedule/pause", app.Auth.RequireAuth(app.Goals.PauseGoalSchedule))
 	e.POST("/users/me/goals/:id/complete", app.Auth.RequireAuth(app.Goals.CompleteGoal))
 	e.DELETE("/users/me/goals/:id/complete", app.Auth.RequireAuth(app.Goals.ReopenGoal))
 	e.PATCH("/users/me/categorization-opt-in", app.Auth.RequireAuth(app.User.UpdateCategorizationOptIn))

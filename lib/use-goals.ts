@@ -10,7 +10,7 @@ import {
   createGoal as apiCreateGoal,
   deleteGoal as apiDeleteGoal,
   getGoals,
-  removeGoalSchedule as apiRemoveGoalSchedule,
+  pauseGoalSchedule as apiPauseGoalSchedule,
   reopenGoal as apiReopenGoal,
   setGoalSchedule as apiSetGoalSchedule,
   updateGoal as apiUpdateGoal,
@@ -28,7 +28,7 @@ export function useGoals() {
   const [loading, setLoading] = useState(true);
   // One shared create-goal modal instance, openable from anywhere (the
   // Home widget, the Expenses "safe to spend" hint, the Goals page) -
-  // there's no edit-mode counterpart (see goal-form-modal.tsx's own
+  // there's no edit-mode counterpart (see new-goal-sheet.tsx's own
   // comment): an existing goal is edited inline in its detail sheet, the
   // same "no separate edit modal" rule items already follow.
   const [addOpen, setAddOpen] = useState(false);
@@ -155,9 +155,9 @@ export function useGoals() {
     [],
   );
 
-  const removeGoalSchedule = useCallback(async (id: string) => {
+  const pauseGoalSchedule = useCallback(async (id: string) => {
     try {
-      replaceGoal(await apiRemoveGoalSchedule(id));
+      replaceGoal(await apiPauseGoalSchedule(id));
     } catch {
       toast.error("Couldn't pause auto-save");
     }
@@ -196,7 +196,7 @@ export function useGoals() {
     contributeGoal,
     adjustGoalProgress,
     setGoalSchedule,
-    removeGoalSchedule,
+    pauseGoalSchedule,
     completeGoal,
     reopenGoal,
   };

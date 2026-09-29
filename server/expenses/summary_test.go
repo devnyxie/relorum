@@ -69,10 +69,7 @@ func TestComputeExpensesSummary_EndToEnd(t *testing.T) {
 	}{
 		{"CurrentBalance", summary.CurrentBalance, 3900},
 		{"ThisMonthSpend", summary.ThisMonthSpend, 500},
-		{"BalanceChangeThisMonth", summary.BalanceChangeThisMonth, -500}, // 3900 - 4400 (balance at Sept 1)
-		{"AvgMonthlySpend", summary.AvgMonthlySpend, 1000},               // median(1000, 1200, 1000)
-		{"SafeToSpend", summary.SafeToSpend, 3400},                       // 3900 - (1000/30*15) - 0
-		{"ExpectedRemainingSpend", summary.ExpectedRemainingSpend, 500},
+		{"AvgMonthlySpend", summary.AvgMonthlySpend, 1000}, // median(1000, 1200, 1000)
 		{"GoalsReserve", summary.GoalsReserve, 0},
 	}
 	for _, c := range checks {
@@ -81,12 +78,6 @@ func TestComputeExpensesSummary_EndToEnd(t *testing.T) {
 		}
 	}
 
-	if summary.AvgWindowMonths != 3 {
-		t.Errorf("AvgWindowMonths = %d, want 3", summary.AvgWindowMonths)
-	}
-	if summary.DaysRemaining != 15 {
-		t.Errorf("DaysRemaining = %d, want 15 (30-day month, day 15)", summary.DaysRemaining)
-	}
 	if summary.Currency != "PLN" {
 		t.Errorf("Currency = %q, want PLN", summary.Currency)
 	}

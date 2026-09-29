@@ -5,7 +5,7 @@ import type { GoalIconInput } from "./goals-api";
 // Converts whatever IconPickerModal hands back into the two wire fields a
 // goal actually stores (see goals-api.ts's GoalIconInput) - the same
 // conversion server/items/icon.go's SetIcon effectively does for items via
-// toIconPatchBody. Shared by goal-form-modal.tsx (creation) and
+// toIconPatchBody. Shared by new-goal-sheet.tsx (creation) and
 // goal-detail-sheet.tsx (editing an existing goal's icon inline) so the
 // switch lives in exactly one place.
 export function goalIconInputFromSelection(selection: IconSelection): GoalIconInput {

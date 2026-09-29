@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/devnyxie/relorum/auth"
+	"github.com/devnyxie/relorum/balance"
 	"github.com/devnyxie/relorum/config"
 	"github.com/devnyxie/relorum/debug"
 	"github.com/devnyxie/relorum/fsq"
@@ -431,6 +432,11 @@ func (s *Service) SyncBank(c *echo.Context) error {
 	// Loaded once for the whole sync, not per transaction.
 	patterns := merchants.LoadMerchantPatterns()
 
+	var country string
+	if err := s.DB.QueryRow(`SELECT country FROM users WHERE id=$1`, userID).Scan(&country); err != nil {
+		log.Println("Error querying user country for FSQ fallback scoping:", err)
+	}
+
 	rateLimited := false
 	anyFailed := false
 	for _, acc := range accounts {
@@ -446,6 +452,7 @@ func (s *Service) SyncBank(c *echo.Context) error {
 		dateFrom := windowStart.Format("2006-01-02")
 
 		accountFailed := false
+		touched := touchedDays{}
 		continuationKey := ""
 		for page := 0; page < 20; page++ {
 			txs, next, raw, err := s.EB.GetTransactionsPage(acc.uid, dateFrom, continuationKey)
@@ -508,7 +515,7 @@ func (s *Service) SyncBank(c *echo.Context) error {
 				}
 
 				description := strings.Join(t.RemittanceInformation, " ")
-				category, cleanName, generic, fsqPlaceID := s.FSQ.CategorizeWithFallback(patterns, counterparty, description, t.CreditDebitIndicator)
+				category, cleanName, generic, fsqPlaceID := s.FSQ.CategorizeWithFallback(patterns, counterparty, description, t.CreditDebitIndicator, country)
 				fp := merchants.Fingerprint(patterns, counterparty, description, t.CreditDebitIndicator)
 
 				var merchantID uuid.NullUUID
@@ -569,6 +576,7 @@ func (s *Service) SyncBank(c *echo.Context) error {
 					log.Println("Error saving transaction:", err)
 					continue
 				}
+				touched.add(t.BookingDate)
 				if inserted {
 					newCount++
 				} else if oldCategory.Valid && oldCategory.String != persistedCategory {
@@ -591,6 +599,12 @@ func (s *Service) SyncBank(c *echo.Context) error {
 				break
 			}
 			continuationKey = next
+		}
+
+		// Best-effort: rows left without a day_seq are healed by
+		// balance.ResequenceUnsequenced at the next server start.
+		if err := balance.Resequence(s.DB, acc.id, touched.dates()); err != nil {
+			log.Println("Error sequencing transactions:", err)
 		}
 
 		// Balances have no "since when" concept - no pagination, no
@@ -704,7 +718,7 @@ func (s *Service) GetBankTransactions(c *echo.Context) error {
 		 JOIN bank_accounts ba ON ba.id = t.account_id
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
 		 WHERE bc.user_id = $1
-		 ORDER BY t.booking_date DESC NULLS LAST, t.created_at DESC`,
+		 ORDER BY t.booking_date DESC NULLS LAST, COALESCE(t.day_seq, 0) DESC, t.id DESC`,
 		userID,
 	)
 	if err != nil {

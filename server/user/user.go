@@ -108,6 +108,32 @@ func (s *Service) UpdateCurrency(c *echo.Context) error {
 	return c.JSON(200, map[string]string{"currency": req.Currency})
 }
 
+const maxFlexibleCushion = 10_000_000
+
+type updateFlexibleCushionRequest struct {
+	// Amount nil switches the Flexible widget back to its automatic cushion.
+	Amount *float64 `json:"amount"`
+}
+
+// UpdateFlexibleCushion - PATCH /users/me/flexible-cushion - wrapped in
+// requireAuth. The amount the Flexible widget keeps back from the user's
+// lowest balance; null means automatic.
+func (s *Service) UpdateFlexibleCushion(c *echo.Context) error {
+	userID := auth.UserIDFromContext(c)
+	var req updateFlexibleCushionRequest
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(400, "invalid request body")
+	}
+	if req.Amount != nil && (*req.Amount < 0 || *req.Amount > maxFlexibleCushion) {
+		return c.JSON(400, "invalid cushion amount")
+	}
+	if _, err := s.DB.Exec("UPDATE users SET flexible_cushion=$1 WHERE id=$2", req.Amount, userID); err != nil {
+		log.Println("Error updating flexible cushion:", err)
+		return c.JSON(500, "internal server error")
+	}
+	return c.JSON(200, map[string]*float64{"amount": req.Amount})
+}
+
 type updateCountryRequest struct {
 	Country string `json:"country"`
 }

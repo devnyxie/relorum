@@ -24,9 +24,12 @@ import {
 } from "@/components/ui/chart";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose, DialogBody } from "@/components/ui/dialog";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription, EmptyContent } from "@/components/ui/empty";
-import { ChartCard, StatTile } from "@/components/app/items-insights";
+import { ChartCard } from "@/components/app/items-insights";
+import { FlexibleCard } from "@/components/app/flexible-card";
+import { FlexibleSheet } from "@/components/app/flexible-sheet";
+import { SpentThisMonthCard } from "@/components/app/spent-this-month";
+import { BalanceCard } from "@/components/app/balance-card";
 import { GoalsWidget } from "@/components/app/goals-widget";
-import { BalanceAllocation } from "@/components/app/balance-allocation";
 import { SortSelect } from "@/components/app/item-list";
 import { Field } from "@/components/app/item-form-field";
 import { formatPrice } from "@/lib/domain";
@@ -41,12 +44,10 @@ import { cn } from "@/lib/utils";
 import {
   downloadTransactions,
   getExpensesExport,
-  getExpensesSummary,
   recategorizeExpenses,
   reportTransaction,
   updateTransaction,
   type ExpenseTransaction,
-  type ExpensesSummary,
 } from "@/lib/bank-api";
 import {
   filtersToSearchParams,
@@ -477,7 +478,9 @@ function TransactionEditModal({
 
 export function ExpensesApp() {
   const { user } = useAuth();
-  const { goals, openAddGoal, openGoalDetail } = useAppState();
+  const [flexibleOpen, setFlexibleOpen] = useState(false);
+  const { goals, openAddGoal, openGoalDetail, summary, summaryLoading, refreshSummary } =
+    useAppState();
   const isDesktop = useIsDesktop();
   const router = useRouter();
   const pathname = usePathname();
@@ -494,15 +497,6 @@ export function ExpensesApp() {
     [router, pathname],
   );
 
-  const [summary, setSummary] = useState<ExpensesSummary | null>(null);
-  // Starts true (not false) - loadSummary early-returns without touching
-  // this while auth is still resolving (no user yet), and this state
-  // starts before that effect has even run once. Defaulting to false left
-  // a real window - before hydration's first effect, and for however long
-  // auth takes to resolve - where pageLoading (below) read false with
-  // summary still null, so the page showed "No expenses yet" before the
-  // spinner had a chance to appear, then the spinner, then real content.
-  const [summaryLoading, setSummaryLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const {
     transactions,
@@ -543,12 +537,13 @@ export function ExpensesApp() {
       );
       try {
         await updateTransaction(id, { category });
+        refreshSummary();
       } catch {
         toast.error("Couldn't save category");
         setTransactions(previous);
       }
     },
-    [transactions],
+    [transactions, refreshSummary],
   );
 
   const handleTitleChange = useCallback(
@@ -570,12 +565,13 @@ export function ExpensesApp() {
       );
       try {
         await updateTransaction(id, { title: trimmed });
+        refreshSummary();
       } catch {
         toast.error("Couldn't save title");
         setTransactions(previous);
       }
     },
-    [transactions],
+    [transactions, refreshSummary],
   );
 
   const handleReport = useCallback(async (id: string) => {
@@ -592,22 +588,6 @@ export function ExpensesApp() {
       );
     }
   }, []);
-
-  const loadSummary = useCallback(async () => {
-    if (!user) return;
-    setSummaryLoading(true);
-    try {
-      setSummary(await getExpensesSummary());
-    } catch {
-      // No bank connected yet, or bank sync not configured.
-    } finally {
-      setSummaryLoading(false);
-    }
-  }, [user]);
-
-  useEffect(() => {
-    loadSummary();
-  }, [loadSummary]);
 
   async function handleLoadMore() {
     try {
@@ -626,7 +606,7 @@ export function ExpensesApp() {
           ? `Re-categorized ${recategorized} transaction${recategorized === 1 ? "" : "s"}`
           : "Nothing to recategorize",
       );
-      await Promise.all([loadSummary(), reloadTransactions()]);
+      await Promise.all([refreshSummary(), reloadTransactions()]);
     } catch {
       toast.error("Re-categorize failed");
     } finally {
@@ -716,80 +696,6 @@ export function ExpensesApp() {
     return found === -1 ? balanceData : balanceData.slice(found);
   }, [balanceData, balanceWindow]);
 
-  const spendDelta = useMemo(() => {
-    if (!summary || summary.spend_change_percent === null) return undefined;
-    const pct = summary.spend_change_percent;
-    return {
-      value: `${pct > 0 ? "+" : ""}${pct.toFixed(0)}% vs last month`,
-      positive: pct <= 0,
-    };
-  }, [summary]);
-
-  const spentThisMonthHint = useMemo(() => {
-    if (!summary) return null;
-    return (
-      <p>
-        Total spend so far this month, excluding only transfers between your
-        own accounts. The % change compares against the same number of days
-        last month, not the full month, so it&apos;s a fair comparison even
-        early on.
-      </p>
-    );
-  }, [summary]);
-
-  const balanceHint = useMemo(() => {
-    if (!summary) return null;
-    return (
-      <p>
-        Combined balance across your connected accounts, as of each
-        account&apos;s last sync.
-      </p>
-    );
-  }, [summary]);
-
-  const safeToSpendDelta = useMemo(() => {
-    if (!summary) return undefined;
-    const value = parseFloat(summary.safe_to_spend);
-    return value < 0
-      ? { value: "Over budget", positive: false }
-      : { value: "On track", positive: true };
-  }, [summary]);
-
-  const safeToSpendHint = useMemo(() => {
-    if (!summary) return null;
-    const months = summary.avg_window_months;
-    const days = summary.days_remaining;
-    const hasGoals = parseFloat(summary.goals_reserve) > 0;
-    const intro = `Balance minus what's still expected before month-end: daily spending paced for the ${days} day${days === 1 ? "" : "s"} left, plus any recurring bill (loans, subscriptions) that hasn't landed yet this cycle, based on your last ${months} month${months === 1 ? "" : "s"}. A bill already paid this month isn't counted again — your balance already reflects it.`;
-    return (
-      <div className="flex flex-col gap-1.5">
-        <p>{intro}</p>
-        <div className="flex flex-col gap-0.5 border-t border-border pt-1.5">
-          <span>
-            Balance: {formatPrice(parseFloat(summary.current_balance), summary.currency)}
-          </span>
-          <span>
-            − Expected remaining spend:{" "}
-            {formatPrice(parseFloat(summary.expected_remaining_spend), summary.currency)}
-          </span>
-          {hasGoals && (
-            <span>
-              − Goals: {formatPrice(parseFloat(summary.goals_reserve), summary.currency)}
-            </span>
-          )}
-          <span className="font-medium">
-            = Safe to spend: {formatPrice(parseFloat(summary.safe_to_spend), summary.currency)}
-          </span>
-        </div>
-        <p className="border-t border-border pt-1.5 text-muted-foreground">
-          {hasGoals
-            ? "Money set aside for your goals is already subtracted below, so it's protected."
-            : "No goals set - anything you're saving toward (a phone, a trip, a car) can reserve part of this automatically."}
-        </p>
-      </div>
-    );
-  }, [summary]);
-
   // Gated on the summary's total, not the (now filtered) transactions
   // list - filtering the table to zero matches must not be mistaken for
   // "no bank connected" and hide the whole page; see the table's own
@@ -859,46 +765,40 @@ export function ExpensesApp() {
           </Empty>
         ) : (
           <div className="animate-fade-in">
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              <StatTile
-                label="Spent this month"
-                value={
-                  summary
-                    ? formatPrice(parseFloat(summary.this_month_spend), summary.currency)
-                    : "—"
-                }
-                hint={spentThisMonthHint}
-                delta={spendDelta}
+            {/* Nothing here is projected: Balance is real, Flexible comes
+                from the server (server/expenses/flexible.go, where the
+                reasoning and the payday-stability tests live). */}
+            {summary && (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <BalanceCard
+                  balance={parseFloat(summary.current_balance)}
+                  pending={parseFloat(summary.pending_amount)}
+                  goals={parseFloat(summary.goals_reserve)}
+                  currency={summary.currency}
+                />
+
+                <FlexibleCard
+                  flexible={summary.flexible}
+                  currency={summary.currency}
+                  onOpen={() => setFlexibleOpen(true)}
+                />
+
+                <SpentThisMonthCard
+                  amount={parseFloat(summary.this_month_spend)}
+                  changePercent={summary.spend_change_percent}
+                  currency={summary.currency}
+                />
+              </div>
+            )}
+
+            {flexibleOpen && summary?.flexible && (
+              <FlexibleSheet
+                flexible={summary.flexible}
+                currency={summary.currency}
+                onClose={() => setFlexibleOpen(false)}
+                onCushionSaved={refreshSummary}
               />
-              <StatTile
-                label="Safe to spend"
-                value={
-                  summary
-                    ? formatPrice(parseFloat(summary.safe_to_spend), summary.currency)
-                    : "—"
-                }
-                hint={safeToSpendHint}
-                delta={safeToSpendDelta}
-              />
-              <StatTile
-                label="Balance"
-                value={
-                  summary
-                    ? formatPrice(parseFloat(summary.current_balance), summary.currency)
-                    : "—"
-                }
-                hint={balanceHint}
-              >
-                {summary && (
-                  <BalanceAllocation
-                    balance={parseFloat(summary.current_balance)}
-                    goals={parseFloat(summary.goals_reserve)}
-                    upcoming={parseFloat(summary.expected_remaining_spend)}
-                    currency={summary.currency}
-                  />
-                )}
-              </StatTile>
-            </div>
+            )}
 
             <div className="mt-3">
               <GoalsWidget
@@ -908,7 +808,6 @@ export function ExpensesApp() {
                 onNew={openAddGoal}
               />
             </div>
-
             <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
               <ChartCard title="By category this month">
                 {breakdownData.length === 0 ? (

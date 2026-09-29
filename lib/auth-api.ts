@@ -110,3 +110,14 @@ export async function updateCategorizationOptIn(value: boolean): Promise<void> {
   });
   if (!res.ok) throw new Error("failed to update categorization opt-in");
 }
+
+// null switches the Flexible widget back to its automatic cushion.
+export async function updateFlexibleCushion(amount: number | null): Promise<void> {
+  const res = await fetch(apiUrl("/users/me/flexible-cushion"), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ amount }),
+  });
+  if (!res.ok) throw new Error("failed to update cushion");
+}

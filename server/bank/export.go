@@ -85,7 +85,7 @@ func (s *Service) ExportEnableBanking(c *echo.Context) error {
 			        COALESCE(status, ''), COALESCE(transaction_id, ''), balance_after_amount, balance_after_currency, debtor_iban, creditor_iban,
 			        COALESCE(merchant_category_code, '')
 			 FROM bank_transactions WHERE account_id = $1
-			 ORDER BY booking_date DESC NULLS LAST, created_at DESC`,
+			 ORDER BY booking_date DESC NULLS LAST, COALESCE(day_seq, 0) DESC, id DESC`,
 			acct.id,
 		)
 		if err != nil {

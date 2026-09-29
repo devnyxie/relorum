@@ -8,6 +8,7 @@ import (
 
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/labstack/echo/v5"
+	"golang.org/x/text/unicode/norm"
 )
 
 // fsqAmbiguityMargin: a second candidate within this margin of the winner
@@ -85,8 +86,8 @@ type fsqPlaceMatch struct {
 // word_similarity()/<%, not similarity()/%, because an extracted merchant
 // fragment is short relative to a place's full name; plain similarity()
 // penalizes it for words it never claimed to include.
-func (s *Service) lookupPlace(name, city string) (*fsqPlaceMatch, error) {
-	matches, err := s.queryPlaceCandidates(name, city, true)
+func (s *Service) lookupPlace(name, city, country string) (*fsqPlaceMatch, error) {
+	matches, err := s.queryPlaceCandidates(name, city, country, true)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +95,7 @@ func (s *Service) lookupPlace(name, city string) (*fsqPlaceMatch, error) {
 		if !hasEnoughDistinctiveLetters(name) {
 			return nil, nil
 		}
-		matches, err = s.queryPlaceCandidates(name, city, false)
+		matches, err = s.queryPlaceCandidates(name, city, country, false)
 		if err != nil {
 			return nil, err
 		}
@@ -102,27 +103,31 @@ func (s *Service) lookupPlace(name, city string) (*fsqPlaceMatch, error) {
 			return nil, nil
 		}
 	}
-	return s.selectBestPlaceMatch(name, matches)
+	return s.selectBestPlaceMatch(name, country, matches)
 }
 
 // queryPlaceCandidates runs the word_similarity/<% lookup, scoped to
-// city's locality or (scopedToCity=false) across all of fsq_places.
-// locality is matched via fsq_immutable_unaccent, not plain lower()
-// equality - fsq_places.locality carries real Polish diacritics
-// ("Wrocław") while extracted city tokens are plain ASCII ("Wroclaw").
+// city's locality or (scopedToCity=false) to every fsq_places row for
+// country - always country-bounded, never truly global, since
+// fsq_places holds more than one country's rows (see
+// 00027_fsq_places_country.sql) and an unrelated country's data would
+// otherwise be free to win a nationwide word_sim tie. locality is matched
+// via fsq_immutable_unaccent, not plain lower() equality -
+// fsq_places.locality carries real diacritics ("Wrocław", "Č") while
+// extracted city tokens are plain ASCII ("Wroclaw").
 //
 // LIMIT 5, not 1: extra rows are what let selectBestPlaceMatch tell an
 // unambiguous match from a name-ambiguous one, a category-tied one with a
 // clear majority, or a genuinely category-ambiguous one. 5 is a practical
 // cap - the IKEA-in-Janki case ties five ways, so 2 was already too few.
-func (s *Service) queryPlaceCandidates(name, city string, scopedToCity bool) ([]fsqPlaceMatch, error) {
+func (s *Service) queryPlaceCandidates(name, city, country string, scopedToCity bool) ([]fsqPlaceMatch, error) {
 	query := `SELECT fsq_place_id, name, category_label,
 	                 word_similarity(lower($1), lower(name)) AS word_sim
 	          FROM fsq_places
-	          WHERE lower($1) <% lower(name)`
-	args := []any{name}
+	          WHERE country = $2 AND lower($1) <% lower(name)`
+	args := []any{name, country}
 	if scopedToCity {
-		query += ` AND fsq_immutable_unaccent(lower(locality)) = fsq_immutable_unaccent(lower($2))`
+		query += ` AND fsq_immutable_unaccent(lower(locality)) = fsq_immutable_unaccent(lower($3))`
 		args = append(args, city)
 	}
 	query += ` ORDER BY word_sim DESC LIMIT 5`
@@ -154,7 +159,7 @@ func (s *Service) queryPlaceCandidates(name, city string, scopedToCity bool) ([]
 // tie can span more than two candidates, so this always walks the full
 // near-tied group. A method on *Service (not a free function) because the
 // no-local-majority branch needs a further DB query.
-func (s *Service) selectBestPlaceMatch(name string, matches []fsqPlaceMatch) (*fsqPlaceMatch, error) {
+func (s *Service) selectBestPlaceMatch(name, country string, matches []fsqPlaceMatch) (*fsqPlaceMatch, error) {
 	best := matches[0]
 	topScore := best.WordSim
 
@@ -206,7 +211,7 @@ func (s *Service) selectBestPlaceMatch(name string, matches []fsqPlaceMatch) (*f
 
 		usedCountryWide := false
 		if !strong {
-			pluralityCategory, ok, err := s.countryWideCategoryPlurality(name)
+			pluralityCategory, ok, err := s.countryWideCategoryPlurality(name, country)
 			if err != nil {
 				return nil, err
 			}
@@ -265,19 +270,19 @@ func (s *Service) selectBestPlaceMatch(name string, matches []fsqPlaceMatch) (*f
 }
 
 // countryWideCategoryPlurality returns the largest single app-category
-// bucket among all confident (word_sim >= fsqWordSimThreshold) country-
-// wide matches for name - a tie-breaker used only when the local
+// bucket among all confident (word_sim >= fsqWordSimThreshold) matches
+// for name within country - a tie-breaker used only when the local
 // candidate window has no clear >50% majority. ok=false if the top two
 // buckets tie or nothing confident maps to any app category - never
 // guesses between two equally-likely categories.
-func (s *Service) countryWideCategoryPlurality(name string) (category string, ok bool, err error) {
+func (s *Service) countryWideCategoryPlurality(name, country string) (category string, ok bool, err error) {
 	if !hasEnoughDistinctiveLetters(name) {
 		return "", false, nil
 	}
 	rows, err := s.DB.Query(
 		`SELECT category_label FROM fsq_places
-		 WHERE lower($1) <% lower(name) AND word_similarity(lower($1), lower(name)) >= $2`,
-		name, fsqWordSimThreshold,
+		 WHERE country = $1 AND lower($2) <% lower(name) AND word_similarity(lower($2), lower(name)) >= $3`,
+		country, name, fsqWordSimThreshold,
 	)
 	if err != nil {
 		return "", false, err
@@ -388,20 +393,38 @@ func isBetterCandidate(m, best *fsqPlaceMatch) bool {
 	return m.WordSim > best.WordSim
 }
 
-// polishDiacriticFold strips Polish diacritics for a plain Go string
-// comparison (allQueryWordsPresent) - the Go-side equivalent of
-// fsq_immutable_unaccent used SQL-side.
-var polishDiacriticFold = strings.NewReplacer(
-	"ą", "a", "Ą", "A", "ć", "c", "Ć", "C", "ę", "e", "Ę", "E",
-	"ł", "l", "Ł", "L", "ń", "n", "Ń", "N", "ó", "o", "Ó", "O",
-	"ś", "s", "Ś", "S", "ź", "z", "Ź", "Z", "ż", "z", "Ż", "Z",
-)
+// nonDecomposingLetterFold handles Latin-script letters that carry no
+// Unicode canonical decomposition, so foldDiacritics' NFD-based strip
+// below can't reach them the normal way - just the ones that actually
+// show up in supported countries' names (currently Polish Ł/ł), not a
+// blanket transliteration table for every language.
+var nonDecomposingLetterFold = strings.NewReplacer("ł", "l", "Ł", "L")
+
+// foldDiacritics strips diacritics for a plain Go string comparison
+// (allQueryWordsPresent) - the Go-side equivalent of
+// fsq_immutable_unaccent used SQL-side (Postgres' generic unaccent
+// dictionary). General Unicode NFD decomposition, not a hand-rolled
+// per-language rune map, so it works for every supported country's
+// diacritics (Polish "ą"->"a", Czech "č"->"c", etc.) without needing an
+// entry added per new country - only nonDecomposingLetterFold's letters
+// need one, since NFD has no decomposition for those at all.
+func foldDiacritics(s string) string {
+	s = nonDecomposingLetterFold.Replace(s)
+	var b strings.Builder
+	for _, r := range norm.NFD.String(s) {
+		if unicode.Is(unicode.Mn, r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
 
 // normalizeMatchWord folds diacritics, uppercases, and drops everything
 // but letters/digits, so "S.A." and "Igieł" and "IGIEL" all normalize to
 // a comparable form.
 func normalizeMatchWord(w string) string {
-	w = polishDiacriticFold.Replace(w)
+	w = foldDiacritics(w)
 	var b strings.Builder
 	for _, r := range w {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
@@ -473,8 +496,8 @@ func candidateWordSpans(candidateName string) map[string]bool {
 	return spans
 }
 
-func (s *Service) bestPlaceMatch(name, city string) (*fsqPlaceMatch, error) {
-	best, err := s.lookupPlace(name, city)
+func (s *Service) bestPlaceMatch(name, city, country string) (*fsqPlaceMatch, error) {
+	best, err := s.lookupPlace(name, city, country)
 	if err != nil {
 		return nil, err
 	}
@@ -483,7 +506,7 @@ func (s *Service) bestPlaceMatch(name, city string) (*fsqPlaceMatch, error) {
 	}
 
 	tryCandidate := func(candidate string) {
-		m, err := s.lookupPlace(candidate, city)
+		m, err := s.lookupPlace(candidate, city, country)
 		if err != nil {
 			return
 		}
@@ -523,11 +546,11 @@ func (s *Service) bestPlaceMatch(name, city string) (*fsqPlaceMatch, error) {
 	// both broad searches compounds false-positive risk.
 	if !isSatisfyingMatch(best) {
 		tryCandidateCityScoped := func(candidate string) {
-			matches, err := s.queryPlaceCandidates(candidate, city, true)
+			matches, err := s.queryPlaceCandidates(candidate, city, country, true)
 			if err != nil || len(matches) == 0 {
 				return
 			}
-			m, err := s.selectBestPlaceMatch(candidate, matches)
+			m, err := s.selectBestPlaceMatch(candidate, country, matches)
 			if err != nil {
 				return
 			}
@@ -572,7 +595,13 @@ func (s *Service) bestPlaceMatch(name, city string) (*fsqPlaceMatch, error) {
 // pure (no DB/IO) since it's also called per-loop-iteration from
 // server/merchants' GetCorrectionSuggestions, which has nothing to do
 // with Places lookups.
-func (s *Service) CategorizeWithFallback(patterns []merchants.MerchantPattern, counterparty, description, creditDebit string) (category string, cleanName *string, generic bool, fsqPlaceID *string) {
+//
+// country (the transaction's own user's stored country, e.g. "PL", "CZ")
+// scopes every fsq_places query this makes, including the nationwide
+// fallback - fsq_places holds more than one country's rows (see
+// 00027_fsq_places_country.sql), so an unscoped query would let an
+// unrelated country's place data win a match.
+func (s *Service) CategorizeWithFallback(patterns []merchants.MerchantPattern, counterparty, description, creditDebit, country string) (category string, cleanName *string, generic bool, fsqPlaceID *string) {
 	category, cleanName, generic = merchants.Categorize(patterns, counterparty, description, creditDebit)
 	if !s.FallbackEnabled {
 		return category, cleanName, generic, nil
@@ -601,7 +630,7 @@ func (s *Service) CategorizeWithFallback(patterns []merchants.MerchantPattern, c
 		}
 	}
 
-	match, err := s.bestPlaceMatch(name, city)
+	match, err := s.bestPlaceMatch(name, city, country)
 	if err != nil || !isSatisfyingMatch(match) {
 		return category, cleanName, generic, nil
 	}
@@ -653,11 +682,19 @@ type fsqDryRunResult struct {
 // regardless of FallbackEnabled, so match quality can be reviewed before
 // the fallback is turned on for real.
 func (s *Service) DryRunFSQMatches(c *echo.Context) error {
+	// Joined through to bank_accounts/bank_connections/users (same path
+	// as expenses.RecategorizeAll) rather than just bank_transactions -
+	// bestPlaceMatch needs each transaction's own user's country to scope
+	// its fsq_places queries correctly (see CategorizeWithFallback's doc
+	// comment).
 	rows, err := s.DB.Query(
-		`SELECT id, COALESCE(counterparty_name, ''), COALESCE(description, '')
-		 FROM bank_transactions
-		 WHERE category = $1
-		 ORDER BY created_at DESC
+		`SELECT t.id, COALESCE(t.counterparty_name, ''), COALESCE(t.description, ''), u.country
+		 FROM bank_transactions t
+		 JOIN bank_accounts ba ON ba.id = t.account_id
+		 JOIN bank_connections bc ON bc.id = ba.connection_id
+		 JOIN users u ON u.id = bc.user_id
+		 WHERE t.category = $1
+		 ORDER BY t.created_at DESC
 		 LIMIT $2`,
 		merchants.Uncategorized, dryRunFSQMatchesLimit,
 	)
@@ -669,8 +706,8 @@ func (s *Service) DryRunFSQMatches(c *echo.Context) error {
 
 	results := []fsqDryRunResult{}
 	for rows.Next() {
-		var id, counterparty, description string
-		if err := rows.Scan(&id, &counterparty, &description); err != nil {
+		var id, counterparty, description, country string
+		if err := rows.Scan(&id, &counterparty, &description, &country); err != nil {
 			continue
 		}
 
@@ -685,7 +722,7 @@ func (s *Service) DryRunFSQMatches(c *echo.Context) error {
 				}
 			}
 		}
-		match, err := s.bestPlaceMatch(name, city)
+		match, err := s.bestPlaceMatch(name, city, country)
 		if err != nil || match == nil {
 			continue
 		}

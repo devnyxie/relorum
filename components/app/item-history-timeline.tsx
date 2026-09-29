@@ -61,7 +61,7 @@ export function ItemHistoryTimeline({
       {confirmDialog}
       <div className="flex items-center justify-between pb-3">
         <div className="flex items-center gap-2">
-          <h2 className="text-[15px] font-semibold tracking-tight text-foreground">History</h2>
+          <h2 className="px-1 text-[12px] font-medium uppercase tracking-wide text-faint">History</h2>
           {item.history.length > 1 && (
             <span className="flex items-center gap-0.5 text-2xs text-faint">
               <ArrowDown className="h-2.5 w-2.5" />

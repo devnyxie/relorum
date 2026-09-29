@@ -23,6 +23,11 @@ import (
 func (s *Service) RecategorizeAll(userID uuid.UUID) (int, error) {
 	patterns := merchants.LoadMerchantPatterns()
 
+	var country string
+	if err := s.DB.QueryRow(`SELECT country FROM users WHERE id=$1`, userID).Scan(&country); err != nil {
+		return 0, err
+	}
+
 	rows, err := s.DB.Query(
 		`SELECT t.id, t.category, COALESCE(t.counterparty_name, ''), COALESCE(t.description, ''), t.credit_debit,
 		        t.booking_date, t.amount, t.currency, t.creditor_iban, t.series_id
@@ -60,7 +65,7 @@ func (s *Service) RecategorizeAll(userID uuid.UUID) (int, error) {
 
 	changedCount := 0
 	for _, r := range toUpdate {
-		category, cleanName, generic, fsqPlaceID := s.FSQ.CategorizeWithFallback(patterns, r.counterparty, r.desc, r.cd)
+		category, cleanName, generic, fsqPlaceID := s.FSQ.CategorizeWithFallback(patterns, r.counterparty, r.desc, r.cd, country)
 		fp := merchants.Fingerprint(patterns, r.counterparty, r.desc, r.cd)
 
 		var merchantID uuid.NullUUID

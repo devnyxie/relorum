@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
+import { useRef } from "react";
 import { useItemDetail } from "@/lib/use-item-detail";
 import { ItemDetailBody } from "@/components/app/item-detail-body";
 import { DotMatrixLoader } from "@/components/ui/dot-matrix-loader";
@@ -15,7 +16,10 @@ import { DotMatrixLoader } from "@/components/ui/dot-matrix-loader";
 // navigation to this same route.
 export default function ItemDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
   const result = useItemDetail(id);
+  // See app/(app)/@modal/(.)items/[id]/page.tsx for why this guard exists.
+  const deletingRef = useRef(false);
 
   if (result.status === "loading") {
     return (
@@ -26,6 +30,7 @@ export default function ItemDetailPage() {
   }
 
   if (result.status === "not-found") {
+    if (deletingRef.current) return null;
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
         <p className="text-[14px] text-foreground">Item not found</p>
@@ -37,11 +42,16 @@ export default function ItemDetailPage() {
     );
   }
 
-  const { status: _status, ...bodyProps } = result;
+  const { status: _status, onDelete: deleteItem, ...bodyProps } = result;
 
   return (
     <ItemDetailBody
       {...bodyProps}
+      onDelete={() => {
+        deletingRef.current = true;
+        router.push("/items");
+        deleteItem();
+      }}
       header={
         <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Link href="/items" className="transition-colors hover:text-foreground">

@@ -2,16 +2,14 @@
 
 import { useState } from "react";
 import { ChevronDown, Plus } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import type { Goal } from "@/lib/goals-api";
 import { GoalRow } from "./goal-row";
 
-// One component, one look, on both Home and Expenses - no Card, no boxed
-// panel. `full` (Expenses) only adds each row's own pace caption and a
-// collapsible "done" section; `compact` (Home) is the same borderless
-// glance with those two things omitted. Both open the same
-// goal-detail-sheet.tsx on tap, where Deposit/Mark done/Delete/editing
-// actually live - a row itself never carries more than it shows.
+// One card, one look, on both Home and Expenses. `full` (Expenses) adds each
+// row's funding sentence and a collapsible "done" section; `compact` (Home)
+// leaves both out. Rows open goal-detail-sheet.tsx, where editing lives.
 export function GoalsWidget({
   goals,
   currency,
@@ -30,66 +28,60 @@ export function GoalsWidget({
   const completed = full ? goals.filter((g) => g.completed) : [];
   const [showCompleted, setShowCompleted] = useState(false);
   const rowProps = { currency, detailed: full, onOpen };
-
   const empty = active.length === 0 && completed.length === 0;
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-[11px] font-medium uppercase tracking-widest text-faint">Goals</h2>
-        {/* Suppressed when empty - the dashed CTA below already says
-            "+ New goal", so showing both is a duplicated affordance. */}
-        {!empty && (
+    <Card className="shadow-(--shadow-elevated)">
+      <CardContent className="flex flex-col gap-1">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-[10px] font-medium uppercase tracking-widest text-faint">Goals</h2>
           <button
             type="button"
             onClick={onNew}
-            aria-label="New goal"
-            className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
+            className="-my-2 -mr-2 flex h-11 items-center gap-1 rounded-lg px-2 text-[13px] font-medium text-accent transition-colors active:bg-muted/60"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="size-4" />
+            New goal
           </button>
-        )}
-      </div>
-
-      {empty ? (
-        <button
-          type="button"
-          onClick={onNew}
-          className="flex w-full items-center justify-between rounded-lg border border-dashed border-border px-3 py-2.5 text-left text-[13px] text-muted-foreground transition-colors hover:border-accent/60 hover:text-foreground"
-        >
-          <span>Saving toward something? Start a goal to reserve part of your balance for it.</span>
-          <span className="shrink-0 font-medium text-accent">+ New goal</span>
-        </button>
-      ) : (
-        <div>
-          {active.length > 0 && (
-            <ul>
-              {active.map((goal) => (
-                <GoalRow key={goal.id} goal={goal} {...rowProps} />
-              ))}
-            </ul>
-          )}
-          {completed.length > 0 && (
-            <div className="border-t border-border">
-              <button
-                type="button"
-                onClick={() => setShowCompleted((s) => !s)}
-                className="flex w-full items-center justify-between gap-2 py-2.5 text-[12px] text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <span>{showCompleted ? "Hide" : "Show"} {completed.length} done</span>
-                <ChevronDown className={cn("size-3.5 transition-transform", showCompleted && "rotate-180")} />
-              </button>
-              {showCompleted && (
-                <ul>
-                  {completed.map((goal) => (
-                    <GoalRow key={goal.id} goal={goal} {...rowProps} />
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
         </div>
-      )}
-    </div>
+
+        {empty ? (
+          <p className="pb-1 text-[13px] leading-relaxed text-muted-foreground">
+            Saving toward something? A goal sets part of your balance aside for it.
+          </p>
+        ) : (
+          <div className="-mx-2 flex flex-col">
+            {active.length > 0 && (
+              <ul className="flex flex-col">
+                {active.map((goal) => (
+                  <GoalRow key={goal.id} goal={goal} {...rowProps} />
+                ))}
+              </ul>
+            )}
+            {completed.length > 0 && (
+              <div className={cn(active.length > 0 && "mt-1 border-t border-border pt-1")}>
+                <button
+                  type="button"
+                  onClick={() => setShowCompleted((s) => !s)}
+                  className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-2 text-[12.5px] text-muted-foreground transition-colors active:bg-muted/60"
+                >
+                  <span>
+                    {showCompleted ? "Hide" : "Show"} {completed.length} done
+                  </span>
+                  <ChevronDown className={cn("size-4 transition-transform", showCompleted && "rotate-180")} />
+                </button>
+                {showCompleted && (
+                  <ul className="flex flex-col">
+                    {completed.map((goal) => (
+                      <GoalRow key={goal.id} goal={goal} {...rowProps} />
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }

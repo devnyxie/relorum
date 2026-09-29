@@ -288,17 +288,6 @@ func (l spendLedger) medianMonthlySpend(windowStart, monthStart time.Time) (medi
 	})
 }
 
-// medianMonthlyCategorySpend is medianMonthlySpend scoped to one category -
-// for projecting what an as-yet-unfired lump-sum bill (see
-// lumpSumCategories in safe_to_spend.go) is likely to cost once it lands,
-// using the same outlier-robust statistic as the overall median rather
-// than inventing a different one for a single category.
-func (l spendLedger) medianMonthlyCategorySpend(category string, windowStart, monthStart time.Time) (median float64, windowMonths int) {
-	return l.medianMonthlyTotals(windowStart, monthStart, func(tx spendTx) bool {
-		return tx.isEligibleSpend() && tx.category == category
-	})
-}
-
 // medianMonthlyTotals finds the median of each complete calendar month's
 // total in [windowStart, monthStart) - current month excluded - among
 // transactions matching `include`. Median, not mean: with only a handful

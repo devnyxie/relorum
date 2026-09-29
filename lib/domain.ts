@@ -320,6 +320,18 @@ export function formatPrice(p?: number, currency = "USD"): string {
   return new Intl.NumberFormat(locale, { style: "currency", currency }).format(p);
 }
 
+// formatPrice without the cents, for glanceable lists where exact amounts
+// live one tap deeper.
+export function formatWholePrice(p: number, currency = "USD"): string {
+  currency = currency || "USD";
+  return new Intl.NumberFormat(CURRENCY_LOCALES[currency], {
+    style: "currency",
+    currency,
+    maximumFractionDigits: 0,
+    minimumFractionDigits: 0,
+  }).format(p);
+}
+
 // Normalizes an item's stable price to a monthly figure so items with
 // different cadences (a weekly coffee refill vs. an annual subscription) can
 // be summed or compared on one scale. Reads item.price (explicitly set at

@@ -1,7 +1,6 @@
 package goals
 
-// Pure unit tests for resolveScheduleAmount and IsValidScheduleMode - no
-// DB, same pattern as expenses/safe_to_spend_test.go.
+// Pure unit tests for the schedule helpers - no DB.
 
 import (
 	"database/sql"
@@ -71,4 +70,48 @@ func TestResolveScheduleAmount(t *testing.T) {
 			t.Fatal("want ok=false once progress already meets the target")
 		}
 	})
+}
+
+func TestLastFiredAfterWrite(t *testing.T) {
+	now := time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC)
+	september := sql.NullTime{Time: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), Valid: true}
+	august := sql.NullTime{Time: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC), Valid: true}
+
+	t.Run("day already passed marks this month handled, no backdated deposit", func(t *testing.T) {
+		got := lastFiredAfterWrite(sql.NullTime{}, 1, now)
+		if !got.Valid || !got.Time.Equal(september.Time) {
+			t.Fatalf("got %v, want September", got)
+		}
+	})
+
+	t.Run("resuming keeps an already-handled month", func(t *testing.T) {
+		got := lastFiredAfterWrite(september, 1, now)
+		if !got.Time.Equal(september.Time) {
+			t.Fatalf("got %v, want September", got)
+		}
+	})
+
+	t.Run("stale month is moved up when the day has passed", func(t *testing.T) {
+		got := lastFiredAfterWrite(august, 5, now)
+		if !got.Time.Equal(september.Time) {
+			t.Fatalf("got %v, want September", got)
+		}
+	})
+
+	t.Run("day still ahead this month leaves it to fire normally", func(t *testing.T) {
+		early := time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC)
+		if got := lastFiredAfterWrite(august, 20, early); !got.Time.Equal(august.Time) {
+			t.Fatalf("got %v, want August unchanged", got)
+		}
+	})
+}
+
+func TestNextScheduledDateSkipsHandledMonth(t *testing.T) {
+	now := time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC)
+	handled := sql.NullTime{Time: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), Valid: true}
+	got := nextScheduledDate(29, handled, now)
+	want := time.Date(2026, 10, 29, 0, 0, 0, 0, time.UTC)
+	if !got.Equal(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
 }

@@ -268,6 +268,11 @@ type sortSpec struct {
 	column   string // trusted SQL column/expression, never client-controlled
 	cast     string // SQL type the cursor's opaque string value is cast to
 	nullable bool
+	// tie, if set, is a second trusted sort expression ordered in the same
+	// direction between `column` and the id tiebreak - the date sort uses
+	// it for the true within-day order (bank_transactions.day_seq).
+	tie     string
+	tieCast string
 }
 
 // balance-after is deliberately absent - it's a running total whose
@@ -276,7 +281,7 @@ type sortSpec struct {
 // coherent interpretation. The frontend hides that column outside the
 // default date sort for the same reason.
 var sortSpecs = map[sortField]sortSpec{
-	sortDate:     {column: "t.booking_date", cast: "date", nullable: true},
+	sortDate:     {column: "t.booking_date", cast: "date", nullable: true, tie: "COALESCE(t.day_seq, 0)", tieCast: "integer"},
 	sortAmount:   {column: "t.amount", cast: "numeric", nullable: false},
 	sortMerchant: {column: "COALESCE(t.clean_merchant_name, t.counterparty_name)", cast: "text", nullable: true},
 	sortCategory: {column: "t.category", cast: "text", nullable: true},
@@ -331,6 +336,7 @@ type expensesCursor struct {
 	Dir      sortDir   `json:"d"`
 	Value    *string   `json:"v,omitempty"` // last row's sort-column value; nil means NULL
 	HasValue bool      `json:"hv"`
+	Tie      *string   `json:"t,omitempty"` // last row's spec.tie value, when the sort has one
 	ID       uuid.UUID `json:"id"`
 }
 
@@ -351,32 +357,45 @@ func decodeCursor(s string) (*expensesCursor, error) {
 	return &cur, nil
 }
 
-// buildCursorPredicate generalizes the old fixed 3-column keyset
-// predicate to whatever sort field/direction is active, with `t.id`
-// always the final tiebreak. NULLs sort last regardless of direction
-// (see the explicit NULLS LAST in the ORDER BY this pairs with), so a
-// cursor minted from a non-null row must also match the remaining NULL
-// rows once it runs out of non-null ones, and a cursor already inside
-// the NULL tail only needs the id tiebreak.
+// buildCursorPredicate is the keyset predicate for whatever sort field and
+// direction is active: rows strictly after the cursor in the ordering
+// (column, then spec.tie if the sort has one, then t.id). NULLs sort last
+// regardless of direction (see the explicit NULLS LAST in the ORDER BY this
+// pairs with), so a cursor minted from a non-null row must also match the
+// remaining NULL rows once it runs out of non-null ones, and a cursor
+// already inside the NULL tail only compares the trailing keys.
 func buildCursorPredicate(spec sortSpec, dir sortDir, cur *expensesCursor, argN int) (string, []any) {
-	op, idOp := "<", "<"
+	op := "<"
 	if dir == dirAsc {
-		op, idOp = ">", ">"
+		op = ">"
 	}
-	cast := func(n int) string { return fmt.Sprintf("$%d::%s", n, spec.cast) }
+	var args []any
+	next := func(v any) int {
+		args = append(args, v)
+		return argN + len(args) - 1
+	}
 
-	if !spec.nullable {
-		pred := fmt.Sprintf(`(%s %s %s OR (%s = %s AND t.id %s $%d))`,
-			spec.column, op, cast(argN), spec.column, cast(argN), idOp, argN+1)
-		return pred, []any{*cur.Value, cur.ID}
+	// after(...) compares the trailing keys, given a cursor row that tied
+	// on every key before them.
+	after := func() string {
+		if spec.tie == "" {
+			return fmt.Sprintf("t.id %s $%d", op, next(cur.ID))
+		}
+		tieArg := next(*cur.Tie)
+		return fmt.Sprintf("(%s %s $%d::%s OR (%s = $%d::%s AND t.id %s $%d))",
+			spec.tie, op, tieArg, spec.tieCast, spec.tie, tieArg, spec.tieCast, op, next(cur.ID))
 	}
-	if cur.HasValue {
-		pred := fmt.Sprintf(`((%s IS NOT NULL AND (%s %s %s OR (%s = %s AND t.id %s $%d))) OR %s IS NULL)`,
-			spec.column, spec.column, op, cast(argN), spec.column, cast(argN), idOp, argN+1, spec.column)
-		return pred, []any{*cur.Value, cur.ID}
+
+	if !spec.nullable || cur.HasValue {
+		valArg := next(*cur.Value)
+		cast := fmt.Sprintf("$%d::%s", valArg, spec.cast)
+		pred := fmt.Sprintf("(%s %s %s OR (%s = %s AND %s))", spec.column, op, cast, spec.column, cast, after())
+		if spec.nullable {
+			pred = fmt.Sprintf("((%s IS NOT NULL AND %s) OR %s IS NULL)", spec.column, pred, spec.column)
+		}
+		return pred, args
 	}
-	pred := fmt.Sprintf(`(%s IS NULL AND t.id %s $%d)`, spec.column, idOp, argN)
-	return pred, []any{cur.ID}
+	return fmt.Sprintf("(%s IS NULL AND %s)", spec.column, after()), args
 }
 
 // expensesFilters is the parsed, validated shape of every filter query
@@ -565,11 +584,12 @@ const expensesFromClause = `FROM bank_transactions t
 type scannedExpenseRow struct {
 	tx      expenseTransaction
 	sortKey sql.NullString
+	tieKey  sql.NullString
 }
 
 // scanExpenseRows scans every row of `rows`, which must have been
-// produced by a query selecting expensesSelectColumns plus one trailing
-// `<sort column>::text AS sort_key` column - shared by GetExpensesPage
+// produced by a query selecting expensesSelectColumns plus two trailing
+// columns, `<sort column>::text AS sort_key` and `<tie>::text AS tie_key` - shared by GetExpensesPage
 // (which needs sortKey to mint the next cursor) and ExportExpenses
 // (which ignores it) so the two never disagree on column scanning.
 func scanExpenseRows(rows *sql.Rows) []scannedExpenseRow {
@@ -587,7 +607,7 @@ func scanExpenseRows(rows *sql.Rows) []scannedExpenseRow {
 			&status, &transactionID, &balanceAmount, &balanceCurrency, &debtorIBAN, &creditorIBAN,
 			&category, &cleanName, &createdAt, &r.tx.CategoryManual, &r.tx.CleanMerchantNameManual,
 			&r.tx.Reported, &seriesID, &trackedItemID, &trackedItemName,
-			&r.sortKey,
+			&r.sortKey, &r.tieKey,
 		); err != nil {
 			log.Println("Error scanning expense row:", err)
 			continue
@@ -666,6 +686,9 @@ func (s *Service) GetExpensesPage(c *echo.Context) error {
 		if decoded.Field != sort || decoded.Dir != dir {
 			return c.JSON(400, "cursor does not match current sort")
 		}
+		if sortSpecs[sort].tie != "" && decoded.Tie == nil {
+			return c.JSON(400, "invalid cursor")
+		}
 		cursor = decoded
 	}
 
@@ -684,12 +707,17 @@ func (s *Service) GetExpensesPage(c *echo.Context) error {
 		dirSQL = "ASC"
 	}
 	args = append(args, limit+1)
+	tieSelect, tieOrder := "NULL::text", ""
+	if spec.tie != "" {
+		tieSelect = spec.tie + "::text"
+		tieOrder = spec.tie + " " + dirSQL + ", "
+	}
 	query := fmt.Sprintf(`
-		SELECT %s, %s::text AS sort_key
+		SELECT %s, %s::text AS sort_key, %s AS tie_key
 		%s
 		WHERE %s
-		ORDER BY %s %s NULLS LAST, t.id %s
-		LIMIT $%d`, expensesSelectColumns, spec.column, expensesFromClause, where, spec.column, dirSQL, dirSQL, len(args))
+		ORDER BY %s %s NULLS LAST, %st.id %s
+		LIMIT $%d`, expensesSelectColumns, spec.column, tieSelect, expensesFromClause, where, spec.column, dirSQL, tieOrder, dirSQL, len(args))
 
 	rows, err := s.DB.Query(query, args...)
 	if err != nil {
@@ -714,6 +742,7 @@ func (s *Service) GetExpensesPage(c *echo.Context) error {
 			Dir:      dir,
 			HasValue: last.sortKey.Valid,
 			Value:    stringPtrIfValid(last.sortKey),
+			Tie:      stringPtrIfValid(last.tieKey),
 			ID:       last.tx.ID,
 		})
 		resp.NextCursor = &next
@@ -755,10 +784,10 @@ func (s *Service) ExportExpenses(c *echo.Context) error {
 	args = append(args, exportRowCap)
 
 	query := fmt.Sprintf(`
-		SELECT %s, t.booking_date::text AS sort_key
+		SELECT %s, t.booking_date::text AS sort_key, NULL::text AS tie_key
 		%s
 		WHERE %s
-		ORDER BY t.booking_date DESC NULLS LAST, t.id DESC
+		ORDER BY t.booking_date DESC NULLS LAST, COALESCE(t.day_seq, 0) DESC, t.id DESC
 		LIMIT $%d`, expensesSelectColumns, expensesFromClause, where, len(args))
 
 	rows, err := s.DB.Query(query, args...)
@@ -792,64 +821,20 @@ type balancePoint struct {
 }
 
 type expensesSummaryResponse struct {
-	ThisMonthSpend         string   `json:"this_month_spend"`
-	SpendChangePct         *float64 `json:"spend_change_percent"`
-	SafeToSpend            string   `json:"safe_to_spend"`
-	CurrentBalance         string   `json:"current_balance"`
-	BalanceChangeThisMonth string   `json:"balance_change_this_month"`
-	AvgMonthlySpend        string   `json:"avg_monthly_spend"`
-	AvgWindowMonths        int      `json:"avg_window_months"`
-	ExpectedRemainingSpend string   `json:"expected_remaining_spend"`
-	DaysRemaining          int      `json:"days_remaining"`
+	ThisMonthSpend string   `json:"this_month_spend"`
+	SpendChangePct *float64 `json:"spend_change_percent"`
+	CurrentBalance string   `json:"current_balance"`
+	PendingAmount  string   `json:"pending_amount"`
 	// GoalsReserve is the total across every non-completed goal (see
 	// server/goals) - per-goal detail lives in GET /users/me/goals, not
 	// here.
 	GoalsReserve     string              `json:"goals_reserve"`
+	Flexible         *flexibleResponse   `json:"flexible"`
 	Currency         string              `json:"currency"`
 	TransactionCount int                 `json:"transaction_count"`
 	ByCategory       []categoryAmount    `json:"by_category"`
 	MonthlyTrend     []monthlyTrendPoint `json:"monthly_trend"`
 	BalanceHistory   []balancePoint      `json:"balance_history"`
-}
-
-// balanceAtMonthStart approximates the summed balance as of the start of
-// the current month, for GetExpensesSummary's "change this month" delta.
-// Per account: the latest balance strictly before the cutoff, or - if the
-// account has no snapshot that old - its earliest known balance, so a
-// freshly connected account contributes 0 rather than a fake swing.
-func (s *Service) balanceAtMonthStart(userID uuid.UUID, monthStart time.Time) (float64, error) {
-	rows, err := s.DB.Query(
-		`SELECT
-		   (SELECT t.balance_after_amount FROM bank_transactions t
-		    WHERE t.account_id = ba.id AND t.balance_after_amount IS NOT NULL
-		      AND t.booking_date < $2::date
-		    ORDER BY t.booking_date DESC, t.created_at DESC LIMIT 1) AS before_month,
-		   (SELECT t.balance_after_amount FROM bank_transactions t
-		    WHERE t.account_id = ba.id AND t.balance_after_amount IS NOT NULL
-		    ORDER BY t.booking_date ASC NULLS LAST, t.created_at ASC LIMIT 1) AS earliest
-		 FROM bank_accounts ba
-		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1`,
-		userID, monthStart.Format("2006-01-02"),
-	)
-	if err != nil {
-		return 0, err
-	}
-	defer rows.Close()
-	var total float64
-	for rows.Next() {
-		var beforeMonth, earliest sql.NullFloat64
-		if err := rows.Scan(&beforeMonth, &earliest); err != nil {
-			return 0, err
-		}
-		switch {
-		case beforeMonth.Valid:
-			total += beforeMonth.Float64
-		case earliest.Valid:
-			total += earliest.Float64
-		}
-	}
-	return total, rows.Err()
 }
 
 // GetExpensesSummary - GET /bank/expenses/summary - wrapped in requireAuth
@@ -866,20 +851,16 @@ func (s *Service) GetExpensesSummary(c *echo.Context) error {
 	}
 
 	return c.JSON(200, expensesSummaryResponse{
-		ThisMonthSpend:         moneyfmt.FormatAmount(summary.ThisMonthSpend),
-		SpendChangePct:         summary.SpendChangePct,
-		SafeToSpend:            moneyfmt.FormatAmount(summary.SafeToSpend),
-		CurrentBalance:         moneyfmt.FormatAmount(summary.CurrentBalance),
-		BalanceChangeThisMonth: fmt.Sprintf("%+.2f", summary.BalanceChangeThisMonth),
-		AvgMonthlySpend:        moneyfmt.FormatAmount(summary.AvgMonthlySpend),
-		AvgWindowMonths:        summary.AvgWindowMonths,
-		ExpectedRemainingSpend: moneyfmt.FormatAmount(summary.ExpectedRemainingSpend),
-		DaysRemaining:          summary.DaysRemaining,
-		GoalsReserve:           moneyfmt.FormatAmount(summary.GoalsReserve),
-		Currency:               summary.Currency,
-		TransactionCount:       summary.TransactionCount,
-		ByCategory:             summary.ByCategory,
-		MonthlyTrend:           summary.MonthlyTrend,
-		BalanceHistory:         summary.BalanceHistory,
+		ThisMonthSpend:   moneyfmt.FormatAmount(summary.ThisMonthSpend),
+		SpendChangePct:   summary.SpendChangePct,
+		CurrentBalance:   moneyfmt.FormatAmount(summary.CurrentBalance),
+		PendingAmount:    moneyfmt.FormatAmount(summary.PendingAmount),
+		GoalsReserve:     moneyfmt.FormatAmount(summary.GoalsReserve),
+		Flexible:         newFlexibleResponse(summary.Flexible),
+		Currency:         summary.Currency,
+		TransactionCount: summary.TransactionCount,
+		ByCategory:       summary.ByCategory,
+		MonthlyTrend:     summary.MonthlyTrend,
+		BalanceHistory:   summary.BalanceHistory,
 	})
 }

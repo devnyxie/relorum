@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devnyxie/relorum/balance"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/google/uuid"
 )
@@ -21,6 +22,12 @@ import (
 func (s *Service) ImportTransactions(userID, accountID uuid.UUID, txs []Transaction) (newCount int, err error) {
 	patterns := merchants.LoadMerchantPatterns()
 
+	var country string
+	if err := s.DB.QueryRow(`SELECT country FROM users WHERE id=$1`, userID).Scan(&country); err != nil {
+		return 0, err
+	}
+
+	touched := touchedDays{}
 	for _, t := range txs {
 		// transaction_amount.amount is always a positive string; sign comes
 		// only from credit_debit_indicator. The account holder is the
@@ -66,7 +73,7 @@ func (s *Service) ImportTransactions(userID, accountID uuid.UUID, txs []Transact
 		}
 
 		description := strings.Join(t.RemittanceInformation, " ")
-		category, cleanName, generic, fsqPlaceID := s.FSQ.CategorizeWithFallback(patterns, counterparty, description, t.CreditDebitIndicator)
+		category, cleanName, generic, fsqPlaceID := s.FSQ.CategorizeWithFallback(patterns, counterparty, description, t.CreditDebitIndicator, country)
 		fp := merchants.Fingerprint(patterns, counterparty, description, t.CreditDebitIndicator)
 
 		var merchantID uuid.NullUUID
@@ -107,6 +114,7 @@ func (s *Service) ImportTransactions(userID, accountID uuid.UUID, txs []Transact
 			continue
 		}
 		newCount++
+		touched.add(t.BookingDate)
 
 		if !existingSeriesID.Valid {
 			if bookingDate, perr := time.Parse("2006-01-02", t.BookingDate); perr == nil {
@@ -116,6 +124,10 @@ func (s *Service) ImportTransactions(userID, accountID uuid.UUID, txs []Transact
 				}
 			}
 		}
+	}
+
+	if err := balance.Resequence(s.DB, accountID, touched.dates()); err != nil {
+		log.Println("Error sequencing imported transactions:", err)
 	}
 
 	// Self-heals payment_series membership/stat drift - see the same call

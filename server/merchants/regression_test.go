@@ -153,9 +153,13 @@ func TestRecategorizationIsStable(t *testing.T) {
 	defer db.Close()
 
 	rows, err := db.Query(
-		`SELECT id, COALESCE(counterparty_name,''), COALESCE(description,''), credit_debit,
-		        category, category_generic, fingerprint, COALESCE(clean_merchant_name,'')
-		 FROM bank_transactions WHERE category_manual = false`,
+		`SELECT t.id, COALESCE(t.counterparty_name,''), COALESCE(t.description,''), t.credit_debit,
+		        t.category, t.category_generic, t.fingerprint, COALESCE(t.clean_merchant_name,''), u.country
+		 FROM bank_transactions t
+		 JOIN bank_accounts ba ON ba.id = t.account_id
+		 JOIN bank_connections bc ON bc.id = ba.connection_id
+		 JOIN users u ON u.id = bc.user_id
+		 WHERE t.category_manual = false`,
 	)
 	if err != nil {
 		t.Fatalf("query bank_transactions: %v", err)
@@ -167,14 +171,14 @@ func TestRecategorizationIsStable(t *testing.T) {
 	checked := 0
 	mismatches := 0
 	for rows.Next() {
-		var id, counterparty, desc, cd, storedCategory, storedFingerprint, storedCleanName string
+		var id, counterparty, desc, cd, storedCategory, storedFingerprint, storedCleanName, country string
 		var storedGeneric bool
-		if err := rows.Scan(&id, &counterparty, &desc, &cd, &storedCategory, &storedGeneric, &storedFingerprint, &storedCleanName); err != nil {
+		if err := rows.Scan(&id, &counterparty, &desc, &cd, &storedCategory, &storedGeneric, &storedFingerprint, &storedCleanName, &country); err != nil {
 			t.Fatalf("scan: %v", err)
 		}
 		checked++
 
-		category, cleanName, generic, _ := fsqSvc.CategorizeWithFallback(patterns, counterparty, desc, cd)
+		category, cleanName, generic, _ := fsqSvc.CategorizeWithFallback(patterns, counterparty, desc, cd, country)
 		fp := merchants.Fingerprint(patterns, counterparty, desc, cd)
 		gotCleanName := ""
 		if cleanName != nil {

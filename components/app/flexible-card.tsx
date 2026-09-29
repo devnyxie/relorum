@@ -1,0 +1,59 @@
+"use client";
+
+import { ChevronRight } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
+import type { FlexibleSummary } from "@/lib/bank-api";
+import { formatPrice } from "@/lib/domain";
+
+const cardStyle = { "--card-spacing": "1.5rem" } as React.CSSProperties;
+
+// The whole card is the tap target for the details sheet - a phone has no
+// hover, so nothing about how the number is made can hide behind one.
+export function FlexibleCard({
+  flexible,
+  currency,
+  onOpen,
+}: {
+  flexible: FlexibleSummary | null;
+  currency: string;
+  onOpen: () => void;
+}) {
+  if (flexible === null) {
+    return (
+      <Card style={cardStyle} className="shadow-(--shadow-elevated)">
+        <CardContent className="flex flex-col gap-1">
+          <Label />
+          <span className="mt-1 text-[13.5px] leading-relaxed text-muted-foreground">
+            We need a couple more weeks of history to work this out.
+          </span>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label="Flexible, show details"
+      className="rounded-xl text-left transition-transform active:scale-[0.99]"
+    >
+      <Card style={cardStyle} className="h-full shadow-(--shadow-elevated)">
+        <CardContent className="flex flex-col gap-1">
+          <div className="flex items-center justify-between">
+            <Label />
+            <ChevronRight className="size-4 text-faint" />
+          </div>
+          <span className="mt-1 text-[32px] font-semibold tracking-tight tabular-nums text-foreground">
+            {formatPrice(parseFloat(flexible.ready_now), currency)}
+          </span>
+          <span className="text-[12.5px] text-muted-foreground">Yours to save without running short</span>
+        </CardContent>
+      </Card>
+    </button>
+  );
+}
+
+function Label() {
+  return <span className="text-[11px] font-semibold uppercase tracking-wide text-faint">Flexible</span>;
+}

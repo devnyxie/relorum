@@ -4,8 +4,8 @@ package expenses
 // /bank/expenses/summary, kept independent of echo.Context so it can be
 // tested with just a userID and a reference time - no HTTP fixture
 // required. Before this, every test in this module's history had to
-// target a piece manually pulled out of GetExpensesSummary (safeToSpend-
-// Projection, then the spend ledger) precisely because the orchestration
+// target a piece manually pulled out of GetExpensesSummary (the spend
+// ledger) precisely because the orchestration
 // itself had no interface a test could call. GetExpensesSummary is now
 // just: extract userID, call this, map the typed result to JSON.
 //
@@ -27,21 +27,18 @@ import (
 )
 
 type expensesSummary struct {
-	ThisMonthSpend         float64
-	SpendChangePct         *float64
-	SafeToSpend            float64
-	CurrentBalance         float64
-	BalanceChangeThisMonth float64
-	AvgMonthlySpend        float64
-	AvgWindowMonths        int
-	ExpectedRemainingSpend float64
-	DaysRemaining          int
-	GoalsReserve           float64
-	Currency               string
-	TransactionCount       int
-	ByCategory             []categoryAmount
-	MonthlyTrend           []monthlyTrendPoint
-	BalanceHistory         []balancePoint
+	ThisMonthSpend   float64
+	SpendChangePct   *float64
+	CurrentBalance   float64
+	PendingAmount    float64
+	AvgMonthlySpend  float64
+	GoalsReserve     float64
+	Flexible         *flexibleSummary
+	Currency         string
+	TransactionCount int
+	ByCategory       []categoryAmount
+	MonthlyTrend     []monthlyTrendPoint
+	BalanceHistory   []balancePoint
 }
 
 func (s *Service) computeExpensesSummary(userID uuid.UUID, now time.Time) (expensesSummary, error) {
@@ -80,91 +77,48 @@ func (s *Service) computeExpensesSummary(userID uuid.UUID, now time.Time) (expen
 		return expensesSummary{}, fmt.Errorf("querying current balance: %w", err)
 	}
 
-	balanceStart, err := s.balanceAtMonthStart(userID, monthStart)
-	if err != nil {
-		return expensesSummary{}, fmt.Errorf("querying balance at month start: %w", err)
-	}
-	balanceChangeThisMonth := currentBalance - balanceStart
-
-	// Computed once, reused both to decide which lump-sum categories have
-	// already fired this month (below) and as the response's own
-	// ByCategory field - the answer to "has this bill fired yet" is
-	// already sitting in this result, no separate query needed for it.
 	byCategoryThisMonth := ledger.byCategory(monthStart, monthEnd)
-	firedThisMonth := make(map[string]bool, len(byCategoryThisMonth))
-	for _, c := range byCategoryThisMonth {
-		firedThisMonth[c.Category] = true
-	}
-	discretionaryMedian, avgMonthlySpendValue, unfiredLumpSumTotal, avgWindowMonths := ledger.projectSpend(avgWindowStart, monthStart, firedThisMonth)
+	// A typical month's total spend - the base of Flexible's automatic cushion.
+	avgMonthlySpendValue, _ := ledger.medianMonthlySpend(avgWindowStart, monthStart)
 
 	// Sum of every non-completed goal's reserve (see server/goals) -
-	// per-goal detail lives in GET /users/me/goals, this endpoint only
-	// needs the total to compute "safe to spend".
+	// per-goal detail lives in GET /users/me/goals.
 	goalsReserve, err := s.Goals.TotalGoalsReserve(userID)
 	if err != nil {
 		return expensesSummary{}, fmt.Errorf("querying goals reserve: %w", err)
 	}
 
-	daysInMonth := int(monthEnd.Sub(monthStart).Hours() / 24)
-	safeToSpend, expectedRemainingSpend := safeToSpendProjection(currentBalance, discretionaryMedian, unfiredLumpSumTotal, goalsReserve, daysElapsed, daysInMonth)
-	daysRemaining := daysInMonth - daysElapsed
-	if daysRemaining < 0 {
-		daysRemaining = 0
-	}
-
-	balanceHistory, err := s.balanceHistory(userID)
+	history, err := balance.History(s.DB, userID)
 	if err != nil {
 		return expensesSummary{}, fmt.Errorf("querying balance history: %w", err)
 	}
+	balanceHistory := make([]balancePoint, len(history))
+	for i, p := range history {
+		balanceHistory[i] = balancePoint{Date: p.Date.Format("2006-01-02"), Balance: moneyfmt.FormatAmount(p.Balance)}
+	}
+
+	pendingAmount, err := balance.Pending(s.DB, userID)
+	if err != nil {
+		return expensesSummary{}, fmt.Errorf("querying pending amount: %w", err)
+	}
+
+	customCushion, err := s.customCushion(userID)
+	if err != nil {
+		return expensesSummary{}, fmt.Errorf("querying flexible cushion: %w", err)
+	}
 
 	return expensesSummary{
-		ThisMonthSpend:         monthSpend,
-		SpendChangePct:         spendChangePct,
-		SafeToSpend:            safeToSpend,
-		CurrentBalance:         currentBalance,
-		BalanceChangeThisMonth: balanceChangeThisMonth,
-		AvgMonthlySpend:        avgMonthlySpendValue,
-		AvgWindowMonths:        avgWindowMonths,
-		ExpectedRemainingSpend: expectedRemainingSpend,
-		DaysRemaining:          daysRemaining,
-		GoalsReserve:           goalsReserve,
-		Currency:               currency,
-		TransactionCount:       transactionCount,
-		ByCategory:             byCategoryThisMonth,
-		MonthlyTrend:           ledger.byMonthAndCategory(trendStart, monthEnd),
-		BalanceHistory:         balanceHistory,
+		ThisMonthSpend:   monthSpend,
+		SpendChangePct:   spendChangePct,
+		CurrentBalance:   currentBalance,
+		PendingAmount:    pendingAmount,
+		AvgMonthlySpend:  avgMonthlySpendValue,
+		GoalsReserve:     goalsReserve,
+		Flexible:         computeFlexible(history, goalsReserve, avgMonthlySpendValue, customCushion, now),
+		Currency:         currency,
+		TransactionCount: transactionCount,
+		ByCategory:       byCategoryThisMonth,
+		MonthlyTrend:     ledger.byMonthAndCategory(trendStart, monthEnd),
+		BalanceHistory:   balanceHistory,
 	}, nil
-}
-
-// balanceHistory returns every synced balance snapshot for a user, in
-// booking-date order - not windowed like the spend ledger, cheap and more
-// informative to show everything synced.
-func (s *Service) balanceHistory(userID uuid.UUID) ([]balancePoint, error) {
-	rows, err := s.DB.Query(
-		`SELECT t.booking_date, t.balance_after_amount
-		 FROM bank_transactions t
-		 JOIN bank_accounts ba ON ba.id = t.account_id
-		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1 AND t.balance_after_amount IS NOT NULL AND t.booking_date IS NOT NULL
-		 ORDER BY t.booking_date, t.created_at`,
-		userID,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	history := []balancePoint{}
-	for rows.Next() {
-		var date time.Time
-		var balance float64
-		if err := rows.Scan(&date, &balance); err != nil {
-			continue
-		}
-		history = append(history, balancePoint{
-			Date:    date.Format("2006-01-02"),
-			Balance: moneyfmt.FormatAmount(balance),
-		})
-	}
-	return history, rows.Err()
 }

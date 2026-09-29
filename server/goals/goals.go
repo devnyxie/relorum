@@ -323,17 +323,32 @@ func resolveScheduleAmount(mode string, storedAmount sql.NullFloat64, target sql
 	return storedAmount.Float64, true
 }
 
-// nextScheduledDate is this month's day_of_month if it hasn't passed yet,
-// otherwise next month's - by the time this runs, materializeDueSchedules
-// has already turned any due-and-unfired day into a real contribution, so
-// "day_of_month < today" always means this month's occurrence already
-// fired.
-func nextScheduledDate(dayOfMonth int, now time.Time) time.Time {
+// nextScheduledDate is this month's day_of_month if it is still ahead and
+// this month hasn't been handled yet, otherwise next month's.
+func nextScheduledDate(dayOfMonth int, lastFiredMonth sql.NullTime, now time.Time) time.Time {
 	thisMonth := time.Date(now.Year(), now.Month(), dayOfMonth, 0, 0, 0, 0, now.Location())
-	if dayOfMonth >= now.Day() {
+	if dayOfMonth >= now.Day() && !handledThisMonth(lastFiredMonth, now) {
 		return thisMonth
 	}
 	return thisMonth.AddDate(0, 1, 0)
+}
+
+func handledThisMonth(lastFiredMonth sql.NullTime, now time.Time) bool {
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	return lastFiredMonth.Valid && !lastFiredMonth.Time.Before(monthStart)
+}
+
+// lastFiredAfterWrite is the last_fired_month a schedule gets when it is
+// created, resumed or changed. If its day has already come this month, the
+// month counts as handled: changes take effect from the next occurrence and
+// never backdate a deposit. (Turning auto-save off and on again used to add
+// a fresh deposit dated to the schedule day every time.)
+func lastFiredAfterWrite(existing sql.NullTime, dayOfMonth int, now time.Time) sql.NullTime {
+	if dayOfMonth > now.Day() || handledThisMonth(existing, now) {
+		return existing
+	}
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	return sql.NullTime{Time: monthStart, Valid: true}
 }
 
 func (s *Service) loadGoals(userID uuid.UUID) ([]goalResponse, error) {
@@ -408,7 +423,7 @@ func (s *Service) loadGoals(userID uuid.UUID) ([]goalResponse, error) {
 				g.Schedule.Amount = &formatted
 			}
 			if ok && r.scheduleActive.Bool && !r.completedAt.Valid {
-				next := nextScheduledDate(int(r.scheduleDay.Int64), now)
+				next := nextScheduledDate(int(r.scheduleDay.Int64), r.lastFiredMonth, now)
 				g.NextContribution = &nextContribution{
 					Date:   next.Format("2006-01-02"),
 					Amount: moneyfmt.FormatAmount(amount),
@@ -773,10 +788,8 @@ type setScheduleRequest struct {
 }
 
 // SetGoalSchedule - PUT /users/me/goals/:id/schedule - wrapped in
-// requireAuth. Upserts the goal's one recurring auto-save schedule.
-// Changing the amount/day/mode never touches last_fired_month - if this
-// month's day already fired under the old terms, it stays fired; the new
-// terms apply starting next month's check.
+// requireAuth. Upserts the goal's one recurring auto-save schedule; see
+// lastFiredAfterWrite for why a write never backdates a deposit.
 func (s *Service) SetGoalSchedule(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 	goalID, err := uuid.Parse(c.Param("id"))
@@ -810,11 +823,18 @@ func (s *Service) SetGoalSchedule(c *echo.Context) error {
 	if req.Mode == "fixed" {
 		amountParam = req.Amount
 	}
+	var existing sql.NullTime
+	err = s.DB.QueryRow("SELECT last_fired_month FROM goal_schedules WHERE goal_id=$1", goalID).Scan(&existing)
+	if err != nil && err != sql.ErrNoRows {
+		log.Println("Error reading goal schedule:", err)
+		return c.JSON(500, "internal server error")
+	}
+	lastFired := lastFiredAfterWrite(existing, req.DayOfMonth, time.Now().In(moneyfmt.WarsawLocation))
 	if _, err := s.DB.Exec(
-		`INSERT INTO goal_schedules (goal_id, amount, mode, day_of_month, active)
-		 VALUES ($1,$2,$3,$4,$5)
-		 ON CONFLICT (goal_id) DO UPDATE SET amount=$2, mode=$3, day_of_month=$4, active=$5`,
-		goalID, amountParam, req.Mode, req.DayOfMonth, req.Active,
+		`INSERT INTO goal_schedules (goal_id, amount, mode, day_of_month, active, last_fired_month)
+		 VALUES ($1,$2,$3,$4,$5,$6)
+		 ON CONFLICT (goal_id) DO UPDATE SET amount=$2, mode=$3, day_of_month=$4, active=$5, last_fired_month=$6`,
+		goalID, amountParam, req.Mode, req.DayOfMonth, req.Active, lastFired,
 	); err != nil {
 		log.Println("Error setting goal schedule:", err)
 		return c.JSON(500, "internal server error")
@@ -831,20 +851,20 @@ func (s *Service) SetGoalSchedule(c *echo.Context) error {
 	return c.JSON(200, g)
 }
 
-// RemoveGoalSchedule - DELETE /users/me/goals/:id/schedule - wrapped in
-// requireAuth. Removes the recurring schedule entirely - contributions
-// already made stay in the ledger.
-func (s *Service) RemoveGoalSchedule(c *echo.Context) error {
+// PauseGoalSchedule - POST /users/me/goals/:id/schedule/pause - wrapped in
+// requireAuth. Turns auto-save off but keeps the schedule row, so it
+// remembers which month it already saved for when it is turned back on.
+func (s *Service) PauseGoalSchedule(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 	goalID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		return c.JSON(400, "invalid goal id")
 	}
 	if _, err := s.DB.Exec(
-		`DELETE FROM goal_schedules WHERE goal_id=$1 AND goal_id IN (SELECT id FROM goals WHERE user_id=$2)`,
+		`UPDATE goal_schedules SET active=false WHERE goal_id=$1 AND goal_id IN (SELECT id FROM goals WHERE user_id=$2)`,
 		goalID, userID,
 	); err != nil {
-		log.Println("Error removing goal schedule:", err)
+		log.Println("Error pausing goal schedule:", err)
 		return c.JSON(500, "internal server error")
 	}
 	goals, err := s.loadGoals(userID)

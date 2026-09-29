@@ -100,10 +100,10 @@ func trimToKnownLocality(tail string, knownLocalities map[string]bool) (city str
 
 // matchKnownLocality resolves candidate against real known localities,
 // tolerating two distinct failure modes real synced data exhibits: a plain
-// (uncorrupted) Polish diacritic Enable Banking sends through as-is rather
-// than the plain-ASCII form knownLocalities' keys use (fold via
-// polishDiacriticFold, defined in places_lookup.go), and a diacritic
-// character replaced outright by a corrupted control byte in transit
+// (uncorrupted) diacritic Enable Banking sends through as-is rather than
+// the plain-ASCII form knownLocalities' keys use (fold via foldDiacritics,
+// defined in places_lookup.go), and a diacritic character replaced
+// outright by a corrupted control byte in transit
 // (confirmed real case: "Łódź" arriving as "L<0x7F>łdz", the 0x7F where
 // "ó" should be) - no fold can repair a byte that isn't a valid alternate
 // character to begin with. Tries progressively looser matches, cheapest
@@ -131,7 +131,7 @@ func matchKnownLocality(candidate string, knownLocalities map[string]bool) (city
 // drops them) since a multi-word city name is a knownLocalities map key in
 // its own right (e.g. "NOWY SACZ").
 func foldLocalityCandidate(s string) string {
-	folded := polishDiacriticFold.Replace(s)
+	folded := foldDiacritics(s)
 	var b strings.Builder
 	for _, r := range folded {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == ' ' {

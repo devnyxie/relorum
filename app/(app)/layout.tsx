@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { Sidebar, type Page } from "@/components/app/sidebar";
 import { BottomTabBar } from "@/components/app/bottom-tab-bar";
 import { AddItemModal } from "@/components/app/add-item-modal";
-import { GoalFormModal } from "@/components/app/goal-form-modal";
+import { NewGoalSheet } from "@/components/app/new-goal-sheet";
 import { GoalDetailSheet } from "@/components/app/goal-detail-sheet";
 import { LogEventModal } from "@/components/app/log-event-modal";
 import { CommandPalette } from "@/components/app/command-palette";
@@ -57,7 +57,7 @@ function AppShell({ children, modal }: { children: React.ReactNode; modal: React
     createGoal,
     updateGoal,
     setGoalSchedule,
-    removeGoalSchedule,
+    pauseGoalSchedule,
     closeGoalDetail,
     contributeGoal,
     adjustGoalProgress,
@@ -135,7 +135,7 @@ function AppShell({ children, modal }: { children: React.ReactNode; modal: React
         initialSeries={presetSeries}
       />
 
-      <GoalFormModal
+      <NewGoalSheet
         open={addGoalOpen}
         onClose={closeGoalForm}
         onCreate={createGoal}
@@ -154,7 +154,7 @@ function AppShell({ children, modal }: { children: React.ReactNode; modal: React
             onAdjustProgress={adjustGoalProgress}
             onUpdate={updateGoal}
             onSetSchedule={setGoalSchedule}
-            onRemoveSchedule={removeGoalSchedule}
+            onPauseSchedule={pauseGoalSchedule}
             onComplete={completeGoal}
             onReopen={reopenGoal}
             onDelete={deleteGoal}

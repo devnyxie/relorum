@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { type Item, CATEGORIES, TYPE_META, formatPrice, isLinked } from "@/lib/domain";
@@ -16,6 +15,7 @@ import { ItemIcon } from "./item-icon";
 import { IconPickerModal } from "./icon-picker-modal";
 import { BankLinksSection } from "./bank-links-section";
 import { ItemHistoryTimeline } from "./item-history-timeline";
+import { SettingsGroup } from "./settings-group";
 import { ItemPageEditor } from "./item-page-editor";
 import { InlineEditableText, InlineEditableSelect } from "./inline-editable";
 import {
@@ -81,6 +81,9 @@ export function ItemDetailBody({
   ) => void;
   onRemoveHistoryEvent: (eventId: string) => void;
   onRemoveHistoryEvents: (eventIds: string[]) => void;
+  // Composed by the caller as "leave, then delete" (route back/away plus the
+  // actual delete request) - this body only confirms and delegates, it has
+  // no routing of its own to do once confirmed.
   onDelete: () => void;
   onLinkSeries: (seriesId: string) => void;
   onLinkBinding: (binding: ItemBinding) => void;
@@ -88,7 +91,6 @@ export function ItemDetailBody({
   onUnbind: () => void;
   onSetIcon: (selection: IconSelection) => void;
 }) {
-  const router = useRouter();
   const meta = TYPE_META[item.type];
   const { user } = useAuth();
   const currency = user?.currency || "USD";
@@ -102,10 +104,7 @@ export function ItemDetailBody({
       confirmLabel: "Delete",
       destructive: true,
     });
-    if (confirmed) {
-      onDelete();
-      router.push("/items");
-    }
+    if (confirmed) onDelete();
   }
 
   const priceRequired = !isLinked(item) && (item.type === "subscription" || item.type === "obligation");
@@ -150,17 +149,13 @@ export function ItemDetailBody({
           {onClose && <CloseButton onClick={onClose} className="mt-1" />}
         </div>
 
-        {/* Properties - a plain property list, each value editable right
-            where it's shown. No card, no separate edit mode. */}
-        <div className="flex flex-col divide-y divide-border/60">
-          <PropertyRow label="Category">
-            <InlineEditableSelect
-              value={item.category}
-              options={CATEGORIES.map((c) => ({ value: c.name, label: c.name }))}
-              onSave={(category) => onEdit(buildEditPayload(item, { category }))}
-              ariaLabel="Category"
-            />
-          </PropertyRow>
+        <ItemStockOverrunPrompt item={item} onExtend={onExtend} onLog={onLog} />
+
+        <ItemQuickActions item={item} onLog={onLog} onAddStock={onAddStock} />
+
+        {/* Same inset groups as the goal sheet; every value stays editable
+            where it's shown. */}
+        <SettingsGroup title="Tracking">
           <PropertyRow label="Type">
             <span className="flex items-center gap-1.5">
               <span
@@ -191,6 +186,17 @@ export function ItemDetailBody({
               <InfoTooltip content="Whether this item can appear on Calendar and Due Soon. Auto hides items tracked from a whole category/merchant/keyword, since they have no real due date." />
             </span>
           </PropertyRow>
+        </SettingsGroup>
+
+        <SettingsGroup title="Details">
+          <PropertyRow label="Category">
+            <InlineEditableSelect
+              value={item.category}
+              options={CATEGORIES.map((c) => ({ value: c.name, label: c.name }))}
+              onSave={(category) => onEdit(buildEditPayload(item, { category }))}
+              ariaLabel="Category"
+            />
+          </PropertyRow>
           {!isLinked(item) && (
             <PropertyRow label="Price">
               <InlineEditableText
@@ -220,11 +226,7 @@ export function ItemDetailBody({
               onUnbind={onUnbind}
             />
           </PropertyRow>
-        </div>
-
-        <ItemStockOverrunPrompt item={item} onExtend={onExtend} onLog={onLog} />
-
-        <ItemQuickActions item={item} onLog={onLog} onAddStock={onAddStock} />
+        </SettingsGroup>
 
         {/* The description - the primary content, given the most room on
             the screen. A live markdown editor, autosaved on a debounce -
@@ -234,9 +236,7 @@ export function ItemDetailBody({
           onSave={(page) => onEdit(buildEditPayload(item, { page: page || undefined }))}
         />
 
-        {/* Trailing activity log - one hairline separates it from the page
-            body above, not a repeated panel-card pattern. */}
-        <div className={cn("border-t border-border", compact ? "pt-6" : "pt-8")}>
+        <div>
           <ItemHistoryTimeline
             item={item}
             onEditHistoryEvent={onEditHistoryEvent}
