@@ -119,18 +119,18 @@ export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: num
 
   return (
     <div className="flex flex-col gap-2 animate-fade-in">
-      <h3 className="text-[11px] font-medium uppercase tracking-widest text-faint">
+      <h3 className="text-caption2 font-medium uppercase tracking-widest text-faint">
         Recurring payments we noticed
       </h3>
       {suggestions.map((s) => (
         <div
           key={s.id}
-          className="flex flex-col gap-2 rounded-lg border border-border p-3 text-[13px]"
+          className="flex flex-col gap-2 rounded-lg border border-border p-3 text-footnote"
         >
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="font-medium text-foreground">{s.displayName}</div>
-              <div className="mt-0.5 text-[12px] text-muted-foreground">
+              <div className="mt-0.5 text-caption text-muted-foreground">
                 {s.amountVaries ? "~" : ""}
                 {formatPrice(s.amountMean, s.currency)} · {s.occurrenceCount}×{" "}
                 {shortDate(s.firstSeen)} – {shortDate(s.lastSeen)}
@@ -153,12 +153,12 @@ export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: num
                 value={cleanName}
                 onChange={(e) => setCleanName(e.target.value)}
                 placeholder="Name (e.g. Rent)"
-                className="w-full rounded-md border border-border bg-card px-2.5 py-1.5 text-[12px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+                className="w-full rounded-md border border-border bg-card px-2.5 py-1.5 text-caption text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
               />
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full rounded-md border border-border bg-card px-2.5 py-1.5 text-[12px] text-foreground focus:border-accent focus:outline-none"
+                className="w-full rounded-md border border-border bg-card px-2.5 py-1.5 text-caption text-foreground focus:border-accent focus:outline-none"
               >
                 <option value="" className="bg-popover">
                   Choose a category…
@@ -174,14 +174,14 @@ export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: num
                   type="button"
                   onClick={() => handleSaveCategory(s.id)}
                   disabled={busyId === s.id}
-                  className="rounded-md bg-accent px-3 py-1.5 text-[12px] font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
+                  className="rounded-md bg-accent px-3 py-1.5 text-caption font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
                 >
                   {busyId === s.id ? <Loader2 className="size-3.5 animate-spin" /> : "Save"}
                 </button>
                 <button
                   type="button"
                   onClick={() => setCategorizingId(null)}
-                  className="text-[12px] text-muted-foreground hover:text-foreground"
+                  className="text-caption text-muted-foreground hover:text-foreground"
                 >
                   Cancel
                 </button>
@@ -192,14 +192,14 @@ export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: num
               <button
                 type="button"
                 onClick={() => startTracking(s)}
-                className="rounded-md border border-dashed border-border px-2.5 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
+                className="rounded-md border border-dashed border-border px-2.5 py-1 text-caption text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
               >
                 Track as item
               </button>
               <button
                 type="button"
                 onClick={() => startCategorizing(s)}
-                className="rounded-md border border-dashed border-border px-2.5 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
+                className="rounded-md border border-dashed border-border px-2.5 py-1 text-caption text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
               >
                 Just categorize
               </button>

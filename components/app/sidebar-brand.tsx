@@ -1,6 +1,6 @@
 // Shared brand row (icon + wordmark) between the consumer sidebar and the
 // admin sidebar - both rendered this identically before, including the
-// same undersized text-[15px] literal (see sidebar.tsx/admin-sidebar.tsx).
+// same undersized text-subhead literal (see sidebar.tsx/admin-sidebar.tsx).
 export function SidebarBrand({
   label,
   collapseAction,

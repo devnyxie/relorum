@@ -39,7 +39,7 @@ export function CategoryFilterList({
 
   return (
     <div>
-      <h2 className="px-1 text-2xs font-medium uppercase tracking-widest text-faint">
+      <h2 className="px-1 text-caption2 font-medium uppercase tracking-widest text-faint">
         Categories
       </h2>
       <ul className="mt-2 flex flex-col gap-0.5">
@@ -71,7 +71,7 @@ export function CategoryFilterList({
                 >
                   {cat.name}
                 </span>
-                <span className="shrink-0 text-2xs tabular-nums text-faint">{count}</span>
+                <span className="shrink-0 text-caption2 tabular-nums text-faint">{count}</span>
               </button>
             </li>
           );
@@ -81,7 +81,7 @@ export function CategoryFilterList({
         <button
           type="button"
           onClick={() => onFilter(null)}
-          className="mt-1.5 px-2 text-2xs text-accent/80 transition-colors hover:text-accent"
+          className="mt-1.5 px-2 text-caption2 text-accent/80 transition-colors hover:text-accent"
         >
           Clear filter
         </button>

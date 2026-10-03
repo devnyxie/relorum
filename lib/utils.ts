@@ -1,5 +1,22 @@
 import { clsx, type ClassValue } from 'clsx'
-import { twMerge } from 'tailwind-merge'
+import { extendTailwindMerge } from 'tailwind-merge'
+
+// Registers the semantic sizes from globals.css so tailwind-merge doesn't
+// mistake `text-footnote` for a text colour and drop one of two classes.
+const twMerge = extendTailwindMerge({
+  extend: {
+    classGroups: {
+      'font-size': [
+        {
+          text: [
+            'caption2', 'caption', 'footnote', 'subhead', 'body', 'headline',
+            'title3', 'title2', 'title1', 'display', 'hero',
+          ],
+        },
+      ],
+    },
+  },
+})
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))

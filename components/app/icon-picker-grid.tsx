@@ -246,7 +246,7 @@ export function IconPickerGrid({
             // catalog (the picker's own Emoji tab renders separately, not
             // through this grid) - only here so ResolvedIcon's union stays
             // exhaustively handled.
-            <span className="text-[16px] leading-none">{cell.item.resolved.emoji}</span>
+            <span className="text-body leading-none">{cell.item.resolved.emoji}</span>
           ) : (
             <cell.item.resolved.Icon size={18} />
           ))}
@@ -288,7 +288,7 @@ export function IconPickerGrid({
               }}
             >
               {row.kind === "header" ? (
-                <div className="mt-2 px-1 pb-0.5 text-[11px] font-medium tracking-wide text-muted-foreground first:mt-0">
+                <div className="mt-2 px-1 pb-0.5 text-caption2 font-medium tracking-wide text-muted-foreground first:mt-0">
                   {row.label}
                 </div>
               ) : (

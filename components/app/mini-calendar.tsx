@@ -32,7 +32,7 @@ export function MiniCalendar({
   return (
     <div className="select-none">
       <div className="mb-2 flex items-center justify-between px-1">
-        <span className="text-[13px] font-medium text-foreground">
+        <span className="text-footnote font-medium text-foreground">
           {monthName(month.getMonth())} {month.getFullYear()}
         </span>
         <div className="flex items-center gap-0.5">
@@ -59,7 +59,7 @@ export function MiniCalendar({
         {WEEKDAYS.map((d) => (
           <div
             key={d}
-            className="text-center text-[9px] font-medium uppercase tracking-wider text-faint"
+            className="text-center text-caption2 font-medium uppercase tracking-wider text-faint"
           >
             {d[0]}
           </div>
@@ -80,7 +80,7 @@ export function MiniCalendar({
             >
               <span
                 className={cn(
-                  'flex h-6 w-6 items-center justify-center rounded-full text-[11px] tabular-nums transition-colors',
+                  'flex h-6 w-6 items-center justify-center rounded-full text-caption2 tabular-nums transition-colors',
                   !inMonth && 'text-faint/60',
                   inMonth && !isToday && 'text-muted-foreground',
                   isToday && 'bg-accent text-accent-foreground',

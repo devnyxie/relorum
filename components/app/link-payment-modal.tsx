@@ -81,7 +81,7 @@ export function LinkPaymentModal({
                 type="button"
                 onClick={() => setMode(tab.key)}
                 className={cn(
-                  "flex-1 rounded-md px-2.5 py-1.5 text-[12px] font-medium transition-colors",
+                  "flex-1 rounded-md px-2.5 py-1.5 text-caption font-medium transition-colors",
                   mode === tab.key
                     ? "bg-accent/15 text-accent"
                     : "text-muted-foreground hover:bg-raised hover:text-foreground",

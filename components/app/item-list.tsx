@@ -81,7 +81,7 @@ export function SortSelect<K extends string>({
         aria-label={ariaLabel}
         value={value}
         onChange={(e) => onChange(e.target.value as K)}
-        className="appearance-none rounded-full border border-border bg-transparent py-1 pl-3 pr-7 text-[12px] text-muted-foreground transition-colors hover:text-foreground focus:outline-none"
+        className="appearance-none rounded-full border border-border bg-transparent py-1 pl-3 pr-7 text-caption text-muted-foreground transition-colors hover:text-foreground focus:outline-none"
       >
         {options.map((o) => (
           <option key={o.key} value={o.key} className="bg-surface text-foreground">
@@ -172,8 +172,8 @@ export function ItemRow({
       >
         <ItemIcon item={item} size="md" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] text-foreground">{item.name}</span>
-          <span className="flex items-center truncate text-[11px] text-muted-foreground">
+          <span className="block truncate text-footnote text-foreground">{item.name}</span>
+          <span className="flex items-center truncate text-caption2 text-muted-foreground">
             {formatPrice(item.price, currency)}
             <EstimatedBadge item={item} />
           </span>
@@ -182,7 +182,7 @@ export function ItemRow({
         <span className="flex w-20 shrink-0 items-center justify-end">
           <span
             className={cn(
-              "text-right text-[12px] tabular-nums",
+              "text-right text-caption tabular-nums",
               isSoon ? "text-accent" : "text-muted-foreground",
             )}
           >
@@ -198,7 +198,7 @@ export function TypePill({ type }: { type: ItemType }) {
   const meta = TYPE_META[type];
   return (
     <span
-      className="rounded-full px-2 py-0.5 text-[11px] capitalize"
+      className="rounded-full px-2 py-0.5 text-caption2 capitalize"
       style={{
         backgroundColor: `color-mix(in oklab, ${meta.colorVar} 18%, transparent)`,
         color: meta.colorVar,
@@ -238,18 +238,18 @@ export function ItemCard({
       </div>
 
       <div className="flex flex-col gap-1.5 p-3">
-        <span className="truncate text-[13px] text-foreground">
+        <span className="truncate text-footnote text-foreground">
           {item.name}
         </span>
         <div className="flex items-center justify-between gap-2">
           <TypePill type={item.type} />
           {item.price != null && (
-            <span className="shrink-0 truncate text-[11px] tabular-nums text-muted-foreground">
+            <span className="shrink-0 truncate text-caption2 tabular-nums text-muted-foreground">
               {formatPrice(item.price, currency)}
             </span>
           )}
         </div>
-        <span className="text-[11px] text-faint">
+        <span className="text-caption2 text-faint">
           {shortDate(item.predictedNext)}
           <EstimatedBadge item={item} />
         </span>
@@ -298,7 +298,7 @@ export function ItemsTable({
               <td className="px-6 py-2.5">
                 <div className="flex items-center gap-3">
                   <ItemIcon item={item} size="sm" />
-                  <span className="truncate text-[13px] text-foreground">
+                  <span className="truncate text-footnote text-foreground">
                     {item.name}
                   </span>
                 </div>
@@ -306,17 +306,17 @@ export function ItemsTable({
               <td className="px-3 py-2.5">
                 <TypePill type={item.type} />
               </td>
-              <td className="px-3 py-2.5 text-[12px] text-muted-foreground">
+              <td className="px-3 py-2.5 text-caption text-muted-foreground">
                 {item.category}
               </td>
-              <td className="px-3 py-2.5 text-[12px] tabular-nums text-muted-foreground">
+              <td className="px-3 py-2.5 text-caption tabular-nums text-muted-foreground">
                 {formatPrice(item.price, currency)}
               </td>
-              <td className="px-3 py-2.5 text-[12px] tabular-nums text-muted-foreground">
+              <td className="px-3 py-2.5 text-caption tabular-nums text-muted-foreground">
                 {shortDate(item.predictedNext)}
                 <EstimatedBadge item={item} />
               </td>
-              <td className="px-3 py-2.5 text-[12px] text-muted-foreground">
+              <td className="px-3 py-2.5 text-caption text-muted-foreground">
                 {hasHistory ? agoLabel(item.lastLogged) : "No history yet"}
               </td>
               <td className="px-3 py-2.5">
@@ -340,7 +340,7 @@ export function Th({
   return (
     <th
       className={cn(
-        "px-3 py-2 text-[10px] font-medium uppercase tracking-widest text-faint first:px-6",
+        "px-3 py-2 text-caption2 font-medium uppercase tracking-widest text-faint first:px-6",
         className,
       )}
     >
@@ -363,14 +363,14 @@ export function EmptyState({
       <span className="flex h-12 w-12 items-center justify-center rounded-full border border-border">
         <Repeat className="h-5 w-5 text-faint" />
       </span>
-      <p className="text-[14px] text-muted-foreground">
+      <p className="text-subhead text-muted-foreground">
         {filtered ? "Nothing in this category yet" : "Add your first item"}
       </p>
       {!filtered && (
         <button
           type="button"
           onClick={onAdd}
-          className="rounded-md bg-accent px-4 py-2 text-[13px] font-medium text-accent-foreground transition-opacity hover:opacity-90"
+          className="rounded-md bg-accent px-4 py-2 text-footnote font-medium text-accent-foreground transition-opacity hover:opacity-90"
         >
           Add item
         </button>

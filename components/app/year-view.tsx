@@ -37,14 +37,14 @@ export function YearView({
             onClick={() => onSelectMonth(m)}
             className="flex flex-col rounded-lg border border-transparent p-2 text-left transition-colors hover:border-border hover:bg-card/40"
           >
-            <span className="mb-2 px-1 text-[13px] font-medium text-foreground">
+            <span className="mb-2 px-1 text-footnote font-medium text-foreground">
               {monthName(m)}
             </span>
             <div className="grid grid-cols-7 gap-y-0.5">
               {miniWeekdays.map((d, idx) => (
                 <span
                   key={idx}
-                  className="text-center text-[8px] font-medium uppercase text-faint"
+                  className="text-center text-caption2 font-medium uppercase text-faint"
                 >
                   {d}
                 </span>
@@ -62,7 +62,7 @@ export function YearView({
                   >
                     <span
                       className={cn(
-                        'flex h-4 w-4 items-center justify-center rounded-full text-[9px] tabular-nums',
+                        'flex h-4 w-4 items-center justify-center rounded-full text-caption2 tabular-nums',
                         !inMonth && 'text-transparent',
                         inMonth && isToday && 'bg-accent text-accent-foreground',
                         inMonth && !isToday && isSelected && 'bg-card text-foreground',

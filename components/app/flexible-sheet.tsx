@@ -40,11 +40,11 @@ export function FlexibleSheet({
         <div className="mx-auto flex w-full max-w-xl flex-col gap-7 px-5 py-6 md:px-8 md:py-8">
           <div className="flex items-start justify-between gap-4">
             <div className="flex flex-col gap-1">
-              <h2 className="text-[11px] font-semibold uppercase tracking-wide text-faint">Flexible</h2>
-              <span className="text-[34px] font-semibold leading-tight tracking-tight tabular-nums text-foreground">
+              <h2 className="text-caption2 font-semibold uppercase tracking-wide text-faint">Flexible</h2>
+              <span className="text-display font-semibold leading-tight tracking-tight tabular-nums text-foreground">
                 {formatPrice(readyNow, currency)}
               </span>
-              <p className="text-[13.5px] leading-relaxed text-muted-foreground">
+              <p className="text-footnote leading-relaxed text-muted-foreground">
                 Money you can move to a goal or savings without running short before your next payday.
               </p>
             </div>
@@ -52,14 +52,14 @@ export function FlexibleSheet({
           </div>
 
           <section className="flex flex-col gap-3">
-            <h3 className="text-[15px] font-semibold text-foreground">How we got here</h3>
-            <p className="text-[13.5px] leading-relaxed text-muted-foreground">
+            <h3 className="text-subhead font-semibold text-foreground">How we got here</h3>
+            <p className="text-footnote leading-relaxed text-muted-foreground">
               Your balance hasn&apos;t dropped below{" "}
               <span className="font-medium text-foreground">{formatPrice(lowest, currency)}</span> {window}.
               {fullyHeldBack && " Everything is already set aside."}
             </p>
             <AllocationBar lowest={lowest} goals={goals} cushion={cushion} />
-            <div className="flex flex-col gap-2 text-[13.5px]">
+            <div className="flex flex-col gap-2 text-footnote">
               {goals > 0 && (
                 <LegendRow color="var(--goals)" label="Kept for your goals" value={formatPrice(goals, currency)} />
               )}
@@ -71,16 +71,16 @@ export function FlexibleSheet({
           {monthlyExtra !== null && (
             <section className="flex flex-col gap-1.5">
               <div className="flex items-baseline justify-between gap-3">
-                <h3 className="text-[15px] font-semibold text-foreground">Growth</h3>
+                <h3 className="text-subhead font-semibold text-foreground">Growth</h3>
                 <span
-                  className={`text-[15px] font-semibold tabular-nums ${
+                  className={`text-subhead font-semibold tabular-nums ${
                     monthlyExtra > 0 ? "text-type-consumable" : "text-muted-foreground"
                   }`}
                 >
                   {monthlyExtra > 0 ? `about ${formatPrice(monthlyExtra, currency)} a month` : "None right now"}
                 </span>
               </div>
-              <p className="text-[13.5px] leading-relaxed text-muted-foreground">
+              <p className="text-footnote leading-relaxed text-muted-foreground">
                 {flexible.lowest_is_dropping
                   ? "Your balance's lowest point is lower than a month ago."
                   : monthlyExtra > 0
@@ -163,8 +163,8 @@ function CushionEditor({
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <h3 className="text-[15px] font-semibold text-foreground">Safety cushion</h3>
-        <p className="text-[13.5px] leading-relaxed text-muted-foreground">
+        <h3 className="text-subhead font-semibold text-foreground">Safety cushion</h3>
+        <p className="text-footnote leading-relaxed text-muted-foreground">
           Kept in your account in case a month costs more than usual.
         </p>
       </div>
@@ -180,7 +180,7 @@ function CushionEditor({
       />
 
       {mode === "auto" ? (
-        <p className="text-[13px] text-muted-foreground">
+        <p className="text-footnote text-muted-foreground">
           {Math.round(flexible.auto_cushion_share * 100)}% of what you usually spend in a month, now{" "}
           <span className="font-medium text-foreground">
             {formatPrice(parseFloat(flexible.auto_cushion), currency)}
@@ -189,7 +189,7 @@ function CushionEditor({
         </p>
       ) : (
         <label className="flex flex-col gap-1.5">
-          <span className="text-[11px] font-medium uppercase tracking-wide text-faint">Amount to keep ({currency})</span>
+          <span className="text-caption2 font-medium uppercase tracking-wide text-faint">Amount to keep ({currency})</span>
           <input
             type="number"
             inputMode="decimal"
@@ -198,10 +198,10 @@ function CushionEditor({
             value={value}
             onChange={(e) => setValue(e.target.value)}
             placeholder="0"
-            className="h-11 w-full rounded-lg border border-border bg-card px-3 text-[15px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+            className="h-11 w-full rounded-lg border border-border bg-card px-3 text-subhead text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
           />
           {value.trim() !== "" && !customValid && (
-            <span className="text-[11px] text-destructive">Enter zero or more</span>
+            <span className="text-caption2 text-destructive">Enter zero or more</span>
           )}
         </label>
       )}

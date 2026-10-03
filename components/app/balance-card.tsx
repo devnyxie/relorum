@@ -20,21 +20,21 @@ export function BalanceCard({
     <Card style={cardStyle} className="shadow-(--shadow-elevated)">
       <CardContent className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-faint">Balance</span>
+          <span className="text-caption2 font-semibold uppercase tracking-wide text-faint">Balance</span>
           {goals > 0 && (
             <span
-              className="rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums"
+              className="rounded-full px-2 py-0.5 text-caption2 font-medium tabular-nums"
               style={{ backgroundColor: "color-mix(in srgb, var(--goals) 18%, transparent)", color: "var(--goals)" }}
             >
               {formatPrice(goals, currency)} in goals
             </span>
           )}
         </div>
-        <span className="mt-1 text-[32px] font-semibold tracking-tight tabular-nums text-foreground">
+        <span className="mt-1 text-display font-semibold tracking-tight tabular-nums text-foreground">
           {formatPrice(balance, currency)}
         </span>
         {pending > 0 && (
-          <span className="text-[12.5px] tabular-nums text-muted-foreground">
+          <span className="text-caption tabular-nums text-muted-foreground">
             {formatPrice(pending, currency)} pending
           </span>
         )}
@@ -43,7 +43,7 @@ export function BalanceCard({
             under the balance, instead of the pill above. Swap in by removing
             the pill and uncommenting this.
         {goals > 0 && (
-          <div className="mt-2 grid grid-cols-2 gap-3 border-t border-border pt-2.5 text-[12.5px] tabular-nums">
+          <div className="mt-2 grid grid-cols-2 gap-3 border-t border-border pt-2.5 text-caption tabular-nums">
             <div className="flex flex-col">
               <span className="text-muted-foreground">Free</span>
               <span className="font-medium text-foreground">

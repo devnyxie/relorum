@@ -41,14 +41,14 @@ export function LogEventModal({
         className="relative w-full max-w-sm rounded-xl border border-border bg-popover p-5 duration-150 animate-in fade-in zoom-in-95"
       >
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-[15px] font-medium text-foreground">
+          <h2 className="text-subhead font-medium text-foreground">
             {LOG_ACTION_LABELS[item.type]} — {item.name}
           </h2>
           <CloseButton onClick={onClose} />
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <label className="text-[11px] font-medium uppercase tracking-widest text-faint">Date</label>
+          <label className="text-caption2 font-medium uppercase tracking-widest text-faint">Date</label>
           <input
             autoFocus
             type="date"
@@ -56,7 +56,7 @@ export function LogEventModal({
             min={item.lastLogged}
             max={todayISO}
             onChange={(e) => setDate(e.target.value)}
-            className="w-full rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground focus:border-accent focus:outline-none"
+            className="w-full rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground focus:border-accent focus:outline-none"
           />
         </div>
 
@@ -65,14 +65,14 @@ export function LogEventModal({
             type="button"
             disabled={!dateValid}
             onClick={() => onSave(date)}
-            className="flex-1 rounded-md bg-accent py-2 text-[13px] font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+            className="flex-1 rounded-md bg-accent py-2 text-footnote font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
           >
             {LOG_ACTION_LABELS[item.type]}
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 rounded-md border border-border py-2 text-[13px] text-muted-foreground transition-colors hover:bg-raised"
+            className="flex-1 rounded-md border border-border py-2 text-footnote text-muted-foreground transition-colors hover:bg-raised"
           >
             Cancel
           </button>

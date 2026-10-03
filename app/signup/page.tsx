@@ -130,7 +130,7 @@ function SignUpForm() {
               Sign up
             </Button>
           </form>
-          <div className="my-4 flex items-center gap-3 text-[11px] text-muted-foreground">
+          <div className="my-4 flex items-center gap-3 text-caption2 text-muted-foreground">
             <div className="h-px flex-1 bg-border" />
             or
             <div className="h-px flex-1 bg-border" />
@@ -153,13 +153,13 @@ function SignUpForm() {
             <SiGithub className="size-3.5" />
             Continue with GitHub
           </Button>
-          <p className="mt-4 text-center text-[13px] text-muted-foreground">
+          <p className="mt-4 text-center text-footnote text-muted-foreground">
             Already have an account?{" "}
             <Link href="/signin" className="text-foreground underline underline-offset-2">
               Sign in
             </Link>
           </p>
-          <p className="mt-2 text-center text-[12px] text-muted-foreground">
+          <p className="mt-2 text-center text-caption text-muted-foreground">
             By signing up, you agree to our{" "}
             <Link href="/legal/terms" className="underline underline-offset-2 hover:text-foreground">
               Terms

@@ -49,7 +49,7 @@ export function BankLinksSection({
         <button
           type="button"
           onClick={() => setAdding(true)}
-          className="text-[13px] text-muted-foreground transition-colors hover:text-foreground"
+          className="text-footnote text-muted-foreground transition-colors hover:text-foreground"
         >
           + Link a payment
         </button>
@@ -88,8 +88,8 @@ function BankBindingChip({
           : `Keyword: "${item.binding.keyword}"`;
     return (
       <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-border px-3 py-1">
-        <span className="min-w-0 truncate text-[12px] text-foreground">{label}</span>
-        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+        <span className="min-w-0 truncate text-caption text-foreground">{label}</span>
+        <span className="shrink-0 text-caption2 tabular-nums text-muted-foreground">
           {formatPrice(item.binding.amountMean, currency)} · {item.binding.occurrenceCount}×
         </span>
         <button
@@ -107,8 +107,8 @@ function BankBindingChip({
   if (item.bankLink) {
     return (
       <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-border px-3 py-1">
-        <span className="min-w-0 truncate text-[12px] text-foreground">{item.bankLink.displayName}</span>
-        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+        <span className="min-w-0 truncate text-caption text-foreground">{item.bankLink.displayName}</span>
+        <span className="shrink-0 text-caption2 tabular-nums text-muted-foreground">
           {item.bankLink.amountVaries ? "~" : ""}
           {formatPrice(item.bankLink.amountMean, item.bankLink.currency)}
         </span>

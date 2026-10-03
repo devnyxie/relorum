@@ -21,7 +21,7 @@ export function AdminWaitlist() {
   return (
     <main className="relative flex min-w-0 flex-1 flex-col overflow-auto bg-background">
       <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-4">
-        <h1 className="text-[18px] font-medium tracking-tight text-foreground">Waitlist</h1>
+        <h1 className="text-headline font-medium tracking-tight text-foreground">Waitlist</h1>
       </div>
 
       <div className="mx-auto w-full max-w-2xl flex-1 p-6">
@@ -37,15 +37,15 @@ export function AdminWaitlist() {
           </CardHeader>
           <CardContent>
             {entries === null ? (
-              <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+              <div className="flex items-center gap-2 text-footnote text-muted-foreground">
                 <Loader2 className="size-3.5 animate-spin" />
                 Loading…
               </div>
             ) : entries.length === 0 ? (
-              <p className="text-[13px] text-muted-foreground">No signups yet.</p>
+              <p className="text-footnote text-muted-foreground">No signups yet.</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-[13px]">
+                <table className="w-full text-footnote">
                   <tbody>
                     {entries.map((entry) => (
                       <tr key={entry.id} className="last:[&_td]:border-b-0">

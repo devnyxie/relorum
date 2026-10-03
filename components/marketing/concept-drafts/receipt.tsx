@@ -77,7 +77,7 @@ export function ReceiptConcept({
               <p className="text-sm font-semibold uppercase tracking-[0.2em]">
                 Relorum
               </p>
-              <p className="mt-1 text-[11px] text-[#2a2216]/60">
+              <p className="mt-1 text-caption2 text-[#2a2216]/60">
                 Recurring statement · this month
               </p>
             </div>
@@ -94,7 +94,7 @@ export function ReceiptConcept({
                     delay: 0.15 + i * 0.08,
                     ease: [0.16, 1, 0.3, 1],
                   }}
-                  className="flex items-start justify-between gap-3 py-2 text-[13px]"
+                  className="flex items-start justify-between gap-3 py-2 text-footnote"
                 >
                   <span className="flex min-w-0 items-baseline gap-1.5">
                     <span
@@ -105,7 +105,7 @@ export function ReceiptConcept({
                       <span className="block truncate font-medium">
                         {item.name}
                       </span>
-                      <span className="block text-[11px] text-[#2a2216]/55">
+                      <span className="block text-caption2 text-[#2a2216]/55">
                         {item.type} · {item.note}
                       </span>
                     </span>
@@ -119,7 +119,7 @@ export function ReceiptConcept({
 
             <div className="relative mt-2 border-t border-dashed border-[#2a2216]/25 pt-4">
               <div className="flex items-baseline justify-between">
-                <span className="text-[11px] uppercase tracking-wider text-[#2a2216]/60">
+                <span className="text-caption2 uppercase tracking-wider text-[#2a2216]/60">
                   Total, quietly
                 </span>
                 <span className="text-xl font-semibold tabular-nums">
@@ -145,7 +145,7 @@ export function ReceiptConcept({
               </svg>
             </div>
 
-            <p className="mt-5 text-center text-[10px] leading-relaxed text-[#2a2216]/50">
+            <p className="mt-5 text-center text-caption2 leading-relaxed text-[#2a2216]/50">
               no typing required · thank you for not
               <br />
               thinking about this yourself

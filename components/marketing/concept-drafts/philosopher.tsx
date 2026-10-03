@@ -61,12 +61,12 @@ export function PhilosopherConcept() {
           />
 
           <div className="absolute left-[2%] top-[70%] hidden h-px w-14 -translate-y-1/2 bg-foreground/25 sm:block" />
-          <p className="absolute -left-40 top-[64%] hidden w-36 text-right text-[11px] italic text-muted-foreground sm:block">
+          <p className="absolute -left-40 top-[64%] hidden w-36 text-right text-caption2 italic text-muted-foreground sm:block">
             his book subscription — lapsed 3 months ago
           </p>
 
           <div className="absolute right-[0%] top-[70%] hidden h-px w-14 -translate-y-1/2 bg-foreground/25 sm:block" />
-          <p className="absolute -right-40 top-[65%] hidden w-36 text-[11px] italic text-muted-foreground sm:block">
+          <p className="absolute -right-40 top-[65%] hidden w-36 text-caption2 italic text-muted-foreground sm:block">
             the coin purse — debited like clockwork
           </p>
         </motion.div>

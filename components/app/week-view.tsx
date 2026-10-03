@@ -51,12 +51,12 @@ export function WeekView({
                 onClick={() => onSelectDay(day)}
                 className="flex flex-1 flex-col items-center gap-1"
               >
-                <span className="text-[10px] font-medium uppercase tracking-wider text-faint">
+                <span className="text-caption2 font-medium uppercase tracking-wider text-faint">
                   {WEEKDAYS[i][0]}
                 </span>
                 <span
                   className={cn(
-                    "flex h-7 w-7 items-center justify-center rounded-full text-[13px] tabular-nums transition-colors",
+                    "flex h-7 w-7 items-center justify-center rounded-full text-footnote tabular-nums transition-colors",
                     isToday
                       ? "bg-accent text-accent-foreground"
                       : isSelected
@@ -81,7 +81,7 @@ export function WeekView({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          <div className="mb-2 text-[13px] font-medium text-foreground">
+          <div className="mb-2 text-footnote font-medium text-foreground">
             {monthName(selectedDay.getMonth())} {selectedDay.getDate()}
           </div>
           <DayAgendaList date={selectedDay} items={items} onSelectItem={onSelectItem} />
@@ -105,14 +105,14 @@ export function WeekView({
             )}
           >
             <div className="sticky top-0 flex flex-col items-center gap-1 border-b border-border bg-background/80 py-3 backdrop-blur">
-              <span className="text-[11px] font-medium uppercase tracking-wider text-faint">
+              <span className="text-caption2 font-medium uppercase tracking-wider text-faint">
                 {WEEKDAYS[i]}
               </span>
               <button
                 type="button"
                 onClick={() => onSelectDay(day)}
                 className={cn(
-                  "flex h-7 w-7 items-center justify-center rounded-full text-[14px] tabular-nums transition-colors",
+                  "flex h-7 w-7 items-center justify-center rounded-full text-subhead tabular-nums transition-colors",
                   isToday
                     ? "bg-accent text-accent-foreground"
                     : isSelected
@@ -142,15 +142,15 @@ export function WeekView({
                     }}
                   ></div>
                   <div className="flex flex-col grow gap-1">
-                    <span className="flex items-baseline gap-1 text-[13px] text-foreground w-full">
+                    <span className="flex items-baseline gap-1 text-footnote text-foreground w-full">
                       <span className="truncate">{o.item.name}</span>
                       {o.count && (
-                        <span className="shrink-0 text-[11px] text-faint">×{o.count}</span>
+                        <span className="shrink-0 text-caption2 text-faint">×{o.count}</span>
                       )}
                     </span>
                     <span
                       className={cn(
-                        "text-[11px] capitalize",
+                        "text-caption2 capitalize",
                         TYPE_META[o.item.type].textClass,
                       )}
                     >

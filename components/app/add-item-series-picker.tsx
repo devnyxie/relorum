@@ -90,7 +90,7 @@ export function AddItemSeriesPicker({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search your recurring payments…"
-          className="w-full rounded-md border border-border bg-card py-2 pr-3 pl-9 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+          className="w-full rounded-md border border-border bg-card py-2 pr-3 pl-9 text-footnote text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
         />
       </div>
 
@@ -121,7 +121,7 @@ export function AddItemSeriesPicker({
                   <button
                     type="button"
                     onClick={() => onTrackMerchant(merchantId, members[0].displayName)}
-                    className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-2.5 text-left text-[13px] text-foreground transition-transform active:scale-[0.98]"
+                    className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-2.5 text-left text-footnote text-foreground transition-transform active:scale-[0.98]"
                   >
                     <ItemIcon
                       item={{ name: members[0].displayName, category: "Household", type: "obligation" }}
@@ -152,13 +152,13 @@ export function AddItemSeriesPicker({
           })}
 
         {candidates !== null && candidates.length === 0 && (
-          <p className="px-2.5 py-2 text-[12px] text-faint">
+          <p className="px-2.5 py-2 text-caption text-faint">
             No recurring payments detected yet. Connect a bank account or check back after your next sync.
           </p>
         )}
 
         {candidates !== null && candidates.length > 0 && filtered.length === 0 && (
-          <p className="px-2.5 py-2 text-[12px] text-faint">
+          <p className="px-2.5 py-2 text-caption text-faint">
             {searching ? `No match for "${query.trim()}".` : "Nothing recurring enough yet - try searching."}
           </p>
         )}

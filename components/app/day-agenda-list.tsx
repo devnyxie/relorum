@@ -25,7 +25,7 @@ export function DayAgendaList({
   const goalOcc = goalContributionsOn(goals, date);
 
   if (occ.length === 0 && goalOcc.length === 0) {
-    return <p className="py-3 text-center text-[12px] text-faint">{emptyLabel}</p>;
+    return <p className="py-3 text-center text-caption text-faint">{emptyLabel}</p>;
   }
 
   return (
@@ -40,11 +40,11 @@ export function DayAgendaList({
             <span
               className={cn("h-1.5 w-1.5 shrink-0 rounded-full", TYPE_META[o.item.type].dotClass)}
             />
-            <span className="flex-1 truncate text-[13px] text-foreground">
+            <span className="flex-1 truncate text-footnote text-foreground">
               {o.item.name}
               {o.count && <span className="text-faint"> ×{o.count}</span>}
             </span>
-            <span className="shrink-0 text-[11px] text-muted-foreground">
+            <span className="shrink-0 text-caption2 text-muted-foreground">
               {o.kind === "predicted" ? "due" : EVENT_LABELS[o.event!.kind]}
             </span>
           </button>
@@ -54,8 +54,8 @@ export function DayAgendaList({
         <li key={`goal-${g.id}`}>
           <div className="flex w-full items-center gap-2 rounded-md px-1.5 py-1.5">
             <GoalIcon iconKey={g.iconKey} customIconId={g.customIconId} size="sm" />
-            <span className="flex-1 truncate text-[13px] text-foreground">{g.name}</span>
-            <span className="shrink-0 text-[11px] text-muted-foreground">auto-save</span>
+            <span className="flex-1 truncate text-footnote text-foreground">{g.name}</span>
+            <span className="shrink-0 text-caption2 text-muted-foreground">auto-save</span>
           </div>
         </li>
       ))}

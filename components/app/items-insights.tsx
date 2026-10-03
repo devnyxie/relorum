@@ -27,7 +27,7 @@ export function ChartCard({
     <Card className={className}>
       <CardContent className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-[10px] font-medium uppercase tracking-widest text-faint">{title}</h3>
+          <h3 className="text-caption2 font-medium uppercase tracking-widest text-faint">{title}</h3>
           {action}
         </div>
         {children}
@@ -52,14 +52,14 @@ export function StatTile({
   return (
     <Card size="sm">
       <CardContent className="flex flex-col gap-1">
-        <span className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-faint">
+        <span className="flex items-center gap-1 text-caption2 uppercase tracking-wide text-faint">
           {label}
           {hint && <InfoTooltip content={hint} />}
         </span>
-        <span className="text-[18px] font-medium tabular-nums text-foreground">{value}</span>
+        <span className="text-headline font-medium tabular-nums text-foreground">{value}</span>
         {delta && (
           <span
-            className={`text-[11px] tabular-nums ${
+            className={`text-caption2 tabular-nums ${
               delta.positive ? "text-type-consumable" : "text-destructive"
             }`}
           >

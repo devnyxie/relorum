@@ -92,14 +92,14 @@ export function TornCalendarPageConcept({
                     delay: 0.15 + i * 0.08,
                     ease: [0.16, 1, 0.3, 1],
                   }}
-                  className="flex items-center gap-2 text-[13px]"
+                  className="flex items-center gap-2 text-footnote"
                 >
                   <span
                     className="size-1.5 shrink-0 rounded-full"
                     style={{ backgroundColor: item.color }}
                   />
                   <span className="font-medium">{item.name}</span>
-                  <span className="ml-auto shrink-0 text-[11px] text-[#2a2216]/55">
+                  <span className="ml-auto shrink-0 text-caption2 text-[#2a2216]/55">
                     {item.amount ?? item.note}
                   </span>
                 </motion.div>

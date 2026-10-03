@@ -15,9 +15,9 @@ export function Field({
 }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[11px] font-medium uppercase tracking-wide text-faint">{label}</span>
+      <span className="text-caption2 font-medium uppercase tracking-wide text-faint">{label}</span>
       {children}
-      {error && <span className="text-[11px] text-destructive">{error}</span>}
+      {error && <span className="text-caption2 text-destructive">{error}</span>}
     </label>
   );
 }

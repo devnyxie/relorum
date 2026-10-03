@@ -33,9 +33,9 @@ export default function ItemDetailPage() {
     if (deletingRef.current) return null;
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
-        <p className="text-[14px] text-foreground">Item not found</p>
-        <p className="text-[12px] text-muted-foreground">It may have been deleted.</p>
-        <Link href="/items" className="mt-2 text-[12px] text-accent hover:underline">
+        <p className="text-subhead text-foreground">Item not found</p>
+        <p className="text-caption text-muted-foreground">It may have been deleted.</p>
+        <Link href="/items" className="mt-2 text-caption text-accent hover:underline">
           Back to items
         </Link>
       </div>

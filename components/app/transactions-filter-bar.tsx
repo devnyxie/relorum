@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 const FILTER_CATEGORIES = [...EDITABLE_CATEGORIES, "Uncategorized"];
 
 const triggerClass =
-  "inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[12px] text-muted-foreground transition-colors hover:text-foreground data-[active=true]:border-border-strong data-[active=true]:bg-raised data-[active=true]:text-foreground";
+  "inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-caption text-muted-foreground transition-colors hover:text-foreground data-[active=true]:border-border-strong data-[active=true]:bg-raised data-[active=true]:text-foreground";
 
 // A single keystroke-driven text input committed 300ms after the user
 // stops typing, so the URL/request doesn't churn on every character -
@@ -42,7 +42,7 @@ function DebouncedSearchInput({
   }, [draft]);
 
   return (
-    <div className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[12px] text-muted-foreground focus-within:border-border-strong focus-within:text-foreground">
+    <div className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-caption text-muted-foreground focus-within:border-border-strong focus-within:text-foreground">
       <Search className="size-3.5 shrink-0" />
       <input
         value={draft}
@@ -89,7 +89,7 @@ function CategoryFilter({
           {FILTER_CATEGORIES.map((category) => (
             <label
               key={category}
-              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-foreground hover:bg-card"
+              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-footnote text-foreground hover:bg-card"
             >
               <Checkbox
                 checked={filters.categories.includes(category)}
@@ -137,7 +137,7 @@ function DateRangeFilter({
               key={preset.label}
               type="button"
               onClick={() => onChange({ ...filters, ...preset.range() })}
-              className="rounded-md px-2 py-1.5 text-left text-[13px] text-foreground hover:bg-card"
+              className="rounded-md px-2 py-1.5 text-left text-footnote text-foreground hover:bg-card"
             >
               {preset.label}
             </button>
@@ -148,14 +148,14 @@ function DateRangeFilter({
             type="date"
             value={filters.dateFrom}
             onChange={(e) => onChange({ ...filters, dateFrom: e.target.value })}
-            className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-[12px] text-foreground focus:border-accent focus:outline-none"
+            className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-caption text-foreground focus:border-accent focus:outline-none"
           />
           <span className="text-faint">–</span>
           <input
             type="date"
             value={filters.dateTo}
             onChange={(e) => onChange({ ...filters, dateTo: e.target.value })}
-            className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-[12px] text-foreground focus:border-accent focus:outline-none"
+            className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-caption text-foreground focus:border-accent focus:outline-none"
           />
         </div>
       </PopoverContent>
@@ -198,7 +198,7 @@ function AmountFilter({
             placeholder="Min"
             value={filters.amountMin}
             onChange={(e) => onChange({ ...filters, amountMin: e.target.value })}
-            className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-[12px] text-foreground focus:border-accent focus:outline-none"
+            className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-caption text-foreground focus:border-accent focus:outline-none"
           />
           <span className="text-faint">–</span>
           <input
@@ -207,7 +207,7 @@ function AmountFilter({
             placeholder="Max"
             value={filters.amountMax}
             onChange={(e) => onChange({ ...filters, amountMax: e.target.value })}
-            className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-[12px] text-foreground focus:border-accent focus:outline-none"
+            className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-caption text-foreground focus:border-accent focus:outline-none"
           />
         </div>
         <div className="mt-2 flex items-center rounded-full border border-border p-0.5">
@@ -217,7 +217,7 @@ function AmountFilter({
               type="button"
               onClick={() => onChange({ ...filters, direction: opt.value })}
               className={cn(
-                "flex-1 rounded-full py-1 text-[11px] transition-colors",
+                "flex-1 rounded-full py-1 text-caption2 transition-colors",
                 filters.direction === opt.value
                   ? "bg-card text-foreground"
                   : "text-muted-foreground hover:text-foreground",
@@ -263,7 +263,7 @@ export function TransactionsFilterBar({
   const active = hasActiveFilters(filters);
 
   return (
-    <div className="flex flex-col gap-2 border-b border-border/50 px-1 pb-3 text-[13px]">
+    <div className="flex flex-col gap-2 border-b border-border/50 px-1 pb-3 text-footnote">
       <div className="hidden items-center gap-2 sm:flex">
         <FilterControls filters={filters} onChange={onChange} />
       </div>
@@ -273,7 +273,7 @@ export function TransactionsFilterBar({
           <ListFilter className="size-3.5" />
           Filters
           {active && (
-            <span className="ml-0.5 flex size-4 items-center justify-center rounded-full bg-accent text-[10px] text-accent-foreground">
+            <span className="ml-0.5 flex size-4 items-center justify-center rounded-full bg-accent text-caption2 text-accent-foreground">
               {chips.length}
             </span>
           )}
@@ -287,7 +287,7 @@ export function TransactionsFilterBar({
               key={chip.key}
               type="button"
               onClick={() => onChange(chip.clear(filters))}
-              className="flex items-center gap-1 rounded-full bg-raised px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+              className="flex items-center gap-1 rounded-full bg-raised px-2 py-0.5 text-caption2 text-muted-foreground transition-colors hover:text-foreground"
             >
               {chip.label}
               <X className="size-2.5" />
@@ -298,7 +298,7 @@ export function TransactionsFilterBar({
             onClick={() =>
               onChange({ ...filters, categories: [], q: "", dateFrom: "", dateTo: "", amountMin: "", amountMax: "", direction: undefined, reported: undefined })
             }
-            className="text-[11px] text-faint underline-offset-2 hover:text-foreground hover:underline"
+            className="text-caption2 text-faint underline-offset-2 hover:text-foreground hover:underline"
           >
             Clear all
           </button>

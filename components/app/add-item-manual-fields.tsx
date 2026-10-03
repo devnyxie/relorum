@@ -56,7 +56,7 @@ export function AddItemManualFields({
                 <select
                   value={cadence}
                   onChange={(e) => onChange({ cadence: e.target.value })}
-                  className="w-full appearance-none rounded-md border border-border bg-card px-3 py-2 pr-9 text-[13px] text-foreground transition-colors focus:border-accent focus:outline-none"
+                  className="w-full appearance-none rounded-md border border-border bg-card px-3 py-2 pr-9 text-footnote text-foreground transition-colors focus:border-accent focus:outline-none"
                 >
                   {cadenceOptions.map((c) => (
                     <option key={c.value} value={c.value} className="bg-popover">
@@ -76,7 +76,7 @@ export function AddItemManualFields({
                   value={customDays}
                   onChange={(e) => onChange({ customDays: e.target.value })}
                   placeholder="Days"
-                  className="w-24 shrink-0 rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+                  className="w-24 shrink-0 rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
                 />
               )}
             </div>
@@ -92,18 +92,18 @@ export function AddItemManualFields({
                 value={rangeMinDays}
                 onChange={(e) => onChange({ rangeMinDays: e.target.value })}
                 placeholder="Low"
-                className="w-full rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+                className="w-full rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
               />
-              <span className="shrink-0 text-[12px] text-faint">to</span>
+              <span className="shrink-0 text-caption text-faint">to</span>
               <input
                 type="number"
                 min={1}
                 value={rangeMaxDays}
                 onChange={(e) => onChange({ rangeMaxDays: e.target.value })}
                 placeholder="High"
-                className="w-full rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+                className="w-full rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
               />
-              <span className="shrink-0 text-[12px] text-faint">days</span>
+              <span className="shrink-0 text-caption text-faint">days</span>
             </div>
           </Field>
         )}
@@ -123,7 +123,7 @@ export function AddItemManualFields({
             type="date"
             value={anchorDate}
             onChange={(e) => onChange({ anchorDate: e.target.value })}
-            className="w-full rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground focus:border-accent focus:outline-none"
+            className="w-full rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground focus:border-accent focus:outline-none"
           />
         </Field>
 
@@ -134,7 +134,7 @@ export function AddItemManualFields({
           error={priceError}
         >
           <div className="flex items-center gap-2 rounded-md border border-border bg-card pl-3 focus-within:border-accent">
-            <span className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-accent">
+            <span className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-caption2 font-medium text-accent">
               {currency}
             </span>
             <input
@@ -144,7 +144,7 @@ export function AddItemManualFields({
               value={price}
               onChange={(e) => onChange({ price: e.target.value })}
               placeholder="0.00"
-              className="w-full bg-transparent py-2 pr-3 text-[13px] text-foreground placeholder:text-faint focus:outline-none"
+              className="w-full bg-transparent py-2 pr-3 text-footnote text-foreground placeholder:text-faint focus:outline-none"
             />
           </div>
         </Field>
@@ -156,7 +156,7 @@ export function AddItemManualFields({
           onChange={(e) => onChange({ page: e.target.value })}
           rows={2}
           placeholder="Anything worth remembering - supports markdown"
-          className="w-full resize-none rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+          className="w-full resize-none rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
         />
       </Field>
     </>

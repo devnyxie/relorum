@@ -275,7 +275,7 @@ export function AddItemModal({
                 type="button"
                 onClick={tab.onSelect}
                 className={cn(
-                  "flex-1 rounded-md px-2.5 py-1.5 text-[12px] font-medium transition-colors",
+                  "flex-1 rounded-md px-2.5 py-1.5 text-caption font-medium transition-colors",
                   mode === tab.key
                     ? "bg-accent/15 text-accent"
                     : "text-muted-foreground hover:bg-raised hover:text-foreground",
@@ -338,7 +338,7 @@ export function AddItemModal({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g. Toothpaste, Netflix…"
-                    className="w-full rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+                    className="w-full rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
                   />
                 </div>
               </Field>
@@ -351,10 +351,10 @@ export function AddItemModal({
                     className="shrink-0"
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-[12px] text-muted-foreground">
+                    <div className="truncate text-caption text-muted-foreground">
                       Linked to {selectedSeries.displayName}
                     </div>
-                    <div className="text-[11px] tabular-nums text-faint">
+                    <div className="text-caption2 tabular-nums text-faint">
                       {selectedSeries.amountVaries ? "~" : ""}
                       {formatPrice(selectedSeries.amountMean, selectedSeries.currency)} ·{" "}
                       {selectedSeries.occurrenceCount}×
@@ -363,7 +363,7 @@ export function AddItemModal({
                   <button
                     type="button"
                     onClick={goSearch}
-                    className="shrink-0 text-[12px] text-accent transition-[color,transform] hover:underline active:scale-[0.97]"
+                    className="shrink-0 text-caption text-accent transition-[color,transform] hover:underline active:scale-[0.97]"
                   >
                     Change
                   </button>
@@ -378,7 +378,7 @@ export function AddItemModal({
                     className="shrink-0"
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-[12px] text-muted-foreground">
+                    <div className="truncate text-caption text-muted-foreground">
                       {pendingBinding.kind === "category" && `Tracking category: ${pendingBindingLabel}`}
                       {pendingBinding.kind === "merchant" && `Tracking merchant: ${pendingBindingLabel}`}
                       {pendingBinding.kind === "keyword" && `Tracking keyword: "${pendingBindingLabel}"`}
@@ -387,7 +387,7 @@ export function AddItemModal({
                   <button
                     type="button"
                     onClick={goSearch}
-                    className="shrink-0 text-[12px] text-accent transition-[color,transform] hover:underline active:scale-[0.97]"
+                    className="shrink-0 text-caption text-accent transition-[color,transform] hover:underline active:scale-[0.97]"
                   >
                     Change
                   </button>
@@ -422,7 +422,7 @@ export function AddItemModal({
                         aria-label="Type"
                         value={type}
                         onChange={(e) => patchFields({ type: e.target.value as ItemType })}
-                        className="appearance-none rounded-full border border-border py-1.5 pr-7 pl-7 text-[12px] font-medium text-foreground transition-colors focus:border-accent focus:outline-none"
+                        className="appearance-none rounded-full border border-border py-1.5 pr-7 pl-7 text-caption font-medium text-foreground transition-colors focus:border-accent focus:outline-none"
                         style={{ backgroundColor: `color-mix(in oklab, ${typeColor} 14%, transparent)` }}
                       >
                         {ITEM_TYPE_OPTIONS.map(({ value: t }) => (
@@ -445,7 +445,7 @@ export function AddItemModal({
                         aria-label="Category"
                         value={category}
                         onChange={(e) => patchFields({ category: e.target.value })}
-                        className="appearance-none rounded-full border border-border bg-card py-1.5 pr-7 pl-7 text-[12px] font-medium text-foreground transition-colors focus:border-accent focus:outline-none"
+                        className="appearance-none rounded-full border border-border bg-card py-1.5 pr-7 pl-7 text-caption font-medium text-foreground transition-colors focus:border-accent focus:outline-none"
                       >
                         {CATEGORIES.map((c) => (
                           <option key={c.id} value={c.name} className="bg-popover">
@@ -465,7 +465,7 @@ export function AddItemModal({
                     aria-label="Planning visibility"
                     value={planningVisibility}
                     onChange={(e) => setPlanningVisibility(e.target.value as PlanningVisibility)}
-                    className="appearance-none rounded-md border border-border bg-card py-1.5 pr-7 pl-3 text-[12px] font-medium text-foreground transition-colors focus:border-accent focus:outline-none"
+                    className="appearance-none rounded-md border border-border bg-card py-1.5 pr-7 pl-3 text-caption font-medium text-foreground transition-colors focus:border-accent focus:outline-none"
                   >
                     <option value="auto" className="bg-popover">
                       Auto (recommended)
@@ -513,7 +513,7 @@ export function AddItemModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="flex-1 rounded-md border border-border py-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-raised"
+                className="flex-1 rounded-md border border-border py-2.5 text-footnote font-medium text-muted-foreground transition-colors hover:bg-raised"
               >
                 Cancel
               </button>
@@ -521,7 +521,7 @@ export function AddItemModal({
                 type="button"
                 disabled={!canSave}
                 onClick={handleSave}
-                className="flex-2 rounded-md bg-accent py-2.5 text-[13px] font-medium text-accent-foreground shadow-sm transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100"
+                className="flex-2 rounded-md bg-accent py-2.5 text-footnote font-medium text-accent-foreground shadow-sm transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100"
               >
                 {selectedSeries || pendingBinding ? "Track" : "Save"}
               </button>

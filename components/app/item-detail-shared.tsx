@@ -38,7 +38,7 @@ export function EstimatedBadge({ item }: { item: Item }) {
   return (
     <span
       title="Not enough history yet - this date is a rough guess, not a real schedule"
-      className="ml-1.5 rounded-full bg-card px-1.5 py-0.5 text-[10px] font-medium text-faint"
+      className="ml-1.5 rounded-full bg-card px-1.5 py-0.5 text-caption2 font-medium text-faint"
     >
       est.
     </span>
@@ -49,7 +49,7 @@ export function EstimatedBadge({ item }: { item: Item }) {
 // enclosing card) - siblings sit in a plain divide-y list at the call site.
 export function PropertyRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-h-12 items-start gap-4 px-4 py-3 text-[14px]">
+    <div className="flex min-h-12 items-start gap-4 px-4 py-3 text-subhead">
       <span className="w-28 shrink-0 pt-0.5 text-muted-foreground">{label}</span>
       <div className="min-w-0 flex-1 text-foreground">{children}</div>
     </div>
@@ -248,19 +248,19 @@ export function ItemStockOverrunPrompt({
 
   return (
     <div className="mb-2 flex flex-col gap-2 rounded-md bg-raised p-3">
-      <p className="text-[13px] text-muted-foreground">Still have some left?</p>
+      <p className="text-footnote text-muted-foreground">Still have some left?</p>
       <div className="flex gap-2">
         <button
           type="button"
           onClick={onExtend}
-          className="flex-1 rounded-md border border-border py-1.5 text-[13px] text-foreground transition-colors hover:bg-popover"
+          className="flex-1 rounded-md border border-border py-1.5 text-footnote text-foreground transition-colors hover:bg-popover"
         >
           Not yet
         </button>
         <button
           type="button"
           onClick={onLog}
-          className="flex-1 rounded-md bg-accent py-1.5 text-[13px] font-medium text-accent-foreground transition-opacity hover:opacity-90"
+          className="flex-1 rounded-md bg-accent py-1.5 text-footnote font-medium text-accent-foreground transition-opacity hover:opacity-90"
         >
           I&apos;m out
         </button>
@@ -293,7 +293,7 @@ export function ItemQuickActions({
 
   if (isLinked(item)) {
     return (
-      <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
+      <p className="flex items-center gap-1.5 text-footnote text-muted-foreground">
         <Link2 className="h-3.5 w-3.5" />
         Tracked automatically from linked bank payments
       </p>
@@ -392,10 +392,10 @@ function AddStockForm({
           value={quantity}
           onChange={(e) => setQuantity(e.target.value)}
           placeholder="Qty"
-          className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-[12px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+          className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-caption text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
         />
         <div className="flex w-full items-center gap-1 rounded-md border border-border bg-card pl-2">
-          <span className="shrink-0 text-[10px] text-faint">{currency}</span>
+          <span className="shrink-0 text-caption2 text-faint">{currency}</span>
           <input
             type="number"
             min={0}
@@ -403,7 +403,7 @@ function AddStockForm({
             value={price}
             onChange={(e) => setPrice(e.target.value)}
             placeholder="Price (optional)"
-            className="w-full bg-transparent py-1.5 pr-2 text-[12px] text-foreground placeholder:text-faint focus:outline-none"
+            className="w-full bg-transparent py-1.5 pr-2 text-caption text-foreground placeholder:text-faint focus:outline-none"
           />
         </div>
       </div>
@@ -412,14 +412,14 @@ function AddStockForm({
           type="button"
           disabled={!quantityValid || !priceValid}
           onClick={() => onSave(parsedQuantity!, parsedPrice ?? undefined)}
-          className="flex-1 rounded-md bg-accent py-1.5 text-[12px] font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+          className="flex-1 rounded-md bg-accent py-1.5 text-caption font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
         >
           Add
         </button>
         <button
           type="button"
           onClick={onCancel}
-          className="flex-1 rounded-md border border-border py-1.5 text-[12px] text-muted-foreground hover:bg-card"
+          className="flex-1 rounded-md border border-border py-1.5 text-caption text-muted-foreground hover:bg-card"
         >
           Cancel
         </button>
@@ -461,7 +461,7 @@ function ItemCadenceEditor({
           value={cadence}
           onChange={(e) => setCadence(e.target.value)}
           data-base-ui-swipe-ignore
-          className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-[12px] text-foreground focus:border-accent focus:outline-none"
+          className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-caption text-foreground focus:border-accent focus:outline-none"
         >
           {cadenceOptions.map((o) => (
             <option key={o.value} value={o.value} className="bg-popover">
@@ -479,7 +479,7 @@ function ItemCadenceEditor({
             value={customDays}
             onChange={(e) => setCustomDays(e.target.value)}
             placeholder="Days"
-            className="w-20 shrink-0 rounded-md border border-border bg-card px-2 py-1.5 text-[12px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+            className="w-20 shrink-0 rounded-md border border-border bg-card px-2 py-1.5 text-caption text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
           />
         )}
       </div>
@@ -488,14 +488,14 @@ function ItemCadenceEditor({
           type="button"
           disabled={!valid}
           onClick={() => onSave(resolvedIntervalDays!)}
-          className="flex-1 rounded-md bg-accent py-1.5 text-[12px] font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+          className="flex-1 rounded-md bg-accent py-1.5 text-caption font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
         >
           Save
         </button>
         <button
           type="button"
           onClick={onCancel}
-          className="flex-1 rounded-md border border-border py-1.5 text-[12px] text-muted-foreground hover:bg-card"
+          className="flex-1 rounded-md border border-border py-1.5 text-caption text-muted-foreground hover:bg-card"
         >
           Cancel
         </button>
@@ -555,28 +555,28 @@ function ItemStockRangeEditor({
           value={rangeMinDays}
           onChange={(e) => setRangeMinDays(e.target.value)}
           placeholder="Low"
-          className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-[12px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+          className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-caption text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
         />
-        <span className="shrink-0 text-2xs text-faint">to</span>
+        <span className="shrink-0 text-caption2 text-faint">to</span>
         <input
           type="number"
           min={1}
           value={rangeMaxDays}
           onChange={(e) => setRangeMaxDays(e.target.value)}
           placeholder="High"
-          className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-[12px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+          className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-caption text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
         />
-        <span className="shrink-0 text-2xs text-faint">days</span>
+        <span className="shrink-0 text-caption2 text-faint">days</span>
       </div>
       <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-1.5">
-        <span className="text-[12px] text-muted-foreground">Current stock</span>
+        <span className="text-caption text-muted-foreground">Current stock</span>
         <input
           type="number"
           min={0}
           max={MAX_STOCK_COUNT}
           value={stockCount}
           onChange={(e) => setStockCount(e.target.value)}
-          className="w-16 rounded-md border border-border bg-popover px-2 py-1 text-right text-[12px] text-foreground focus:border-accent focus:outline-none"
+          className="w-16 rounded-md border border-border bg-popover px-2 py-1 text-right text-caption text-foreground focus:border-accent focus:outline-none"
         />
       </div>
       <div className="flex gap-1.5">
@@ -584,14 +584,14 @@ function ItemStockRangeEditor({
           type="button"
           disabled={!rangeValid || !stockCountValid}
           onClick={handleSave}
-          className="flex-1 rounded-md bg-accent py-1.5 text-[12px] font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+          className="flex-1 rounded-md bg-accent py-1.5 text-caption font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
         >
           Save
         </button>
         <button
           type="button"
           onClick={onCancel}
-          className="flex-1 rounded-md border border-border py-1.5 text-[12px] text-muted-foreground hover:bg-card"
+          className="flex-1 rounded-md border border-border py-1.5 text-caption text-muted-foreground hover:bg-card"
         >
           Cancel
         </button>

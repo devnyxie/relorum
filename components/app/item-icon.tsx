@@ -6,10 +6,10 @@ import { cn } from "@/lib/utils";
 import { BrandIcon } from "./brand-icon";
 
 export const ICON_TILE_SIZES = {
-  sm: { tile: "h-6 w-6 rounded-md", icon: 12, emoji: "text-[13px]" },
-  md: { tile: "h-9 w-9 rounded-lg", icon: 16, emoji: "text-[18px]" },
-  lg: { tile: "h-12 w-12 rounded-xl", icon: 20, emoji: "text-[24px]" },
-  xl: { tile: "h-16 w-16 rounded-2xl", icon: 28, emoji: "text-[32px]" },
+  sm: { tile: "h-6 w-6 rounded-md", icon: 12, emoji: "text-footnote" },
+  md: { tile: "h-9 w-9 rounded-lg", icon: 16, emoji: "text-headline" },
+  lg: { tile: "h-12 w-12 rounded-xl", icon: 20, emoji: "text-title2" },
+  xl: { tile: "h-16 w-16 rounded-2xl", icon: 28, emoji: "text-display" },
 } as const;
 export type IconSize = keyof typeof ICON_TILE_SIZES;
 

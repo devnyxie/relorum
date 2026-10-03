@@ -40,7 +40,7 @@ export function AdminReportedTransactions() {
   return (
     <main className="relative flex min-w-0 flex-1 flex-col overflow-auto bg-background">
       <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-4">
-        <h1 className="text-[18px] font-medium tracking-tight text-foreground">
+        <h1 className="text-headline font-medium tracking-tight text-foreground">
           Reported transactions
         </h1>
       </div>
@@ -59,18 +59,18 @@ export function AdminReportedTransactions() {
           </CardHeader>
           <CardContent>
             {reports === null ? (
-              <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+              <div className="flex items-center gap-2 text-footnote text-muted-foreground">
                 <Loader2 className="size-3.5 animate-spin" />
                 Loading…
               </div>
             ) : reports.length === 0 ? (
-              <p className="text-[13px] text-muted-foreground">Nothing reported.</p>
+              <p className="text-footnote text-muted-foreground">Nothing reported.</p>
             ) : (
               <div className="flex flex-col gap-3">
                 {reports.map((r) => (
                   <div
                     key={r.id}
-                    className="flex items-start justify-between gap-3 rounded-lg border border-border p-3 text-[13px]"
+                    className="flex items-start justify-between gap-3 rounded-lg border border-border p-3 text-footnote"
                   >
                     <div>
                       <div className="font-medium text-foreground">

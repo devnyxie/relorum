@@ -35,11 +35,11 @@ export function GoalsWidget({
   if (empty) {
     return (
       <div className="flex flex-col gap-2">
-        <h2 className="text-[10px] font-medium uppercase tracking-widest text-faint">Goals</h2>
+        <h2 className="text-caption2 font-medium uppercase tracking-widest text-faint">Goals</h2>
         <button
           type="button"
           onClick={onNew}
-          className="flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border border-dashed border-border px-4 py-3 text-left text-[13px] text-muted-foreground transition-colors active:bg-muted/60 hover:border-accent/60 hover:text-foreground"
+          className="flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border border-dashed border-border px-4 py-3 text-left text-footnote text-muted-foreground transition-colors active:bg-muted/60 hover:border-accent/60 hover:text-foreground"
         >
           <span>Saving toward something? Start a goal to reserve part of your balance for it.</span>
           <span className="shrink-0 font-medium text-accent">+ New goal</span>
@@ -52,11 +52,11 @@ export function GoalsWidget({
     <Card className="shadow-(--shadow-elevated)">
       <CardContent className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-[10px] font-medium uppercase tracking-widest text-faint">Goals</h2>
+          <h2 className="text-caption2 font-medium uppercase tracking-widest text-faint">Goals</h2>
           <button
             type="button"
             onClick={onNew}
-            className="-my-2 -mr-2 flex h-11 items-center gap-1 rounded-lg px-2 text-[13px] font-medium text-accent transition-colors active:bg-muted/60"
+            className="-my-2 -mr-2 flex h-11 items-center gap-1 rounded-lg px-2 text-footnote font-medium text-accent transition-colors active:bg-muted/60"
           >
             <Plus className="size-4" />
             New goal
@@ -76,7 +76,7 @@ export function GoalsWidget({
               <button
                 type="button"
                 onClick={() => setShowCompleted((s) => !s)}
-                className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-2 text-[12.5px] text-muted-foreground transition-colors active:bg-muted/60"
+                className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-2 text-caption text-muted-foreground transition-colors active:bg-muted/60"
               >
                 <span>
                   {showCompleted ? "Hide" : "Show"} {completed.length} done

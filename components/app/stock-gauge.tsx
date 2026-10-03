@@ -37,8 +37,8 @@ export function StockGauge({
   return (
     <div className="flex w-full flex-col gap-2 rounded-lg border border-border bg-card/40 p-3.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] font-medium uppercase tracking-wide text-faint">Stock</span>
-        <span className={cn("text-[12px] font-semibold", overrun ? "text-destructive" : "text-foreground")}>
+        <span className="text-caption2 font-medium uppercase tracking-wide text-faint">Stock</span>
+        <span className={cn("text-caption font-semibold", overrun ? "text-destructive" : "text-foreground")}>
           {label}
         </span>
       </div>
@@ -48,9 +48,9 @@ export function StockGauge({
           style={{ width: `${percent}%`, backgroundColor: overrun ? "var(--destructive)" : color }}
         />
       </div>
-      {rangeCaption && <span className="text-[11px] text-muted-foreground">{rangeCaption}</span>}
+      {rangeCaption && <span className="text-caption2 text-muted-foreground">{rangeCaption}</span>}
       {item.stockCount > 0 && (
-        <span className="text-[11px] text-muted-foreground">
+        <span className="text-caption2 text-muted-foreground">
           +{item.stockCount} spare{item.stockCount > 1 ? "s" : ""} on hand
         </span>
       )}

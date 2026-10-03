@@ -45,20 +45,20 @@ export function GoalRow({
           />
         </GoalProgressRing>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className={cn("truncate text-[14px]", goal.completed ? "text-muted-foreground" : "text-foreground")}>
+          <span className={cn("truncate text-subhead", goal.completed ? "text-muted-foreground" : "text-foreground")}>
             {goal.name}
           </span>
-          <span className="text-[12.5px] tabular-nums text-muted-foreground">
+          <span className="text-caption tabular-nums text-muted-foreground">
             {formatWholePrice(progress, currency)}
             {target != null && ` of ${formatWholePrice(target, currency)}`}
           </span>
-          {caption && <span className="text-[12px] leading-snug text-muted-foreground">{caption}</span>}
+          {caption && <span className="text-caption leading-snug text-muted-foreground">{caption}</span>}
         </div>
         <span className="flex shrink-0 items-center gap-1">
           {goal.completed ? (
-            <span className="text-[13px] text-muted-foreground">Done</span>
+            <span className="text-footnote text-muted-foreground">Done</span>
           ) : (
-            pct != null && <span className="text-[13px] font-medium tabular-nums text-muted-foreground">{pct}%</span>
+            pct != null && <span className="text-footnote font-medium tabular-nums text-muted-foreground">{pct}%</span>
           )}
           <ChevronRight className="size-4 text-faint" />
         </span>

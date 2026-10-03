@@ -339,7 +339,7 @@ export function SettingsApp() {
     <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       {confirmDialog}
       <div className="flex shrink-0 items-center justify-between border-b border-border bg-surface/80 px-6 py-4 backdrop-blur-xl">
-        <h1 className="text-[18px] font-medium tracking-tight text-foreground">
+        <h1 className="text-headline font-medium tracking-tight text-foreground">
           Settings
         </h1>
       </div>
@@ -347,7 +347,7 @@ export function SettingsApp() {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-2xl p-6 animate-fade-in">
           <section className="mb-10 last:mb-0">
-            <h2 className="mb-3 text-[11px] font-medium uppercase tracking-widest text-faint">
+            <h2 className="mb-3 text-caption2 font-medium uppercase tracking-widest text-faint">
               Account
             </h2>
             <div className="flex flex-col gap-6">
@@ -384,7 +384,7 @@ export function SettingsApp() {
           </section>
 
           <section className="mb-10 last:mb-0">
-            <h2 className="mb-3 text-[11px] font-medium uppercase tracking-widest text-faint">
+            <h2 className="mb-3 text-caption2 font-medium uppercase tracking-widest text-faint">
               Preferences
             </h2>
             <div className="flex flex-col gap-6">
@@ -398,7 +398,7 @@ export function SettingsApp() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-4 sm:flex-row">
-                  <label className="flex flex-1 flex-col gap-1.5 text-[13px]">
+                  <label className="flex flex-1 flex-col gap-1.5 text-footnote">
                     <span className="text-muted-foreground">Country</span>
                     <select
                       value={user?.country ?? ""}
@@ -416,11 +416,11 @@ export function SettingsApp() {
                         </option>
                       ))}
                     </select>
-                    <span className="text-[11px] text-faint">
+                    <span className="text-caption2 text-faint">
                       Sets your local calendar day for recurring predictions.
                     </span>
                   </label>
-                  <label className="flex flex-1 flex-col gap-1.5 text-[13px]">
+                  <label className="flex flex-1 flex-col gap-1.5 text-footnote">
                     <span className="text-muted-foreground">Currency</span>
                     <select
                       value={lockedCurrency ?? user?.currency ?? "USD"}
@@ -438,7 +438,7 @@ export function SettingsApp() {
                         </option>
                       ))}
                     </select>
-                    <span className="text-[11px] text-faint">
+                    <span className="text-caption2 text-faint">
                       {lockedCurrency
                         ? `Locked to ${lockedCurrency} - your connected bank account's own currency.`
                         : "Item prices are shown and totaled in this currency."}
@@ -460,7 +460,7 @@ export function SettingsApp() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <label className="flex items-center gap-2 text-[13px] text-foreground">
+                  <label className="flex items-center gap-2 text-footnote text-foreground">
                     <input
                       type="checkbox"
                       checked={categorizationOptIn}
@@ -484,7 +484,7 @@ export function SettingsApp() {
           </section>
 
           <section className="mb-10 last:mb-0">
-            <h2 className="mb-3 text-[11px] font-medium uppercase tracking-widest text-faint">
+            <h2 className="mb-3 text-caption2 font-medium uppercase tracking-widest text-faint">
               Money
             </h2>
             <div className="flex flex-col gap-6">
@@ -509,7 +509,7 @@ export function SettingsApp() {
                         {connections.map((conn) => (
                           <div
                             key={conn.id}
-                            className="flex items-start justify-between gap-3 rounded-lg bg-raised p-3 text-[13px]"
+                            className="flex items-start justify-between gap-3 rounded-lg bg-raised p-3 text-footnote"
                           >
                             <div>
                               <div className="font-medium text-foreground">
@@ -561,7 +561,7 @@ export function SettingsApp() {
                           {!syncing &&
                             !canSyncNow &&
                             syncStatus?.next_sync_at && (
-                              <p className="text-[12px] text-faint">
+                              <p className="text-caption text-faint">
                                 Next sync available in{" "}
                                 {formatRemaining(syncStatus.next_sync_at)}
                               </p>
@@ -575,7 +575,7 @@ export function SettingsApp() {
 
                       <div className="flex flex-col gap-3 border-t border-border pt-4">
                         <div className="flex items-center justify-between">
-                          <h3 className="text-[13px] font-medium text-foreground">
+                          <h3 className="text-footnote font-medium text-foreground">
                             Recent transactions
                           </h3>
                           {transactions.length > 0 && (
@@ -612,13 +612,13 @@ export function SettingsApp() {
                           )}
                         </div>
                         {transactions.length === 0 ? (
-                          <p className="text-[13px] text-muted-foreground">
+                          <p className="text-footnote text-muted-foreground">
                             No transactions yet — hit Sync above.
                           </p>
                         ) : (
                           showTransactions && (
                             <div className="overflow-x-auto">
-                              <table className="w-full text-[13px]">
+                              <table className="w-full text-footnote">
                                 <tbody>
                                   {transactions.map((tx) => (
                                     <tr
@@ -680,17 +680,17 @@ export function SettingsApp() {
                     </div>
                   ) : (
                     <div className="flex flex-col gap-3">
-                      <p className="text-[12px] text-faint">Poland</p>
+                      <p className="text-caption text-faint">Poland</p>
 
                       {searching ? (
-                        <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                        <div className="flex items-center gap-2 text-footnote text-muted-foreground">
                           <Loader2 className="size-3.5 animate-spin" />
                           Loading banks…
                         </div>
                       ) : (
                         bankTiles !== null &&
                         (bankTiles.length === 0 ? (
-                          <p className="text-[13px] text-muted-foreground">
+                          <p className="text-footnote text-muted-foreground">
                             No banks available.
                           </p>
                         ) : (
@@ -721,7 +721,7 @@ export function SettingsApp() {
                                       <Landmark className="size-6 text-neutral-400" />
                                     )}
                                   </span>
-                                  <span className="text-[12px] font-medium text-foreground">
+                                  <span className="text-caption font-medium text-foreground">
                                     {connectingName === tile.name ? (
                                       <span className="flex items-center gap-1.5">
                                         <Loader2 className="size-3.5 animate-spin" />
@@ -746,7 +746,7 @@ export function SettingsApp() {
 
           {user?.is_admin && (
             <section className="mb-10 last:mb-0">
-              <h2 className="mb-3 text-[11px] font-medium uppercase tracking-widest text-faint">
+              <h2 className="mb-3 text-caption2 font-medium uppercase tracking-widest text-faint">
                 Admin
               </h2>
               <div className="flex flex-col gap-6">

@@ -61,9 +61,9 @@ export function ItemHistoryTimeline({
       {confirmDialog}
       <div className="flex items-center justify-between pb-3">
         <div className="flex items-center gap-2">
-          <h2 className="px-1 text-[12px] font-medium uppercase tracking-wide text-faint">History</h2>
+          <h2 className="px-1 text-caption font-medium uppercase tracking-wide text-faint">History</h2>
           {item.history.length > 1 && (
-            <span className="flex items-center gap-0.5 text-2xs text-faint">
+            <span className="flex items-center gap-0.5 text-caption2 text-faint">
               <ArrowDown className="h-2.5 w-2.5" />
               Newest first
             </span>
@@ -73,7 +73,7 @@ export function ItemHistoryTimeline({
           <button
             type="button"
             onClick={toggleSelectMode}
-            className="text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+            className="text-footnote font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
             {selectMode ? "Cancel" : "Select"}
           </button>
@@ -136,14 +136,14 @@ export function ItemHistoryTimeline({
                   )}
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-[13px] text-foreground">{EVENT_LABELS[e.kind]}</span>
-                  <span className="text-[12px] text-faint">{shortDate(e.date)}</span>
+                  <span className="text-footnote text-foreground">{EVENT_LABELS[e.kind]}</span>
+                  <span className="text-caption text-faint">{shortDate(e.date)}</span>
                   {e.notes && (
-                    <span className="truncate text-[12px] text-muted-foreground">{e.notes}</span>
+                    <span className="truncate text-caption text-muted-foreground">{e.notes}</span>
                   )}
                 </div>
                 {e.price != null && (
-                  <span className="shrink-0 text-[13px] tabular-nums text-muted-foreground">
+                  <span className="shrink-0 text-footnote tabular-nums text-muted-foreground">
                     {formatPrice(e.price, currency)}
                   </span>
                 )}
@@ -204,7 +204,7 @@ export function ItemHistoryTimeline({
                 setSelectedEventIds(new Set());
               }
             }}
-            className="flex w-full items-center justify-center gap-1.5 rounded-md border border-destructive/40 py-2 text-[12px] font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex w-full items-center justify-center gap-1.5 rounded-md border border-destructive/40 py-2 text-caption font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Trash2 className="h-3.5 w-3.5" />
             {selectedEventIds.size >= item.history.length
@@ -244,10 +244,10 @@ function HistoryEventEditForm({
           type="date"
           value={date}
           onChange={(e) => setDate(e.target.value)}
-          className="w-full min-w-0 rounded-md border border-border bg-card px-2 py-1 text-[12px] text-foreground focus:border-accent focus:outline-none"
+          className="w-full min-w-0 rounded-md border border-border bg-card px-2 py-1 text-caption text-foreground focus:border-accent focus:outline-none"
         />
         <div className="flex shrink-0 items-center gap-1 rounded-md border border-border bg-card pl-2">
-          <span className="shrink-0 text-[10px] text-faint">{currency}</span>
+          <span className="shrink-0 text-caption2 text-faint">{currency}</span>
           <input
             type="number"
             min={0}
@@ -255,7 +255,7 @@ function HistoryEventEditForm({
             value={price}
             onChange={(e) => setPrice(e.target.value)}
             placeholder="0.00"
-            className="w-16 bg-transparent py-1 pr-2 text-[12px] text-foreground placeholder:text-faint focus:outline-none"
+            className="w-16 bg-transparent py-1 pr-2 text-caption text-foreground placeholder:text-faint focus:outline-none"
           />
         </div>
       </div>
@@ -263,7 +263,7 @@ function HistoryEventEditForm({
         value={notes}
         onChange={(e) => setNotes(e.target.value)}
         placeholder="Notes (optional)"
-        className="w-full rounded-md border border-border bg-card px-2 py-1 text-[12px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+        className="w-full rounded-md border border-border bg-card px-2 py-1 text-caption text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
       />
       <div className="flex gap-1.5">
         <button
@@ -276,14 +276,14 @@ function HistoryEventEditForm({
               notes: notes.trim() || undefined,
             })
           }
-          className="flex-1 rounded-md bg-accent py-1 text-[11px] font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+          className="flex-1 rounded-md bg-accent py-1 text-caption2 font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
         >
           Save
         </button>
         <button
           type="button"
           onClick={onCancel}
-          className="flex-1 rounded-md border border-border py-1 text-[11px] text-muted-foreground hover:bg-card"
+          className="flex-1 rounded-md border border-border py-1 text-caption2 text-muted-foreground hover:bg-card"
         >
           Cancel
         </button>

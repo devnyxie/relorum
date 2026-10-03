@@ -142,7 +142,7 @@ export function ItemDetailBody({
               ariaLabel="Item name"
               className={cn(
                 "truncate font-semibold tracking-tight text-foreground",
-                compact ? "text-[20px]" : "text-4xl",
+                compact ? "text-title3" : "text-4xl",
               )}
             />
           </div>
@@ -203,7 +203,7 @@ export function ItemDetailBody({
                 value={item.price != null ? String(item.price) : ""}
                 displayValue={item.price != null ? formatPrice(item.price, currency) : undefined}
                 type="number"
-                prefix={<span className="mr-1.5 text-2xs text-faint">{currency}</span>}
+                prefix={<span className="mr-1.5 text-caption2 text-faint">{currency}</span>}
                 parse={(raw) => {
                   const trimmed = raw.trim();
                   if (trimmed === "") return priceRequired ? null : "";
@@ -250,8 +250,8 @@ export function ItemDetailBody({
             destructive actions), so Delete can't be mis-tapped in passing. */}
         <div className="flex items-center justify-between gap-4 rounded-xl bg-destructive/5 p-4">
           <div className="flex flex-col gap-0.5">
-            <span className="text-[13px] font-medium text-foreground">Delete this item</span>
-            <span className="text-[12px] text-muted-foreground">This can&apos;t be undone.</span>
+            <span className="text-footnote font-medium text-foreground">Delete this item</span>
+            <span className="text-caption text-muted-foreground">This can&apos;t be undone.</span>
           </div>
           <Button variant="destructive" size="sm" onClick={handleDelete}>
             <Trash2 className="h-3.5 w-3.5" />

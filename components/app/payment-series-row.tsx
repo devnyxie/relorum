@@ -12,7 +12,7 @@ export function SeriesRow({ series: s, onSelect }: { series: PaymentSeries; onSe
     <button
       type="button"
       onClick={() => onSelect(s)}
-      className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] text-foreground transition-[background-color,transform] hover:bg-raised active:scale-[0.98]"
+      className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-footnote text-foreground transition-[background-color,transform] hover:bg-raised active:scale-[0.98]"
     >
       {/* category/type here are placeholders purely to satisfy ItemIcon's
           prop type - resolveItemIcon matches brand/keyword by name first,

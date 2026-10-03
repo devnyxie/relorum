@@ -8,10 +8,10 @@ function NotificationsIllustration({ reduceMotion }: { reduceMotion: boolean }) 
     <div className="relative flex flex-col items-center gap-2">
       <div className="flex w-max -rotate-2 items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2 opacity-55">
         <span className="h-4 w-0.5 shrink-0 rounded-full bg-type-consumable" />
-        <span className="whitespace-nowrap text-[11px] text-muted-foreground">
+        <span className="whitespace-nowrap text-caption2 text-muted-foreground">
           Coffee beans
         </span>
-        <span className="whitespace-nowrap text-[10px] text-faint">
+        <span className="whitespace-nowrap text-caption2 text-faint">
           in 2 days
         </span>
       </div>
@@ -21,10 +21,10 @@ function NotificationsIllustration({ reduceMotion }: { reduceMotion: boolean }) 
         transition={reduceMotion ? { duration: 0 } : { duration: 3, repeat: Infinity, ease: "easeInOut" }}
       >
         <span className="h-4 w-0.5 shrink-0 rounded-full bg-type-durable" />
-        <span className="whitespace-nowrap text-[11px] text-foreground">
+        <span className="whitespace-nowrap text-caption2 text-foreground">
           Contact lenses
         </span>
-        <span className="whitespace-nowrap text-[10px] text-accent">today</span>
+        <span className="whitespace-nowrap text-caption2 text-accent">today</span>
       </motion.div>
       <div className="absolute -right-8 -top-4 flex size-7 items-center justify-center rounded-full border border-border bg-raised">
         <span className="absolute inline-flex size-full motion-safe:animate-ping rounded-full bg-primary/40" />
@@ -45,7 +45,7 @@ function InsightsIllustration({ reduceMotion }: { reduceMotion: boolean }) {
         animate={reduceMotion ? { opacity: 1, y: 0 } : { opacity: [0.6, 1, 0.6], y: [2, 0, 2] }}
         transition={reduceMotion ? { duration: 0 } : { duration: 4, repeat: Infinity, ease: "easeInOut" }}
       >
-        <p className="text-[11px] leading-snug text-foreground">
+        <p className="text-caption2 leading-snug text-foreground">
           3 things you don&apos;t use
         </p>
       </motion.div>

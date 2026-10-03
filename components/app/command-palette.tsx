@@ -83,7 +83,7 @@ export function CommandPalette({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search items, jump to a section…"
-              className="w-full bg-transparent text-[14px] text-foreground placeholder:text-faint focus:outline-none"
+              className="w-full bg-transparent text-subhead text-foreground placeholder:text-faint focus:outline-none"
             />
           </div>
 
@@ -135,7 +135,7 @@ export function CommandPalette({
                 )}
                 <PaletteSection label="Items">
                   {matchedItems.length === 0 ? (
-                    <p className="px-2.5 py-3 text-[12px] text-faint">No matching items</p>
+                    <p className="px-2.5 py-3 text-caption text-faint">No matching items</p>
                   ) : (
                     matchedItems.map((item) => (
                       <PaletteRow
@@ -163,7 +163,7 @@ export function CommandPalette({
 function PaletteSection({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="mb-1">
-      <h3 className="px-2.5 pb-1 pt-2 text-[10px] font-medium uppercase tracking-widest text-faint">
+      <h3 className="px-2.5 pb-1 pt-2 text-caption2 font-medium uppercase tracking-widest text-faint">
         {label}
       </h3>
       <div className="flex flex-col gap-0.5">{children}</div>
@@ -194,8 +194,8 @@ function PaletteRow({
         {icon}
       </span>
       <span className="flex min-w-0 flex-1 items-baseline gap-2">
-        <span className="truncate text-[13px] text-foreground">{label}</span>
-        {sublabel && <span className="shrink-0 text-[11px] text-faint">{sublabel}</span>}
+        <span className="truncate text-footnote text-foreground">{label}</span>
+        {sublabel && <span className="shrink-0 text-caption2 text-faint">{sublabel}</span>}
       </span>
     </button>
   );

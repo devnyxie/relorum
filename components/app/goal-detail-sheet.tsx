@@ -136,7 +136,7 @@ function DepositField({
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
           placeholder={`Amount (${currency})`}
-          className="h-11 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-[15px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+          className="h-11 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-subhead text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
         />
         <Button type="submit" size="lg" disabled={busy || !valid} className="h-11 px-5">
           {busy && <Loader2 className="size-3.5 animate-spin" />}
@@ -147,7 +147,7 @@ function DepositField({
         <button
           type="button"
           onClick={() => setAmount(suggested.toFixed(2))}
-          className="self-start rounded-full border border-border px-2.5 py-1 text-[12px] text-muted-foreground transition-colors hover:border-accent hover:text-accent"
+          className="self-start rounded-full border border-border px-2.5 py-1 text-caption text-muted-foreground transition-colors hover:border-accent hover:text-accent"
         >
           Use suggested {formatPrice(suggested, currency)}
         </button>
@@ -183,14 +183,14 @@ function GoalProgressEditor({
         step="0.01"
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-[13px] text-foreground focus:border-accent focus:outline-none"
+        className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-footnote text-foreground focus:border-accent focus:outline-none"
       />
       <div className="flex gap-1.5">
         <button
           type="button"
           disabled={!valid || busy}
           onClick={() => onSave(parsed)}
-          className="flex-1 rounded-md bg-accent py-1.5 text-[12px] font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+          className="flex-1 rounded-md bg-accent py-1.5 text-caption font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
         >
           {busy && <Loader2 className="mr-1 inline size-3 animate-spin" />}
           Save
@@ -198,7 +198,7 @@ function GoalProgressEditor({
         <button
           type="button"
           onClick={onCancel}
-          className="flex-1 rounded-md border border-border py-1.5 text-[12px] text-muted-foreground hover:bg-card"
+          className="flex-1 rounded-md border border-border py-1.5 text-caption text-muted-foreground hover:bg-card"
         >
           Cancel
         </button>
@@ -358,9 +358,9 @@ function GoalDetailBody({
                 value={goal.name}
                 onSave={(name) => onUpdate(goal.id, buildGoalEditPayload(goal, { name }))}
                 ariaLabel="Goal name"
-                className="truncate text-[20px] font-semibold tracking-tight text-foreground"
+                className="truncate text-title3 font-semibold tracking-tight text-foreground"
               />
-              {goal.completed && <span className="text-[12px] font-medium text-muted-foreground">Done</span>}
+              {goal.completed && <span className="text-caption font-medium text-muted-foreground">Done</span>}
             </div>
           </div>
           <CloseButton onClick={onClose} className="mt-1" />
@@ -376,19 +376,19 @@ function GoalDetailBody({
             />
           ) : (
             <div className="group/row flex items-baseline justify-between gap-3">
-              <span className="flex items-center gap-1.5 text-[30px] font-semibold tabular-nums tracking-tight text-foreground">
+              <span className="flex items-center gap-1.5 text-title1 font-semibold tabular-nums tracking-tight text-foreground">
                 {formatPrice(progress, currency)}
                 <RowEditButton onClick={() => setEditingProgress(true)} />
               </span>
               {target != null && (
-                <span className="text-[13px] tabular-nums text-muted-foreground">of {formatPrice(target, currency)}</span>
+                <span className="text-footnote tabular-nums text-muted-foreground">of {formatPrice(target, currency)}</span>
               )}
             </div>
           )}
           {target != null && !goal.completed && (
             <GoalProgressBar progress={progress} target={target} className="h-2 w-full" />
           )}
-          {caption && <p className="text-[13.5px] leading-relaxed text-muted-foreground">{caption}</p>}
+          {caption && <p className="text-footnote leading-relaxed text-muted-foreground">{caption}</p>}
         </div>
 
         {!goal.completed && (
@@ -526,8 +526,8 @@ function GoalDetailBody({
 
         <div className="flex items-center justify-between gap-4 rounded-xl bg-destructive/5 p-4">
           <div className="flex flex-col gap-0.5">
-            <span className="text-[13px] font-medium text-foreground">Delete this goal</span>
-            <span className="text-[12px] text-muted-foreground">This can&apos;t be undone.</span>
+            <span className="text-footnote font-medium text-foreground">Delete this goal</span>
+            <span className="text-caption text-muted-foreground">This can&apos;t be undone.</span>
           </div>
           <Button variant="destructive" size="sm" onClick={handleDelete}>
             <Trash2 className="h-3.5 w-3.5" />
@@ -608,7 +608,7 @@ function GoalHistory({ contributions, currency }: { contributions: GoalContribut
 
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="px-1 text-[12px] font-medium uppercase tracking-wide text-faint">History</h3>
+      <h3 className="px-1 text-caption font-medium uppercase tracking-wide text-faint">History</h3>
       <div className="flex flex-col divide-y divide-border/60 rounded-xl bg-muted/40">
         {months.map((m) => {
           const expanded = open.has(m.key);
@@ -618,7 +618,7 @@ function GoalHistory({ contributions, currency }: { contributions: GoalContribut
                 type="button"
                 onClick={() => toggle(m.key)}
                 aria-expanded={expanded}
-                className="flex min-h-12 w-full items-center justify-between gap-4 px-4 py-2.5 text-left text-[14px]"
+                className="flex min-h-12 w-full items-center justify-between gap-4 px-4 py-2.5 text-left text-subhead"
               >
                 <span className="text-foreground">{m.label}</span>
                 <span className="flex items-center gap-2 tabular-nums text-muted-foreground">
@@ -627,7 +627,7 @@ function GoalHistory({ contributions, currency }: { contributions: GoalContribut
                 </span>
               </button>
               {expanded && (
-                <ul className="flex flex-col gap-2 px-4 pb-3 text-[13px] tabular-nums">
+                <ul className="flex flex-col gap-2 px-4 pb-3 text-footnote tabular-nums">
                   {m.entries.map((c) => (
                     <li key={c.id} className="flex justify-between gap-3">
                       <span className="text-muted-foreground">

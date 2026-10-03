@@ -30,7 +30,7 @@ function estimateMonthlyPace(target: number, targetDate: string): number | null 
 }
 
 const numberInput =
-  "w-32 min-w-0 bg-transparent text-right text-[15px] tabular-nums text-foreground placeholder:text-faint focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
+  "w-32 min-w-0 bg-transparent text-right text-subhead tabular-nums text-foreground placeholder:text-faint focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
 
 // Creation only - mounted once in AppShell (app/(app)/layout.tsx), driven by
 // app-state's addGoalOpen. Existing goals are edited in goal-detail-sheet.tsx.
@@ -159,7 +159,7 @@ export function NewGoalSheet({
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto flex w-full max-w-xl flex-col gap-7 px-5 py-6 md:px-8 md:py-8">
               <div className="flex items-center justify-between gap-4">
-                <h2 className="text-[20px] font-semibold tracking-tight text-foreground">New goal</h2>
+                <h2 className="text-title3 font-semibold tracking-tight text-foreground">New goal</h2>
                 <CloseButton onClick={onClose} />
               </div>
 
@@ -179,7 +179,7 @@ export function NewGoalSheet({
                   placeholder="What are you saving for?"
                   aria-label="Goal name"
                   autoComplete="off"
-                  className="h-12 min-w-0 flex-1 rounded-xl bg-muted/40 px-4 text-[16px] text-foreground placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-ring/40"
+                  className="h-12 min-w-0 flex-1 rounded-xl bg-muted/40 px-4 text-body text-foreground placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-ring/40"
                 />
               </div>
 
@@ -201,7 +201,7 @@ export function NewGoalSheet({
                       placeholder="No limit"
                       className={numberInput}
                     />
-                    <span className="text-[13px] text-muted-foreground">{currency}</span>
+                    <span className="text-footnote text-muted-foreground">{currency}</span>
                   </span>
                 </Row>
                 {hasTarget && (
@@ -211,14 +211,14 @@ export function NewGoalSheet({
                       type="date"
                       value={targetDate}
                       onChange={(e) => setTargetDate(e.target.value)}
-                      className="min-w-0 bg-transparent text-right text-[15px] text-foreground focus:outline-none"
+                      className="min-w-0 bg-transparent text-right text-subhead text-foreground focus:outline-none"
                     />
                   </Row>
                 )}
               </SettingsGroup>
 
               <section className="flex flex-col gap-2">
-                <h3 className="px-1 text-[12px] font-medium uppercase tracking-wide text-faint">Auto-save monthly</h3>
+                <h3 className="px-1 text-caption font-medium uppercase tracking-wide text-faint">Auto-save monthly</h3>
                 <SegmentedControl
                   value={scheduleMode}
                   onChange={setScheduleMode}
@@ -245,13 +245,13 @@ export function NewGoalSheet({
                             placeholder="0"
                             className={numberInput}
                           />
-                          <span className="text-[13px] text-muted-foreground">{currency}</span>
+                          <span className="text-footnote text-muted-foreground">{currency}</span>
                         </span>
                       </Row>
                     )}
                     {scheduleMode === "auto" && suggestedPace != null && (
                       <Row label="Amount">
-                        <span className="text-[15px] tabular-nums">about {formatPrice(suggestedPace, currency)}</span>
+                        <span className="text-subhead tabular-nums">about {formatPrice(suggestedPace, currency)}</span>
                       </Row>
                     )}
                     <Row label="On the">
@@ -259,7 +259,7 @@ export function NewGoalSheet({
                         id="new-goal-schedule-day"
                         value={scheduleDay}
                         onChange={(e) => setScheduleDay(parseInt(e.target.value, 10))}
-                        className="bg-transparent text-right text-[15px] text-foreground focus:outline-none"
+                        className="bg-transparent text-right text-subhead text-foreground focus:outline-none"
                       >
                         {DAY_OPTIONS.map((d) => (
                           <option key={d} value={d}>
@@ -272,7 +272,7 @@ export function NewGoalSheet({
                 )}
                 {scheduleNote && (
                   <p
-                    className="px-1 text-[12.5px] leading-relaxed"
+                    className="px-1 text-caption leading-relaxed"
                     style={{ color: scheduleNote.warn ? "var(--expected-spend)" : "var(--muted-foreground)" }}
                   >
                     {scheduleNote.text}
@@ -280,14 +280,14 @@ export function NewGoalSheet({
                 )}
               </section>
 
-              <p className="px-1 text-[12.5px] leading-relaxed text-muted-foreground">
+              <p className="px-1 text-caption leading-relaxed text-muted-foreground">
                 Nothing moves in your bank. A goal only sets part of your balance aside.
               </p>
             </div>
           </div>
 
           <div className="shrink-0 border-t border-border bg-surface/80 px-5 pt-3 pb-[calc(0.75rem+var(--safe-area-bottom))] backdrop-blur-xl md:px-8">
-            <Button type="submit" size="lg" disabled={!canSave} className="h-12 w-full text-[15px]">
+            <Button type="submit" size="lg" disabled={!canSave} className="h-12 w-full text-subhead">
               {busy && <Loader2 className="size-4 animate-spin" />}
               Create goal
             </Button>
@@ -308,7 +308,7 @@ export function NewGoalSheet({
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="flex min-h-12 items-center justify-between gap-4 px-4 py-2 text-[15px]">
+    <label className="flex min-h-12 items-center justify-between gap-4 px-4 py-2 text-subhead">
       <span className="shrink-0 text-muted-foreground">{label}</span>
       {children}
     </label>

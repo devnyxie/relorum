@@ -47,7 +47,7 @@ export function MonthView({
           {WEEKDAYS.map((d) => (
             <div
               key={d}
-              className="py-2 text-center text-[10px] font-medium uppercase tracking-wider text-faint"
+              className="py-2 text-center text-caption2 font-medium uppercase tracking-wider text-faint"
             >
               {d[0]}
             </div>
@@ -76,7 +76,7 @@ export function MonthView({
               >
                 <span
                   className={cn(
-                    "flex h-7 w-7 items-center justify-center rounded-full text-[13px] tabular-nums",
+                    "flex h-7 w-7 items-center justify-center rounded-full text-footnote tabular-nums",
                     isToday && "bg-accent text-accent-foreground",
                     !isToday && isSelected && "border-2 border-accent text-foreground",
                     !isToday && !isSelected && "text-foreground",
@@ -102,7 +102,7 @@ export function MonthView({
         </div>
 
         <div className="border-t border-border p-3">
-          <div className="mb-2 text-[13px] font-medium text-foreground">
+          <div className="mb-2 text-footnote font-medium text-foreground">
             {monthName(selectedDay.getMonth())} {selectedDay.getDate()}
           </div>
           <DayAgendaList date={selectedDay} items={items} goals={goals} onSelectItem={onSelectItem} />
@@ -118,7 +118,7 @@ export function MonthView({
         {WEEKDAYS.map((d) => (
           <div
             key={d}
-            className="px-3 py-2 text-[11px] font-medium uppercase tracking-wider text-faint"
+            className="px-3 py-2 text-caption2 font-medium uppercase tracking-wider text-faint"
           >
             {d}
           </div>
@@ -153,7 +153,7 @@ export function MonthView({
               <div className="flex items-center px-1 pt-0.5">
                 <span
                   className={cn(
-                    "flex h-5 w-5 items-center justify-center rounded-full text-[12px] tabular-nums",
+                    "flex h-5 w-5 items-center justify-center rounded-full text-caption tabular-nums",
                     isToday && "bg-accent text-accent-foreground",
                     !isToday && isSelected && "border-2 border-accent text-foreground",
                     !isToday && !isSelected && isPast && inMonth && "text-muted-foreground",
@@ -182,7 +182,7 @@ export function MonthView({
                       }
                     }}
                     className={cn(
-                      "flex gap-1 truncate rounded-[3px] bg-card py-0.5 px-1 text-[12px] text-foreground/90 transition-all hover:brightness-125",
+                      "flex gap-1 truncate rounded-[3px] bg-card py-0.5 px-1 text-caption text-foreground/90 transition-all hover:brightness-125",
                       isTentativeOccurrence(o) && "opacity-60",
                     )}
                   >
@@ -201,14 +201,14 @@ export function MonthView({
                 {visibleGoals.map((g) => (
                   <span
                     key={`goal-${g.id}`}
-                    className="flex gap-1 truncate rounded-[3px] bg-card py-0.5 px-1 text-[12px] text-foreground/90"
+                    className="flex gap-1 truncate rounded-[3px] bg-card py-0.5 px-1 text-caption text-foreground/90"
                   >
                     <div className="h-full w-1 shrink-0 rounded" style={{ backgroundColor: "var(--goals)" }} />
                     <span className="min-w-0 truncate">{g.name}</span>
                   </span>
                 ))}
                 {overflow > 0 && (
-                  <span className="pl-1.5 text-[11px] text-faint">
+                  <span className="pl-1.5 text-caption2 text-faint">
                     +{overflow} more
                   </span>
                 )}

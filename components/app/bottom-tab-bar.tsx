@@ -44,7 +44,7 @@ function TabLink({
       href={item.href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex w-full flex-col items-center justify-center gap-0.5 py-2.5 text-2xs transition-colors",
+        "flex w-full flex-col items-center justify-center gap-0.5 py-2.5 text-caption2 transition-colors",
         active ? "text-foreground" : "text-muted-foreground",
       )}
     >

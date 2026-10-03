@@ -117,7 +117,7 @@ export function MainCalendar({
       <button
         type="button"
         onClick={() => setCursor(TODAY)}
-        className="ml-1 rounded-full border border-border px-3 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+        className="ml-1 rounded-full border border-border px-3 py-1 text-caption text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
       >
         Today
       </button>
@@ -132,7 +132,7 @@ export function MainCalendar({
           type="button"
           onClick={() => setView(v)}
           className={cn(
-            "rounded-full px-3 py-1 text-[12px] capitalize transition-colors",
+            "rounded-full px-3 py-1 text-caption capitalize transition-colors",
             view === v
               ? "bg-card text-foreground"
               : "text-muted-foreground hover:text-foreground",
@@ -145,7 +145,7 @@ export function MainCalendar({
   );
 
   const title = (
-    <h1 className="min-w-0 truncate text-[18px] font-medium tracking-tight text-foreground">
+    <h1 className="min-w-0 truncate text-headline font-medium tracking-tight text-foreground">
       {periodLabel(view, cursor)}
     </h1>
   );
@@ -232,14 +232,14 @@ function EmptyState({
       <span className="flex h-12 w-12 items-center justify-center rounded-full border border-border">
         <Repeat className="h-5 w-5 text-faint" />
       </span>
-      <p className="text-[14px] text-muted-foreground">
+      <p className="text-subhead text-muted-foreground">
         {filtered ? "Nothing in this category yet" : "Add your first item"}
       </p>
       {!filtered && (
         <button
           type="button"
           onClick={onAdd}
-          className="rounded-md bg-accent px-4 py-2 text-[13px] font-medium text-accent-foreground transition-opacity hover:opacity-90"
+          className="rounded-md bg-accent px-4 py-2 text-footnote font-medium text-accent-foreground transition-opacity hover:opacity-90"
         >
           Add item
         </button>

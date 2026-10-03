@@ -103,7 +103,7 @@ export function ItemsView({
             ) : (
               <div className="flex flex-col gap-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-medium uppercase tracking-widest text-faint">
+                  <span className="text-caption2 font-medium uppercase tracking-widest text-faint">
                     {sorted.length} items
                   </span>
                   <div className="flex items-center gap-2">

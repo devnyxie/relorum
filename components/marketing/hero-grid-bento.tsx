@@ -93,7 +93,7 @@ export function HeroGridBento() {
                 <span className="size-2 rounded-full bg-border-strong" />
                 <span className="size-2 rounded-full bg-border-strong" />
                 <span className="size-2 rounded-full bg-border-strong" />
-                <span className="ml-2 font-mono text-[10px] tracking-widest text-faint uppercase">
+                <span className="ml-2 font-mono text-caption2 tracking-widest text-faint uppercase">
                   relorum.app
                 </span>
               </div>

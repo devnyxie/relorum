@@ -61,10 +61,10 @@ export function DayPopover({
         className="pointer-events-auto fixed z-(--z-overlay-content) w-64 rounded-lg border border-border bg-popover p-3 shadow-xl shadow-black/40"
       >
         <div className="mb-2 flex items-baseline justify-between">
-          <span className="text-[13px] font-medium text-foreground">
+          <span className="text-footnote font-medium text-foreground">
             {monthName(date.getMonth())} {date.getDate()}
           </span>
-          <span className="text-[11px] text-faint">
+          <span className="text-caption2 text-faint">
             {occ.length + goalOcc.length} {occ.length + goalOcc.length === 1 ? 'item' : 'items'}
           </span>
         </div>

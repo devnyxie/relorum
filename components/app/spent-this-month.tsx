@@ -17,8 +17,8 @@ export function SpentThisMonthCard({
   return (
     <Card style={cardStyle} className="shadow-(--shadow-elevated)">
       <CardContent className="flex flex-col gap-1">
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-faint">Spent this month</span>
-        <span className="mt-1 text-[32px] font-semibold tracking-tight tabular-nums text-foreground">
+        <span className="text-caption2 font-semibold uppercase tracking-wide text-faint">Spent this month</span>
+        <span className="mt-1 text-display font-semibold tracking-tight tabular-nums text-foreground">
           {formatPrice(amount, currency)}
         </span>
         <Comparison changePercent={changePercent} />
@@ -31,11 +31,11 @@ function Comparison({ changePercent }: { changePercent: number | null }) {
   if (changePercent === null) return null;
   const pct = Math.round(Math.abs(changePercent));
   if (pct < 1) {
-    return <span className="text-[12.5px] text-muted-foreground">About the same as this time last month</span>;
+    return <span className="text-caption text-muted-foreground">About the same as this time last month</span>;
   }
   const less = changePercent < 0;
   return (
-    <span className={`text-[12.5px] ${less ? "text-type-consumable" : "text-destructive"}`}>
+    <span className={`text-caption ${less ? "text-type-consumable" : "text-destructive"}`}>
       {pct}% {less ? "less" : "more"} than this time last month
     </span>
   );

@@ -165,7 +165,7 @@ export function Sidebar({
             <Command className="h-3.5 w-3.5" />
             Search
           </span>
-          <span className="rounded border border-border px-1 text-2xs text-faint">⌘K</span>
+          <span className="rounded border border-border px-1 text-caption2 text-faint">⌘K</span>
         </button>
         <button
           type="button"

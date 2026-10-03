@@ -23,7 +23,7 @@ export function CategoryBindingPicker({
           key={c}
           type="button"
           onClick={() => onSelect({ kind: "category", category: c }, c)}
-          className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] text-foreground transition-[background-color,transform] hover:bg-raised active:scale-[0.98]"
+          className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-footnote text-foreground transition-[background-color,transform] hover:bg-raised active:scale-[0.98]"
         >
           {/* Same categorical color each category already owns in the
               Expenses charts (lib/expense-categories.ts) - a dot here, not a
@@ -95,12 +95,12 @@ export function KeywordBindingPicker({
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="e.g. netflix, uber, ikea…"
-            className="w-full rounded-md border border-border bg-card py-2 pr-3 pl-9 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+            className="w-full rounded-md border border-border bg-card py-2 pr-3 pl-9 text-footnote text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
           />
         </div>
       </Field>
       {keyword.trim().length >= 2 && (
-        <div className="rounded-md border border-border bg-card/40 px-3 py-2 text-[12px]">
+        <div className="rounded-md border border-border bg-card/40 px-3 py-2 text-caption">
           {previewLoading ? (
             <span className="text-faint">Checking matches…</span>
           ) : preview && preview.occurrenceCount > 0 ? (
@@ -128,7 +128,7 @@ export function KeywordBindingPicker({
         type="button"
         disabled={keyword.trim().length === 0}
         onClick={() => onSelect({ kind: "keyword", keyword: keyword.trim() }, keyword.trim())}
-        className="self-start rounded-md bg-accent px-3 py-1.5 text-[12px] font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+        className="self-start rounded-md bg-accent px-3 py-1.5 text-caption font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
       >
         {submitLabel}
       </button>

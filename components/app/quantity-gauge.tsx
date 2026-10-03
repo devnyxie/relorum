@@ -22,15 +22,15 @@ export function QuantityGauge({
 
   return (
     <div className="flex w-full flex-col gap-1 rounded-lg border border-border bg-card/40 p-3.5">
-      <span className="text-[10px] font-medium uppercase tracking-wide text-faint">Stock</span>
+      <span className="text-caption2 font-medium uppercase tracking-wide text-faint">Stock</span>
       <div className="flex items-baseline gap-2">
         <span
-          className="text-[32px] font-semibold leading-none tabular-nums"
+          className="text-display font-semibold leading-none tabular-nums"
           style={{ color: outOfStock ? "var(--destructive)" : color }}
         >
           {item.stockCount}
         </span>
-        <span className={cn("text-[12px] font-medium", outOfStock ? "text-destructive" : "text-muted-foreground")}>
+        <span className={cn("text-caption font-medium", outOfStock ? "text-destructive" : "text-muted-foreground")}>
           {outOfStock ? "out of stock" : item.stockCount === 1 ? "unit in stock" : "units in stock"}
         </span>
       </div>

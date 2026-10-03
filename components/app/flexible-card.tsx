@@ -23,7 +23,7 @@ export function FlexibleCard({
       <Card style={cardStyle} className="shadow-(--shadow-elevated)">
         <CardContent className="flex flex-col gap-1">
           <Label />
-          <span className="mt-1 text-[13.5px] leading-relaxed text-muted-foreground">
+          <span className="mt-1 text-footnote leading-relaxed text-muted-foreground">
             We need a couple more weeks of history to work this out.
           </span>
         </CardContent>
@@ -44,10 +44,10 @@ export function FlexibleCard({
             <Label />
             <ChevronRight className="size-4 text-faint" />
           </div>
-          <span className="mt-1 text-[32px] font-semibold tracking-tight tabular-nums text-foreground">
+          <span className="mt-1 text-display font-semibold tracking-tight tabular-nums text-foreground">
             {formatPrice(parseFloat(flexible.ready_now), currency)}
           </span>
-          <span className="text-[12.5px] text-muted-foreground">Yours to save without running short</span>
+          <span className="text-caption text-muted-foreground">Yours to save without running short</span>
         </CardContent>
       </Card>
     </button>
@@ -55,5 +55,5 @@ export function FlexibleCard({
 }
 
 function Label() {
-  return <span className="text-[11px] font-semibold uppercase tracking-wide text-faint">Flexible</span>;
+  return <span className="text-caption2 font-semibold uppercase tracking-wide text-faint">Flexible</span>;
 }

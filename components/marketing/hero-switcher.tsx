@@ -132,7 +132,7 @@ export function HeroSwitcher() {
                 aria-pressed={variant === "gradient-light" && gradientPosition === n}
                 onClick={() => chooseLightPosition(n)}
                 className={cn(
-                  "size-6 rounded-full text-[11px] font-medium tabular-nums transition-colors",
+                  "size-6 rounded-full text-caption2 font-medium tabular-nums transition-colors",
                   variant === "gradient-light" && gradientPosition === n
                     ? "bg-foreground text-background"
                     : "text-muted-foreground hover:text-foreground",

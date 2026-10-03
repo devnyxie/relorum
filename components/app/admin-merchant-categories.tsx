@@ -45,7 +45,7 @@ export function AdminMerchantCategories() {
   return (
     <main className="relative flex min-w-0 flex-1 flex-col overflow-auto bg-background">
       <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-4">
-        <h1 className="text-[18px] font-medium tracking-tight text-foreground">
+        <h1 className="text-headline font-medium tracking-tight text-foreground">
           Merchant categories
         </h1>
       </div>
@@ -65,12 +65,12 @@ export function AdminMerchantCategories() {
           </CardHeader>
           <CardContent>
             {suggestions === null ? (
-              <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+              <div className="flex items-center gap-2 text-footnote text-muted-foreground">
                 <Loader2 className="size-3.5 animate-spin" />
                 Loading…
               </div>
             ) : suggestions.length === 0 ? (
-              <p className="text-[13px] text-muted-foreground">
+              <p className="text-footnote text-muted-foreground">
                 Nothing pending - every repeated correction already has a rule.
               </p>
             ) : (
@@ -78,7 +78,7 @@ export function AdminMerchantCategories() {
                 {suggestions.map((s) => (
                   <div
                     key={`${s.counterparty_name}::${s.category}`}
-                    className="rounded-lg border border-border p-3 text-[13px]"
+                    className="rounded-lg border border-border p-3 text-footnote"
                   >
                     <div className="font-medium text-foreground">
                       {s.counterparty_name} → {s.category}
@@ -107,15 +107,15 @@ export function AdminMerchantCategories() {
           </CardHeader>
           <CardContent>
             {categories === null ? (
-              <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+              <div className="flex items-center gap-2 text-footnote text-muted-foreground">
                 <Loader2 className="size-3.5 animate-spin" />
                 Loading…
               </div>
             ) : categories.length === 0 ? (
-              <p className="text-[13px] text-muted-foreground">No rules yet.</p>
+              <p className="text-footnote text-muted-foreground">No rules yet.</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-[13px]">
+                <table className="w-full text-footnote">
                   <tbody>
                     {categories.map((mc) => (
                       <tr key={mc.pattern} className="last:[&_td]:border-b-0">

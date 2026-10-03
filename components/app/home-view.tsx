@@ -85,10 +85,10 @@ function MonthlySpendWidget({ value }: { value: string }) {
   return (
     <Card>
       <CardContent className="flex flex-col gap-1">
-        <span className="text-[10px] font-medium uppercase tracking-widest text-faint">
+        <span className="text-caption2 font-medium uppercase tracking-widest text-faint">
           Monthly recurring
         </span>
-        <span className="text-[28px] font-semibold leading-none tabular-nums text-foreground">
+        <span className="text-title1 font-semibold leading-none tabular-nums text-foreground">
           {value}
         </span>
       </CardContent>
@@ -107,11 +107,11 @@ function DueList({
 }) {
   return (
     <Card className="py-0">
-      <h2 className="border-b border-border px-4 py-3 text-[11px] font-medium uppercase tracking-widest text-faint">
+      <h2 className="border-b border-border px-4 py-3 text-caption2 font-medium uppercase tracking-widest text-faint">
         Due soon
       </h2>
       {items.length === 0 ? (
-        <p className="px-4 py-6 text-center text-[13px] text-faint">Nothing due soon</p>
+        <p className="px-4 py-6 text-center text-footnote text-faint">Nothing due soon</p>
       ) : (
         <ul className="divide-y divide-border">
           {items.map((item) => (
@@ -163,8 +163,8 @@ export function HomeView({
           this week" is a self-contained tinted chip beside the greeting
           rather than a subtitle line implying it continues the sentence. */}
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-surface/80 px-6 py-3 backdrop-blur-xl">
-        <h1 className="text-[18px] font-medium tracking-tight text-foreground">{greeting}</h1>
-        <span className="flex shrink-0 items-center gap-1 rounded-full bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent">
+        <h1 className="text-headline font-medium tracking-tight text-foreground">{greeting}</h1>
+        <span className="flex shrink-0 items-center gap-1 rounded-full bg-accent/10 px-2.5 py-1 text-caption2 font-medium text-accent">
           <Clock className="h-3 w-3" />
           {stats.dueThisWeek} due this week
         </span>
@@ -187,7 +187,7 @@ export function HomeView({
             />
             <DueList items={stats.dueSoon} currency={currency} selectedId={selectedId} />
             <Card className="py-0">
-              <h2 className="border-b border-border px-4 py-3 text-[11px] font-medium uppercase tracking-widest text-faint">
+              <h2 className="border-b border-border px-4 py-3 text-caption2 font-medium uppercase tracking-widest text-faint">
                 Monthly spend trend
               </h2>
               <CardContent className="py-4">

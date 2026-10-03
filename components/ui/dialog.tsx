@@ -66,7 +66,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
 function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
   return (
     <DialogPrimitive.Title
-      className={cn("text-[15px] font-medium text-foreground", className)}
+      className={cn("text-subhead font-medium text-foreground", className)}
       {...props}
     />
   );

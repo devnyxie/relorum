@@ -68,7 +68,7 @@ export function OverviewMockup({
         <span
           className={cn(
             "font-medium tracking-tight",
-            compact ? "text-[12px]" : "text-[14px] sm:text-[16px]",
+            compact ? "text-caption" : "text-subhead sm:text-body",
           )}
         >
           Good evening, Alex
@@ -83,7 +83,7 @@ export function OverviewMockup({
             </span>
           </span>
           {!compact && (
-            <span className="hidden items-center gap-1 rounded-full border border-border px-2.5 py-1 text-[11px] text-muted-foreground sm:flex">
+            <span className="hidden items-center gap-1 rounded-full border border-border px-2.5 py-1 text-caption2 text-muted-foreground sm:flex">
               Next predicted date
               <ChevronDown className="h-3 w-3 text-faint" />
             </span>
@@ -96,19 +96,19 @@ export function OverviewMockup({
           <div className="pointer-events-none absolute -top-16 left-6 h-40 w-40 rounded-full bg-accent/10 blur-3xl" />
           <div className="relative flex flex-wrap items-end justify-between gap-3">
             <div>
-              <span className="text-[10px] uppercase tracking-wide text-faint">
+              <span className="text-caption2 uppercase tracking-wide text-faint">
                 Monthly recurring
               </span>
               <div
                 className={cn(
                   "mt-1 font-semibold leading-none tabular-nums",
-                  compact ? "text-[26px]" : "text-[32px] sm:text-[38px]",
+                  compact ? "text-title2" : "text-display sm:text-hero",
                 )}
               >
                 $1,976.24
               </div>
             </div>
-            <span className="flex items-center gap-1.5 rounded-full border border-border bg-background/60 px-2.5 py-1 text-[11px] text-muted-foreground">
+            <span className="flex items-center gap-1.5 rounded-full border border-border bg-background/60 px-2.5 py-1 text-caption2 text-muted-foreground">
               <Clock className="h-3 w-3 text-accent" />
               3 due this week
             </span>
@@ -133,10 +133,10 @@ export function OverviewMockup({
         <div className={cn("grid grid-cols-1 gap-4", !compact && "lg:grid-cols-[1.4fr_1fr]")}>
           <div className="rounded-xl border border-border">
             <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
-              <span className="text-[10px] font-medium uppercase tracking-widest text-faint">
+              <span className="text-caption2 font-medium uppercase tracking-widest text-faint">
                 Items
               </span>
-              <span className="text-[10px] tabular-nums text-faint">{ROWS.length}</span>
+              <span className="text-caption2 tabular-nums text-faint">{ROWS.length}</span>
             </div>
             <ul>
               {(compact ? ROWS.slice(0, 4) : ROWS).map((row, i, arr) => (
@@ -153,13 +153,13 @@ export function OverviewMockup({
                     style={{ backgroundColor: TYPE_COLOR[row.type] }}
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px]">{row.name}</span>
-                    <span className="block truncate text-[11px] text-muted-foreground">
+                    <span className="block truncate text-footnote">{row.name}</span>
+                    <span className="block truncate text-caption2 text-muted-foreground">
                       {row.category}
                     </span>
                   </span>
                   <span
-                    className="shrink-0 text-[11px] tabular-nums"
+                    className="shrink-0 text-caption2 tabular-nums"
                     style={{
                       color: row.soon ? "var(--accent)" : "var(--muted-foreground)",
                     }}
@@ -167,7 +167,7 @@ export function OverviewMockup({
                     {row.due}
                   </span>
                   {!compact && (
-                    <span className="hidden shrink-0 rounded-md border border-border px-2 py-0.5 text-[10px] text-muted-foreground sm:inline-block">
+                    <span className="hidden shrink-0 rounded-md border border-border px-2 py-0.5 text-caption2 text-muted-foreground sm:inline-block">
                       Log
                     </span>
                   )}
@@ -179,7 +179,7 @@ export function OverviewMockup({
           {!compact && (
             <div className="flex flex-col gap-4">
               <div className="rounded-xl border border-border p-4">
-                <span className="text-[10px] font-medium uppercase tracking-widest text-faint">
+                <span className="text-caption2 font-medium uppercase tracking-widest text-faint">
                   By type
                 </span>
                 <div className="mt-4 flex items-center gap-5">
@@ -188,12 +188,12 @@ export function OverviewMockup({
                     style={{ background: DONUT_GRADIENT }}
                   >
                     <div className="absolute inset-[7px] flex items-center justify-center rounded-full bg-card">
-                      <span className="text-[15px] font-semibold tabular-nums">6</span>
+                      <span className="text-subhead font-semibold tabular-nums">6</span>
                     </div>
                   </div>
                   <ul className="flex flex-col gap-1.5">
                     {TYPE_COUNTS.map((t) => (
-                      <li key={t.type} className="flex items-center gap-1.5 text-[11px]">
+                      <li key={t.type} className="flex items-center gap-1.5 text-caption2">
                         <span
                           className="size-1.5 shrink-0 rounded-full"
                           style={{ backgroundColor: TYPE_COLOR[t.type] }}
@@ -210,7 +210,7 @@ export function OverviewMockup({
                   to match the taller Items list — a single "By type" card
                   left it empty below the legend. */}
               <div className="rounded-xl border border-border p-4">
-                <span className="text-[10px] font-medium uppercase tracking-widest text-faint">
+                <span className="text-caption2 font-medium uppercase tracking-widest text-faint">
                   By cadence
                 </span>
                 <div className="mt-4 flex items-center gap-5">
@@ -219,12 +219,12 @@ export function OverviewMockup({
                     style={{ background: CADENCE_GRADIENT }}
                   >
                     <div className="absolute inset-[7px] flex items-center justify-center rounded-full bg-card">
-                      <span className="text-[15px] font-semibold tabular-nums">6</span>
+                      <span className="text-subhead font-semibold tabular-nums">6</span>
                     </div>
                   </div>
                   <ul className="flex flex-col gap-1.5">
                     {CADENCE_COUNTS.map((c) => (
-                      <li key={c.label} className="flex items-center gap-1.5 text-[11px]">
+                      <li key={c.label} className="flex items-center gap-1.5 text-caption2">
                         <span
                           className="size-1.5 shrink-0 rounded-full"
                           style={{ backgroundColor: c.colorVar }}

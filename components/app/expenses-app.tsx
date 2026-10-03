@@ -405,12 +405,12 @@ function TransactionEditModal({
             // than one run-on sentence with the link buried mid-clause.
             <div className="flex items-center gap-2 rounded-md border border-border bg-card/40 px-3 py-2.5">
               <Link2 className="size-3.5 shrink-0 text-faint" />
-              <div className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
+              <div className="min-w-0 flex-1 truncate text-footnote text-muted-foreground">
                 Linked to &ldquo;{tx.tracked_item_name}&rdquo;
               </div>
               <Link
                 href={`/items/${tx.tracked_item_id}`}
-                className="shrink-0 text-[12px] text-accent hover:underline"
+                className="shrink-0 text-caption text-accent hover:underline"
               >
                 Edit item
               </Link>
@@ -422,7 +422,7 @@ function TransactionEditModal({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 maxLength={120}
-                className="w-full rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground focus:border-accent focus:outline-none"
+                className="w-full rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground focus:border-accent focus:outline-none"
               />
             </Field>
           )}
@@ -431,7 +431,7 @@ function TransactionEditModal({
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground focus:border-accent focus:outline-none"
+              className="w-full rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground focus:border-accent focus:outline-none"
             >
               {!category && (
                 <option value="" className="bg-popover">
@@ -450,14 +450,14 @@ function TransactionEditModal({
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 rounded-md border border-border py-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-raised"
+              className="flex-1 rounded-md border border-border py-2.5 text-footnote font-medium text-muted-foreground transition-colors hover:bg-raised"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={handleSave}
-              className="flex-2 rounded-md bg-accent py-2.5 text-[13px] font-medium text-accent-foreground shadow-sm transition-all hover:opacity-90 active:scale-[0.98]"
+              className="flex-2 rounded-md bg-accent py-2.5 text-footnote font-medium text-accent-foreground shadow-sm transition-all hover:opacity-90 active:scale-[0.98]"
             >
               Save
             </button>
@@ -467,7 +467,7 @@ function TransactionEditModal({
             type="button"
             disabled={tx.reported}
             onClick={onReport}
-            className="text-[12px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+            className="text-caption text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
           >
             {tx.reported ? "Reported — thanks" : "Report a problem"}
           </button>
@@ -720,7 +720,7 @@ export function ExpensesApp() {
           nested wrapper), the one page in the app that didn't follow
           home-view.tsx/items-view.tsx's sticky-header shape. */}
       <div className="flex shrink-0 items-center justify-between border-b border-border bg-surface/80 px-6 py-4 backdrop-blur-xl">
-        <h1 className="text-[18px] font-medium tracking-tight text-foreground">
+        <h1 className="text-headline font-medium tracking-tight text-foreground">
           Expenses
         </h1>
         <Button
@@ -815,7 +815,7 @@ export function ExpensesApp() {
             <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
               <ChartCard title="By category this month">
                 {breakdownData.length === 0 ? (
-                  <p className="py-6 text-center text-[13px] text-muted-foreground">
+                  <p className="py-6 text-center text-footnote text-muted-foreground">
                     {summary?.month_transaction_count === 0
                       ? `No transactions synced for ${new Date().toLocaleString(undefined, { month: "long" })} yet.`
                       : "Nothing categorized yet."}
@@ -1020,7 +1020,7 @@ export function ExpensesApp() {
             <Card className="mt-4">
             <CardContent className="flex flex-col gap-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-[10px] font-medium uppercase tracking-widest text-faint">
+                <h3 className="text-caption2 font-medium uppercase tracking-widest text-faint">
                   All transactions
                 </h3>
                 <div className="flex items-center gap-1">
@@ -1059,7 +1059,7 @@ export function ExpensesApp() {
 
               {noFilterResults ? (
                   <div className="flex flex-col items-center gap-2 py-12 text-center">
-                    <p className="text-[13px] text-muted-foreground">
+                    <p className="text-footnote text-muted-foreground">
                       No transactions match these filters.
                     </p>
                     <button
@@ -1077,7 +1077,7 @@ export function ExpensesApp() {
                           reported: undefined,
                         })
                       }
-                      className="text-[12px] text-accent hover:underline"
+                      className="text-caption text-accent hover:underline"
                     >
                       Clear filters
                     </button>
@@ -1106,11 +1106,11 @@ export function ExpensesApp() {
                                   aria-hidden="true"
                                 />
                               )}
-                              <span className="min-w-0 flex-1 truncate text-[14px] text-foreground">
+                              <span className="min-w-0 flex-1 truncate text-subhead text-foreground">
                                 {truncateDisplayName(displayName(tx)) || "—"}
                               </span>
                             </span>
-                            <span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
+                            <span className="mt-0.5 flex items-center gap-1.5 text-caption text-muted-foreground">
                               <span
                                 className="size-1.5 shrink-0 rounded-full"
                                 style={{
@@ -1128,7 +1128,7 @@ export function ExpensesApp() {
                           </div>
                           <span
                             className={cn(
-                              "shrink-0 text-[14px] tabular-nums",
+                              "shrink-0 text-subhead tabular-nums",
                               tx.credit_debit === "DBIT" ? "text-foreground" : "text-type-consumable",
                             )}
                           >
@@ -1141,7 +1141,7 @@ export function ExpensesApp() {
                   </ul>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-[13px]">
+                    <table className="w-full text-footnote">
                       <thead>
                         <tr>
                           <SortableHeader
@@ -1171,7 +1171,7 @@ export function ExpensesApp() {
                           />
                           {showBalanceColumn && (
                             <th
-                              className="whitespace-nowrap border-b border-border py-1.5 pl-3 text-right text-[11px] font-medium uppercase tracking-wide text-faint"
+                              className="whitespace-nowrap border-b border-border py-1.5 pl-3 text-right text-caption2 font-medium uppercase tracking-wide text-faint"
                               title="Balance after this transaction - only shown in date order, since it's a running total"
                             >
                               Balance
@@ -1226,7 +1226,7 @@ export function ExpensesApp() {
                                 tx.category_manual ? "Manually set" : undefined
                               }
                             >
-                              <span className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
+                              <span className="inline-flex items-center gap-1.5 text-caption text-muted-foreground">
                                 <span
                                   className="size-2 shrink-0 rounded-full"
                                   style={{
@@ -1269,7 +1269,7 @@ export function ExpensesApp() {
                 )}
 
                 {transactionsError && (
-                  <div className="mt-3 flex items-center justify-between rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">
+                  <div className="mt-3 flex items-center justify-between rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-caption text-destructive">
                     Couldn&apos;t load transactions.
                     <button
                       type="button"

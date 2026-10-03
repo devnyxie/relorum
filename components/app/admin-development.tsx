@@ -46,7 +46,7 @@ export function AdminDevelopment() {
   return (
     <main className="relative flex min-w-0 flex-1 flex-col overflow-auto bg-background">
       <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-4">
-        <h1 className="text-[18px] font-medium tracking-tight text-foreground">Development</h1>
+        <h1 className="text-headline font-medium tracking-tight text-foreground">Development</h1>
       </div>
 
       <div className="mx-auto w-full max-w-2xl flex-1 p-6 flex flex-col gap-6">
@@ -133,15 +133,15 @@ function PreviewItemContent({ onClose }: { onClose: () => void }) {
         <MarkdownView content={PREVIEW_NOTES} />
 
         <div className="border-t border-border pt-8">
-          <h2 className="mb-3 text-[15px] font-semibold tracking-tight text-foreground">History</h2>
+          <h2 className="mb-3 text-subhead font-semibold tracking-tight text-foreground">History</h2>
           <ul className="flex flex-col divide-y divide-border/60">
             {PREVIEW_HISTORY.map((event) => (
               <li key={event.date + event.label} className="flex items-center justify-between gap-3 py-3">
                 <div className="flex flex-col">
-                  <span className="text-[13px] text-foreground">{event.label}</span>
-                  <span className="text-[11px] text-muted-foreground">{event.date}</span>
+                  <span className="text-footnote text-foreground">{event.label}</span>
+                  <span className="text-caption2 text-muted-foreground">{event.date}</span>
                 </div>
-                <span className="text-[12px] tabular-nums text-muted-foreground">{event.price}</span>
+                <span className="text-caption tabular-nums text-muted-foreground">{event.price}</span>
               </li>
             ))}
           </ul>

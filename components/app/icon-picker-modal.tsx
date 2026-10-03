@@ -154,7 +154,7 @@ export function IconPickerModal({
                   type="button"
                   onClick={() => setTab(t.key)}
                   className={cn(
-                    "flex-1 rounded-md px-2.5 py-1.5 text-[12px] font-medium transition-colors",
+                    "flex-1 rounded-md px-2.5 py-1.5 text-caption font-medium transition-colors",
                     tab === t.key
                       ? "bg-accent/15 text-accent"
                       : "text-muted-foreground hover:bg-raised hover:text-foreground",
@@ -169,14 +169,14 @@ export function IconPickerModal({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={tab === "emoji" ? "Search emoji…" : "Search icons…"}
-              className="w-full rounded-md border border-border bg-card px-3 py-2 text-[13px] text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+              className="w-full rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
             />
             {tab !== "emoji" && (
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading}
-                className="flex shrink-0 items-center gap-1.5 rounded-md border border-border px-3 py-2 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-raised hover:text-foreground disabled:opacity-50"
+                className="flex shrink-0 items-center gap-1.5 rounded-md border border-border px-3 py-2 text-caption font-medium text-muted-foreground transition-colors hover:bg-raised hover:text-foreground disabled:opacity-50"
               >
                 {uploading ? (
                   <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent border-t-transparent" />
@@ -203,7 +203,7 @@ export function IconPickerModal({
             <div className="flex-1 overflow-y-auto">
               {[...filteredSuggestedEmoji, ...filteredEmoji].map((section) => (
                 <div key={section.section} className="mb-3">
-                  <h3 className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-faint">
+                  <h3 className="mb-1.5 text-caption2 font-medium uppercase tracking-wide text-faint">
                     {section.section}
                   </h3>
                   <div className="flex flex-wrap gap-1.5">
@@ -217,7 +217,7 @@ export function IconPickerModal({
                           onClose();
                         }}
                         className={cn(
-                          "flex h-10 w-10 items-center justify-center rounded-lg text-[20px] transition-colors hover:bg-raised",
+                          "flex h-10 w-10 items-center justify-center rounded-lg text-title3 transition-colors hover:bg-raised",
                           currentIconKey === emojiIconKey(item.emoji) && "bg-accent/15",
                         )}
                       >
