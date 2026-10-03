@@ -18,12 +18,17 @@ const OUT = join(".next-screenshots", "qa", args.label ?? "run");
 const EMAIL = process.env.QA_EMAIL ?? "demo@relorum.local";
 const PASSWORD = process.env.QA_PASSWORD ?? "devpassword123";
 
-const VIEWPORTS = [
+const ALL_VIEWPORTS = [
   { name: "375", width: 375, height: 812 },
   { name: "768", width: 768, height: 1024 },
   { name: "1024", width: 1024, height: 768 },
   { name: "1440", width: 1440, height: 900 },
 ];
+// --widths=375,768 limits the viewports; --only=overlays skips the page shots.
+const VIEWPORTS = args.widths
+  ? ALL_VIEWPORTS.filter((v) => args.widths.split(",").includes(v.name))
+  : ALL_VIEWPORTS;
+const PAGES = args.only !== "overlays";
 const PUBLIC_ROUTES = ["/signin", "/signup", "/marketing", "/legal", "/legal/terms"];
 const APP_ROUTES = ["/", "/items", "/calendar", "/expenses", "/settings"];
 
@@ -100,18 +105,20 @@ try {
     });
     const page = await context.newPage();
 
-    for (const route of PUBLIC_ROUTES) await shoot(page, viewport, route);
+    if (PAGES) for (const route of PUBLIC_ROUTES) await shoot(page, viewport, route);
 
     await login(page);
-    for (const route of APP_ROUTES) await shoot(page, viewport, route);
+    if (PAGES) {
+      for (const route of APP_ROUTES) await shoot(page, viewport, route);
 
-    await open(page, "/items");
-    const itemHref = await page
-      .locator('a[href^="/items/"]')
-      .first()
-      .getAttribute("href")
-      .catch(() => null);
-    if (itemHref) await shoot(page, viewport, itemHref, "item-page");
+      await open(page, "/items");
+      const itemHref = await page
+        .locator('a[href^="/items/"]')
+        .first()
+        .getAttribute("href")
+        .catch(() => null);
+      if (itemHref) await shoot(page, viewport, itemHref, "item-page");
+    }
 
     await shootOverlays(page, viewport);
     console.log(`${viewport.name}: done`);
