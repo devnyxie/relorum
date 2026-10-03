@@ -28,14 +28,13 @@ export function ItemDetailSheet({
   children: React.ReactNode;
 }) {
   const isDesktop = useIsDesktop();
-  // Every caller of this sheet only puts it in the tree at the moment it
-  // opens (goal-detail-sheet.tsx's viewingGoalId, the /items/[id] route
-  // intercept) and hands it `open` already true - there's no prior
-  // "closed" frame for the Drawer to transition from, so it would just
-  // appear instantly. `visible` gives it that frame: paint closed first,
-  // then flip true a tick later so there's a real open transition to
-  // animate, exactly the same trick a manually-triggered Radix/Base UI
-  // dialog needs when nothing renders it before the moment it opens.
+  // The /items/[id] route intercept mounts this already open, so there's
+  // no prior "closed" frame for the Drawer to transition from and it would
+  // just appear instantly. `visible` gives it that frame: paint closed
+  // first, then flip true a tick later so there's a real open transition.
+  // Callers that toggle `open` on an always-mounted sheet get the exit
+  // transition for free; ones that unmount on close must keep it mounted
+  // (see useRetained).
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     if (!open) {

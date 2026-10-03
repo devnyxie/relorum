@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { AppStateProvider, useAppState } from "@/lib/app-state";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { useIsDesktop } from "@/lib/use-is-desktop";
+import { useRetained } from "@/lib/use-retained";
 import { cn } from "@/lib/utils";
 import { Sidebar, type Page } from "@/components/app/sidebar";
 import { BottomTabBar } from "@/components/app/bottom-tab-bar";
@@ -65,6 +66,7 @@ function AppShell({ children, modal }: { children: React.ReactNode; modal: React
     reopenGoal,
     deleteGoal,
   } = useAppState();
+  const viewedGoal = useRetained(goals.find((g) => g.id === viewingGoalId));
   const pathname = usePathname();
   const router = useRouter();
   const currentPage = pageForPathname(pathname);
@@ -142,25 +144,22 @@ function AppShell({ children, modal }: { children: React.ReactNode; modal: React
         onSetSchedule={setGoalSchedule}
       />
 
-      {viewingGoalId && (() => {
-        const viewedGoal = goals.find((g) => g.id === viewingGoalId);
-        if (!viewedGoal) return null;
-        return (
-          <GoalDetailSheet
-            goal={viewedGoal}
-            currency={user?.currency || "USD"}
-            onClose={closeGoalDetail}
-            onDeposit={contributeGoal}
-            onAdjustProgress={adjustGoalProgress}
-            onUpdate={updateGoal}
-            onSetSchedule={setGoalSchedule}
-            onPauseSchedule={pauseGoalSchedule}
-            onComplete={completeGoal}
-            onReopen={reopenGoal}
-            onDelete={deleteGoal}
-          />
-        );
-      })()}
+      {viewedGoal && (
+        <GoalDetailSheet
+          open={viewingGoalId !== null}
+          goal={viewedGoal}
+          currency={user?.currency || "USD"}
+          onClose={closeGoalDetail}
+          onDeposit={contributeGoal}
+          onAdjustProgress={adjustGoalProgress}
+          onUpdate={updateGoal}
+          onSetSchedule={setGoalSchedule}
+          onPauseSchedule={pauseGoalSchedule}
+          onComplete={completeGoal}
+          onReopen={reopenGoal}
+          onDelete={deleteGoal}
+        />
+      )}
 
       {logModalItemId && (() => {
         const logItem = items.find((i) => i.id === logModalItemId);

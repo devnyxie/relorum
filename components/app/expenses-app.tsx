@@ -40,6 +40,7 @@ import { useTransactionsPage } from "@/components/app/use-transactions-page";
 import { useAppState } from "@/lib/app-state";
 import { useAuth } from "@/lib/auth-context";
 import { useIsDesktop } from "@/lib/use-is-desktop";
+import { useRetained } from "@/lib/use-retained";
 import { cn } from "@/lib/utils";
 import {
   downloadTransactions,
@@ -481,6 +482,9 @@ export function ExpensesApp() {
   const [flexibleOpen, setFlexibleOpen] = useState(false);
   const { goals, openAddGoal, openGoalDetail, summary, summaryLoading, refreshSummary } =
     useAppState();
+  const flexibleSheet = useRetained(
+    summary?.flexible ? { flexible: summary.flexible, currency: summary.currency } : null,
+  );
   const isDesktop = useIsDesktop();
   const router = useRouter();
   const pathname = usePathname();
@@ -791,10 +795,10 @@ export function ExpensesApp() {
               </div>
             )}
 
-            {flexibleOpen && summary?.flexible && (
+            {flexibleSheet && (
               <FlexibleSheet
-                flexible={summary.flexible}
-                currency={summary.currency}
+                open={flexibleOpen}
+                {...flexibleSheet}
                 onClose={() => setFlexibleOpen(false)}
                 onCushionSaved={refreshSummary}
               />

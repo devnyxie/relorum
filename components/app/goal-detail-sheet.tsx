@@ -28,7 +28,10 @@ type SetScheduleInput = { mode: "fixed" | "auto"; amount?: number; dayOfMonth: n
 // to intercept - nothing deep-links to a single goal yet - so this is
 // driven by plain state (use-goals.ts's viewingGoalId) the same way
 // LogEventModal/NewGoalSheet already are, rather than a @modal route.
+// Stays mounted across close (pass the last goal via useRetained) so the
+// exit transition can play.
 export function GoalDetailSheet({
+  open,
   goal,
   currency,
   onClose,
@@ -41,6 +44,7 @@ export function GoalDetailSheet({
   onReopen,
   onDelete,
 }: {
+  open: boolean;
   goal: Goal;
   currency: string;
   onClose: () => void;
@@ -54,7 +58,7 @@ export function GoalDetailSheet({
   onDelete: (id: string) => Promise<void>;
 }) {
   return (
-    <ItemDetailSheet open onOpenChange={(open) => !open && onClose()} title={goal.name}>
+    <ItemDetailSheet open={open} onOpenChange={(open) => !open && onClose()} title={goal.name}>
       <GoalDetailBody
         goal={goal}
         currency={currency}

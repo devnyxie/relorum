@@ -13,11 +13,13 @@ import { formatPrice } from "@/lib/domain";
 type CushionMode = "auto" | "custom";
 
 export function FlexibleSheet({
+  open,
   flexible,
   currency,
   onClose,
   onCushionSaved,
 }: {
+  open: boolean;
   flexible: FlexibleSummary;
   currency: string;
   onClose: () => void;
@@ -33,7 +35,7 @@ export function FlexibleSheet({
   const fullyHeldBack = readyNow === 0;
 
   return (
-    <ItemDetailSheet open onOpenChange={(open) => !open && onClose()} title="Flexible">
+    <ItemDetailSheet open={open} onOpenChange={(open) => !open && onClose()} title="Flexible">
       <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
         <div className="mx-auto flex w-full max-w-xl flex-col gap-7 px-5 py-6 md:px-8 md:py-8">
           <div className="flex items-start justify-between gap-4">
