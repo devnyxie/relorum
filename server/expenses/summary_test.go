@@ -118,4 +118,7 @@ func TestComputeExpensesSummary_EmptyCurrentMonthStillHasTransactions(t *testing
 	if summary.MonthTransactionCount != 0 {
 		t.Errorf("MonthTransactionCount = %d, want 0", summary.MonthTransactionCount)
 	}
+	if summary.Currency != "PLN" {
+		t.Errorf("Currency = %q, want PLN (must survive an empty month, else the UI falls back to USD)", summary.Currency)
+	}
 }

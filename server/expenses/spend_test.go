@@ -77,12 +77,9 @@ func TestSpendLedger_MonthTotals(t *testing.T) {
 		{accountID: accountID, bookingDate: day(2026, 8, 20), category: "Groceries", amount: 999, creditDebit: "DBIT", currency: "PLN"}, // out of range
 	}}
 
-	spend, currency, count := ledger.monthTotals(day(2026, 9, 1), day(2026, 10, 1))
+	spend, count := ledger.monthTotals(day(2026, 9, 1), day(2026, 10, 1))
 	if spend != 100 {
 		t.Errorf("spend = %.2f, want 100.00 (only the eligible DBIT counts; CRDT and the internal transfer don't)", spend)
-	}
-	if currency != "PLN" {
-		t.Errorf("currency = %q, want PLN", currency)
 	}
 	// count considers every transaction in range regardless of direction
 	// or eligibility - it's an "any activity this month" gate, not a spend
@@ -316,7 +313,7 @@ func TestDateBoundaries_CrossZoneComparisonIsCorrect(t *testing.T) {
 		{accountID: accountID, bookingDate: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), amount: 444, creditDebit: "DBIT"}, // first day of next month - must be excluded
 	}}
 
-	spend, _, count := ledger.monthTotals(localMonthStart, localMonthEnd)
+	spend, count := ledger.monthTotals(localMonthStart, localMonthEnd)
 	if count != 2 {
 		t.Fatalf("count = %d, want 2 (only Sep 1 and Sep 30) - a raw-instant comparison would wrongly exclude Sep 1", count)
 	}
@@ -341,7 +338,7 @@ func TestDateBoundaries_WarsawOffsetProducesCorrectBoundaries(t *testing.T) {
 		{accountID: accountID, bookingDate: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), amount: 444, creditDebit: "DBIT"},
 	}}
 
-	spend, _, count := ledger.monthTotals(warsawMonthStart, warsawMonthEnd)
+	spend, count := ledger.monthTotals(warsawMonthStart, warsawMonthEnd)
 	if count != 2 {
 		t.Fatalf("count = %d, want 2 (only Sep 1 and Sep 30)", count)
 	}

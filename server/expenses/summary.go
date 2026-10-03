@@ -18,6 +18,7 @@ package expenses
 // re-litigating an interface Candidate 1 already shipped and tested.
 
 import (
+	"database/sql"
 	"fmt"
 	"time"
 
@@ -65,7 +66,7 @@ func (s *Service) computeExpensesSummary(userID uuid.UUID, now time.Time) (expen
 		return expensesSummary{}, fmt.Errorf("fetching spend ledger: %w", err)
 	}
 
-	monthSpend, currency, monthTransactionCount := ledger.monthTotals(monthStart, monthEnd)
+	monthSpend, monthTransactionCount := ledger.monthTotals(monthStart, monthEnd)
 
 	// Same-number-of-days-into-last-month spend, for an apples-to-apples
 	// comparison instead of a partial month vs. a full one.
@@ -76,9 +77,9 @@ func (s *Service) computeExpensesSummary(userID uuid.UUID, now time.Time) (expen
 		spendChangePct = &pct
 	}
 
-	hasTransactions, err := s.hasTransactions(userID)
+	currency, err := s.dataCurrency(userID)
 	if err != nil {
-		return expensesSummary{}, fmt.Errorf("checking for transactions: %w", err)
+		return expensesSummary{}, fmt.Errorf("querying data currency: %w", err)
 	}
 
 	currentBalance, err := balance.Current(s.DB, userID)
@@ -125,7 +126,7 @@ func (s *Service) computeExpensesSummary(userID uuid.UUID, now time.Time) (expen
 		GoalsReserve:          goalsReserve,
 		Flexible:              computeFlexible(history, goalsReserve, avgMonthlySpendValue, customCushion, now),
 		Currency:              currency,
-		HasTransactions:       hasTransactions,
+		HasTransactions:       currency != "",
 		MonthTransactionCount: monthTransactionCount,
 		ByCategory:            byCategoryThisMonth,
 		MonthlyTrend:          ledger.byMonthAndCategory(trendStart, monthEnd),
@@ -133,15 +134,18 @@ func (s *Service) computeExpensesSummary(userID uuid.UUID, now time.Time) (expen
 	}, nil
 }
 
-func (s *Service) hasTransactions(userID uuid.UUID) (bool, error) {
-	var exists bool
+// dataCurrency is the currency of the user's bank data across all time, ""
+// when there is none. It must not be scoped to a month: a month with no
+// sync yet would otherwise lose its currency and the UI would fall back to USD.
+func (s *Service) dataCurrency(userID uuid.UUID) (string, error) {
+	var currency sql.NullString
 	err := s.DB.QueryRow(
-		`SELECT EXISTS (
-		   SELECT 1 FROM bank_transactions t
-		   JOIN bank_accounts ba ON ba.id = t.account_id
-		   JOIN bank_connections bc ON bc.id = ba.connection_id
-		   WHERE bc.user_id = $1)`,
+		`SELECT MAX(t.currency)
+		 FROM bank_transactions t
+		 JOIN bank_accounts ba ON ba.id = t.account_id
+		 JOIN bank_connections bc ON bc.id = ba.connection_id
+		 WHERE bc.user_id = $1`,
 		userID,
-	).Scan(&exists)
-	return exists, err
+	).Scan(&currency)
+	return currency.String, err
 }

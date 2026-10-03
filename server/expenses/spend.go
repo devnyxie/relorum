@@ -154,24 +154,21 @@ func dateOnly(t time.Time) time.Time {
 }
 
 // monthTotals mirrors the old monthSpend query: the eligible-spend sum is
-// scoped to real spend, but currency and the transaction count intentionally
-// consider every transaction in range regardless of direction or
-// eligibility (count is used as an "any activity this month" gate for
-// spendChangePct, not a spend measure).
-func (l spendLedger) monthTotals(from, to time.Time) (spend float64, currency string, count int) {
+// scoped to real spend, but the transaction count intentionally considers
+// every transaction in range regardless of direction or eligibility (count
+// is used as an "any activity this month" gate for spendChangePct, not a
+// spend measure).
+func (l spendLedger) monthTotals(from, to time.Time) (spend float64, count int) {
 	for _, tx := range l.transactions {
 		if !inRange(tx.bookingDate, from, to) {
 			continue
 		}
 		count++
-		if tx.currency > currency {
-			currency = tx.currency
-		}
 		if tx.isEligibleSpend() {
 			spend += tx.amount
 		}
 	}
-	return spend, currency, count
+	return spend, count
 }
 
 // eligibleSpend sums real spend in [from, to) - internal transfers and
