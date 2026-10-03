@@ -81,8 +81,11 @@ func TestComputeExpensesSummary_EndToEnd(t *testing.T) {
 	if summary.Currency != "PLN" {
 		t.Errorf("Currency = %q, want PLN", summary.Currency)
 	}
-	if summary.TransactionCount != 2 {
-		t.Errorf("TransactionCount = %d, want 2 (both September transactions)", summary.TransactionCount)
+	if summary.MonthTransactionCount != 2 {
+		t.Errorf("MonthTransactionCount = %d, want 2 (both September transactions)", summary.MonthTransactionCount)
+	}
+	if !summary.HasTransactions {
+		t.Error("HasTransactions = false, want true")
 	}
 	if summary.SpendChangePct == nil {
 		t.Error("SpendChangePct = nil, want a value (prevPartialSpend was 900 > 0)")
@@ -92,5 +95,27 @@ func TestComputeExpensesSummary_EndToEnd(t *testing.T) {
 	}
 	if len(summary.BalanceHistory) != 6 {
 		t.Errorf("BalanceHistory has %d points, want 6 (every seeded transaction)", len(summary.BalanceHistory))
+	}
+}
+
+// A new month before its first sync has zero transactions in range, but the
+// user obviously has bank data - the page must not read that as "not connected".
+func TestComputeExpensesSummary_EmptyCurrentMonthStillHasTransactions(t *testing.T) {
+	db := testDB(t)
+	userID := testUser(t, db)
+	accountID := testBankAccount(t, db, userID)
+	svc := &Service{DB: db, Goals: &goals.Service{DB: db}, FSQ: fsq.NewService(db, false), Payments: payments.NewService(db)}
+
+	seedTransactionWithBalance(t, db, accountID, time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC), 50, "DBIT", "Groceries", 1000)
+
+	summary, err := svc.computeExpensesSummary(userID, time.Date(2026, 10, 3, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("computeExpensesSummary: %v", err)
+	}
+	if !summary.HasTransactions {
+		t.Error("HasTransactions = false, want true (a September transaction exists)")
+	}
+	if summary.MonthTransactionCount != 0 {
+		t.Errorf("MonthTransactionCount = %d, want 0", summary.MonthTransactionCount)
 	}
 }

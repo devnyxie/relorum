@@ -196,7 +196,10 @@ export interface ExpensesSummary {
   goals_reserve: string;
   flexible: FlexibleSummary | null;
   currency: string;
-  transaction_count: number;
+  // has_transactions is all-time; month_transaction_count is this calendar
+  // month only (0 right after a month rolls over, before the next sync).
+  has_transactions: boolean;
+  month_transaction_count: number;
   by_category: CategoryAmount[];
   monthly_trend: MonthlyTrendPoint[];
   balance_history: BalancePoint[];

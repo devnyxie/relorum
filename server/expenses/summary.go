@@ -27,18 +27,22 @@ import (
 )
 
 type expensesSummary struct {
-	ThisMonthSpend   float64
-	SpendChangePct   *float64
-	CurrentBalance   float64
-	PendingAmount    float64
-	AvgMonthlySpend  float64
-	GoalsReserve     float64
-	Flexible         *flexibleSummary
-	Currency         string
-	TransactionCount int
-	ByCategory       []categoryAmount
-	MonthlyTrend     []monthlyTrendPoint
-	BalanceHistory   []balancePoint
+	ThisMonthSpend  float64
+	SpendChangePct  *float64
+	CurrentBalance  float64
+	PendingAmount   float64
+	AvgMonthlySpend float64
+	GoalsReserve    float64
+	Flexible        *flexibleSummary
+	Currency        string
+	// HasTransactions is all-time (the user has bank data at all);
+	// MonthTransactionCount is this calendar month only. Conflating the two
+	// made a new month with no sync yet look like "no bank connected".
+	HasTransactions       bool
+	MonthTransactionCount int
+	ByCategory            []categoryAmount
+	MonthlyTrend          []monthlyTrendPoint
+	BalanceHistory        []balancePoint
 }
 
 func (s *Service) computeExpensesSummary(userID uuid.UUID, now time.Time) (expensesSummary, error) {
@@ -61,15 +65,20 @@ func (s *Service) computeExpensesSummary(userID uuid.UUID, now time.Time) (expen
 		return expensesSummary{}, fmt.Errorf("fetching spend ledger: %w", err)
 	}
 
-	monthSpend, currency, transactionCount := ledger.monthTotals(monthStart, monthEnd)
+	monthSpend, currency, monthTransactionCount := ledger.monthTotals(monthStart, monthEnd)
 
 	// Same-number-of-days-into-last-month spend, for an apples-to-apples
 	// comparison instead of a partial month vs. a full one.
 	prevPartialSpend := ledger.eligibleSpend(prevMonthStart, prevWindowEnd)
 	var spendChangePct *float64
-	if transactionCount > 0 && prevPartialSpend > 0 {
+	if monthTransactionCount > 0 && prevPartialSpend > 0 {
 		pct := (monthSpend - prevPartialSpend) / prevPartialSpend * 100
 		spendChangePct = &pct
+	}
+
+	hasTransactions, err := s.hasTransactions(userID)
+	if err != nil {
+		return expensesSummary{}, fmt.Errorf("checking for transactions: %w", err)
 	}
 
 	currentBalance, err := balance.Current(s.DB, userID)
@@ -108,17 +117,31 @@ func (s *Service) computeExpensesSummary(userID uuid.UUID, now time.Time) (expen
 	}
 
 	return expensesSummary{
-		ThisMonthSpend:   monthSpend,
-		SpendChangePct:   spendChangePct,
-		CurrentBalance:   currentBalance,
-		PendingAmount:    pendingAmount,
-		AvgMonthlySpend:  avgMonthlySpendValue,
-		GoalsReserve:     goalsReserve,
-		Flexible:         computeFlexible(history, goalsReserve, avgMonthlySpendValue, customCushion, now),
-		Currency:         currency,
-		TransactionCount: transactionCount,
-		ByCategory:       byCategoryThisMonth,
-		MonthlyTrend:     ledger.byMonthAndCategory(trendStart, monthEnd),
-		BalanceHistory:   balanceHistory,
+		ThisMonthSpend:        monthSpend,
+		SpendChangePct:        spendChangePct,
+		CurrentBalance:        currentBalance,
+		PendingAmount:         pendingAmount,
+		AvgMonthlySpend:       avgMonthlySpendValue,
+		GoalsReserve:          goalsReserve,
+		Flexible:              computeFlexible(history, goalsReserve, avgMonthlySpendValue, customCushion, now),
+		Currency:              currency,
+		HasTransactions:       hasTransactions,
+		MonthTransactionCount: monthTransactionCount,
+		ByCategory:            byCategoryThisMonth,
+		MonthlyTrend:          ledger.byMonthAndCategory(trendStart, monthEnd),
+		BalanceHistory:        balanceHistory,
 	}, nil
+}
+
+func (s *Service) hasTransactions(userID uuid.UUID) (bool, error) {
+	var exists bool
+	err := s.DB.QueryRow(
+		`SELECT EXISTS (
+		   SELECT 1 FROM bank_transactions t
+		   JOIN bank_accounts ba ON ba.id = t.account_id
+		   JOIN bank_connections bc ON bc.id = ba.connection_id
+		   WHERE bc.user_id = $1)`,
+		userID,
+	).Scan(&exists)
+	return exists, err
 }

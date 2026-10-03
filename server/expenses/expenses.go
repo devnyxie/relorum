@@ -828,13 +828,14 @@ type expensesSummaryResponse struct {
 	// GoalsReserve is the total across every non-completed goal (see
 	// server/goals) - per-goal detail lives in GET /users/me/goals, not
 	// here.
-	GoalsReserve     string              `json:"goals_reserve"`
-	Flexible         *flexibleResponse   `json:"flexible"`
-	Currency         string              `json:"currency"`
-	TransactionCount int                 `json:"transaction_count"`
-	ByCategory       []categoryAmount    `json:"by_category"`
-	MonthlyTrend     []monthlyTrendPoint `json:"monthly_trend"`
-	BalanceHistory   []balancePoint      `json:"balance_history"`
+	GoalsReserve          string              `json:"goals_reserve"`
+	Flexible              *flexibleResponse   `json:"flexible"`
+	Currency              string              `json:"currency"`
+	HasTransactions       bool                `json:"has_transactions"`
+	MonthTransactionCount int                 `json:"month_transaction_count"`
+	ByCategory            []categoryAmount    `json:"by_category"`
+	MonthlyTrend          []monthlyTrendPoint `json:"monthly_trend"`
+	BalanceHistory        []balancePoint      `json:"balance_history"`
 }
 
 // GetExpensesSummary - GET /bank/expenses/summary - wrapped in requireAuth
@@ -851,16 +852,17 @@ func (s *Service) GetExpensesSummary(c *echo.Context) error {
 	}
 
 	return c.JSON(200, expensesSummaryResponse{
-		ThisMonthSpend:   moneyfmt.FormatAmount(summary.ThisMonthSpend),
-		SpendChangePct:   summary.SpendChangePct,
-		CurrentBalance:   moneyfmt.FormatAmount(summary.CurrentBalance),
-		PendingAmount:    moneyfmt.FormatAmount(summary.PendingAmount),
-		GoalsReserve:     moneyfmt.FormatAmount(summary.GoalsReserve),
-		Flexible:         newFlexibleResponse(summary.Flexible),
-		Currency:         summary.Currency,
-		TransactionCount: summary.TransactionCount,
-		ByCategory:       summary.ByCategory,
-		MonthlyTrend:     summary.MonthlyTrend,
-		BalanceHistory:   summary.BalanceHistory,
+		ThisMonthSpend:        moneyfmt.FormatAmount(summary.ThisMonthSpend),
+		SpendChangePct:        summary.SpendChangePct,
+		CurrentBalance:        moneyfmt.FormatAmount(summary.CurrentBalance),
+		PendingAmount:         moneyfmt.FormatAmount(summary.PendingAmount),
+		GoalsReserve:          moneyfmt.FormatAmount(summary.GoalsReserve),
+		Flexible:              newFlexibleResponse(summary.Flexible),
+		Currency:              summary.Currency,
+		HasTransactions:       summary.HasTransactions,
+		MonthTransactionCount: summary.MonthTransactionCount,
+		ByCategory:            summary.ByCategory,
+		MonthlyTrend:          summary.MonthlyTrend,
+		BalanceHistory:        summary.BalanceHistory,
 	})
 }

@@ -696,11 +696,11 @@ export function ExpensesApp() {
     return found === -1 ? balanceData : balanceData.slice(found);
   }, [balanceData, balanceWindow]);
 
-  // Gated on the summary's total, not the (now filtered) transactions
-  // list - filtering the table to zero matches must not be mistaken for
-  // "no bank connected" and hide the whole page; see the table's own
-  // "no results for these filters" state below for that case.
-  const hasData = (summary?.transaction_count ?? 0) > 0;
+  // Gated on the all-time flag, not this month's count nor the (filtered)
+  // transactions list - filtering the table to zero matches must not be
+  // mistaken for "no bank connected" and hide the whole page; see the
+  // table's own "no results for these filters" state below for that case.
+  const hasData = summary?.has_transactions ?? false;
   const pageLoading = summaryLoading && summary === null;
   const showBalanceColumn = filters.sort === "date";
   const noFilterResults =
@@ -812,7 +812,7 @@ export function ExpensesApp() {
               <ChartCard title="By category this month">
                 {breakdownData.length === 0 ? (
                   <p className="py-6 text-center text-[13px] text-muted-foreground">
-                    {summary?.transaction_count === 0
+                    {summary?.month_transaction_count === 0
                       ? `No transactions synced for ${new Date().toLocaleString(undefined, { month: "long" })} yet.`
                       : "Nothing categorized yet."}
                   </p>
