@@ -144,22 +144,20 @@ function AppShell({ children, modal }: { children: React.ReactNode; modal: React
         onSetSchedule={setGoalSchedule}
       />
 
-      {viewedGoal && (
-        <GoalDetailSheet
-          open={viewingGoalId !== null}
-          goal={viewedGoal}
-          currency={user?.currency || "USD"}
-          onClose={closeGoalDetail}
-          onDeposit={contributeGoal}
-          onAdjustProgress={adjustGoalProgress}
-          onUpdate={updateGoal}
-          onSetSchedule={setGoalSchedule}
-          onPauseSchedule={pauseGoalSchedule}
-          onComplete={completeGoal}
-          onReopen={reopenGoal}
-          onDelete={deleteGoal}
-        />
-      )}
+      <GoalDetailSheet
+        open={viewingGoalId !== null}
+        goal={viewedGoal}
+        currency={user?.currency || "USD"}
+        onClose={closeGoalDetail}
+        onDeposit={contributeGoal}
+        onAdjustProgress={adjustGoalProgress}
+        onUpdate={updateGoal}
+        onSetSchedule={setGoalSchedule}
+        onPauseSchedule={pauseGoalSchedule}
+        onComplete={completeGoal}
+        onReopen={reopenGoal}
+        onDelete={deleteGoal}
+      />
 
       {logModalItemId && (() => {
         const logItem = items.find((i) => i.id === logModalItemId);

@@ -28,8 +28,10 @@ type SetScheduleInput = { mode: "fixed" | "auto"; amount?: number; dayOfMonth: n
 // to intercept - nothing deep-links to a single goal yet - so this is
 // driven by plain state (use-goals.ts's viewingGoalId) the same way
 // LogEventModal/NewGoalSheet already are, rather than a @modal route.
-// Stays mounted across close (pass the last goal via useRetained) so the
-// exit transition can play.
+// Always mounted, closed, from page load - a drawer that mounts at the moment
+// it opens has no frame to transition from (reliably skipped on heavy pages
+// like Expenses). Pass the last goal via useRetained so content survives the
+// exit transition.
 export function GoalDetailSheet({
   open,
   goal,
@@ -45,7 +47,7 @@ export function GoalDetailSheet({
   onDelete,
 }: {
   open: boolean;
-  goal: Goal;
+  goal: Goal | null;
   currency: string;
   onClose: () => void;
   onDeposit: (id: string, amount: number, force?: boolean) => Promise<Goal | NeedsConfirmation>;
@@ -58,20 +60,26 @@ export function GoalDetailSheet({
   onDelete: (id: string) => Promise<void>;
 }) {
   return (
-    <ItemDetailSheet open={open} onOpenChange={(open) => !open && onClose()} title={goal.name}>
-      <GoalDetailBody
-        goal={goal}
-        currency={currency}
-        onClose={onClose}
-        onDeposit={onDeposit}
-        onAdjustProgress={onAdjustProgress}
-        onUpdate={onUpdate}
-        onSetSchedule={onSetSchedule}
-        onPauseSchedule={onPauseSchedule}
-        onComplete={onComplete}
-        onReopen={onReopen}
-        onDelete={onDelete}
-      />
+    <ItemDetailSheet
+      open={open && goal !== null}
+      onOpenChange={(open) => !open && onClose()}
+      title={goal?.name ?? "Goal"}
+    >
+      {goal && (
+        <GoalDetailBody
+          goal={goal}
+          currency={currency}
+          onClose={onClose}
+          onDeposit={onDeposit}
+          onAdjustProgress={onAdjustProgress}
+          onUpdate={onUpdate}
+          onSetSchedule={onSetSchedule}
+          onPauseSchedule={onPauseSchedule}
+          onComplete={onComplete}
+          onReopen={onReopen}
+          onDelete={onDelete}
+        />
+      )}
     </ItemDetailSheet>
   );
 }
