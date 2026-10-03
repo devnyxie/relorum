@@ -206,6 +206,8 @@ export function SettingsApp() {
     if (bank === "connected") {
       toast.success("Bank connected");
       refreshStatus();
+      // The server aligns the user's currency with the bank's on connect.
+      refresh();
       // A newly connected account has never been synced, so this is
       // allowed through the backend's once-a-day throttle regardless of
       // any earlier sync today - see syncCooldownStatus in server/bank.go.
@@ -322,12 +324,8 @@ export function SettingsApp() {
 
   const hasConnection = connections.length > 0;
 
-  // relorum has no FX conversion (confirmed: nothing in the app sums or
-  // displays a transaction in anything but its own recorded currency), so
-  // once a bank account is connected its currency is the only one that can
-  // be correct here. Only lock when every connected account agrees - a
-  // genuine multi-currency connection needs real conversion support before
-  // this can be enforced, not a silent pick of one.
+  // The server rejects a currency other than the bank's (no FX conversion
+  // exists), so the select is locked to it while the accounts agree.
   const bankCurrencies = useMemo(
     () =>
       Array.from(
@@ -336,13 +334,6 @@ export function SettingsApp() {
     [connections],
   );
   const lockedCurrency = bankCurrencies.length === 1 ? bankCurrencies[0] : null;
-
-  useEffect(() => {
-    if (!lockedCurrency || !user || user.currency === lockedCurrency) return;
-    updateCurrency(lockedCurrency)
-      .then(refresh)
-      .catch(() => {});
-  }, [lockedCurrency, user, refresh]);
 
   return (
     <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">

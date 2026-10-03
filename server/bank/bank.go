@@ -229,21 +229,12 @@ func (s *Service) BankCallback(c *echo.Context) error {
 
 	_, _ = s.DB.Exec("DELETE FROM bank_auth_requests WHERE state=$1", state)
 
-	// Best-guess default: a connected account's currency beats the users
-	// table's PLN default - only applied while still on that default, so
-	// it never clobbers an explicit Settings choice.
-	if len(session.Accounts) > 0 && user.AllowedCurrencies[session.Accounts[0].Currency] {
-		if _, err := s.DB.Exec(
-			"UPDATE users SET currency=$1 WHERE id=$2 AND currency='PLN'",
-			session.Accounts[0].Currency, userID,
-		); err != nil {
-			log.Println("Error defaulting user currency from bank account:", err)
-		}
+	if err := user.AlignCurrencyWithBank(s.DB, userID); err != nil {
+		log.Println("Error aligning user currency with bank account:", err)
 	}
 
-	// Same "only while still on the default" guard as currency above -
-	// country is NOT NULL with a 'PL' default, so this checks "= 'PL'"
-	// rather than "IS NULL".
+	// Only while still on the default - country is NOT NULL with a 'PL'
+	// default, so this checks "= 'PL'" rather than "IS NULL".
 	if user.AllowedCountries[aspspCountry] {
 		if _, err := s.DB.Exec(
 			"UPDATE users SET country=$1 WHERE id=$2 AND country='PL'",

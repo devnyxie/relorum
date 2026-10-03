@@ -31,15 +31,6 @@ func NewService(db *sql.DB, authService *auth.Service, oauthService *oauth.Servi
 	return &Service{DB: db, Auth: authService, OAuth: oauthService, Google: google, GitHub: github}
 }
 
-// AllowedCurrencies gates PATCH /users/me/currency against typos/garbage -
-// just the currencies this app's bank sync supports plus USD/GBP, not an
-// exhaustive ISO 4217 list. Also read by server/bank when defaulting a
-// user's currency from a newly connected account.
-var AllowedCurrencies = map[string]bool{
-	"USD": true, "EUR": true, "GBP": true,
-	"PLN": true, "CZK": true, "HUF": true, "RON": true, "DKK": true,
-}
-
 // AllowedCountries gates PATCH /users/me/country - the same list Settings'
 // country picker offers, kept in sync by hand. items.go's countryTimezones
 // doesn't cover "US" (spans several zones); still valid here, just falls
@@ -83,29 +74,6 @@ func (s *Service) GetUser(c *echo.Context) error {
 		return c.JSON(500, "Internal Server Error")
 	}
 	return c.JSON(200, u)
-}
-
-type updateCurrencyRequest struct {
-	Currency string `json:"currency"`
-}
-
-// UpdateCurrency - PATCH /users/me/currency - wrapped in requireAuth.
-// Only touches the display currency for tracked-item prices - not a real
-// conversion, bank transactions stay in whatever currency the account reports.
-func (s *Service) UpdateCurrency(c *echo.Context) error {
-	userID := auth.UserIDFromContext(c)
-	var req updateCurrencyRequest
-	if err := c.Bind(&req); err != nil {
-		return c.JSON(400, "invalid request body")
-	}
-	if !AllowedCurrencies[req.Currency] {
-		return c.JSON(400, "unsupported currency")
-	}
-	if _, err := s.DB.Exec("UPDATE users SET currency=$1 WHERE id=$2", req.Currency, userID); err != nil {
-		log.Println("Error updating user currency:", err)
-		return c.JSON(500, "internal server error")
-	}
-	return c.JSON(200, map[string]string{"currency": req.Currency})
 }
 
 const maxFlexibleCushion = 10_000_000
