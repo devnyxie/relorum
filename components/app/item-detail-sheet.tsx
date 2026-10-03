@@ -19,11 +19,15 @@ import { useIsDesktop } from "@/lib/use-is-desktop";
 export function ItemDetailSheet({
   open,
   onOpenChange,
+  onExited,
   title,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  // Fires once the exit transition has finished - for callers whose close
+  // unmounts them (a route), so they can navigate only after it played.
+  onExited?: () => void;
   title: string;
   children: React.ReactNode;
 }) {
@@ -51,6 +55,7 @@ export function ItemDetailSheet({
     <Drawer
       open={visible}
       onOpenChange={onOpenChange}
+      onOpenChangeComplete={(isOpen) => !isOpen && onExited?.()}
       showSwipeHandle={!isDesktop}
       swipeDirection={isDesktop ? "right" : "down"}
     >
