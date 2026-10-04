@@ -47,6 +47,7 @@ async function shoot(page, viewport, route, name = slug(route)) {
 
 async function login(page) {
   await page.goto(BASE + "/signin", { waitUntil: "domcontentloaded" });
+  await page.waitForLoadState("networkidle"); // let the form hydrate before submitting
   await page.getByPlaceholder("Email").fill(EMAIL);
   await page.getByPlaceholder("Password").fill(PASSWORD);
   await page.keyboard.press("Enter");
