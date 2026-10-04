@@ -1,7 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { CalendarDays, ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+// "2026-12-31" -> "31 Dec 2026". Date-only strings are read as local dates;
+// new Date("2026-12-31") would parse as UTC and can show the day before.
+function formatDate(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
 
 // Notion-style "click the value, it becomes an input" editing - shared
 // state machine for any single free-text/number value (Title, Price,
@@ -114,7 +123,7 @@ export function InlineEditableText({
         onBlur={handleBlur}
         onKeyDown={handleKeyDown}
         className={cn(
-          "min-w-0 max-w-full rounded-md bg-transparent px-2 py-1 text-foreground focus:outline-none",
+          "min-w-0 max-w-full rounded-md bg-transparent px-2 py-1 text-foreground ring-1 ring-accent/60 focus:outline-none",
           className,
         )}
       />
@@ -138,7 +147,8 @@ export function InlineEditableText({
       )}
     >
       {prefix}
-      {displayValue ?? (value || emptyLabel)}
+      {displayValue ?? (type === "date" && value ? formatDate(value) : value || emptyLabel)}
+      {type === "date" && <CalendarDays className="ml-1.5 inline size-3.5 align-[-2px] text-muted-foreground" aria-hidden />}
     </button>
   );
 }
@@ -157,6 +167,7 @@ export function InlineEditableSelect({
   ariaLabel?: string;
 }) {
   return (
+    <span className="relative inline-flex max-w-full items-center">
     <select
       aria-label={ariaLabel}
       value={value}
@@ -170,7 +181,7 @@ export function InlineEditableSelect({
       // entirely (see components/app/item-detail-sheet.tsx).
       data-base-ui-swipe-ignore
       className={cn(
-        "inline-block max-w-full rounded-md bg-transparent px-2 py-1 text-left text-foreground transition-colors hover:bg-card focus:outline-none",
+        "inline-block max-w-full appearance-none truncate rounded-md bg-transparent py-1 pl-2 pr-7 text-left text-foreground transition-colors hover:bg-card focus:outline-none focus-visible:ring-1 focus-visible:ring-accent/60",
         className,
       )}
     >
@@ -180,5 +191,7 @@ export function InlineEditableSelect({
         </option>
       ))}
     </select>
+    <ChevronsUpDown className="pointer-events-none absolute right-2 size-3.5 text-muted-foreground" aria-hidden />
+    </span>
   );
 }
