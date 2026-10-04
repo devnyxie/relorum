@@ -19,6 +19,7 @@ import { MonthView } from "./month-view";
 import { WeekView } from "./week-view";
 import { YearView } from "./year-view";
 import { DayPopover } from "./day-popover";
+import { useRetained } from "@/lib/use-retained";
 
 function weekNumber(d: Date): number {
   const start = startOfWeek(d);
@@ -72,8 +73,9 @@ export function MainCalendar({
 }) {
   const [dayPopover, setDayPopover] = useState<{
     date: Date;
-    rect: DOMRect;
+    anchor: HTMLElement;
   } | null>(null);
+  const shownDayPopover = useRetained(dayPopover);
   const isDesktop = useIsDesktop();
 
   function navigate(dir: -1 | 1) {
@@ -88,7 +90,7 @@ export function MainCalendar({
   // still needs to move the cursor either way.
   function openDayPopover(date: Date, el: HTMLElement) {
     setCursor(date);
-    if (isDesktop !== false) setDayPopover({ date, rect: el.getBoundingClientRect() });
+    if (isDesktop !== false) setDayPopover({ date, anchor: el });
   }
 
   function handleSelectMonth(monthIndex: number) {
@@ -203,19 +205,18 @@ export function MainCalendar({
         )}
       </div>
 
-      {dayPopover && (
-        <DayPopover
-          date={dayPopover.date}
-          rect={dayPopover.rect}
-          items={items}
-          goals={goals}
-          onClose={() => setDayPopover(null)}
-          onSelectItem={(id) => {
-            setDayPopover(null);
-            onSelectItem(id);
-          }}
-        />
-      )}
+      <DayPopover
+        open={dayPopover !== null}
+        date={shownDayPopover?.date ?? null}
+        anchor={shownDayPopover?.anchor ?? null}
+        items={items}
+        goals={goals}
+        onClose={() => setDayPopover(null)}
+        onSelectItem={(id) => {
+          setDayPopover(null);
+          onSelectItem(id);
+        }}
+      />
     </main>
   );
 }

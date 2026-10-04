@@ -1,76 +1,53 @@
-'use client'
+"use client";
 
-import { useLayoutEffect, useRef, useState } from 'react'
-import { type Item, monthName, occurrencesOn, goalContributionsOn } from '@/lib/domain'
-import type { Goal } from '@/lib/goals-api'
-import { DayAgendaList } from './day-agenda-list'
+import { type Item, monthName, occurrencesOn, goalContributionsOn } from "@/lib/domain";
+import type { Goal } from "@/lib/goals-api";
+import { Popover, PopoverContent } from "@/components/ui/popover";
+import { DayAgendaList } from "./day-agenda-list";
 
+// Anchored to the clicked day cell; Base UI handles placement, collision
+// flipping, focus, Escape and outside-click dismissal. Always mounted and
+// driven by `open` (date/anchor stay set from the last open) so it can
+// transition out as well as in.
 export function DayPopover({
+  open,
   date,
-  rect,
+  anchor,
   items,
   goals,
   onClose,
   onSelectItem,
 }: {
-  date: Date
-  rect: DOMRect
-  items: Item[]
-  goals: Goal[]
-  onClose: () => void
-  onSelectItem: (id: string) => void
+  open: boolean;
+  date: Date | null;
+  anchor: HTMLElement | null;
+  items: Item[];
+  goals: Goal[];
+  onClose: () => void;
+  onSelectItem: (id: string) => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<{ top: number; left: number }>({
-    top: rect.bottom + 6,
-    left: rect.left,
-  })
-
-  const occ = occurrencesOn(items, date)
-  const goalOcc = goalContributionsOn(goals, date)
-
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const w = el.offsetWidth
-    const h = el.offsetHeight
-    const margin = 8
-    let left = rect.left
-    let top = rect.bottom + 6
-    if (left + w > window.innerWidth - margin) {
-      left = window.innerWidth - w - margin
-    }
-    if (top + h > window.innerHeight - margin) {
-      top = rect.top - h - 6
-    }
-    setPos({ top: Math.max(margin, top), left: Math.max(margin, left) })
-  }, [rect])
+  const count = date ? occurrencesOn(items, date).length + goalContributionsOn(goals, date).length : 0;
 
   return (
-    <>
-      <div
-        className="pointer-events-auto fixed inset-0 z-(--z-overlay-backdrop)"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-      <div
-        ref={ref}
-        role="dialog"
-        aria-label={`Items on ${monthName(date.getMonth())} ${date.getDate()}`}
-        style={{ top: pos.top, left: pos.left }}
-        className="pointer-events-auto fixed z-(--z-overlay-content) w-64 rounded-lg border border-border bg-popover p-3 shadow-xl shadow-black/40"
+    <Popover open={open && anchor !== null && date !== null} onOpenChange={(o) => !o && onClose()}>
+      <PopoverContent
+        anchor={anchor}
+        aria-label={date ? `Items on ${monthName(date.getMonth())} ${date.getDate()}` : "Items on this day"}
       >
-        <div className="mb-2 flex items-baseline justify-between">
-          <span className="text-footnote font-medium text-foreground">
-            {monthName(date.getMonth())} {date.getDate()}
-          </span>
-          <span className="text-caption2 text-faint">
-            {occ.length + goalOcc.length} {occ.length + goalOcc.length === 1 ? 'item' : 'items'}
-          </span>
-        </div>
-
-        <DayAgendaList date={date} items={items} goals={goals} onSelectItem={onSelectItem} />
-      </div>
-    </>
-  )
+        {date && (
+          <>
+            <div className="mb-2 flex items-baseline justify-between">
+              <span className="text-footnote font-medium text-foreground">
+                {monthName(date.getMonth())} {date.getDate()}
+              </span>
+              <span className="text-caption2 text-faint">
+                {count} {count === 1 ? "item" : "items"}
+              </span>
+            </div>
+            <DayAgendaList date={date} items={items} goals={goals} onSelectItem={onSelectItem} />
+          </>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
 }

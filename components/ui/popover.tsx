@@ -14,9 +14,10 @@ function PopoverContent({
   className,
   sideOffset = 6,
   align = "start",
+  anchor,
   ...props
 }: React.ComponentProps<typeof PopoverPrimitive.Popup> &
-  Pick<React.ComponentProps<typeof PopoverPrimitive.Positioner>, "sideOffset" | "align">) {
+  Pick<React.ComponentProps<typeof PopoverPrimitive.Positioner>, "sideOffset" | "align" | "anchor">) {
   return (
     <PopoverPrimitive.Portal>
       {/* pointer-events-auto: without this, a popover opened from inside a
@@ -33,6 +34,7 @@ function PopoverContent({
       <PopoverPrimitive.Positioner
         sideOffset={sideOffset}
         align={align}
+        anchor={anchor}
         className="pointer-events-auto z-(--z-popover)"
       >
         <PopoverPrimitive.Popup
