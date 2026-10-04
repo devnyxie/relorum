@@ -1,6 +1,5 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
 import { type ItemType } from "@/lib/domain";
 import {
   CUSTOM_INTERVAL_VALUE as CUSTOM_VALUE,
@@ -8,6 +7,10 @@ import {
   SUBSCRIPTION_CADENCES,
 } from "@/lib/items-api";
 import { Field } from "./item-form-field";
+import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
 
 // The schedule/cost panel + page - the part of the add-item form that's
 // genuinely manual-only (Name/Type/Category are shared with the
@@ -50,33 +53,31 @@ export function AddItemManualFields({
     <>
       <div className="flex flex-col gap-3 rounded-lg border border-border/60 bg-card/30 p-3">
         {(type === "subscription" || type === "obligation") && (
-          <Field label="Cadence">
+          <Field label="Cadence" htmlFor="item-cadence">
             <div className="flex gap-2">
-              <div className="relative w-full">
-                <select
-                  value={cadence}
-                  onChange={(e) => onChange({ cadence: e.target.value })}
-                  className="w-full appearance-none rounded-md border border-border bg-card px-3 py-2 pr-9 text-footnote text-foreground transition-colors focus:border-accent focus:outline-none"
-                >
-                  {cadenceOptions.map((c) => (
-                    <option key={c.value} value={c.value} className="bg-popover">
-                      {c.label}
-                    </option>
-                  ))}
-                  <option value={CUSTOM_VALUE} className="bg-popover">
-                    Custom
-                  </option>
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
-              </div>
+              <NativeSelect
+                id="item-cadence"
+                className="w-full"
+                value={cadence}
+                onChange={(e) => onChange({ cadence: e.target.value })}
+              >
+                {cadenceOptions.map((c) => (
+                  <NativeSelectOption key={c.value} value={c.value}>
+                    {c.label}
+                  </NativeSelectOption>
+                ))}
+                <NativeSelectOption value={CUSTOM_VALUE}>Custom</NativeSelectOption>
+              </NativeSelect>
               {cadence === CUSTOM_VALUE && (
-                <input
+                <Input
                   type="number"
                   min={1}
+                  inputMode="numeric"
+                  aria-label="Custom interval in days"
                   value={customDays}
                   onChange={(e) => onChange({ customDays: e.target.value })}
                   placeholder="Days"
-                  className="w-24 shrink-0 rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+                  className="w-24 shrink-0"
                 />
               )}
             </div>
@@ -86,29 +87,32 @@ export function AddItemManualFields({
         {isStockType && (
           <Field label={type === "consumable" ? "Refill range" : "Replace range"} error={rangeError}>
             <div className="flex items-center gap-2">
-              <input
+              <Input
                 type="number"
                 min={1}
+                inputMode="numeric"
+                aria-label="Shortest interval in days"
                 value={rangeMinDays}
                 onChange={(e) => onChange({ rangeMinDays: e.target.value })}
                 placeholder="Low"
-                className="w-full rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
               />
-              <span className="shrink-0 text-caption text-faint">to</span>
-              <input
+              <span className="shrink-0 text-caption text-muted-foreground">to</span>
+              <Input
                 type="number"
                 min={1}
+                inputMode="numeric"
+                aria-label="Longest interval in days"
                 value={rangeMaxDays}
                 onChange={(e) => onChange({ rangeMaxDays: e.target.value })}
                 placeholder="High"
-                className="w-full rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
               />
-              <span className="shrink-0 text-caption text-faint">days</span>
+              <span className="shrink-0 text-caption text-muted-foreground">days</span>
             </div>
           </Field>
         )}
 
         <Field
+          htmlFor="item-anchor-date"
           label={
             type === "consumable"
               ? "First logged"
@@ -119,44 +123,50 @@ export function AddItemManualFields({
                   : "Due date"
           }
         >
-          <input
+          <Input
+            id="item-anchor-date"
             type="date"
             value={anchorDate}
             onChange={(e) => onChange({ anchorDate: e.target.value })}
-            className="w-full rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground focus:border-accent focus:outline-none"
           />
         </Field>
 
         <Field
+          htmlFor="item-price"
           label={
             type === "obligation" ? "Amount" : type === "consumable" || type === "durable" ? "Price (optional)" : "Price"
           }
           error={priceError}
         >
-          <div className="flex items-center gap-2 rounded-md border border-border bg-card pl-3 focus-within:border-accent">
-            <span className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-caption2 font-medium text-accent">
-              {currency}
-            </span>
-            <input
+          <InputGroup>
+            <InputGroupAddon>
+              <InputGroupText className="rounded-full bg-accent/15 px-2 py-0.5 text-caption2 font-medium text-accent">
+                {currency}
+              </InputGroupText>
+            </InputGroupAddon>
+            <InputGroupInput
+              id="item-price"
               type="number"
               min={0}
               step="0.01"
+              inputMode="decimal"
+              aria-invalid={priceError ? true : undefined}
               value={price}
               onChange={(e) => onChange({ price: e.target.value })}
               placeholder="0.00"
-              className="w-full bg-transparent py-2 pr-3 text-footnote text-foreground placeholder:text-faint focus:outline-none"
             />
-          </div>
+          </InputGroup>
         </Field>
       </div>
 
-      <Field label="Page (optional)">
-        <textarea
+      <Field label="Page (optional)" htmlFor="item-page">
+        <Textarea
+          id="item-page"
           value={page}
           onChange={(e) => onChange({ page: e.target.value })}
           rows={2}
           placeholder="Anything worth remembering - supports markdown"
-          className="w-full resize-none rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+          className="resize-none"
         />
       </Field>
     </>

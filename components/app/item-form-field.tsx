@@ -1,23 +1,40 @@
-// Shared label-above-input wrapper for the add-item flow (add-item-manual-fields.tsx,
-// add-item-series-picker.tsx) - relocated out of add-item-modal.tsx now that
-// more than one file needs it. `error`, when set, renders below the input
-// (today's form only ever disabled Save silently on an invalid field with no
-// explanation - this closes that gap for the cases that actually validate,
-// see add-item-manual-fields.tsx's stock-range/price checks).
+import { Field as FieldRoot, FieldError, FieldLabel } from "@/components/ui/field";
+
+const labelClass = "text-caption2 font-medium uppercase tracking-wide text-faint";
+
+// Label-above-control wrapper for the add-item flow and the small modals.
+// Pass `htmlFor` (the control's id) for a proper label/control association;
+// without it the control is wrapped in the label instead, which breaks as
+// soon as the control is not the first focusable thing inside (a button
+// next to the input, say). `error` renders under the control and marks the
+// field invalid for assistive tech.
 export function Field({
   label,
+  htmlFor,
   error,
   children,
 }: {
   label: string;
+  htmlFor?: string;
   error?: string;
   children: React.ReactNode;
 }) {
   return (
-    <label className="flex flex-col gap-1.5">
-      <span className="text-caption2 font-medium uppercase tracking-wide text-faint">{label}</span>
-      {children}
-      {error && <span className="text-caption2 text-destructive">{error}</span>}
-    </label>
+    <FieldRoot data-invalid={error ? true : undefined}>
+      {htmlFor ? (
+        <>
+          <FieldLabel htmlFor={htmlFor} className={labelClass}>
+            {label}
+          </FieldLabel>
+          {children}
+        </>
+      ) : (
+        <label className="flex flex-col gap-2">
+          <span className={labelClass}>{label}</span>
+          {children}
+        </label>
+      )}
+      {error && <FieldError className="text-caption2">{error}</FieldError>}
+    </FieldRoot>
   );
 }

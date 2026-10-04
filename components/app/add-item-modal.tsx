@@ -22,6 +22,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose, DialogBo
 import { ItemIcon } from "./item-icon";
 import { IconPickerModal } from "./icon-picker-modal";
 import { Field } from "./item-form-field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AddItemSeriesPicker } from "./add-item-series-picker";
 import { AddItemManualFields, type ManualFieldsState } from "./add-item-manual-fields";
 import { CategoryBindingPicker, KeywordBindingPicker } from "./item-binding-picker";
@@ -268,23 +271,23 @@ export function AddItemModal({
             the middle content area scrolls, so content that genuinely
             runs long never grows the dialog itself. */}
         <DialogBody className="h-150 max-md:h-[min(37.5rem,calc(100dvh-12rem))]">
-          <div className="flex shrink-0 gap-1 rounded-lg border border-border p-1">
-            {MODE_TABS.map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={tab.onSelect}
-                className={cn(
-                  "flex-1 rounded-md px-2.5 py-1.5 text-caption font-medium transition-colors",
-                  mode === tab.key
-                    ? "bg-accent/15 text-accent"
-                    : "text-muted-foreground hover:bg-raised hover:text-foreground",
-                )}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+          <Tabs
+            value={mode}
+            onValueChange={(key) => MODE_TABS.find((tab) => tab.key === key)?.onSelect()}
+            className="shrink-0"
+          >
+            <TabsList className="h-10 w-full">
+              {MODE_TABS.map((tab) => (
+                <TabsTrigger
+                  key={tab.key}
+                  value={tab.key}
+                  className="text-footnote data-active:bg-accent/15 data-active:text-accent dark:data-active:border-transparent dark:data-active:bg-accent/15 dark:data-active:text-accent"
+                >
+                  {tab.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
 
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
           {!showForm ? (
@@ -311,7 +314,7 @@ export function AddItemModal({
             </>
           ) : (
             <>
-              <Field label="Name">
+              <Field label="Name" htmlFor="item-name">
                 <div className="flex items-center gap-2.5">
                   <button
                     type="button"
@@ -330,7 +333,8 @@ export function AddItemModal({
                       size="md"
                     />
                   </button>
-                  <input
+                  <Input
+                    id="item-name"
                     // Autofocusing on mobile pops the keyboard and jumps
                     // the viewport the instant the sheet opens, before the
                     // user has even seen it - iOS's own forms avoid that.
@@ -338,7 +342,6 @@ export function AddItemModal({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g. Toothpaste, Netflix…"
-                    className="w-full rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
                   />
                 </div>
               </Field>
@@ -459,26 +462,17 @@ export function AddItemModal({
                 })()}
               </div>
 
-              <Field label="Show on Calendar & Due Soon">
-                <div className="relative inline-flex items-center">
-                  <select
-                    aria-label="Planning visibility"
-                    value={planningVisibility}
-                    onChange={(e) => setPlanningVisibility(e.target.value as PlanningVisibility)}
-                    className="appearance-none rounded-md border border-border bg-card py-1.5 pr-7 pl-3 text-caption font-medium text-foreground transition-colors focus:border-accent focus:outline-none"
-                  >
-                    <option value="auto" className="bg-popover">
-                      Auto (recommended)
-                    </option>
-                    <option value="always" className="bg-popover">
-                      Always
-                    </option>
-                    <option value="never" className="bg-popover">
-                      Never
-                    </option>
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute right-2 h-3 w-3 text-faint" />
-                </div>
+              <Field label="Show on Calendar & Due Soon" htmlFor="item-planning">
+                <NativeSelect
+                  id="item-planning"
+                  className="w-full"
+                  value={planningVisibility}
+                  onChange={(e) => setPlanningVisibility(e.target.value as PlanningVisibility)}
+                >
+                  <NativeSelectOption value="auto">Auto (recommended)</NativeSelectOption>
+                  <NativeSelectOption value="always">Always</NativeSelectOption>
+                  <NativeSelectOption value="never">Never</NativeSelectOption>
+                </NativeSelect>
               </Field>
 
               {/* Height-animated: the manual field set (schedule/cost/page)
