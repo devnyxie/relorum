@@ -1,5 +1,7 @@
 "use client";
 
+import { Input } from "@/components/ui/input";
+import { EditorActions } from "./editor-actions";
 import { useState } from "react";
 import { Check, ChevronDown, Loader2, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
@@ -184,33 +186,17 @@ function GoalProgressEditor({
 
   return (
     <div className="flex w-full flex-col gap-1.5 rounded-md bg-raised p-2">
-      <input
+      <Input
         autoFocus
         type="number"
         min={0}
         step="0.01"
+        inputMode="decimal"
+        aria-label="Saved so far"
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-footnote text-foreground focus:border-accent focus:outline-none"
       />
-      <div className="flex gap-1.5">
-        <button
-          type="button"
-          disabled={!valid || busy}
-          onClick={() => onSave(parsed)}
-          className="flex-1 rounded-md bg-accent py-1.5 text-caption font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-        >
-          {busy && <Loader2 className="mr-1 inline size-3 animate-spin" />}
-          Save
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="flex-1 rounded-md border border-border py-1.5 text-caption text-muted-foreground hover:bg-card"
-        >
-          Cancel
-        </button>
-      </div>
+      <EditorActions saveDisabled={!valid} busy={busy} onSave={() => onSave(parsed)} onCancel={onCancel} />
     </div>
   );
 }

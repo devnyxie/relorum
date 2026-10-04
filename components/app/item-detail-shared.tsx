@@ -1,5 +1,9 @@
 "use client";
 
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { Input } from "@/components/ui/input";
+import { EditorActions } from "./editor-actions";
 import { useEffect, useState } from "react";
 import { Link2, Pencil, Plus, RefreshCw } from "lucide-react";
 import {
@@ -384,46 +388,34 @@ function AddStockForm({
   return (
     <div className="flex flex-col gap-1.5 rounded-md bg-raised p-2">
       <div className="flex items-center gap-2">
-        <input
+        <Input
           autoFocus
           type="number"
           min={1}
           max={maxAddable}
+          inputMode="numeric"
+          aria-label="Quantity"
           value={quantity}
           onChange={(e) => setQuantity(e.target.value)}
           placeholder="Qty"
-          className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-caption text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
         />
-        <div className="flex w-full items-center gap-1 rounded-md border border-border bg-card pl-2">
-          <span className="shrink-0 text-caption2 text-faint">{currency}</span>
-          <input
+        <InputGroup>
+          <InputGroupAddon>
+            <InputGroupText>{currency}</InputGroupText>
+          </InputGroupAddon>
+          <InputGroupInput
             type="number"
             min={0}
             step="0.01"
+            inputMode="decimal"
+            aria-label="Price"
             value={price}
             onChange={(e) => setPrice(e.target.value)}
             placeholder="Price (optional)"
-            className="w-full bg-transparent py-1.5 pr-2 text-caption text-foreground placeholder:text-faint focus:outline-none"
           />
-        </div>
+        </InputGroup>
       </div>
-      <div className="flex gap-1.5">
-        <button
-          type="button"
-          disabled={!quantityValid || !priceValid}
-          onClick={() => onSave(parsedQuantity!, parsedPrice ?? undefined)}
-          className="flex-1 rounded-md bg-accent py-1.5 text-caption font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-        >
-          Add
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="flex-1 rounded-md border border-border py-1.5 text-caption text-muted-foreground hover:bg-card"
-        >
-          Cancel
-        </button>
-      </div>
+      <EditorActions saveLabel="Add" saveDisabled={!quantityValid || !priceValid} onSave={() => onSave(parsedQuantity!, parsedPrice ?? undefined)} onCancel={onCancel} />
     </div>
   );
 }
@@ -456,50 +448,37 @@ function ItemCadenceEditor({
   return (
     <div className="flex flex-col gap-1.5 rounded-md bg-raised p-2">
       <div className="flex gap-2">
-        <select
+        <NativeSelect
           autoFocus
+          aria-label="Cadence"
+          className="w-full"
           value={cadence}
           onChange={(e) => setCadence(e.target.value)}
+          // A native select's OS dropdown can read as a swipe-to-dismiss
+          // start inside the drawer; see inline-editable.tsx.
           data-base-ui-swipe-ignore
-          className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-caption text-foreground focus:border-accent focus:outline-none"
         >
           {cadenceOptions.map((o) => (
-            <option key={o.value} value={o.value} className="bg-popover">
+            <NativeSelectOption key={o.value} value={o.value}>
               {o.label}
-            </option>
+            </NativeSelectOption>
           ))}
-          <option value={CUSTOM_INTERVAL_VALUE} className="bg-popover">
-            Custom
-          </option>
-        </select>
+          <NativeSelectOption value={CUSTOM_INTERVAL_VALUE}>Custom</NativeSelectOption>
+        </NativeSelect>
         {cadence === CUSTOM_INTERVAL_VALUE && (
-          <input
+          <Input
             type="number"
             min={1}
+            inputMode="numeric"
+            aria-label="Custom interval in days"
             value={customDays}
             onChange={(e) => setCustomDays(e.target.value)}
             placeholder="Days"
-            className="w-20 shrink-0 rounded-md border border-border bg-card px-2 py-1.5 text-caption text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
+            className="w-24 shrink-0"
           />
         )}
       </div>
-      <div className="flex gap-1.5">
-        <button
-          type="button"
-          disabled={!valid}
-          onClick={() => onSave(resolvedIntervalDays!)}
-          className="flex-1 rounded-md bg-accent py-1.5 text-caption font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-        >
-          Save
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="flex-1 rounded-md border border-border py-1.5 text-caption text-muted-foreground hover:bg-card"
-        >
-          Cancel
-        </button>
-      </div>
+      <EditorActions saveDisabled={!valid} onSave={() => onSave(resolvedIntervalDays!)} onCancel={onCancel} />
     </div>
   );
 }
@@ -548,54 +527,42 @@ function ItemStockRangeEditor({
   return (
     <div className="flex flex-col gap-1.5 rounded-md bg-raised p-2">
       <div className="flex items-center gap-2">
-        <input
+        <Input
           autoFocus
           type="number"
           min={1}
+          inputMode="numeric"
+          aria-label="Shortest interval in days"
           value={rangeMinDays}
           onChange={(e) => setRangeMinDays(e.target.value)}
           placeholder="Low"
-          className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-caption text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
         />
-        <span className="shrink-0 text-caption2 text-faint">to</span>
-        <input
+        <span className="shrink-0 text-caption2 text-muted-foreground">to</span>
+        <Input
           type="number"
           min={1}
+          inputMode="numeric"
+          aria-label="Longest interval in days"
           value={rangeMaxDays}
           onChange={(e) => setRangeMaxDays(e.target.value)}
           placeholder="High"
-          className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-caption text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
         />
-        <span className="shrink-0 text-caption2 text-faint">days</span>
+        <span className="shrink-0 text-caption2 text-muted-foreground">days</span>
       </div>
       <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-1.5">
         <span className="text-caption text-muted-foreground">Current stock</span>
-        <input
+        <Input
           type="number"
           min={0}
           max={MAX_STOCK_COUNT}
+          inputMode="numeric"
+          aria-label="Current stock"
           value={stockCount}
           onChange={(e) => setStockCount(e.target.value)}
-          className="w-16 rounded-md border border-border bg-popover px-2 py-1 text-right text-caption text-foreground focus:border-accent focus:outline-none"
+          className="w-20 text-right"
         />
       </div>
-      <div className="flex gap-1.5">
-        <button
-          type="button"
-          disabled={!rangeValid || !stockCountValid}
-          onClick={handleSave}
-          className="flex-1 rounded-md bg-accent py-1.5 text-caption font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-        >
-          Save
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="flex-1 rounded-md border border-border py-1.5 text-caption text-muted-foreground hover:bg-card"
-        >
-          Cancel
-        </button>
-      </div>
+      <EditorActions saveDisabled={!rangeValid || !stockCountValid} onSave={handleSave} onCancel={onCancel} />
     </div>
   );
 }

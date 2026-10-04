@@ -1,5 +1,6 @@
 "use client";
 
+import { EditorActions } from "./editor-actions";
 import { useState } from "react";
 import { ArrowDown, Check, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import {
@@ -265,29 +266,13 @@ function HistoryEventEditForm({
         placeholder="Notes (optional)"
         className="w-full rounded-md border border-border bg-card px-2 py-1 text-caption text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
       />
-      <div className="flex gap-1.5">
-        <button
-          type="button"
-          disabled={date.length === 0 || !priceValid}
-          onClick={() =>
+      <EditorActions saveDisabled={date.length === 0 || !priceValid} onSave={() =>
             onSave({
               occurredAt: date,
               price: parsedPrice ?? undefined,
               notes: notes.trim() || undefined,
             })
-          }
-          className="flex-1 rounded-md bg-accent py-1 text-caption2 font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-        >
-          Save
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          className="flex-1 rounded-md border border-border py-1 text-caption2 text-muted-foreground hover:bg-card"
-        >
-          Cancel
-        </button>
-      </div>
+          } onCancel={onCancel} />
     </div>
   );
 }
