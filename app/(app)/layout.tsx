@@ -67,6 +67,7 @@ function AppShell({ children, modal }: { children: React.ReactNode; modal: React
     deleteGoal,
   } = useAppState();
   const viewedGoal = useRetained(goals.find((g) => g.id === viewingGoalId));
+  const loggedItem = useRetained(items.find((i) => i.id === logModalItemId));
   const pathname = usePathname();
   const router = useRouter();
   const currentPage = pageForPathname(pathname);
@@ -159,20 +160,15 @@ function AppShell({ children, modal }: { children: React.ReactNode; modal: React
         onDelete={deleteGoal}
       />
 
-      {logModalItemId && (() => {
-        const logItem = items.find((i) => i.id === logModalItemId);
-        if (!logItem) return null;
-        return (
-          <LogEventModal
-            item={logItem}
-            onClose={() => setLogModalItemId(null)}
-            onSave={(occurredAt) => {
-              logReplacement(logModalItemId, occurredAt);
-              setLogModalItemId(null);
-            }}
-          />
-        );
-      })()}
+      <LogEventModal
+        open={logModalItemId !== null}
+        item={loggedItem}
+        onClose={() => setLogModalItemId(null)}
+        onSave={(occurredAt) => {
+          if (loggedItem) logReplacement(loggedItem.id, occurredAt);
+          setLogModalItemId(null);
+        }}
+      />
 
       <CommandPalette
         items={items}
