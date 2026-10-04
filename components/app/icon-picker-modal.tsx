@@ -1,5 +1,7 @@
 "use client";
 
+import { Input } from "@/components/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useEffect, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { toast } from "sonner";
@@ -147,29 +149,21 @@ export function IconPickerModal({
           </DialogClose>
         </DialogHeader>
         <DialogBody className="h-125 max-md:h-[min(31.25rem,calc(100dvh-12rem))]">
-          <div className="flex shrink-0 gap-1 rounded-lg border border-border p-1">
+          <Tabs value={tab} onValueChange={(key) => setTab(key as Tab)} className="shrink-0">
+            <TabsList className="h-10 w-full">
               {TABS.map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  onClick={() => setTab(t.key)}
-                  className={cn(
-                    "flex-1 rounded-md px-2.5 py-1.5 text-caption font-medium transition-colors",
-                    tab === t.key
-                      ? "bg-accent/15 text-accent"
-                      : "text-muted-foreground hover:bg-raised hover:text-foreground",
-                  )}
-                >
+                <TabsTrigger key={t.key} value={t.key} className="text-footnote">
                   {t.label}
-                </button>
+                </TabsTrigger>
               ))}
-          </div>
+            </TabsList>
+          </Tabs>
           <div className="flex shrink-0 gap-2">
-            <input
+            <Input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              aria-label={tab === "emoji" ? "Search emoji" : "Search icons"}
               placeholder={tab === "emoji" ? "Search emoji…" : "Search icons…"}
-              className="w-full rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
             />
             {tab !== "emoji" && (
               <button

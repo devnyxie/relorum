@@ -1,9 +1,11 @@
 "use client";
 
-import { cn } from "@/lib/utils";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 // iOS-style segmented control: a small set of mutually exclusive options,
-// all visible at once, one tap to switch.
+// all visible at once, one tap to switch. Built on shadcn's ToggleGroup, so
+// pressed state, roving focus and arrow-key navigation come from Base UI;
+// this wrapper only pins it to single-select and the app's segment look.
 export function SegmentedControl<T extends string>({
   value,
   options,
@@ -16,27 +18,28 @@ export function SegmentedControl<T extends string>({
   ariaLabel: string;
 }) {
   return (
-    <div
-      role="radiogroup"
+    <ToggleGroup
+      value={[value]}
+      // Single-select with no empty state: tapping the active segment would
+      // otherwise toggle it off and report no value.
+      onValueChange={(next) => {
+        const picked = next[0] as T | undefined;
+        if (picked !== undefined && picked !== value) onChange(picked);
+      }}
       aria-label={ariaLabel}
-      className="grid gap-1 rounded-xl bg-muted/60 p-1"
+      spacing={1}
+      className="grid w-full gap-1 rounded-xl bg-muted/60 p-1"
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
     >
       {options.map((option) => (
-        <button
+        <ToggleGroupItem
           key={option.value}
-          type="button"
-          role="radio"
-          aria-checked={value === option.value}
-          onClick={() => onChange(option.value)}
-          className={cn(
-            "h-9 rounded-lg px-2 text-footnote font-medium transition-colors active:scale-[0.98]",
-            value === option.value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground",
-          )}
+          value={option.value}
+          className="h-9 rounded-lg px-2 text-footnote text-muted-foreground hover:bg-transparent hover:text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-sm"
         >
           {option.label}
-        </button>
+        </ToggleGroupItem>
       ))}
-    </div>
+    </ToggleGroup>
   );
 }

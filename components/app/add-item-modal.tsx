@@ -278,11 +278,7 @@ export function AddItemModal({
           >
             <TabsList className="h-10 w-full">
               {MODE_TABS.map((tab) => (
-                <TabsTrigger
-                  key={tab.key}
-                  value={tab.key}
-                  className="text-footnote data-active:bg-accent/15 data-active:text-accent dark:data-active:border-transparent dark:data-active:bg-accent/15 dark:data-active:text-accent"
-                >
+                <TabsTrigger key={tab.key} value={tab.key} className="text-footnote">
                   {tab.label}
                 </TabsTrigger>
               ))}

@@ -1,5 +1,6 @@
 "use client";
 
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import type { ItemBinding } from "@/lib/items-api";
@@ -74,23 +75,15 @@ export function LinkPaymentModal({
             footprint stable across tabs, same reasoning as
             add-item-modal.tsx's own DialogBody. */}
         <DialogBody className="h-150 max-md:h-[min(37.5rem,calc(100dvh-12rem))]">
-          <div className="flex shrink-0 gap-1 rounded-lg border border-border p-1">
-            {MODE_TABS.map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setMode(tab.key)}
-                className={cn(
-                  "flex-1 rounded-md px-2.5 py-1.5 text-caption font-medium transition-colors",
-                  mode === tab.key
-                    ? "bg-accent/15 text-accent"
-                    : "text-muted-foreground hover:bg-raised hover:text-foreground",
-                )}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+          <Tabs value={mode} onValueChange={(key) => setMode(key as typeof mode)} className="shrink-0">
+            <TabsList className="h-10 w-full">
+              {MODE_TABS.map((tab) => (
+                <TabsTrigger key={tab.key} value={tab.key} className="text-footnote">
+                  {tab.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
 
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
             {mode === "series" && (
