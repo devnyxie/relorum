@@ -19,11 +19,11 @@ export function EditorActions({
 }) {
   return (
     <div className="flex gap-2">
-      <Button className="h-10 flex-1" disabled={saveDisabled || busy} onClick={onSave}>
+      <Button className="h-11 flex-1" disabled={saveDisabled || busy} onClick={onSave}>
         {busy && <Loader2 className="animate-spin" />}
         {saveLabel}
       </Button>
-      <Button variant="outline" className="h-10 flex-1" onClick={onCancel}>
+      <Button variant="outline" className="h-11 flex-1" onClick={onCancel}>
         Cancel
       </Button>
     </div>

@@ -76,7 +76,7 @@ export function LinkPaymentModal({
             add-item-modal.tsx's own DialogBody. */}
         <DialogBody className="h-150 max-md:h-[min(37.5rem,calc(100dvh-12rem))]">
           <Tabs value={mode} onValueChange={(key) => setMode(key as typeof mode)} className="shrink-0">
-            <TabsList className="h-10 w-full">
+            <TabsList className="h-11 w-full">
               {MODE_TABS.map((tab) => (
                 <TabsTrigger key={tab.key} value={tab.key} className="text-footnote">
                   {tab.label}

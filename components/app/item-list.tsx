@@ -83,7 +83,7 @@ export function SortSelect<K extends string>({
         aria-label={ariaLabel}
         value={value}
         onChange={(e) => onChange(e.target.value as K)}
-        className="max-w-full appearance-none truncate rounded-full border border-border bg-transparent py-1 pl-3 pr-7 text-caption text-muted-foreground transition-colors hover:text-foreground focus:outline-none"
+        className="max-w-full appearance-none truncate rounded-full border border-border bg-transparent py-1 pl-3 pr-7 max-md:py-2.5 text-caption text-muted-foreground transition-colors hover:text-foreground focus:outline-none"
       >
         {options.map((o) => (
           <option key={o.key} value={o.key} className="bg-surface text-foreground">
@@ -373,12 +373,12 @@ export function EmptyState({
       <EmptyContent>
         {filtered ? (
           onClearFilter && (
-            <Button variant="outline" className="h-10" onClick={onClearFilter}>
+            <Button variant="outline" className="h-11" onClick={onClearFilter}>
               Clear filter
             </Button>
           )
         ) : (
-          <Button className="h-10" onClick={onAdd}>
+          <Button className="h-11" onClick={onAdd}>
             Add item
           </Button>
         )}

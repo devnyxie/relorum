@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Input } from "@/components/ui/input";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -138,15 +139,16 @@ export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: num
                 {shortDate(s.firstSeen)} – {shortDate(s.lastSeen)}
               </div>
             </div>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="icon-sm"
               aria-label="Not now"
               onClick={() => handleDismiss(s.id)}
               disabled={busyId === s.id}
-              className="shrink-0 text-muted-foreground transition-colors hover:text-foreground"
+              className="-mr-1 -mt-1 shrink-0 text-muted-foreground"
             >
-              <X className="size-3.5" />
-            </button>
+              <X />
+            </Button>
           </div>
 
           {categorizingId === s.id ? (
@@ -171,39 +173,22 @@ export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: num
                 ))}
               </NativeSelect>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleSaveCategory(s.id)}
-                  disabled={busyId === s.id}
-                  className="rounded-md bg-accent px-3 py-1.5 text-caption font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-60"
-                >
-                  {busyId === s.id ? <Loader2 className="size-3.5 animate-spin" /> : "Save"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCategorizingId(null)}
-                  className="text-caption text-muted-foreground hover:text-foreground"
-                >
+                <Button size="sm" onClick={() => handleSaveCategory(s.id)} disabled={busyId === s.id}>
+                  {busyId === s.id ? <Loader2 className="animate-spin" /> : "Save"}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setCategorizingId(null)}>
                   Cancel
-                </button>
+                </Button>
               </div>
             </div>
           ) : (
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => startTracking(s)}
-                className="rounded-md border border-dashed border-border px-2.5 py-1 text-caption text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
-              >
+              <Button size="sm" variant="outline" onClick={() => startTracking(s)}>
                 Track as item
-              </button>
-              <button
-                type="button"
-                onClick={() => startCategorizing(s)}
-                className="rounded-md border border-dashed border-border px-2.5 py-1 text-caption text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
-              >
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => startCategorizing(s)}>
                 Just categorize
-              </button>
+              </Button>
             </div>
           )}
         </div>

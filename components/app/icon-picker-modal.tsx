@@ -150,7 +150,7 @@ export function IconPickerModal({
         </DialogHeader>
         <DialogBody className="h-125 max-md:h-[min(31.25rem,calc(100dvh-12rem))]">
           <Tabs value={tab} onValueChange={(key) => setTab(key as Tab)} className="shrink-0">
-            <TabsList className="h-10 w-full">
+            <TabsList className="h-11 w-full">
               {TABS.map((t) => (
                 <TabsTrigger key={t.key} value={t.key} className="text-footnote">
                   {t.label}

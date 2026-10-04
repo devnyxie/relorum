@@ -276,7 +276,7 @@ export function AddItemModal({
             onValueChange={(key) => MODE_TABS.find((tab) => tab.key === key)?.onSelect()}
             className="shrink-0"
           >
-            <TabsList className="h-10 w-full">
+            <TabsList className="h-11 w-full">
               {MODE_TABS.map((tab) => (
                 <TabsTrigger key={tab.key} value={tab.key} className="text-footnote">
                   {tab.label}
