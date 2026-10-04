@@ -626,7 +626,7 @@ function GoalHistory({ contributions, currency }: { contributions: GoalContribut
                 type="button"
                 onClick={() => toggle(m.key)}
                 aria-expanded={expanded}
-                className="flex min-h-12 w-full items-center justify-between gap-4 px-4 py-2.5 text-left text-subhead"
+                className="flex min-h-12 w-full items-center justify-between gap-4 px-4 py-2.5 text-left text-callout"
               >
                 <span className="text-foreground">{m.label}</span>
                 <span className="flex items-center gap-2 tabular-nums text-muted-foreground">

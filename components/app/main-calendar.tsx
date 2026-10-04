@@ -233,7 +233,7 @@ function EmptyState({
       <span className="flex h-12 w-12 items-center justify-center rounded-full border border-border">
         <Repeat className="h-5 w-5 text-faint" />
       </span>
-      <p className="text-subhead text-muted-foreground">
+      <p className="text-callout text-muted-foreground">
         {filtered ? "Nothing in this category yet" : "Add your first item"}
       </p>
       {!filtered && (

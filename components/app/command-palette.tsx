@@ -83,7 +83,7 @@ export function CommandPalette({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search items, jump to a section…"
-              className="w-full bg-transparent text-subhead text-foreground placeholder:text-faint focus:outline-none"
+              className="w-full bg-transparent text-callout text-foreground placeholder:text-faint focus:outline-none"
             />
           </div>
 

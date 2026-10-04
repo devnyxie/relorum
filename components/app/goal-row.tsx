@@ -45,7 +45,7 @@ export function GoalRow({
           />
         </GoalProgressRing>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className={cn("truncate text-subhead", goal.completed ? "text-muted-foreground" : "text-foreground")}>
+          <span className={cn("truncate text-callout", goal.completed ? "text-muted-foreground" : "text-foreground")}>
             {goal.name}
           </span>
           <span className="text-caption tabular-nums text-muted-foreground">

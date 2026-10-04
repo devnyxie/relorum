@@ -9,7 +9,7 @@ const twMerge = extendTailwindMerge({
       'font-size': [
         {
           text: [
-            'caption2', 'caption', 'footnote', 'subhead', 'body', 'headline',
+            'caption2', 'caption', 'footnote', 'callout', 'subhead', 'body', 'headline',
             'title3', 'title2', 'title1', 'display', 'hero',
           ],
         },

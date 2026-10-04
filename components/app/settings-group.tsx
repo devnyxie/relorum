@@ -35,7 +35,7 @@ export function SettingsGroup({
 // Label on the left, value on the right.
 export function SettingsRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-h-12 items-center justify-between gap-4 px-4 py-2.5 text-subhead">
+    <div className="flex min-h-12 items-center justify-between gap-4 px-4 py-2.5 text-callout">
       <span className="shrink-0 text-muted-foreground">{label}</span>
       <div className="min-w-0 text-right text-foreground">{children}</div>
     </div>

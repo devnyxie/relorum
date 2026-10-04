@@ -67,6 +67,8 @@
   --text-caption--letter-spacing: 0.005em;
   --text-footnote: 0.8125rem;
   --text-footnote--line-height: 1.5;
+  --text-callout: 0.875rem;
+  --text-callout--line-height: 1.5;
   --text-subhead: 0.9375rem;
   --text-subhead--line-height: 1.5;
   --text-body: 1rem;

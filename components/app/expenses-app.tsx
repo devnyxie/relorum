@@ -1127,7 +1127,7 @@ export function ExpensesApp() {
                                   aria-hidden="true"
                                 />
                               )}
-                              <span className="min-w-0 flex-1 truncate text-subhead text-foreground">
+                              <span className="min-w-0 flex-1 truncate text-callout text-foreground">
                                 {truncateDisplayName(displayName(tx)) || "—"}
                               </span>
                             </span>
@@ -1149,7 +1149,7 @@ export function ExpensesApp() {
                           </div>
                           <span
                             className={cn(
-                              "shrink-0 text-subhead tabular-nums",
+                              "shrink-0 text-callout tabular-nums",
                               tx.credit_debit === "DBIT" ? "text-foreground" : "text-type-consumable",
                             )}
                           >

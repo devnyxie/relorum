@@ -47,7 +47,7 @@ export default function ItemDetailModal() {
     return (
       <Sheet open={open} onOpenChange={(o) => !o && close()} onExited={exited} title="Item not found">
         <div className="flex flex-1 flex-col items-center justify-center gap-1 py-16 text-center">
-          <p className="text-subhead text-foreground">Item not found</p>
+          <p className="text-callout text-foreground">Item not found</p>
           <p className="text-caption text-muted-foreground">It may have been deleted.</p>
         </div>
       </Sheet>

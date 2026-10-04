@@ -112,7 +112,7 @@ export function WeekView({
                 type="button"
                 onClick={() => onSelectDay(day)}
                 className={cn(
-                  "flex h-7 w-7 items-center justify-center rounded-full text-subhead tabular-nums transition-colors",
+                  "flex h-7 w-7 items-center justify-center rounded-full text-callout tabular-nums transition-colors",
                   isToday
                     ? "bg-accent text-accent-foreground"
                     : isSelected
