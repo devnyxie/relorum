@@ -1,16 +1,51 @@
+"use client";
+
 import * as React from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
 import { closeButtonClassName } from "@/components/ui/close-button";
+import { Drawer, DrawerClose, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
+import { useIsDesktop } from "@/lib/use-is-desktop";
 
-// Thin wrapper around @base-ui/react/dialog, following the same
+// Wrapper around @base-ui/react/dialog, following the same
 // wrap-primitive-with-cn() convention as input.tsx/button.tsx. Controlled
 // only (every call site here already owns its own `open` boolean in state),
 // so Dialog.Trigger is left unexported - add it if an uncontrolled call site
 // ever needs it.
-const Dialog = DialogPrimitive.Root;
+//
+// Responsive: a centred card from the desktop breakpoint up, the same
+// swipe-to-dismiss bottom drawer the detail sheets use below it. Callers keep
+// one API; the parts below read this context to render the matching
+// primitive. Callers must keep the Dialog mounted and drive `open` - a Dialog
+// that mounts already open has no frame to transition from.
+const PhoneSheetContext = React.createContext(false);
+
+type DialogProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: React.ReactNode;
+};
+
+function Dialog({ open, onOpenChange, children }: DialogProps) {
+  const isDesktop = useIsDesktop();
+  if (isDesktop === null) return null;
+  if (isDesktop) {
+    return (
+      <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+        {children}
+      </DialogPrimitive.Root>
+    );
+  }
+  return (
+    <PhoneSheetContext.Provider value>
+      <Drawer open={open} onOpenChange={onOpenChange} showSwipeHandle swipeDirection="down">
+        {children}
+      </Drawer>
+    </PhoneSheetContext.Provider>
+  );
+}
 
 const dialogContentVariants = cva(
   "relative w-full rounded-xl border border-border bg-popover p-5 outline-none transition-all duration-150 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0",
@@ -40,6 +75,14 @@ function DialogContent({
   children,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Popup> & VariantProps<typeof dialogContentVariants>) {
+  const isPhoneSheet = React.useContext(PhoneSheetContext);
+  if (isPhoneSheet) {
+    return (
+      <DrawerContent>
+        <div className="flex min-h-0 flex-1 flex-col p-5 pb-[calc(1.25rem+var(--safe-area-bottom))]">{children}</div>
+      </DrawerContent>
+    );
+  }
   return (
     <DialogPrimitive.Portal>
       {/* pointer-events-auto: Vaul's drawer sets body.style.pointerEvents =
@@ -64,23 +107,16 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
-  return (
-    <DialogPrimitive.Title
-      className={cn("text-subhead font-medium text-foreground", className)}
-      {...props}
-    />
-  );
+  const Title = React.useContext(PhoneSheetContext) ? DrawerTitle : DialogPrimitive.Title;
+  return <Title className={cn("text-subhead font-medium text-foreground", className)} {...props} />;
 }
 
 function DialogClose({ className, children, ...props }: React.ComponentProps<typeof DialogPrimitive.Close>) {
+  const Close = React.useContext(PhoneSheetContext) ? DrawerClose : DialogPrimitive.Close;
   return (
-    <DialogPrimitive.Close
-      aria-label="Close"
-      className={cn(closeButtonClassName, className)}
-      {...props}
-    >
+    <Close aria-label="Close" className={cn(closeButtonClassName, className)} {...props}>
       {children}
-    </DialogPrimitive.Close>
+    </Close>
   );
 }
 
@@ -88,7 +124,7 @@ function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "flex max-h-[70vh] touch-pan-y flex-col gap-4 overflow-x-hidden overflow-y-auto",
+        "flex max-h-[70dvh] touch-pan-y flex-col gap-4 overflow-x-hidden overflow-y-auto max-md:min-h-0 max-md:max-h-none max-md:flex-1",
         className,
       )}
       {...props}

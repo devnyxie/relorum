@@ -73,7 +73,7 @@ export function LinkPaymentModal({
         {/* A fixed body height (not just a minimum) keeps the dialog's
             footprint stable across tabs, same reasoning as
             add-item-modal.tsx's own DialogBody. */}
-        <DialogBody className="h-150">
+        <DialogBody className="h-150 max-md:h-[min(37.5rem,calc(100dvh-12rem))]">
           <div className="flex shrink-0 gap-1 rounded-lg border border-border p-1">
             {MODE_TABS.map((tab) => (
               <button

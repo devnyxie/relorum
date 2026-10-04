@@ -267,7 +267,7 @@ export function AddItemModal({
             every switch. Tabs and the Save/Cancel row stay shrink-0; only
             the middle content area scrolls, so content that genuinely
             runs long never grows the dialog itself. */}
-        <DialogBody className="h-150">
+        <DialogBody className="h-150 max-md:h-[min(37.5rem,calc(100dvh-12rem))]">
           <div className="flex shrink-0 gap-1 rounded-lg border border-border p-1">
             {MODE_TABS.map((tab) => (
               <button

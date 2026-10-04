@@ -357,7 +357,7 @@ function ExpensesSpinner() {
 // Escape-to-close, or exit transition. Edits are still saved per-field
 // (title, category) exactly like the inline editors this replaced, just
 // launched from one button instead of two.
-function TransactionEditModal({
+function TransactionEditForm({
   tx,
   onClose,
   onSaveTitle,
@@ -388,8 +388,7 @@ function TransactionEditModal({
   }
 
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent size="sm">
+    <>
         <DialogHeader>
           <DialogTitle>Edit transaction</DialogTitle>
           <DialogClose>
@@ -472,7 +471,28 @@ function TransactionEditModal({
             {tx.reported ? "Reported — thanks" : "Report a problem"}
           </button>
         </DialogBody>
-      </DialogContent>
+    </>
+  );
+}
+
+// Always mounted (closed) so the dialog can transition both ways; the form
+// inside only exists while the popup does, so its fields re-seed on every open.
+function TransactionEditModal({
+  open,
+  tx,
+  onClose,
+  ...actions
+}: {
+  open: boolean;
+  tx: ExpenseTransaction | null;
+  onClose: () => void;
+  onSaveTitle: (title: string) => void;
+  onSaveCategory: (category: string) => void;
+  onReport: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent size="sm">{tx && <TransactionEditForm tx={tx} onClose={onClose} {...actions} />}</DialogContent>
     </Dialog>
   );
 }
@@ -518,6 +538,7 @@ export function ExpensesApp() {
     () => transactions.find((t) => t.id === editingTxId) ?? null,
     [transactions, editingTxId],
   );
+  const shownTx = useRetained(editingTx);
 
   // A transaction clustered into a payment_series is edited at the series
   // level server-side (UpdateTransaction cascades to every other
@@ -1302,17 +1323,14 @@ export function ExpensesApp() {
         )}
         </div>
       </div>
-      {editingTx && (
-        <TransactionEditModal
-          tx={editingTx}
-          onClose={() => setEditingTxId(null)}
-          onSaveTitle={(title) => handleTitleChange(editingTx.id, title)}
-          onSaveCategory={(category) =>
-            handleCategoryChange(editingTx.id, category)
-          }
-          onReport={() => handleReport(editingTx.id)}
-        />
-      )}
+      <TransactionEditModal
+        open={editingTx !== null}
+        tx={shownTx}
+        onClose={() => setEditingTxId(null)}
+        onSaveTitle={(title) => shownTx && handleTitleChange(shownTx.id, title)}
+        onSaveCategory={(category) => shownTx && handleCategoryChange(shownTx.id, category)}
+        onReport={() => shownTx && handleReport(shownTx.id)}
+      />
     </main>
   );
 }

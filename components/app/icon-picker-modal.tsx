@@ -146,7 +146,7 @@ export function IconPickerModal({
             <X className="h-4 w-4" />
           </DialogClose>
         </DialogHeader>
-        <DialogBody className="h-125">
+        <DialogBody className="h-125 max-md:h-[min(31.25rem,calc(100dvh-12rem))]">
           <div className="flex shrink-0 gap-1 rounded-lg border border-border p-1">
               {TABS.map((t) => (
                 <button
