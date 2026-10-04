@@ -8,7 +8,8 @@
     "dev:fresh": "lsof -ti:3000 -sTCP:LISTEN | xargs -r kill; rm -rf .next; next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "check:ui": "node scripts/check-ui-rules.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",
