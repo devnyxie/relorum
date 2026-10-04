@@ -1,5 +1,7 @@
 "use client";
 
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { Input } from "@/components/ui/input";
 import { EditorActions } from "./editor-actions";
 import { useState } from "react";
 import { ArrowDown, Check, Pencil, RefreshCw, Trash2 } from "lucide-react";
@@ -238,33 +240,37 @@ function HistoryEventEditForm({
     price.trim() === "" || (parsedPrice !== null && !Number.isNaN(parsedPrice) && parsedPrice >= 0);
 
   return (
-    <div className="flex flex-1 flex-col gap-1.5 py-1">
-      <div className="flex gap-1.5">
-        <input
+    <div className="flex flex-1 flex-col gap-2 py-1">
+      <div className="flex gap-2">
+        <Input
           autoFocus
           type="date"
+          aria-label="Date"
           value={date}
           onChange={(e) => setDate(e.target.value)}
-          className="w-full min-w-0 rounded-md border border-border bg-card px-2 py-1 text-caption text-foreground focus:border-accent focus:outline-none"
+          className="min-w-0"
         />
-        <div className="flex shrink-0 items-center gap-1 rounded-md border border-border bg-card pl-2">
-          <span className="shrink-0 text-caption2 text-faint">{currency}</span>
-          <input
+        <InputGroup className="w-36 shrink-0">
+          <InputGroupAddon>
+            <InputGroupText>{currency}</InputGroupText>
+          </InputGroupAddon>
+          <InputGroupInput
             type="number"
             min={0}
             step="0.01"
+            inputMode="decimal"
+            aria-label="Price"
             value={price}
             onChange={(e) => setPrice(e.target.value)}
             placeholder="0.00"
-            className="w-16 bg-transparent py-1 pr-2 text-caption text-foreground placeholder:text-faint focus:outline-none"
           />
-        </div>
+        </InputGroup>
       </div>
-      <input
+      <Input
+        aria-label="Notes"
         value={notes}
         onChange={(e) => setNotes(e.target.value)}
         placeholder="Notes (optional)"
-        className="w-full rounded-md border border-border bg-card px-2 py-1 text-caption text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
       />
       <EditorActions saveDisabled={date.length === 0 || !priceValid} onSave={() =>
             onSave({

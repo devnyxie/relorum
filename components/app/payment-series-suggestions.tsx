@@ -1,5 +1,7 @@
 "use client";
 
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Input } from "@/components/ui/input";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -149,26 +151,25 @@ export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: num
 
           {categorizingId === s.id ? (
             <div className="flex flex-col gap-2 border-t border-border pt-2">
-              <input
+              <Input
+                aria-label="Name"
                 value={cleanName}
                 onChange={(e) => setCleanName(e.target.value)}
                 placeholder="Name (e.g. Rent)"
-                className="w-full rounded-md border border-border bg-card px-2.5 py-1.5 text-caption text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
               />
-              <select
+              <NativeSelect
+                aria-label="Category"
+                className="w-full"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full rounded-md border border-border bg-card px-2.5 py-1.5 text-caption text-foreground focus:border-accent focus:outline-none"
               >
-                <option value="" className="bg-popover">
-                  Choose a category…
-                </option>
+                <NativeSelectOption value="">Choose a category…</NativeSelectOption>
                 {EDITABLE_CATEGORIES.map((c) => (
-                  <option key={c} value={c} className="bg-popover">
+                  <NativeSelectOption key={c} value={c}>
                     {c}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
               <div className="flex items-center gap-2">
                 <button
                   type="button"

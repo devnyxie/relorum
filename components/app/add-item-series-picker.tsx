@@ -1,5 +1,6 @@
 "use client";
 
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { useEffect, useState } from "react";
 import { ChevronDown, Search } from "lucide-react";
 import { getLinkablePaymentSeries, passesLinkQualityBar } from "@/lib/items-api";
@@ -83,16 +84,18 @@ export function AddItemSeriesPicker({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
-        <input
+      <InputGroup>
+        <InputGroupAddon>
+          <Search />
+        </InputGroupAddon>
+        <InputGroupInput
           autoFocus={autoFocusSearch}
+          aria-label="Search your recurring payments"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search your recurring payments…"
-          className="w-full rounded-md border border-border bg-card py-2 pr-3 pl-9 text-footnote text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
         />
-      </div>
+      </InputGroup>
 
       <div className="flex flex-col gap-1 rounded-lg border border-border/60 bg-card/30 p-2">
         {candidates === null && (

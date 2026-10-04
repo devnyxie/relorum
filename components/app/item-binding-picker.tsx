@@ -1,5 +1,6 @@
 "use client";
 
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { useEffect, useState } from "react";
 import { Search } from "lucide-react";
 import { previewItemBinding, type BindingPreview, type ItemBinding } from "@/lib/items-api";
@@ -88,16 +89,18 @@ export function KeywordBindingPicker({
   return (
     <>
       <Field label="Keyword">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
-          <input
+        <InputGroup>
+          <InputGroupAddon>
+            <Search />
+          </InputGroupAddon>
+          <InputGroupInput
+            id="keyword-binding"
             autoFocus={autoFocusSearch}
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="e.g. netflix, uber, ikea…"
-            className="w-full rounded-md border border-border bg-card py-2 pr-3 pl-9 text-footnote text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
           />
-        </div>
+        </InputGroup>
       </Field>
       {keyword.trim().length >= 2 && (
         <div className="rounded-md border border-border bg-card/40 px-3 py-2 text-caption">
