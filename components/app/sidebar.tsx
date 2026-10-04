@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useState } from "react";
 import Link from "next/link";
 import { Plus, Command, Settings, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { type Item } from "@/lib/domain";
@@ -15,6 +15,20 @@ import { SidebarActiveItem } from "./sidebar-active-item";
 export type { Page };
 
 const COLLAPSED_KEY = "app:sidebar-collapsed";
+
+// Without a saved choice the sidebar collapses to its rail below this width:
+// expanded it takes 256px, which leaves a tablet's content only ~512px.
+const AUTO_COLLAPSE_BELOW = 1024;
+
+function initialCollapsed(): boolean {
+  try {
+    const saved = localStorage.getItem(COLLAPSED_KEY);
+    if (saved !== null) return saved === "1";
+  } catch {
+    // Private browsing / storage disabled - fall through to the width rule.
+  }
+  return window.innerWidth < AUTO_COLLAPSE_BELOW;
+}
 
 export function Sidebar({
   items,
@@ -38,15 +52,11 @@ export function Sidebar({
 
   // Remembered across reloads (not just client-side nav, which already
   // keeps this component mounted) - a collapse preference that resets on
-  // every visit would defeat the point of it.
-  const [collapsed, setCollapsed] = useState(false);
-  useEffect(() => {
-    try {
-      setCollapsed(localStorage.getItem(COLLAPSED_KEY) === "1");
-    } catch {
-      // Private browsing / storage disabled - just stay expanded.
-    }
-  }, []);
+  // every visit would defeat the point of it. Read during the first render:
+  // the shell only mounts after auth resolves on the client, so there is no
+  // server markup to mismatch, and reading in an effect would flash the
+  // expanded sidebar before collapsing it on every reload.
+  const [collapsed, setCollapsed] = useState(initialCollapsed);
   function toggleCollapsed() {
     setCollapsed((v) => {
       const next = !v;
