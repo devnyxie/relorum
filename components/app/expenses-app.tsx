@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadError } from "@/components/app/load-error";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -499,7 +500,7 @@ function TransactionEditModal({
 export function ExpensesApp() {
   const { user } = useAuth();
   const [flexibleOpen, setFlexibleOpen] = useState(false);
-  const { goals, openAddGoal, openGoalDetail, summary, summaryLoading, refreshSummary } =
+  const { goals, openAddGoal, openGoalDetail, summary, summaryLoading, summaryFailed, refreshSummary } =
     useAppState();
   const flexibleSheet = useRetained(
     summary?.flexible ? { flexible: summary.flexible, currency: summary.currency } : null,
@@ -770,6 +771,8 @@ export function ExpensesApp() {
         <div className="mx-auto w-full max-w-5xl p-6">
         {pageLoading ? (
           <ExpensesSpinner />
+        ) : summaryFailed && summary === null ? (
+          <LoadError title="Couldn't load your expenses" onRetry={refreshSummary} className="py-16" />
         ) : !hasData ? (
           <Empty className="py-16">
             <EmptyHeader>

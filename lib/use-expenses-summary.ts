@@ -13,14 +13,18 @@ export function useExpensesSummary(goals: Goal[]) {
   const [summary, setSummary] = useState<ExpensesSummary | null>(null);
   // Starts true - same reasoning as use-items.ts's `loading`.
   const [summaryLoading, setSummaryLoading] = useState(true);
+  const [summaryFailed, setSummaryFailed] = useState(false);
 
   const refreshSummary = useCallback(async () => {
     if (!user) return;
     setSummaryLoading(true);
     try {
       setSummary(await getExpensesSummary());
+      setSummaryFailed(false);
     } catch {
-      // No bank connected yet, or bank sync not configured.
+      // A bank-less account still gets a summary (has_transactions: false),
+      // so a throw here is a real failure, not "nothing connected yet".
+      setSummaryFailed(true);
     } finally {
       setSummaryLoading(false);
     }
@@ -35,5 +39,5 @@ export function useExpensesSummary(goals: Goal[]) {
     refreshSummary();
   }, [refreshSummary, goals]);
 
-  return { summary, summaryLoading, refreshSummary };
+  return { summary, summaryLoading, summaryFailed, refreshSummary };
 }

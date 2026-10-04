@@ -47,6 +47,9 @@ export function useItems() {
   // real "nothing here" empty states with a still-empty items array,
   // before the actual fetch had even started.
   const [loading, setLoading] = useState(true);
+  // A failed load is not an empty account - keep them apart so the UI can
+  // offer a retry instead of "Add your first item".
+  const [loadFailed, setLoadFailed] = useState(false);
   const [filter, setFilter] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   // Seeds the Add Item modal's inline series picker with a preselected
@@ -56,20 +59,22 @@ export function useItems() {
   const [presetSeries, setPresetSeries] = useState<PaymentSeries | null>(null);
   const [logModalItemId, setLogModalItemId] = useState<string | null>(null);
 
+  const reloadItems = useCallback(() => {
+    setLoading(true);
+    setLoadFailed(false);
+    getItems()
+      .then(setItems)
+      .catch(() => setLoadFailed(true))
+      .finally(() => setLoading(false));
+  }, []);
+
   useEffect(() => {
     if (!user) {
       setItems([]);
       return;
     }
-    setLoading(true);
-    getItems()
-      .then(setItems)
-      .catch(() => {
-        // Not yet signed in / bank sync not configured - leave items empty
-        // rather than erroring the page.
-      })
-      .finally(() => setLoading(false));
-  }, [user]);
+    reloadItems();
+  }, [user, reloadItems]);
 
   const visibleItems = useMemo(
     () => (filter ? items.filter((i) => i.category === filter) : items),
@@ -349,6 +354,8 @@ export function useItems() {
   return {
     items,
     loading,
+    loadFailed,
+    reloadItems,
     visibleItems,
     selectedItem,
     selectedId,

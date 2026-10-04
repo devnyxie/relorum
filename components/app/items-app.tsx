@@ -6,7 +6,7 @@ import { useAuth } from "@/lib/auth-context";
 import { ItemsView } from "./items-view";
 
 export function ItemsApp() {
-  const { items, visibleItems, loading, filter, setFilter, selectedId, setAddOpen } = useAppState();
+  const { items, visibleItems, loading, loadFailed, reloadItems, filter, setFilter, selectedId, setAddOpen } = useAppState();
   const { user } = useAuth();
   const router = useRouter();
 
@@ -15,6 +15,8 @@ export function ItemsApp() {
       items={visibleItems}
       allItems={items}
       loading={loading}
+      loadFailed={loadFailed}
+      onRetry={reloadItems}
       filter={filter}
       onFilter={setFilter}
       currency={user?.currency}

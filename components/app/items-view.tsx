@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadError } from "./load-error";
 import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { type Item, fromISO } from "@/lib/domain";
@@ -63,6 +64,8 @@ export function ItemsView({
   items,
   allItems,
   loading,
+  loadFailed,
+  onRetry,
   filter,
   onFilter,
   currency,
@@ -74,6 +77,8 @@ export function ItemsView({
   items: Item[];
   allItems: Item[];
   loading: boolean;
+  loadFailed: boolean;
+  onRetry: () => void;
   filter: string | null;
   onFilter: (c: string | null) => void;
   currency?: string;
@@ -98,7 +103,9 @@ export function ItemsView({
         // padding box), which read as "not flush to the window."
         <div className="min-h-0 flex-1 overflow-y-auto animate-fade-in">
           <div className="p-6">
-            {!hasItems ? (
+            {loadFailed && !hasItems ? (
+              <LoadError title="Couldn't load your items" onRetry={onRetry} className="h-full" />
+            ) : !hasItems ? (
               <EmptyState onAdd={onAdd} filtered={filtered} className="h-full" />
             ) : (
               <div className="flex flex-col gap-4">
