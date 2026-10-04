@@ -1,5 +1,7 @@
 "use client";
 
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
@@ -398,52 +400,44 @@ export function SettingsApp() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-4 sm:flex-row">
-                  <label className="flex flex-1 flex-col gap-1.5 text-footnote">
-                    <span className="text-muted-foreground">Country</span>
-                    <select
+                  <Field className="flex-1">
+                    <FieldLabel htmlFor="settings-country">Country</FieldLabel>
+                    <NativeSelect
+                      id="settings-country"
+                      className="w-full"
                       value={user?.country ?? ""}
                       onChange={(e) => handleCountryChange(e.target.value)}
                       disabled={savingCountry}
-                      className="w-full rounded-md border border-border bg-card px-3 py-2 text-foreground focus:border-accent focus:outline-none disabled:opacity-60"
                     >
                       {COUNTRIES.map((c) => (
-                        <option
-                          key={c.code}
-                          value={c.code}
-                          className="bg-popover"
-                        >
+                        <NativeSelectOption key={c.code} value={c.code}>
                           {c.label}
-                        </option>
+                        </NativeSelectOption>
                       ))}
-                    </select>
-                    <span className="text-caption2 text-faint">
-                      Sets your local calendar day for recurring predictions.
-                    </span>
-                  </label>
-                  <label className="flex flex-1 flex-col gap-1.5 text-footnote">
-                    <span className="text-muted-foreground">Currency</span>
-                    <select
+                    </NativeSelect>
+                    <FieldDescription>Sets your local calendar day for recurring predictions.</FieldDescription>
+                  </Field>
+                  <Field className="flex-1">
+                    <FieldLabel htmlFor="settings-currency">Currency</FieldLabel>
+                    <NativeSelect
+                      id="settings-currency"
+                      className="w-full"
                       value={lockedCurrency ?? user?.currency ?? "USD"}
                       onChange={(e) => handleCurrencyChange(e.target.value)}
                       disabled={savingCurrency || !!lockedCurrency}
-                      className="w-full rounded-md border border-border bg-card px-3 py-2 text-foreground focus:border-accent focus:outline-none disabled:opacity-60"
                     >
                       {CURRENCIES.map((c) => (
-                        <option
-                          key={c.code}
-                          value={c.code}
-                          className="bg-popover"
-                        >
+                        <NativeSelectOption key={c.code} value={c.code}>
                           {c.label} ({c.code})
-                        </option>
+                        </NativeSelectOption>
                       ))}
-                    </select>
-                    <span className="text-caption2 text-faint">
+                    </NativeSelect>
+                    <FieldDescription>
                       {lockedCurrency
                         ? `Locked to ${lockedCurrency} - your connected bank account's own currency.`
                         : "Item prices are shown and totaled in this currency."}
-                    </span>
-                  </label>
+                    </FieldDescription>
+                  </Field>
                 </CardContent>
               </Card>
 

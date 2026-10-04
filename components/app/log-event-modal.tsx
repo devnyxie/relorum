@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import { LOG_ACTION_LABELS, toISO, type Item } from "@/lib/domain";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field } from "@/components/app/item-form-field";
+import { Input } from "@/components/ui/input";
 
 // Shared "Log {noun}" date picker for every item type's log action
 // (subscription "Log renewal", consumable "Used", durable "Replaced",
@@ -58,14 +59,14 @@ function LogEventForm({
       </DialogHeader>
 
       <DialogBody>
-        <Field label="Date">
-          <input
+        <Field label="Date" htmlFor="log-date">
+          <Input
+            id="log-date"
             type="date"
             value={date}
             min={item.lastLogged}
             max={todayISO}
             onChange={(e) => setDate(e.target.value)}
-            className="w-full rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground focus:border-accent focus:outline-none"
           />
         </Field>
 

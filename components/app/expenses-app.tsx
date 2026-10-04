@@ -32,6 +32,8 @@ import { BalanceCard } from "@/components/app/balance-card";
 import { GoalsWidget } from "@/components/app/goals-widget";
 import { SortSelect } from "@/components/app/item-list";
 import { Field } from "@/components/app/item-form-field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { formatPrice } from "@/lib/domain";
 import { DotMatrixLoader } from "@/components/ui/dot-matrix-loader";
 import { SortableHeader } from "@/components/app/sortable-header";
@@ -415,34 +417,31 @@ function TransactionEditForm({
               </Link>
             </div>
           ) : (
-            <Field label="Title">
-              <input
+            <Field label="Title" htmlFor="tx-title">
+              <Input
+                id="tx-title"
                 autoFocus
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 maxLength={120}
-                className="w-full rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground focus:border-accent focus:outline-none"
               />
             </Field>
           )}
 
-          <Field label="Category">
-            <select
+          <Field label="Category" htmlFor="tx-category">
+            <NativeSelect
+              id="tx-category"
+              className="w-full"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full rounded-md border border-border bg-card px-3 py-2 text-footnote text-foreground focus:border-accent focus:outline-none"
             >
-              {!category && (
-                <option value="" className="bg-popover">
-                  Uncategorized
-                </option>
-              )}
+              {!category && <NativeSelectOption value="">Uncategorized</NativeSelectOption>}
               {EDITABLE_CATEGORIES.map((c) => (
-                <option key={c} value={c} className="bg-popover">
+                <NativeSelectOption key={c} value={c}>
                   {c}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           </Field>
 
           <div className="flex gap-2">
