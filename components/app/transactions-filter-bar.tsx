@@ -4,6 +4,9 @@ import { useEffect, useState } from "react";
 import { ChevronDown, ListFilter, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Field } from "./item-form-field";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { categoryColor, EDITABLE_CATEGORIES, UNCATEGORIZED_COLOR } from "@/lib/expense-categories";
@@ -89,7 +92,7 @@ function CategoryFilter({
           {FILTER_CATEGORIES.map((category) => (
             <label
               key={category}
-              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-footnote text-foreground hover:bg-card"
+              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-footnote text-foreground hover:bg-raised"
             >
               <Checkbox
                 checked={filters.categories.includes(category)}
@@ -137,34 +140,37 @@ function DateRangeFilter({
               key={preset.label}
               type="button"
               onClick={() => onChange({ ...filters, ...preset.range() })}
-              className="rounded-md px-2 py-1.5 text-left text-footnote text-foreground hover:bg-card"
+              className="rounded-md px-2 py-1.5 text-left text-footnote text-foreground hover:bg-raised"
             >
               {preset.label}
             </button>
           ))}
         </div>
-        <div className="mt-2 flex items-center gap-2 border-t border-border pt-2">
-          <input
-            type="date"
-            value={filters.dateFrom}
-            onChange={(e) => onChange({ ...filters, dateFrom: e.target.value })}
-            className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-caption text-foreground focus:border-accent focus:outline-none"
-          />
-          <span className="text-faint">–</span>
-          <input
-            type="date"
-            value={filters.dateTo}
-            onChange={(e) => onChange({ ...filters, dateTo: e.target.value })}
-            className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-caption text-foreground focus:border-accent focus:outline-none"
-          />
+        <div className="mt-2 flex flex-col gap-2 border-t border-border pt-2">
+          <Field label="From" htmlFor="filter-date-from">
+            <Input
+              id="filter-date-from"
+              type="date"
+              value={filters.dateFrom}
+              onChange={(e) => onChange({ ...filters, dateFrom: e.target.value })}
+            />
+          </Field>
+          <Field label="To" htmlFor="filter-date-to">
+            <Input
+              id="filter-date-to"
+              type="date"
+              value={filters.dateTo}
+              onChange={(e) => onChange({ ...filters, dateTo: e.target.value })}
+            />
+          </Field>
         </div>
       </PopoverContent>
     </Popover>
   );
 }
 
-const DIRECTION_OPTIONS: { value: ExpensesFilterState["direction"]; label: string }[] = [
-  { value: undefined, label: "All" },
+const DIRECTION_OPTIONS = [
+  { value: "all", label: "All" },
   { value: "credit", label: "Money in" },
   { value: "debit", label: "Money out" },
 ];
@@ -192,40 +198,33 @@ function AmountFilter({
       </PopoverTrigger>
       <PopoverContent className="w-64">
         <div className="flex items-center gap-2">
-          <input
+          <Input
             type="number"
             inputMode="decimal"
+            aria-label="Minimum amount"
             placeholder="Min"
             value={filters.amountMin}
             onChange={(e) => onChange({ ...filters, amountMin: e.target.value })}
-            className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-caption text-foreground focus:border-accent focus:outline-none"
           />
-          <span className="text-faint">–</span>
-          <input
+          <span className="text-muted-foreground">–</span>
+          <Input
             type="number"
             inputMode="decimal"
+            aria-label="Maximum amount"
             placeholder="Max"
             value={filters.amountMax}
             onChange={(e) => onChange({ ...filters, amountMax: e.target.value })}
-            className="w-full rounded-md border border-border bg-card px-2 py-1.5 text-caption text-foreground focus:border-accent focus:outline-none"
           />
         </div>
-        <div className="mt-2 flex items-center rounded-full border border-border p-0.5">
-          {DIRECTION_OPTIONS.map((opt) => (
-            <button
-              key={opt.label}
-              type="button"
-              onClick={() => onChange({ ...filters, direction: opt.value })}
-              className={cn(
-                "flex-1 rounded-full py-1 text-caption2 transition-colors",
-                filters.direction === opt.value
-                  ? "bg-card text-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {opt.label}
-            </button>
-          ))}
+        <div className="mt-2">
+          <SegmentedControl
+            ariaLabel="Direction"
+            value={filters.direction ?? "all"}
+            options={DIRECTION_OPTIONS}
+            onChange={(next) =>
+              onChange({ ...filters, direction: next === "all" ? undefined : (next as ExpensesFilterState["direction"]) })
+            }
+          />
         </div>
       </PopoverContent>
     </Popover>
