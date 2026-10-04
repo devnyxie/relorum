@@ -213,17 +213,6 @@
   ::selection {
     background: rgba(59, 130, 246, 0.3);
   }
-  /* iOS Safari zooms the whole page in on focus of any input under 16px -
-     the app's own type scale runs smaller than that everywhere (13px is
-     the default field size), so this can't be fixed field-by-field. Scoped
-     to phone widths only; desktop keeps the smaller size. */
-  @media (max-width: 767px) {
-    input,
-    select,
-    textarea {
-      font-size: 16px;
-    }
-  }
 }
 
 /* DotMatrixLoader's per-dot pulse, and the fade-in every loading -> loaded
@@ -490,4 +479,17 @@
 .markdown-body .hljs-function,
 .markdown-body .hljs-title.function_ {
   color: var(--type-subscription);
+}
+
+/* iOS Safari zooms the whole page in on focus of any field under 16px. This
+   must stay outside every @layer: unlayered rules beat utilities, so it wins
+   over text-footnote/text-caption on the fields. (Inside @layer base it lost
+   to them, which is why it never worked.) Phone widths only - desktop keeps
+   the smaller sizes. */
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }
