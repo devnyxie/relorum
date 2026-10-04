@@ -102,11 +102,11 @@ export function ItemsView({
               <EmptyState onAdd={onAdd} filtered={filtered} className="h-full" />
             ) : (
               <div className="flex flex-col gap-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-caption2 font-medium uppercase tracking-widest text-faint">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="shrink-0 text-caption2 font-medium uppercase tracking-widest text-faint">
                     {sorted.length} items
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
                     <div className="md:hidden">
                       <CategoryFilterSheet items={allItems} filter={filter} onFilter={onFilter} />
                     </div>
@@ -132,10 +132,12 @@ export function ItemsView({
                     </Button>
                   </div>
                 </div>
-                {density === "grid" ? (
+                {sorted.length === 0 ? (
+                  <EmptyState onAdd={onAdd} onClearFilter={() => onFilter(null)} filtered={filtered} />
+                ) : density === "grid" ? (
                   <div
                     className="grid gap-4"
-                    style={{ gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))" }}
+                    style={{ gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))" }}
                   >
                     {sorted.map((item) => (
                       <ItemCard
@@ -170,7 +172,7 @@ function ItemsSkeleton() {
     <div className="p-6">
       <div
         className="grid gap-4"
-        style={{ gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))" }}
+        style={{ gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))" }}
       >
         {Array.from({ length: 8 }, (_, i) => (
           <Skeleton key={i} className="aspect-square w-full" />

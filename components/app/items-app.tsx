@@ -21,7 +21,7 @@ export function ItemsApp() {
       selectedId={selectedId}
       onOpenItem={(id) => router.push(`/items/${id}`)}
       onAdd={() => setAddOpen(true)}
-      hasItems={visibleItems.length > 0}
+      hasItems={items.length > 0}
     />
   );
 }

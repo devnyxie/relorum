@@ -1,5 +1,7 @@
 "use client";
 
+import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Button } from "@/components/ui/button";
 import { useId } from "react";
 import Link from "next/link";
 import { ChevronDown, LayoutGrid, List as ListIcon, Repeat } from "lucide-react";
@@ -76,12 +78,12 @@ export function SortSelect<K extends string>({
   ariaLabel?: string;
 }) {
   return (
-    <div className="relative">
+    <div className="relative min-w-0">
       <select
         aria-label={ariaLabel}
         value={value}
         onChange={(e) => onChange(e.target.value as K)}
-        className="appearance-none rounded-full border border-border bg-transparent py-1 pl-3 pr-7 text-caption text-muted-foreground transition-colors hover:text-foreground focus:outline-none"
+        className="max-w-full appearance-none truncate rounded-full border border-border bg-transparent py-1 pl-3 pr-7 text-caption text-muted-foreground transition-colors hover:text-foreground focus:outline-none"
       >
         {options.map((o) => (
           <option key={o.key} value={o.key} className="bg-surface text-foreground">
@@ -351,30 +353,36 @@ export function Th({
 
 export function EmptyState({
   onAdd,
+  onClearFilter,
   filtered,
   className,
 }: {
   onAdd: () => void;
+  onClearFilter?: () => void;
   filtered: boolean;
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-1 flex-col items-center justify-center gap-4 px-6", className)}>
-      <span className="flex h-12 w-12 items-center justify-center rounded-full border border-border">
-        <Repeat className="h-5 w-5 text-faint" />
-      </span>
-      <p className="text-callout text-muted-foreground">
-        {filtered ? "Nothing in this category yet" : "Add your first item"}
-      </p>
-      {!filtered && (
-        <button
-          type="button"
-          onClick={onAdd}
-          className="rounded-md bg-accent px-4 py-2 text-footnote font-medium text-accent-foreground transition-opacity hover:opacity-90"
-        >
-          Add item
-        </button>
-      )}
-    </div>
+    <Empty className={cn("flex-1", className)}>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Repeat />
+        </EmptyMedia>
+        <EmptyTitle>{filtered ? "Nothing in this category yet" : "Add your first item"}</EmptyTitle>
+      </EmptyHeader>
+      <EmptyContent>
+        {filtered ? (
+          onClearFilter && (
+            <Button variant="outline" className="h-10" onClick={onClearFilter}>
+              Clear filter
+            </Button>
+          )
+        ) : (
+          <Button className="h-10" onClick={onAdd}>
+            Add item
+          </Button>
+        )}
+      </EmptyContent>
+    </Empty>
   );
 }
