@@ -5,7 +5,7 @@ import { motion, useReducedMotion } from "motion/react";
 import type { LucideIcon } from "lucide-react";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { cn } from "@/lib/utils";
-import { BACKLIGHTS, type Trend } from "./backlight-variants";
+import { BACKLIGHTS } from "./backlight-variants";
 import { VariantGroup } from "./variant-group";
 
 export type Placement = "behind" | "within" | "both";
@@ -20,7 +20,6 @@ export interface LightContext {
   behind: boolean;
   within: boolean;
   style: number;
-  trend: Trend;
 }
 
 // Ways a single widget can carry its own light.
@@ -214,12 +213,10 @@ export function LightPlayground({
   const [placement, setPlacement] = useState<Placement>("behind");
   const [backdrop, setBackdrop] = useState(0);
   const [widgetStyle, setWidgetStyle] = useState(0);
-  const [trend, setTrend] = useState<Trend>("less");
   const ctx: LightContext = {
     behind: placement !== "within",
     within: placement !== "behind",
     style: widgetStyle,
-    trend,
   };
 
   return (
@@ -249,24 +246,10 @@ export function LightPlayground({
             <Chips items={WIDGET_STYLES.map((w) => w.title)} value={widgetStyle} onChange={setWidgetStyle} />
           </div>
         )}
-        {ctx.behind && BACKLIGHTS[backdrop].title === "Mood" && (
-          <div className="flex max-w-xs flex-col gap-1.5">
-            <span className="text-caption text-muted-foreground">Spending vs last month</span>
-            <SegmentedControl
-              value={trend}
-              onChange={setTrend}
-              ariaLabel="Spending trend"
-              options={[
-                { value: "less", label: "Less" },
-                { value: "more", label: "More" },
-              ]}
-            />
-          </div>
-        )}
         <div className="relative isolate overflow-hidden rounded-xl border border-border bg-background" style={{ height }}>
           {ctx.behind && (
             <div className="absolute inset-x-0 top-0 h-[460px] [mask-image:linear-gradient(to_bottom,black_55%,transparent)]">
-              {BACKLIGHTS[backdrop].render({ trend })}
+              {BACKLIGHTS[backdrop].render()}
             </div>
           )}
           <div className="relative flex h-full flex-col">{children(ctx)}</div>

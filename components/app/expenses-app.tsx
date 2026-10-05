@@ -1,5 +1,7 @@
 "use client";
 
+import { RibbonBackdrop } from "./ribbon-backdrop";
+import { GLASS } from "./glass";
 import { LoadError } from "@/components/app/load-error";
 import { ItemLink } from "@/components/app/item-link";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -737,7 +739,8 @@ export function ExpensesApp() {
     hasActiveFilters(filters);
 
   return (
-    <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+    <main className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      <RibbonBackdrop />
       {/* shrink-0 + its own translucent material, pinned above the
           independently-scrolling content below - was previously scrolling
           away with the page (overflow-auto lived on <main> itself, not a
@@ -794,7 +797,7 @@ export function ExpensesApp() {
             </EmptyContent>
           </Empty>
         ) : (
-          <div className="animate-fade-in">
+          <div>
             {/* Nothing here is projected: Balance is real, Flexible comes
                 from the server (server/expenses/flexible.go, where the
                 reasoning and the payday-stability tests live). */}
@@ -846,7 +849,7 @@ export function ExpensesApp() {
               />
             </div>
             <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
-              <ChartCard title="By category this month">
+              <ChartCard title="By category this month" className={GLASS}>
                 {breakdownData.length === 0 ? (
                   <p className="py-6 text-center text-footnote text-muted-foreground">
                     {summary?.month_transaction_count === 0
@@ -910,6 +913,7 @@ export function ExpensesApp() {
               </ChartCard>
 
               <ChartCard
+                className={GLASS}
                 title={`Last ${trendData.length} month${trendData.length === 1 ? "" : "s"}`}
               >
                 <ChartContainer config={TREND_CHART_CONFIG} className="w-full">
@@ -972,7 +976,7 @@ export function ExpensesApp() {
             {balanceData.length > 1 && (
               <ChartCard
                 title="Balance over time"
-                className="mt-4"
+                className={cn("mt-4", GLASS)}
                 action={
                   <SortSelect
                     ariaLabel="Time range"
@@ -1050,7 +1054,7 @@ export function ExpensesApp() {
               </ChartCard>
             )}
 
-            <Card className="mt-4">
+            <Card className={cn("mt-4", GLASS)}>
             <CardContent className="flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-caption2 font-medium uppercase tracking-widest text-faint">

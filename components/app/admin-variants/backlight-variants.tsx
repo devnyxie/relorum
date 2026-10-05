@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { formatPrice } from "@/lib/domain";
 import { VariantGroup } from "./variant-group";
@@ -8,12 +7,6 @@ import { VariantGroup } from "./variant-group";
 const BLUE = "var(--accent)";
 const GREEN = "var(--type-consumable)";
 const INDIGO = "var(--type-subscription)";
-const PINK = "var(--type-obligation)";
-
-export type Trend = "less" | "more";
-export interface BacklightOptions {
-  trend: Trend;
-}
 
 const drift = (seconds: number, delay = 0) => ({
   duration: seconds,
@@ -23,10 +16,11 @@ const drift = (seconds: number, delay = 0) => ({
   ease: "easeInOut" as const,
 });
 
-// Every backdrop only moves transform/opacity, and stands still for reduced motion.
+// Every backdrop only moves transform/opacity (the morphing one animates a path),
+// and stands still for reduced motion.
 function useMove() {
   const reduce = useReducedMotion();
-  return (frames: Record<string, number[]>, transition: ReturnType<typeof drift>) =>
+  return (frames: Record<string, number[] | string[]>, transition: ReturnType<typeof drift>) =>
     reduce ? undefined : { animate: frames, transition };
 }
 
@@ -59,6 +53,21 @@ function Horizon() {
   );
 }
 
+const RIBBON = "M0 110 C 120 30, 240 190, 400 100 S 680 30, 800 110 L800 150 C 680 80, 520 170, 400 140 S 120 80, 0 150 Z";
+const RIBBON_ALT = "M0 90 C 140 170, 260 20, 400 120 S 660 170, 800 90 L800 140 C 660 200, 540 70, 400 150 S 140 60, 0 140 Z";
+
+function Gradient({ id, from = BLUE, to = INDIGO }: { id: string; from?: string; to?: string }) {
+  return (
+    <defs>
+      <linearGradient id={id} x1="0" x2="1">
+        <stop offset="0" stopColor={from} />
+        <stop offset="0.5" stopColor={GREEN} />
+        <stop offset="1" stopColor={to} />
+      </linearGradient>
+    </defs>
+  );
+}
+
 function RibbonShape({
   id,
   className,
@@ -66,6 +75,7 @@ function RibbonShape({
   delay = 0,
   reverse = false,
   opacity = 0.5,
+  extra = {},
 }: {
   id: string;
   className: string;
@@ -73,9 +83,9 @@ function RibbonShape({
   delay?: number;
   reverse?: boolean;
   opacity?: number;
+  extra?: Record<string, number[]>;
 }) {
   const move = useMove();
-  const [a, b] = reverse ? [INDIGO, BLUE] : [BLUE, INDIGO];
   return (
     <motion.svg
       aria-hidden
@@ -83,16 +93,10 @@ function RibbonShape({
       preserveAspectRatio="none"
       className={`absolute -left-1/4 h-32 w-[150%] blur-xl ${className}`}
       style={{ opacity }}
-      {...move({ x: reverse ? [120, 0] : [0, 120] }, drift(seconds, delay))}
+      {...move({ x: reverse ? [120, 0] : [0, 120], ...extra }, drift(seconds, delay))}
     >
-      <defs>
-        <linearGradient id={id} x1="0" x2="1">
-          <stop offset="0" stopColor={a} />
-          <stop offset="0.5" stopColor={GREEN} />
-          <stop offset="1" stopColor={b} />
-        </linearGradient>
-      </defs>
-      <path d="M0 110 C 120 30, 240 190, 400 100 S 680 30, 800 110 L800 150 C 680 80, 520 170, 400 140 S 120 80, 0 150 Z" fill={`url(#${id})`} />
+      <Gradient id={id} from={reverse ? INDIGO : BLUE} to={reverse ? BLUE : INDIGO} />
+      <path d={RIBBON} fill={`url(#${id})`} />
     </motion.svg>
   );
 }
@@ -102,142 +106,124 @@ function Ribbon() {
   return <RibbonShape id="ribbon-single" className="top-6" seconds={13} />;
 }
 
-// Twin ribbons: two waves passing each other in opposite directions.
-function TwinRibbons() {
+// Silk: three translucent waves at different depths and speeds, tilted a little.
+function Silk() {
   return (
     <>
-      <RibbonShape id="ribbon-a" className="top-2" seconds={15} opacity={0.4} />
-      <RibbonShape id="ribbon-b" className="top-16" seconds={19} delay={2} reverse opacity={0.3} />
+      <RibbonShape id="silk-a" className="-top-2 -rotate-3" seconds={18} opacity={0.28} />
+      <RibbonShape id="silk-b" className="top-10 rotate-2" seconds={14} delay={2} reverse opacity={0.38} />
+      <RibbonShape id="silk-c" className="top-24 -rotate-1" seconds={22} delay={4} opacity={0.22} />
     </>
   );
 }
 
-// Diagonal: blue from the top-left, green from the bottom-right, breathing out of phase.
-function Diagonal() {
+// Morph: one ribbon whose own outline slowly changes shape, so it undulates.
+function Morph() {
   const move = useMove();
   return (
-    <>
-      <motion.div
-        aria-hidden
-        className="absolute inset-0"
-        style={{ background: glow(BLUE, "55% 70% at 0% 0%", 42) }}
-        {...move({ opacity: [0.5, 1, 0.5] }, drift(9))}
-      />
-      <motion.div
-        aria-hidden
-        className="absolute inset-0"
-        style={{ background: glow(GREEN, "55% 70% at 100% 100%", 36) }}
-        {...move({ opacity: [1, 0.5, 1] }, drift(9))}
-      />
-    </>
-  );
-}
-
-// Veil: soft vertical bands of light, like sun through blinds, sliding slowly.
-function Veil() {
-  const move = useMove();
-  const band = `color-mix(in oklab, ${BLUE} 24%, transparent)`;
-  return (
-    <motion.div
+    <motion.svg
       aria-hidden
-      className="absolute inset-y-0 -inset-x-1/4 blur-2xl"
-      style={{ background: `repeating-linear-gradient(100deg, transparent 0, ${band} 7%, transparent 14%, transparent 21%)` }}
-      {...move({ x: [-50, 50] }, drift(16))}
-    />
+      viewBox="0 0 800 200"
+      preserveAspectRatio="none"
+      className="absolute -left-[10%] top-8 h-36 w-[120%] opacity-50 blur-xl"
+    >
+      <Gradient id="morph" />
+      <motion.path d={RIBBON} fill="url(#morph)" {...move({ d: [RIBBON, RIBBON_ALT] }, drift(9))} />
+    </motion.svg>
   );
 }
 
-// Halo: a base glow with rings that expand and fade, like a slow sonar.
-function Halo() {
-  const reduce = useReducedMotion();
+const STRANDS = [
+  "M0 60 C 160 10, 300 130, 460 70 S 700 20, 800 80",
+  "M0 85 C 140 40, 320 150, 480 90 S 720 40, 800 100",
+  "M0 110 C 180 70, 280 170, 440 115 S 690 70, 800 120",
+  "M0 135 C 150 100, 340 180, 500 130 S 710 100, 800 140",
+];
+
+// Strands: thin streams of light flowing in parallel, like long hair.
+function Strands() {
+  const move = useMove();
   return (
-    <div aria-hidden className="absolute inset-x-0 top-0 h-3/4">
-      <div className="absolute inset-0" style={{ background: glow(BLUE, "45% 80% at 50% 0%", 26) }} />
-      {[0, 1, 2].map((i) => (
-        <motion.span
-          key={i}
-          className="absolute left-1/2 -top-24 size-72 -translate-x-1/2 rounded-full border"
-          style={{ borderColor: `color-mix(in oklab, ${BLUE} 55%, transparent)` }}
-          initial={{ scale: 0.7, opacity: reduce ? 0.12 : 0 }}
-          animate={reduce ? undefined : { scale: [0.7, 1.9], opacity: [0.35, 0] }}
-          transition={{ duration: 9, delay: i * 3, repeat: Infinity, ease: "easeOut" }}
+    <svg aria-hidden viewBox="0 0 800 200" preserveAspectRatio="none" className="absolute -left-[5%] top-4 h-48 w-[110%] blur-[2px]">
+      <Gradient id="strands" />
+      {STRANDS.map((d, i) => (
+        <motion.path
+          key={d}
+          d={d}
+          fill="none"
+          stroke="url(#strands)"
+          strokeWidth={2.5 - i * 0.3}
+          strokeLinecap="round"
+          opacity={0.55 - i * 0.07}
+          {...move({ x: [-30 + i * 10, 30 - i * 10], y: [0, i % 2 ? 10 : -10] }, drift(11 + i * 3, i))}
         />
       ))}
+    </svg>
+  );
+}
+
+// Curtains: soft vertical strips hanging from the top edge and swaying, like aurora.
+function Curtains() {
+  const move = useMove();
+  const strips = [
+    { left: "8%", color: BLUE, w: "7rem", s: 8 },
+    { left: "30%", color: GREEN, w: "9rem", s: 11 },
+    { left: "55%", color: INDIGO, w: "8rem", s: 9 },
+    { left: "76%", color: BLUE, w: "6rem", s: 12 },
+  ];
+  return (
+    <>
+      {strips.map((c, i) => (
+        <motion.div
+          key={c.left}
+          aria-hidden
+          className="absolute top-0 h-4/5 origin-top blur-2xl"
+          style={{
+            left: c.left,
+            width: c.w,
+            background: `linear-gradient(to bottom, color-mix(in oklab, ${c.color} 42%, transparent), transparent)`,
+          }}
+          {...move({ skewX: [-10, 10], opacity: [0.5, 0.9, 0.5] }, drift(c.s, i))}
+        />
+      ))}
+    </>
+  );
+}
+
+// Sweep: one wide diagonal band of light slowly crossing the page.
+function Sweep() {
+  const move = useMove();
+  return (
+    <div aria-hidden className="absolute inset-0 -rotate-12 scale-150">
+      <motion.div
+        className="absolute inset-x-0 top-1/4 h-24 blur-2xl"
+        style={{ background: `linear-gradient(90deg, transparent, color-mix(in oklab, ${BLUE} 40%, transparent), color-mix(in oklab, ${GREEN} 30%, transparent), transparent)` }}
+        {...move({ x: [-200, 200] }, drift(15))}
+      />
+      <motion.div
+        className="absolute inset-x-0 top-1/2 h-10 blur-xl"
+        style={{ background: `linear-gradient(90deg, transparent, color-mix(in oklab, ${INDIGO} 38%, transparent), transparent)` }}
+        {...move({ x: [160, -160] }, drift(19, 2))}
+      />
     </div>
   );
 }
 
-const GRAIN =
-  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")";
-
-// Grain: a very slow gradient wash with film grain on top, so the glow never bands.
-function Grain() {
-  const move = useMove();
-  return (
-    <>
-      <motion.div
-        aria-hidden
-        className="absolute -inset-1/4"
-        style={{
-          background: [glow(BLUE, "40% 45% at 25% 20%", 40), glow(INDIGO, "40% 45% at 75% 15%", 34), glow(GREEN, "35% 40% at 55% 55%", 22)].join(","),
-        }}
-        {...move({ x: [-24, 24], y: [8, -8] }, drift(26))}
-      />
-      <div aria-hidden className="absolute inset-0 opacity-[0.14] mix-blend-overlay" style={{ backgroundImage: GRAIN }} />
-    </>
-  );
+// Twist: a ribbon that turns over on itself as it travels.
+function Twist() {
+  return <RibbonShape id="twist" className="top-8 origin-center" seconds={12} opacity={0.5} extra={{ scaleY: [1, -0.4, 1] }} />;
 }
 
-// Time of day: the light's colour and position follow the hour, like a sun crossing the page.
-const DAYPARTS = [
-  { until: 5, color: INDIGO },
-  { until: 9, color: "#ff9f0a" },
-  { until: 17, color: BLUE },
-  { until: 21, color: "#bf5af2" },
-  { until: 24, color: INDIGO },
-];
-
-function TimeOfDay() {
-  const [hour, setHour] = useState(12);
-  useEffect(() => setHour(new Date().getHours()), []);
-  const part = DAYPARTS.find((p) => hour < p.until)!;
-  const x = 12 + (hour / 24) * 76;
-  return (
-    <motion.div
-      aria-hidden
-      className="absolute inset-0"
-      initial={false}
-      animate={{ background: glow(part.color, `45% 85% at ${x}% 0%`, 42) }}
-      transition={{ duration: 1.2 }}
-    />
-  );
-}
-
-// Mood: the glow's colour reflects the month, green when spending is down, warm when it is up.
-function Mood({ trend }: { trend: Trend }) {
-  const color = trend === "less" ? GREEN : PINK;
-  return (
-    <motion.div
-      aria-hidden
-      className="absolute inset-x-0 top-0 h-3/4"
-      initial={false}
-      animate={{ background: glow(color, "60% 100% at 50% 0%", trend === "less" ? 34 : 30) }}
-      transition={{ duration: 0.8 }}
-    />
-  );
-}
-
-export const BACKLIGHTS: { title: string; note: string; render: (options: BacklightOptions) => React.ReactNode }[] = [
+export const BACKLIGHTS: { title: string; note: string; render: () => React.ReactNode }[] = [
   { title: "Spotlight", note: "One wide glow from the top edge, breathing.", render: () => <Spotlight /> },
   { title: "Horizon", note: "Green glow rising from the bottom edge.", render: () => <Horizon /> },
   { title: "Ribbon", note: "A blurred wave gliding sideways.", render: () => <Ribbon /> },
-  { title: "Diagonal", note: "Blue top-left, green bottom-right, breathing out of phase.", render: () => <Diagonal /> },
-  { title: "Veil", note: "Soft vertical bands of light sliding slowly.", render: () => <Veil /> },
-  { title: "Twin ribbons", note: "Two waves passing each other.", render: () => <TwinRibbons /> },
-  { title: "Halo", note: "A glow with rings fading outward, like slow sonar.", render: () => <Halo /> },
-  { title: "Grain", note: "Slow gradient wash with film grain, never bands.", render: () => <Grain /> },
-  { title: "Time of day", note: "Colour and position follow the hour: amber morning, blue day, violet evening, indigo night.", render: () => <TimeOfDay /> },
-  { title: "Mood", note: "Green when you spend less than last month, warm when more.", render: ({ trend }) => <Mood trend={trend} /> },
+  { title: "Silk", note: "Three translucent waves at different depths and speeds.", render: () => <Silk /> },
+  { title: "Morph", note: "One ribbon whose outline slowly changes shape.", render: () => <Morph /> },
+  { title: "Strands", note: "Thin streams of light flowing in parallel.", render: () => <Strands /> },
+  { title: "Curtains", note: "Soft strips hanging from the top and swaying, like aurora.", render: () => <Curtains /> },
+  { title: "Sweep", note: "A wide diagonal band of light crossing slowly.", render: () => <Sweep /> },
+  { title: "Twist", note: "A ribbon turning over on itself as it travels.", render: () => <Twist /> },
 ];
 
 function Preview({ title, note, children }: { title: string; note: string; children: React.ReactNode }) {
@@ -265,12 +251,12 @@ export function BacklightVariants() {
   return (
     <VariantGroup
       title="Backlight styles"
-      description="Ambient light on its own. All are slow, low-contrast and stay still under reduced motion. The full-page mockup above puts them behind the widgets."
+      description="Ambient light on its own. All are slow, low-contrast and stay still under reduced motion. The full-page mockups above put them behind the widgets."
     >
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         {BACKLIGHTS.map((b) => (
           <Preview key={b.title} title={b.title} note={b.note}>
-            {b.render({ trend: "less" })}
+            {b.render()}
           </Preview>
         ))}
       </div>

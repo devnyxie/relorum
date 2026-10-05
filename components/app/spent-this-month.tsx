@@ -1,4 +1,6 @@
 import { AnimatedNumber } from "./animated-number";
+import { cn } from "@/lib/utils";
+import { GLASS } from "./glass";
 import { Card, CardContent } from "@/components/ui/card";
 
 const cardStyle = { "--card-spacing": "1.5rem" } as React.CSSProperties;
@@ -15,7 +17,7 @@ export function SpentThisMonthCard({
   currency: string;
 }) {
   return (
-    <Card style={cardStyle} className="shadow-(--shadow-elevated)">
+    <Card style={cardStyle} className={cn("shadow-(--shadow-elevated)", GLASS)}>
       <CardContent className="flex flex-col gap-1">
         <span className="text-caption2 font-semibold uppercase tracking-wide text-faint">Spent this month</span>
         <span className="mt-1 text-display font-semibold tracking-tight tabular-nums text-foreground">

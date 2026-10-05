@@ -1,5 +1,8 @@
 "use client";
 
+import { RibbonBackdrop } from "./ribbon-backdrop";
+import { cn } from "@/lib/utils";
+import { GLASS } from "./glass";
 import { useMemo } from "react";
 import { Clock } from "lucide-react";
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
@@ -83,7 +86,7 @@ function MonthlySpendChart({ data, currency }: { data: MonthlySpend[]; currency:
 // this page has one that matters most).
 function MonthlySpendWidget({ value, count }: { value: string; count: number }) {
   return (
-    <Card>
+    <Card className={GLASS}>
       <CardContent className="flex flex-col gap-1">
         <span className="text-caption2 font-medium uppercase tracking-widest text-faint">
           Tracked monthly
@@ -109,7 +112,7 @@ function DueList({
   selectedId?: string | null;
 }) {
   return (
-    <Card className="py-0">
+    <Card className={cn("py-0", GLASS)}>
       <h2 className="border-b border-border px-4 py-3 text-caption2 font-medium uppercase tracking-widest text-faint">
         Due soon
       </h2>
@@ -157,7 +160,8 @@ export function HomeView({
   );
 
   return (
-    <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+    <main className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      <RibbonBackdrop />
       {/* Matches every other page's header shape (shrink-0, bordered,
           translucent material, a title) - this used to be its own thing, a
           dense stats bar crammed into one row, the one page whose header
@@ -178,7 +182,7 @@ export function HomeView({
       ) : (
         // overflow-y-auto and padding deliberately live on different
         // elements - see items-view.tsx's identical comment.
-        <div className="min-h-0 flex-1 overflow-y-auto animate-fade-in">
+        <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
             <MonthlySpendWidget value={formatPrice(stats.monthlySpend, currency)} count={items.length} />
             <GoalsWidget
@@ -189,7 +193,7 @@ export function HomeView({
               onNew={onNewGoal}
             />
             <DueList items={stats.dueSoon} currency={currency} selectedId={selectedId} />
-            <Card className="py-0">
+            <Card className={cn("py-0", GLASS)}>
               <h2 className="border-b border-border px-4 py-3 text-caption2 font-medium uppercase tracking-widest text-faint">
                 Monthly spend trend
               </h2>
