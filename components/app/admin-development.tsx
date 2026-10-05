@@ -8,6 +8,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { downloadEnableBankingExport } from "@/lib/admin-api";
 import { MarkdownView } from "./markdown-view";
 import { ItemDetailSheet } from "./item-detail-sheet";
+import { BacklightVariants } from "./admin-variants/backlight-variants";
+import { ExpensesPageMockup } from "./admin-variants/expenses-page-mockup";
+import { ItemCardVariants } from "./admin-variants/item-card-variants";
+import { StatusLineVariants } from "./admin-variants/status-line-variants";
 
 const PREVIEW_NOTES = `Cancelled the ad-supported tier and moved to Standard after the
 password-sharing crackdown - shared with my sister's household, split
@@ -49,7 +53,7 @@ export function AdminDevelopment() {
         <h1 className="text-headline font-medium tracking-tight text-foreground">Development</h1>
       </div>
 
-      <div className="mx-auto w-full max-w-2xl flex-1 p-6 flex flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-6 pb-24">
         <Card>
           <CardHeader>
             <CardTitle>Full account export</CardTitle>
@@ -78,6 +82,10 @@ export function AdminDevelopment() {
           </CardContent>
         </Card>
 
+        <ItemCardVariants />
+        <StatusLineVariants />
+        <ExpensesPageMockup />
+        <BacklightVariants />
         <DrawerPreview />
       </div>
     </main>
