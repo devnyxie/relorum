@@ -5,7 +5,8 @@ import { useState } from "react";
 import { motion } from "motion/react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
+import { MoneyAddon } from "./money-addon";
 import { Label } from "@/components/ui/label";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ItemDetailSheet } from "@/components/app/item-detail-sheet";
@@ -211,9 +212,7 @@ function CushionEditor({
             Amount to keep
           </Label>
           <InputGroup>
-            <InputGroupAddon>
-              <InputGroupText>{currency}</InputGroupText>
-            </InputGroupAddon>
+            <MoneyAddon currency={currency} />
             <InputGroupInput
               id="cushion-amount"
               type="number"

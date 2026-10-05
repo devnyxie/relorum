@@ -1,6 +1,7 @@
 "use client";
 
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
+import { MoneyAddon } from "./money-addon";
 import { Input } from "@/components/ui/input";
 import { EditorActions } from "./editor-actions";
 import { useState } from "react";
@@ -250,9 +251,7 @@ function HistoryEventEditForm({
           className="min-w-0"
         />
         <InputGroup className="w-36 shrink-0">
-          <InputGroupAddon>
-            <InputGroupText>{currency}</InputGroupText>
-          </InputGroupAddon>
+          <MoneyAddon currency={currency} />
           <InputGroupInput
             type="number"
             min={0}

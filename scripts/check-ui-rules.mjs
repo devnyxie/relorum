@@ -9,6 +9,8 @@
 //    exceptions are listed below as a ratchet - a file may use fewer raw
 //    controls than listed, never more, and new files may use none. When you
 //    migrate one, lower its number (or delete the entry).
+// 3. Currency addons use <MoneyAddon>, never the raw ISO code
+//    (<InputGroupText>{currency}</InputGroupText>) - amounts show symbols.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -38,6 +40,8 @@ for (const root of ROOTS) {
 
     const arbitrary = src.match(/text-\[[0-9.]+(?:px|rem)\]/g) ?? [];
     if (arbitrary.length) problems.push(`${rel}: ${arbitrary.length} arbitrary font size(s) (${[...new Set(arbitrary)].join(", ")})`);
+
+    if (/<InputGroupText[^>]*>\s*\{currency\}\s*<\/InputGroupText>/.test(src)) problems.push(`${rel}: raw currency code in an addon - use MoneyAddon`);
 
     if (rel.startsWith("components/ui/")) continue;
     const raw = (src.match(/<(input|select|textarea)\b/g) ?? []).length;

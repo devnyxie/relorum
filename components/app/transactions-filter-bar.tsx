@@ -18,6 +18,7 @@ import {
 } from "@/lib/expenses-filters";
 import { cn } from "@/lib/utils";
 import { useCurrency } from "@/lib/auth-context";
+import { currencyAffix } from "@/lib/domain";
 
 const FILTER_CATEGORIES = [...EDITABLE_CATEGORIES, "Uncategorized"];
 
@@ -185,12 +186,13 @@ function AmountFilter({
 }) {
   const currency = useCurrency();
   const active = Boolean(filters.amountMin || filters.amountMax || filters.direction);
+  const suffix = ` ${currencyAffix(currency).symbol}`;
   const label = filters.amountMin || filters.amountMax
     ? filters.amountMin && filters.amountMax
-      ? `${filters.amountMin}–${filters.amountMax} ${currency}`
+      ? `${filters.amountMin}–${filters.amountMax}${suffix}`
       : filters.amountMin
-        ? `≥ ${filters.amountMin} ${currency}`
-        : `≤ ${filters.amountMax} ${currency}`
+        ? `≥ ${filters.amountMin}${suffix}`
+        : `≤ ${filters.amountMax}${suffix}`
     : "Amount";
   return (
     <Popover>

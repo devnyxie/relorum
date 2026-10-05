@@ -5,7 +5,8 @@ import { Banknote, CalendarClock, CalendarDays, Loader2, Target } from "lucide-r
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
+import { MoneyAddon } from "./money-addon";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { PropertyRow } from "@/components/ui/property-row";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -192,9 +193,7 @@ export function NewGoalSheet({
               >
                 <PropertyRow label="Target" icon={Target}>
                   <InputGroup className="w-full max-w-48">
-                    <InputGroupAddon>
-                      <InputGroupText>{currency}</InputGroupText>
-                    </InputGroupAddon>
+                    <MoneyAddon currency={currency} />
                     <InputGroupInput
                       id="new-goal-target"
                       type="number"
@@ -239,9 +238,7 @@ export function NewGoalSheet({
                     {scheduleMode === "fixed" && (
                       <PropertyRow label="Amount" icon={Banknote}>
                         <InputGroup className="w-full max-w-48">
-                          <InputGroupAddon>
-                            <InputGroupText>{currency}</InputGroupText>
-                          </InputGroupAddon>
+                          <MoneyAddon currency={currency} />
                           <InputGroupInput
                             id="new-goal-schedule-amount"
                             type="number"

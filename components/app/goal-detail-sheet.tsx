@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { AnimatePresence, motion } from "motion/react";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
+import { MoneyAddon } from "./money-addon";
 import { PropertyRow } from "@/components/ui/property-row";
 import { useConfirm } from "@/lib/use-confirm";
 import { formatPrice } from "@/lib/domain";
@@ -143,9 +144,7 @@ function DepositField({
     >
       <div className="flex gap-2">
         <InputGroup className="min-w-0 flex-1">
-          <InputGroupAddon>
-            <InputGroupText>{currency}</InputGroupText>
-          </InputGroupAddon>
+          <MoneyAddon currency={currency} />
           <InputGroupInput
             type="number"
             inputMode="decimal"

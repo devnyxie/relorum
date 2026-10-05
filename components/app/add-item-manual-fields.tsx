@@ -9,7 +9,8 @@ import {
 } from "@/lib/items-api";
 import { Field } from "./item-form-field";
 import { Input } from "@/components/ui/input";
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
+import { MoneyAddon } from "./money-addon";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -55,7 +56,7 @@ export function AddItemManualFields({
       <div className="flex flex-col gap-3 rounded-lg border border-border/60 bg-card/30 p-3">
         {(type === "subscription" || type === "obligation") && (
           <Field label="Cadence" htmlFor="item-cadence">
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2">
               <NativeSelect
                 id="item-cadence"
                 className="w-full"
@@ -121,11 +122,7 @@ export function AddItemManualFields({
           error={priceError}
         >
           <InputGroup>
-            <InputGroupAddon>
-              <InputGroupText className="rounded-full bg-accent/15 px-2 py-0.5 text-caption2 font-medium text-accent">
-                {currency}
-              </InputGroupText>
-            </InputGroupAddon>
+            <MoneyAddon currency={currency} />
             <InputGroupInput
               id="item-price"
               type="number"

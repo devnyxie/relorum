@@ -7,10 +7,8 @@ export const UNIT_DAYS: Record<IntervalUnit, number> = { days: 1, weeks: 7, mont
 
 export const CADENCE_PRESETS: { value: string; label: string; days: number; min: number; max: number }[] = [
   { value: "weekly", label: "Weekly", days: 7, min: 6, max: 8 },
-  { value: "biweekly", label: "Every 2 weeks", days: 14, min: 13, max: 15 },
   { value: "monthly", label: "Monthly", days: 30, min: 28, max: 32 },
-  { value: "bimonthly", label: "Every 2 months", days: 61, min: 58, max: 63 },
-  { value: "quarterly", label: "Quarterly", days: 91, min: 88, max: 93 },
+  { value: "quarterly", label: "Every 3 months", days: 91, min: 88, max: 93 },
   { value: "semiannual", label: "Every 6 months", days: 182, min: 178, max: 186 },
   { value: "yearly", label: "Yearly", days: 365, min: 360, max: 370 },
 ];

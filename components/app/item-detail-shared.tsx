@@ -3,7 +3,8 @@
 import { DurationInput, DurationRangeInput } from "./duration-input";
 import { formatInterval, presetForDays } from "@/lib/interval";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
+import { MoneyAddon } from "./money-addon";
 import { Input } from "@/components/ui/input";
 import { EditorActions } from "./editor-actions";
 import { useEffect, useState } from "react";
@@ -392,9 +393,7 @@ function AddStockForm({
           placeholder="Qty"
         />
         <InputGroup>
-          <InputGroupAddon>
-            <InputGroupText>{currency}</InputGroupText>
-          </InputGroupAddon>
+          <MoneyAddon currency={currency} />
           <InputGroupInput
             type="number"
             min={0}
@@ -439,7 +438,7 @@ function ItemCadenceEditor({
 
   return (
     <div className="flex w-full flex-col gap-1.5 rounded-md bg-raised p-2">
-      <div className="flex gap-2">
+      <div className="flex flex-col gap-2">
         <NativeSelect
           autoFocus
           aria-label="Cadence"

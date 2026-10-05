@@ -307,6 +307,25 @@ function moneyFormatter(currency: string, whole: boolean): Intl.NumberFormat {
   return f;
 }
 
+const affixes = new Map<string, { symbol: string; position: "start" | "end" }>();
+
+// The bare currency symbol and which side of the number the viewer's locale
+// puts it, for input addons ($ 10, 10 zł).
+export function currencyAffix(currency: string): { symbol: string; position: "start" | "end" } {
+  let affix = affixes.get(currency);
+  if (!affix) {
+    const parts = moneyFormatter(currency, false).formatToParts(1);
+    const symbolAt = parts.findIndex((part) => part.type === "currency");
+    const integerAt = parts.findIndex((part) => part.type === "integer");
+    affix = {
+      symbol: parts[symbolAt]?.value ?? currency,
+      position: symbolAt === -1 || symbolAt < integerAt ? "start" : "end",
+    };
+    affixes.set(currency, affix);
+  }
+  return affix;
+}
+
 export function formatPrice(p: number | undefined, currency: string): string {
   if (p == null) return "";
   return moneyFormatter(currency, false).format(p);
@@ -552,6 +571,20 @@ export function isOutOfStock(item: Item): boolean {
 // editing to correct.
 export function isLinked(item: Item): boolean {
   return item.bankLinked || !!item.binding;
+}
+
+export function bindingLabel(binding: ItemBindingInfo): string {
+  if (binding.kind === "category") return `Category: ${binding.category}`;
+  if (binding.kind === "merchant") return binding.merchantName ?? "Merchant";
+  return `Keyword: "${binding.keyword}"`;
+}
+
+// How an item's amounts arrive: a bank payment series, a whole
+// category/merchant/keyword binding, or typed in by hand.
+export function trackingLabel(item: Item): string {
+  if (item.binding) return bindingLabel(item.binding);
+  if (item.bankLink) return item.bankLink.displayName;
+  return "Manual";
 }
 
 // Consumable/durable use a stored min/max day range (edited as a range),
