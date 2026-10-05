@@ -10,6 +10,7 @@ import { MarkdownView } from "./markdown-view";
 import { ItemDetailSheet } from "./item-detail-sheet";
 import { BacklightVariants } from "./admin-variants/backlight-variants";
 import { ExpensesPageMockup } from "./admin-variants/expenses-page-mockup";
+import { HomePageMockup } from "./admin-variants/home-page-mockup";
 import { ItemCardVariants } from "./admin-variants/item-card-variants";
 import { StatusLineVariants } from "./admin-variants/status-line-variants";
 
@@ -85,6 +86,7 @@ export function AdminDevelopment() {
         <ItemCardVariants />
         <StatusLineVariants />
         <ExpensesPageMockup />
+        <HomePageMockup />
         <BacklightVariants />
         <DrawerPreview />
       </div>
