@@ -21,6 +21,7 @@ import (
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/devnyxie/relorum/moneyfmt"
 	"github.com/devnyxie/relorum/payments"
+	"github.com/devnyxie/relorum/user"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )
@@ -831,6 +832,7 @@ type expensesSummaryResponse struct {
 	GoalsReserve          string              `json:"goals_reserve"`
 	Flexible              *flexibleResponse   `json:"flexible"`
 	Currency              string              `json:"currency"`
+	ExcludedAccounts      int                 `json:"excluded_accounts"`
 	HasTransactions       bool                `json:"has_transactions"`
 	MonthTransactionCount int                 `json:"month_transaction_count"`
 	ByCategory            []categoryAmount    `json:"by_category"`
@@ -845,7 +847,7 @@ type expensesSummaryResponse struct {
 func (s *Service) GetExpensesSummary(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 
-	summary, err := s.computeExpensesSummary(userID, time.Now().In(moneyfmt.WarsawLocation))
+	summary, err := s.computeExpensesSummary(userID, time.Now().In(user.Location(s.DB, userID)))
 	if err != nil {
 		log.Println("Error computing expenses summary:", err)
 		return c.JSON(500, "internal server error")
@@ -859,6 +861,7 @@ func (s *Service) GetExpensesSummary(c *echo.Context) error {
 		GoalsReserve:          moneyfmt.FormatAmount(summary.GoalsReserve),
 		Flexible:              newFlexibleResponse(summary.Flexible),
 		Currency:              summary.Currency,
+		ExcludedAccounts:      summary.ExcludedAccounts,
 		HasTransactions:       summary.HasTransactions,
 		MonthTransactionCount: summary.MonthTransactionCount,
 		ByCategory:            summary.ByCategory,

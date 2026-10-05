@@ -48,7 +48,7 @@ func testBankAccount(t *testing.T, db *sql.DB) (userID, accountID uuid.UUID) {
 	t.Helper()
 	userID = uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO users (id, username, email, first_name, last_name) VALUES ($1,$2,$3,'Series','Test')`,
+		`INSERT INTO users (id, username, email, first_name, last_name, currency) VALUES ($1,$2,$3,'Series','Test','PLN')`,
 		userID, "series-test-"+userID.String(), "series-test-"+userID.String()+"@example.invalid",
 	); err != nil {
 		t.Fatalf("creating test user: %v", err)

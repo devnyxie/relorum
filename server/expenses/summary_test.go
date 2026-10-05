@@ -122,3 +122,42 @@ func TestComputeExpensesSummary_EmptyCurrentMonthStillHasTransactions(t *testing
 		t.Errorf("Currency = %q, want PLN (must survive an empty month, else the UI falls back to USD)", summary.Currency)
 	}
 }
+
+func TestComputeExpensesSummary_LeavesOutAccountsInAnotherCurrency(t *testing.T) {
+	db := testDB(t)
+	userID := testUser(t, db)
+	plnAccount := testBankAccount(t, db, userID)
+	eurAccount := testBankAccount(t, db, userID)
+	if _, err := db.Exec(`UPDATE bank_accounts SET currency='EUR' WHERE id=$1`, eurAccount); err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{DB: db, Goals: &goals.Service{DB: db}, FSQ: fsq.NewService(db, false), Payments: payments.NewService(db)}
+	now := time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC)
+
+	seedTransactionWithBalance(t, db, plnAccount, time.Date(2026, 9, 5, 0, 0, 0, 0, time.UTC), 200, "DBIT", "Groceries", 1000)
+	if _, err := db.Exec(
+		`INSERT INTO bank_transactions
+		   (id, account_id, external_id, booking_date, amount, currency, credit_debit, category, balance_after_amount, balance_after_currency, created_at)
+		 VALUES ($1,$2,$3,'2026-09-06',50,'EUR','DBIT','Groceries',777,'EUR',now())`,
+		uuid.New(), eurAccount, uuid.New().String(),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	summary, err := svc.computeExpensesSummary(userID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Currency != "PLN" {
+		t.Errorf("Currency = %q, want the user's PLN", summary.Currency)
+	}
+	if summary.ExcludedAccounts != 1 {
+		t.Errorf("ExcludedAccounts = %d, want 1", summary.ExcludedAccounts)
+	}
+	if summary.ThisMonthSpend != 200 {
+		t.Errorf("ThisMonthSpend = %v, want 200 (the EUR row must not be added)", summary.ThisMonthSpend)
+	}
+	if summary.CurrentBalance != 1000 {
+		t.Errorf("CurrentBalance = %v, want 1000 (the EUR account must not be summed)", summary.CurrentBalance)
+	}
+}

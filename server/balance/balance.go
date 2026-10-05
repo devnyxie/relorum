@@ -81,7 +81,7 @@ func History(db *sql.DB, userID uuid.UUID) ([]Point, error) {
 		 FROM bank_transactions t
 		 JOIN bank_accounts ba ON ba.id = t.account_id
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1 AND t.balance_after_amount IS NOT NULL AND `+bookedSQL+`
+		 WHERE bc.user_id = $1 AND (ba.currency IS NULL OR ba.currency = (SELECT currency FROM users WHERE id = $1)) AND t.balance_after_amount IS NOT NULL AND `+bookedSQL+`
 		   AND t.booking_date IS NOT NULL
 		 ORDER BY t.account_id, t.booking_date, `+ledgerInDayDesc,
 		userID,
@@ -114,7 +114,7 @@ func Pending(db *sql.DB, userID uuid.UUID) (float64, error) {
 		 FROM bank_account_balances b
 		 JOIN bank_accounts ba ON ba.id = b.account_id
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1 AND b.balance_type IN ('ITBD', 'ITAV', 'CLBD', 'CLAV')`,
+		 WHERE bc.user_id = $1 AND (ba.currency IS NULL OR ba.currency = (SELECT currency FROM users WHERE id = $1)) AND b.balance_type IN ('ITBD', 'ITAV', 'CLBD', 'CLAV')`,
 		userID,
 	)
 	if err != nil {
@@ -170,7 +170,7 @@ func latestBalances(db *sql.DB, userID uuid.UUID) (map[uuid.UUID]float64, error)
 		 FROM bank_transactions t
 		 JOIN bank_accounts ba ON ba.id = t.account_id
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1 AND t.balance_after_amount IS NOT NULL AND `+bookedSQL+`
+		 WHERE bc.user_id = $1 AND (ba.currency IS NULL OR ba.currency = (SELECT currency FROM users WHERE id = $1)) AND t.balance_after_amount IS NOT NULL AND `+bookedSQL+`
 		   AND t.booking_date IS NOT NULL
 		 ORDER BY t.account_id, `+ledgerDesc,
 		userID,
@@ -189,7 +189,7 @@ func reportedBookedBalances(db *sql.DB, userID uuid.UUID) (map[uuid.UUID]float64
 		 FROM bank_account_balances b
 		 JOIN bank_accounts ba ON ba.id = b.account_id
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1 AND b.balance_type IN ('CLBD', 'ITBD')`,
+		 WHERE bc.user_id = $1 AND (ba.currency IS NULL OR ba.currency = (SELECT currency FROM users WHERE id = $1)) AND b.balance_type IN ('CLBD', 'ITBD')`,
 		userID,
 	)
 	if err != nil {

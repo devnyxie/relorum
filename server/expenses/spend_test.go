@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devnyxie/relorum/moneyfmt"
 	"github.com/google/uuid"
 )
 
@@ -326,8 +325,17 @@ func TestDateBoundaries_CrossZoneComparisonIsCorrect(t *testing.T) {
 // the zone GetExpensesSummary actually uses - a positive offset happens
 // not to trigger the bug above, so this test's job is just to confirm
 // that stays true, not to catch a regression on its own.
+func warsaw(t *testing.T) *time.Location {
+	t.Helper()
+	loc, err := time.LoadLocation("Europe/Warsaw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return loc
+}
+
 func TestDateBoundaries_WarsawOffsetProducesCorrectBoundaries(t *testing.T) {
-	warsawMonthStart := time.Date(2026, 9, 1, 0, 0, 0, 0, moneyfmt.WarsawLocation)
+	warsawMonthStart := time.Date(2026, 9, 1, 0, 0, 0, 0, warsaw(t))
 	warsawMonthEnd := warsawMonthStart.AddDate(0, 1, 0)
 	accountID := uuid.New()
 

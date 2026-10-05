@@ -70,7 +70,7 @@ func TestAlignCurrencyWithBank_LeavesUserChoiceWhenBankIsNotUnambiguous(t *testi
 
 	unsupported := testPasswordUser(t, db, uniqueEmail(t))
 	setUserCurrency(t, db, unsupported, "USD")
-	addBankAccount(t, db, unsupported, "CHF")
+	addBankAccount(t, db, unsupported, "XXX")
 
 	for name, id := range map[string]uuid.UUID{"no bank": noBank, "mixed": mixed, "unsupported": unsupported} {
 		if err := AlignCurrencyWithBank(db, id); err != nil {
@@ -110,5 +110,34 @@ func TestSetCurrency_FreeChoiceWithoutABank(t *testing.T) {
 	}
 	if got := userCurrency(t, db, userID); got != "EUR" {
 		t.Errorf("currency = %q, want EUR", got)
+	}
+}
+
+func TestCurrencies_ListIsConsistentAndOffersRUBAndEUR(t *testing.T) {
+	seen := map[string]bool{}
+	for _, c := range Currencies {
+		if len(c.Code) != 3 || c.Name == "" || seen[c.Code] {
+			t.Errorf("bad or duplicate currency entry %+v", c)
+		}
+		seen[c.Code] = true
+		if !AllowedCurrencies[c.Code] {
+			t.Errorf("%s listed but not allowed", c.Code)
+		}
+	}
+	for _, code := range []string{"RUB", "EUR", "PLN", "USD"} {
+		if !AllowedCurrencies[code] {
+			t.Errorf("%s must be selectable", code)
+		}
+	}
+	if len(AllowedCurrencies) != len(Currencies) {
+		t.Errorf("AllowedCurrencies has %d codes, list has %d", len(AllowedCurrencies), len(Currencies))
+	}
+}
+
+func TestValidTimezone(t *testing.T) {
+	for name, want := range map[string]bool{"Europe/Moscow": true, "UTC": true, "": false, "Local": false, "Mars/Base": false} {
+		if got := validTimezone(name); got != want {
+			t.Errorf("validTimezone(%q) = %v, want %v", name, got, want)
+		}
 	}
 }

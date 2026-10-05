@@ -82,7 +82,7 @@ func Aggregate(q Querier, userID uuid.UUID, p Predicate) (Result, error) {
 			FROM bank_transactions t
 			JOIN bank_accounts ba ON ba.id = t.account_id
 			JOIN bank_connections bc ON bc.id = ba.connection_id
-			WHERE bc.user_id = $1 AND t.credit_debit = 'DBIT' AND %s
+			WHERE bc.user_id = $1 AND (ba.currency IS NULL OR ba.currency = (SELECT currency FROM users WHERE id = $1)) AND t.credit_debit = 'DBIT' AND %s
 			ORDER BY t.booking_date DESC NULLS LAST`, extraClause),
 		userID, extraArg,
 	)

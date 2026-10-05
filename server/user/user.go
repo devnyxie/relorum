@@ -31,14 +31,16 @@ func NewService(db *sql.DB, authService *auth.Service, oauthService *oauth.Servi
 	return &Service{DB: db, Auth: authService, OAuth: oauthService, Google: google, GitHub: github}
 }
 
-// AllowedCountries gates PATCH /users/me/country - the same list Settings'
-// country picker offers, kept in sync by hand. items.go's countryTimezones
-// doesn't cover "US" (spans several zones); still valid here, just falls
-// back to UTC for the roll-forward "today" computation. Also read by
-// server/bank when defaulting a user's country from a newly connected account.
+// AllowedCountries gates PATCH /users/me/country - the countries Settings'
+// picker offers (Enable Banking's coverage plus US), kept in sync by hand.
+// A country only picks which banks the connect screen lists first; it never
+// drives time or currency.
 var AllowedCountries = map[string]bool{
-	"US": true, "GB": true, "PL": true, "AT": true, "CZ": true,
-	"SK": true, "RO": true, "HU": true, "HR": true, "DK": true,
+	"US": true, "GB": true, "AT": true, "BE": true, "BG": true, "HR": true, "CY": true,
+	"CZ": true, "DK": true, "EE": true, "FI": true, "FR": true, "DE": true, "GR": true,
+	"HU": true, "IS": true, "IE": true, "IT": true, "LV": true, "LI": true, "LT": true,
+	"LU": true, "MT": true, "NL": true, "NO": true, "PL": true, "PT": true, "RO": true,
+	"SK": true, "SI": true, "ES": true, "SE": true,
 }
 
 // Savings config lives in its own table (server/savings) - a user can
@@ -55,6 +57,7 @@ type User struct {
 	// server/db/migrations/00001_users.sql) - always present, never a real
 	// "do we know yet" nil.
 	Country                        string `json:"country"`
+	Timezone                       string `json:"timezone"`
 	ShareCategorizationCorrections bool   `json:"share_categorization_corrections"`
 	IsAdmin                        bool   `json:"is_admin"`
 }
@@ -62,10 +65,7 @@ type User struct {
 func (s *Service) GetUser(c *echo.Context) error {
 	id := c.Param("id")
 	var u User
-	err := s.DB.QueryRow(
-		"SELECT id, first_name, last_name, username, email, currency, country, share_categorization_corrections FROM users WHERE id=$1",
-		id,
-	).Scan(&u.ID, &u.FirstName, &u.LastName, &u.Username, &u.Email, &u.Currency, &u.Country, &u.ShareCategorizationCorrections)
+	err := s.DB.QueryRow("SELECT "+userColumns+" FROM users WHERE id=$1", id).Scan(u.scanTargets()...)
 	if err == sql.ErrNoRows {
 		return c.JSON(404, "user not found")
 	}
@@ -74,6 +74,12 @@ func (s *Service) GetUser(c *echo.Context) error {
 		return c.JSON(500, "Internal Server Error")
 	}
 	return c.JSON(200, u)
+}
+
+const userColumns = "id, first_name, last_name, username, email, currency, country, timezone, share_categorization_corrections"
+
+func (u *User) scanTargets() []any {
+	return []any{&u.ID, &u.FirstName, &u.LastName, &u.Username, &u.Email, &u.Currency, &u.Country, &u.Timezone, &u.ShareCategorizationCorrections}
 }
 
 const maxFlexibleCushion = 10_000_000

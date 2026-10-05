@@ -220,6 +220,8 @@ func main() {
 	e.GET("/auth/github/start", app.User.GitHubStart)
 	e.GET("/auth/github/callback", app.User.GitHubCallback)
 	e.PATCH("/users/me/currency", app.Auth.RequireAuth(app.User.UpdateCurrency))
+	e.GET("/currencies", app.User.ListCurrencies)
+	e.PATCH("/users/me/timezone", app.Auth.RequireAuth(app.User.UpdateTimezone))
 	e.PATCH("/users/me/country", app.Auth.RequireAuth(app.User.UpdateCountry))
 	e.PATCH("/users/me/flexible-cushion", app.Auth.RequireAuth(app.User.UpdateFlexibleCushion))
 	e.GET("/users/me/goals", app.Auth.RequireAuth(app.Goals.GetGoals))

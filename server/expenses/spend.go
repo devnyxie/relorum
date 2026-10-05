@@ -54,7 +54,7 @@ func (s *Service) fetchSpendLedger(userID uuid.UUID, from, to time.Time) (spendL
 		 FROM bank_transactions t
 		 JOIN bank_accounts ba ON ba.id = t.account_id
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1 AND t.booking_date >= $2::date AND t.booking_date < $3::date`,
+		 WHERE bc.user_id = $1 AND (ba.currency IS NULL OR ba.currency = (SELECT currency FROM users WHERE id = $1)) AND t.booking_date >= $2::date AND t.booking_date < $3::date`,
 		userID, from.Format("2006-01-02"), to.Format("2006-01-02"),
 	)
 	if err != nil {

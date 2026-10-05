@@ -18,7 +18,6 @@ package expenses
 // re-litigating an interface Candidate 1 already shipped and tested.
 
 import (
-	"database/sql"
 	"fmt"
 	"time"
 
@@ -36,6 +35,10 @@ type expensesSummary struct {
 	GoalsReserve    float64
 	Flexible        *flexibleSummary
 	Currency        string
+	// ExcludedAccounts counts bank accounts in another currency than the
+	// user's: their rows are left out of every figure instead of being
+	// added to it as if the numbers were comparable.
+	ExcludedAccounts int
 	// HasTransactions is all-time (the user has bank data at all);
 	// MonthTransactionCount is this calendar month only. Conflating the two
 	// made a new month with no sync yet look like "no bank connected".
@@ -77,9 +80,9 @@ func (s *Service) computeExpensesSummary(userID uuid.UUID, now time.Time) (expen
 		spendChangePct = &pct
 	}
 
-	currency, err := s.dataCurrency(userID)
+	scope, err := s.currencyScope(userID)
 	if err != nil {
-		return expensesSummary{}, fmt.Errorf("querying data currency: %w", err)
+		return expensesSummary{}, fmt.Errorf("querying currency scope: %w", err)
 	}
 
 	currentBalance, err := balance.Current(s.DB, userID)
@@ -125,8 +128,9 @@ func (s *Service) computeExpensesSummary(userID uuid.UUID, now time.Time) (expen
 		AvgMonthlySpend:       avgMonthlySpendValue,
 		GoalsReserve:          goalsReserve,
 		Flexible:              computeFlexible(history, goalsReserve, avgMonthlySpendValue, customCushion, now),
-		Currency:              currency,
-		HasTransactions:       currency != "",
+		Currency:              scope.currency,
+		ExcludedAccounts:      scope.excludedAccounts,
+		HasTransactions:       scope.hasTransactions,
 		MonthTransactionCount: monthTransactionCount,
 		ByCategory:            byCategoryThisMonth,
 		MonthlyTrend:          ledger.byMonthAndCategory(trendStart, monthEnd),
@@ -134,18 +138,29 @@ func (s *Service) computeExpensesSummary(userID uuid.UUID, now time.Time) (expen
 	}, nil
 }
 
-// dataCurrency is the currency of the user's bank data across all time, ""
-// when there is none. It must not be scoped to a month: a month with no
-// sync yet would otherwise lose its currency and the UI would fall back to USD.
-func (s *Service) dataCurrency(userID uuid.UUID) (string, error) {
-	var currency sql.NullString
+// currencyScope is what the summary is denominated in: always the user's own
+// currency (the bank's, once one is connected - see server/user/currency.go),
+// never inferred from rows. Only accounts in that currency feed the figures;
+// the rest are counted so the UI can say they are left out.
+type currencyScope struct {
+	currency         string
+	hasTransactions  bool
+	excludedAccounts int
+}
+
+func (s *Service) currencyScope(userID uuid.UUID) (currencyScope, error) {
+	var scope currencyScope
 	err := s.DB.QueryRow(
-		`SELECT MAX(t.currency)
-		 FROM bank_transactions t
-		 JOIN bank_accounts ba ON ba.id = t.account_id
-		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1`,
+		`SELECT u.currency,
+		        EXISTS (SELECT 1 FROM bank_transactions t
+		                JOIN bank_accounts ba ON ba.id = t.account_id
+		                JOIN bank_connections bc ON bc.id = ba.connection_id
+		                WHERE bc.user_id = u.id AND (ba.currency IS NULL OR ba.currency = u.currency)),
+		        (SELECT COUNT(*) FROM bank_accounts ba
+		         JOIN bank_connections bc ON bc.id = ba.connection_id
+		         WHERE bc.user_id = u.id AND ba.currency <> u.currency)
+		 FROM users u WHERE u.id = $1`,
 		userID,
-	).Scan(&currency)
-	return currency.String, err
+	).Scan(&scope.currency, &scope.hasTransactions, &scope.excludedAccounts)
+	return scope, err
 }

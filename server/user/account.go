@@ -104,6 +104,10 @@ type signupRequest struct {
 	Email      string `json:"email"`
 	Password   string `json:"password"`
 	InviteCode string `json:"invite_code"`
+	// Optional, from the browser: the account starts in the visitor's own
+	// currency and time zone instead of a server-side guess.
+	Currency string `json:"currency"`
+	Timezone string `json:"timezone"`
 }
 
 func (s *Service) Signup(c *echo.Context) error {
@@ -137,7 +141,7 @@ func (s *Service) Signup(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 
-	id, username, err := createUser(s.DB, req.FirstName, req.LastName, email, sql.NullString{String: string(hash), Valid: true})
+	id, _, err := createUser(s.DB, req.FirstName, req.LastName, email, sql.NullString{String: string(hash), Valid: true})
 	if errors.Is(err, ErrEmailTaken) {
 		return c.JSON(409, "email already registered")
 	}
@@ -153,10 +157,17 @@ func (s *Service) Signup(c *echo.Context) error {
 	}
 	c.SetCookie(auth.SessionCookie(token, int(auth.SessionDuration.Seconds())))
 
-	return c.JSON(200, User{
-		ID: id, FirstName: req.FirstName, LastName: req.LastName, Username: username, Email: email, Currency: "USD",
-		ShareCategorizationCorrections: true, IsAdmin: auth.IsAdminEmail(email),
-	})
+	if err := s.applyRegionalDefaults(id, req.Currency, req.Timezone); err != nil {
+		log.Println("Error applying signup currency/time zone:", err)
+	}
+
+	var u User
+	if err := s.DB.QueryRow("SELECT "+userColumns+" FROM users WHERE id=$1", id).Scan(u.scanTargets()...); err != nil {
+		log.Println("Error loading new user:", err)
+		return c.JSON(500, "internal server error")
+	}
+	u.IsAdmin = auth.IsAdminEmail(email)
+	return c.JSON(200, u)
 }
 
 type loginRequest struct {
@@ -178,9 +189,9 @@ func (s *Service) Login(c *echo.Context) error {
 	var u User
 	var hash sql.NullString
 	err := s.DB.QueryRow(
-		"SELECT id, first_name, last_name, username, email, currency, country, share_categorization_corrections, password_hash FROM users WHERE email=$1",
+		"SELECT "+userColumns+", password_hash FROM users WHERE email=$1",
 		email,
-	).Scan(&u.ID, &u.FirstName, &u.LastName, &u.Username, &u.Email, &u.Currency, &u.Country, &u.ShareCategorizationCorrections, &hash)
+	).Scan(append(u.scanTargets(), &hash)...)
 	if err == sql.ErrNoRows || !hash.Valid {
 		return c.JSON(401, "invalid email or password")
 	}
@@ -214,10 +225,7 @@ func (s *Service) Logout(c *echo.Context) error {
 func (s *Service) Me(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 	var u User
-	err := s.DB.QueryRow(
-		"SELECT id, first_name, last_name, username, email, currency, country, share_categorization_corrections FROM users WHERE id=$1",
-		userID,
-	).Scan(&u.ID, &u.FirstName, &u.LastName, &u.Username, &u.Email, &u.Currency, &u.Country, &u.ShareCategorizationCorrections)
+	err := s.DB.QueryRow("SELECT "+userColumns+" FROM users WHERE id=$1", userID).Scan(u.scanTargets()...)
 	if err != nil {
 		log.Println("Error loading current user:", err)
 		return c.JSON(500, "internal server error")

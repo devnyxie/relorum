@@ -233,17 +233,6 @@ func (s *Service) BankCallback(c *echo.Context) error {
 		log.Println("Error aligning user currency with bank account:", err)
 	}
 
-	// Only while still on the default - country is NOT NULL with a 'PL'
-	// default, so this checks "= 'PL'" rather than "IS NULL".
-	if user.AllowedCountries[aspspCountry] {
-		if _, err := s.DB.Exec(
-			"UPDATE users SET country=$1 WHERE id=$2 AND country='PL'",
-			aspspCountry, userID,
-		); err != nil {
-			log.Println("Error defaulting user country from bank account:", err)
-		}
-	}
-
 	return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings?bank=connected")
 }
 

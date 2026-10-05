@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/devnyxie/relorum/items"
+	"github.com/devnyxie/relorum/user"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )
@@ -20,43 +21,17 @@ import (
 // instead of one generic "Item" routing on type internally), and encode
 // the result. All cadence/stock math, guards, and persistence live there.
 
-// countryTimezones maps a user's stored country to the IANA timezone used
-// to compute "today" for fixed-cadence roll-forward decisions. Just the
-// countries offered in Settings' country picker - all map to exactly one
-// timezone except "US", left unmapped since it spans several.
-var countryTimezones = map[string]string{
-	"GB": "Europe/London",
-	"PL": "Europe/Warsaw",
-	"AT": "Europe/Vienna",
-	"CZ": "Europe/Prague",
-	"SK": "Europe/Bratislava",
-	"RO": "Europe/Bucharest",
-	"HU": "Europe/Budapest",
-	"HR": "Europe/Zagreb",
-	"DK": "Europe/Copenhagen",
-}
-
 func startOfUTCDay(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 }
 
-// userToday returns the start of "today" (UTC-midnight) in the user's own
-// timezone, derived from their stored country, falling back to the
-// server's UTC day if the country isn't in countryTimezones. Passed
-// explicitly into every server/items function that needs "now" as a
-// calendar day, rather than that package querying users itself.
+// userToday returns the start of "today" (UTC-midnight) on the calendar of the
+// user's own time zone. Passed explicitly into every server/items function
+// that needs "now" as a calendar day, rather than that package querying
+// users itself.
 func (a *App) userToday(userID uuid.UUID) time.Time {
-	var country string
-	if err := a.DB.QueryRow(`SELECT country FROM users WHERE id=$1`, userID).Scan(&country); err != nil {
-		return startOfUTCDay(time.Now().UTC())
-	}
-	if tz, ok := countryTimezones[country]; ok {
-		if loc, err := time.LoadLocation(tz); err == nil {
-			now := time.Now().In(loc)
-			return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-		}
-	}
-	return startOfUTCDay(time.Now().UTC())
+	now := time.Now().In(user.Location(a.DB, userID))
+	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 }
 
 // resolvePlanningVisibility defaults an empty planningVisibility field to

@@ -15,12 +15,39 @@ import (
 // once a bank is connected the two must agree: the bank's currency wins
 // whenever it is unambiguous, and the user can't pick another one.
 
-// AllowedCurrencies gates PATCH /users/me/currency against typos/garbage -
-// just the currencies this app's bank sync supports plus USD/GBP, not an
-// exhaustive ISO 4217 list. Mirrored by hand in the SQL of migration 00030.
-var AllowedCurrencies = map[string]bool{
-	"USD": true, "EUR": true, "GBP": true,
-	"PLN": true, "CZK": true, "HUF": true, "RON": true, "DKK": true,
+// Currencies is the one list of currencies a user may pick: every code the
+// Settings select offers, and what PATCH /users/me/currency accepts. The
+// frontend reads it from GET /currencies. Formatting needs no per-currency
+// data - any ISO 4217 code renders through Intl.
+var Currencies = []Currency{
+	{"USD", "US dollar"}, {"EUR", "Euro"}, {"GBP", "Pound sterling"},
+	{"PLN", "Polish zloty"}, {"CZK", "Czech koruna"}, {"HUF", "Hungarian forint"},
+	{"RON", "Romanian leu"}, {"BGN", "Bulgarian lev"}, {"DKK", "Danish krone"},
+	{"SEK", "Swedish krona"}, {"NOK", "Norwegian krone"}, {"ISK", "Icelandic krona"},
+	{"CHF", "Swiss franc"}, {"RUB", "Russian ruble"}, {"UAH", "Ukrainian hryvnia"},
+	{"TRY", "Turkish lira"}, {"KZT", "Kazakhstani tenge"}, {"GEL", "Georgian lari"},
+	{"CAD", "Canadian dollar"}, {"AUD", "Australian dollar"}, {"NZD", "New Zealand dollar"},
+	{"JPY", "Japanese yen"}, {"CNY", "Chinese yuan"}, {"INR", "Indian rupee"},
+	{"BRL", "Brazilian real"}, {"MXN", "Mexican peso"}, {"ILS", "Israeli shekel"},
+	{"AED", "UAE dirham"}, {"ZAR", "South African rand"}, {"SGD", "Singapore dollar"},
+}
+
+type Currency struct {
+	Code string `json:"code"`
+	Name string `json:"name"`
+}
+
+var AllowedCurrencies = func() map[string]bool {
+	m := make(map[string]bool, len(Currencies))
+	for _, c := range Currencies {
+		m[c.Code] = true
+	}
+	return m
+}()
+
+// ListCurrencies - GET /currencies - public, static.
+func (s *Service) ListCurrencies(c *echo.Context) error {
+	return c.JSON(200, Currencies)
 }
 
 var errCurrencyLockedByBank = errors.New("currency is set by the connected bank")

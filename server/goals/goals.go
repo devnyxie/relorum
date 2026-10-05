@@ -23,6 +23,7 @@ import (
 	"github.com/devnyxie/relorum/balance"
 	"github.com/devnyxie/relorum/iconkey"
 	"github.com/devnyxie/relorum/moneyfmt"
+	"github.com/devnyxie/relorum/user"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )
@@ -189,7 +190,7 @@ func (s *Service) fetchContributions(userID uuid.UUID) (map[uuid.UUID][]contribu
 // twice. Run at the top of every GetGoals call; a schedule whose day
 // hasn't arrived yet is left alone and only shows up as NextContribution.
 func (s *Service) materializeDueSchedules(userID uuid.UUID) error {
-	now := time.Now().In(moneyfmt.WarsawLocation)
+	now := time.Now().In(user.Location(s.DB, userID))
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
 
 	tx, err := s.DB.Begin()
@@ -368,7 +369,7 @@ func (s *Service) loadGoals(userID uuid.UUID) ([]goalResponse, error) {
 		return nil, err
 	}
 
-	now := time.Now().In(moneyfmt.WarsawLocation)
+	now := time.Now().In(user.Location(s.DB, userID))
 	out := make([]goalResponse, 0, len(rows))
 	for _, r := range rows {
 		p := progress[r.id]
@@ -829,7 +830,7 @@ func (s *Service) SetGoalSchedule(c *echo.Context) error {
 		log.Println("Error reading goal schedule:", err)
 		return c.JSON(500, "internal server error")
 	}
-	lastFired := lastFiredAfterWrite(existing, req.DayOfMonth, time.Now().In(moneyfmt.WarsawLocation))
+	lastFired := lastFiredAfterWrite(existing, req.DayOfMonth, time.Now().In(user.Location(s.DB, userID)))
 	if _, err := s.DB.Exec(
 		`INSERT INTO goal_schedules (goal_id, amount, mode, day_of_month, active, last_fired_month)
 		 VALUES ($1,$2,$3,$4,$5,$6)

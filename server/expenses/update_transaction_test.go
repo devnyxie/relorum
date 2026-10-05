@@ -54,7 +54,7 @@ func updateTxFixture(t *testing.T, db *sql.DB) (userID, accountID uuid.UUID) {
 	t.Helper()
 	userID = uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO users (id, username, email, first_name, last_name) VALUES ($1,$2,$3,'UpdateTx','Test')`,
+		`INSERT INTO users (id, username, email, first_name, last_name, currency) VALUES ($1,$2,$3,'UpdateTx','Test','PLN')`,
 		userID, "update-tx-test-"+userID.String(), "update-tx-test-"+userID.String()+"@example.invalid",
 	); err != nil {
 		t.Fatalf("creating test user: %v", err)

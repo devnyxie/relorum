@@ -53,7 +53,7 @@ func testUser(t *testing.T, db *sql.DB) uuid.UUID {
 	t.Helper()
 	userID := uuid.New()
 	_, err := db.Exec(
-		`INSERT INTO users (id, username, email, first_name, last_name) VALUES ($1,$2,$3,'Expenses','Test')`,
+		`INSERT INTO users (id, username, email, first_name, last_name, currency) VALUES ($1,$2,$3,'Expenses','Test','PLN')`,
 		userID, "expenses-test-"+userID.String(), "expenses-test-"+userID.String()+"@example.invalid",
 	)
 	if err != nil {
