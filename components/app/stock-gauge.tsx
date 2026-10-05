@@ -1,3 +1,4 @@
+import { formatIntervalRange } from "@/lib/interval";
 import { cn } from "@/lib/utils";
 import { stockDaysLeft, stockPercent, stockPhase, type Item } from "@/lib/domain";
 
@@ -31,7 +32,7 @@ export function StockGauge({
     item.intervalMinDays != null &&
     item.intervalMaxDays != null &&
     item.intervalMaxDays > item.intervalMinDays
-      ? `Typically lasts ${item.intervalMinDays}–${item.intervalMaxDays} days`
+      ? `Typically lasts ${formatIntervalRange(item.intervalMinDays, item.intervalMaxDays)}`
       : null;
 
   return (

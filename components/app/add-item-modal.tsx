@@ -36,7 +36,7 @@ function seedFields(): ManualFieldsState {
     page: "",
     anchorDate: toISO(TODAY),
     price: "",
-    cadence: SUBSCRIPTION_CADENCES[1].value, // monthly
+    cadence: "monthly", // monthly
     customDays: "",
     rangeMinDays: "25",
     rangeMaxDays: "35",

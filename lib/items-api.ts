@@ -1,3 +1,4 @@
+import { CADENCE_PRESETS } from "./interval";
 import type { Item, ItemType, PlanningVisibility } from "./domain";
 import type { PaymentSeries } from "./bank-api";
 import { toIconPatchBody, type IconSelection } from "./icon-selection";
@@ -291,11 +292,9 @@ export const CUSTOM_INTERVAL_VALUE = "custom";
 
 // Interval presets for the add-item flow - kept here (not server-side) so
 // the mapping lives in one place, next to the UI options that define it.
-export const SUBSCRIPTION_CADENCES: { value: string; label: string; days: number }[] = [
-  { value: "weekly", label: "Weekly", days: 7 },
-  { value: "monthly", label: "Monthly", days: 30 },
-  { value: "yearly", label: "Yearly", days: 365 },
-];
+export const SUBSCRIPTION_CADENCES: { value: string; label: string; days: number }[] = CADENCE_PRESETS.map(
+  ({ value, label, days }) => ({ value, label, days }),
+);
 
 export const OBLIGATION_CADENCES = SUBSCRIPTION_CADENCES;
 

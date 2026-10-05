@@ -1,5 +1,6 @@
 "use client";
 
+import { DurationInput, DurationRangeInput } from "./duration-input";
 import { type ItemType } from "@/lib/domain";
 import {
   CUSTOM_INTERVAL_VALUE as CUSTOM_VALUE,
@@ -69,15 +70,11 @@ export function AddItemManualFields({
                 <NativeSelectOption value={CUSTOM_VALUE}>Custom</NativeSelectOption>
               </NativeSelect>
               {cadence === CUSTOM_VALUE && (
-                <Input
-                  type="number"
-                  min={1}
-                  inputMode="numeric"
-                  aria-label="Custom interval in days"
+                <DurationInput
+                  label="Custom interval"
                   value={customDays}
-                  onChange={(e) => onChange({ customDays: e.target.value })}
-                  placeholder="Days"
-                  className="w-24 shrink-0"
+                  onChange={(customDays) => onChange({ customDays })}
+                  placeholder="Every…"
                 />
               )}
             </div>
@@ -86,28 +83,13 @@ export function AddItemManualFields({
 
         {isStockType && (
           <Field label={type === "consumable" ? "Refill range" : "Replace range"} error={rangeError}>
-            <div className="flex items-center gap-2">
-              <Input
-                type="number"
-                min={1}
-                inputMode="numeric"
-                aria-label="Shortest interval in days"
-                value={rangeMinDays}
-                onChange={(e) => onChange({ rangeMinDays: e.target.value })}
-                placeholder="Low"
-              />
-              <span className="shrink-0 text-caption text-muted-foreground">to</span>
-              <Input
-                type="number"
-                min={1}
-                inputMode="numeric"
-                aria-label="Longest interval in days"
-                value={rangeMaxDays}
-                onChange={(e) => onChange({ rangeMaxDays: e.target.value })}
-                placeholder="High"
-              />
-              <span className="shrink-0 text-caption text-muted-foreground">days</span>
-            </div>
+            <DurationRangeInput
+              min={rangeMinDays}
+              max={rangeMaxDays}
+              onChange={({ min, max }) => onChange({ rangeMinDays: min, rangeMaxDays: max })}
+              minLabel="Shortest interval"
+              maxLabel="Longest interval"
+            />
           </Field>
         )}
 

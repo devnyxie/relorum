@@ -1,5 +1,7 @@
 "use client";
 
+import { DurationInput, DurationRangeInput } from "./duration-input";
+import { formatInterval, presetForDays } from "@/lib/interval";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Input } from "@/components/ui/input";
@@ -174,7 +176,7 @@ export function ItemStatCards({
 
   return (
     <>
-      <PropertyRow label="Avg interval" icon={Repeat}>
+      <PropertyRow label="Repeats" icon={Repeat}>
         {editingCadence ? (
           <ItemCadenceEditor
             item={item}
@@ -186,7 +188,7 @@ export function ItemStatCards({
           />
         ) : (
           <div className="group/row flex items-center gap-2">
-            <span>{item.avgIntervalDays} days</span>
+            <span>{formatInterval(item.avgIntervalDays)}</span>
             {canEditCadence && <RowEditButton onClick={() => setEditingCadence(true)} />}
           </div>
         )}
@@ -425,7 +427,7 @@ function ItemCadenceEditor({
   onCancel: () => void;
 }) {
   const cadenceOptions = cadenceOptionsFor(item.type);
-  const matchingPreset = cadenceOptions.find((o) => o.days === item.avgIntervalDays);
+  const matchingPreset = presetForDays(item.avgIntervalDays);
   const [cadence, setCadence] = useState(matchingPreset?.value ?? CUSTOM_INTERVAL_VALUE);
   const [customDays, setCustomDays] = useState(matchingPreset ? "" : String(item.avgIntervalDays));
 
@@ -456,16 +458,7 @@ function ItemCadenceEditor({
           <NativeSelectOption value={CUSTOM_INTERVAL_VALUE}>Custom</NativeSelectOption>
         </NativeSelect>
         {cadence === CUSTOM_INTERVAL_VALUE && (
-          <Input
-            type="number"
-            min={1}
-            inputMode="numeric"
-            aria-label="Custom interval in days"
-            value={customDays}
-            onChange={(e) => setCustomDays(e.target.value)}
-            placeholder="Days"
-            className="w-24 shrink-0"
-          />
+          <DurationInput label="Custom interval" value={customDays} onChange={setCustomDays} placeholder="Every…" />
         )}
       </div>
       <EditorActions saveDisabled={!valid} onSave={() => onSave(resolvedIntervalDays!)} onCancel={onCancel} />
@@ -516,29 +509,16 @@ function ItemStockRangeEditor({
 
   return (
     <div className="flex w-full flex-col gap-1.5 rounded-md bg-raised p-2">
-      <div className="flex items-center gap-2">
-        <Input
-          autoFocus
-          type="number"
-          min={1}
-          inputMode="numeric"
-          aria-label="Shortest interval in days"
-          value={rangeMinDays}
-          onChange={(e) => setRangeMinDays(e.target.value)}
-          placeholder="Low"
-        />
-        <span className="shrink-0 text-caption2 text-muted-foreground">to</span>
-        <Input
-          type="number"
-          min={1}
-          inputMode="numeric"
-          aria-label="Longest interval in days"
-          value={rangeMaxDays}
-          onChange={(e) => setRangeMaxDays(e.target.value)}
-          placeholder="High"
-        />
-        <span className="shrink-0 text-caption2 text-muted-foreground">days</span>
-      </div>
+      <DurationRangeInput
+        min={rangeMinDays}
+        max={rangeMaxDays}
+        onChange={({ min, max }) => {
+          setRangeMinDays(min);
+          setRangeMaxDays(max);
+        }}
+        minLabel="Shortest interval"
+        maxLabel="Longest interval"
+      />
       <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-1.5">
         <span className="text-caption text-muted-foreground">Current stock</span>
         <Input
