@@ -5,8 +5,11 @@ import { motion, useReducedMotion } from "motion/react";
 import type { LucideIcon } from "lucide-react";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { cn } from "@/lib/utils";
-import { BACKLIGHTS } from "./backlight-variants";
+import { BACKLIGHTS as CALM_BACKLIGHTS } from "./backlight-variants";
+import { WILD_BACKLIGHTS } from "./wild-backlight-variants";
 import { VariantGroup } from "./variant-group";
+
+const BACKLIGHTS = [...CALM_BACKLIGHTS, ...WILD_BACKLIGHTS];
 
 export type Placement = "behind" | "within" | "both";
 

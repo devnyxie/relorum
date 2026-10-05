@@ -9,6 +9,7 @@ import { downloadEnableBankingExport } from "@/lib/admin-api";
 import { MarkdownView } from "./markdown-view";
 import { ItemDetailSheet } from "./item-detail-sheet";
 import { BacklightVariants } from "./admin-variants/backlight-variants";
+import { WildBacklightVariants } from "./admin-variants/wild-backlight-variants";
 import { ExpensesPageMockup } from "./admin-variants/expenses-page-mockup";
 import { HomePageMockup } from "./admin-variants/home-page-mockup";
 import { ItemCardVariants } from "./admin-variants/item-card-variants";
@@ -88,6 +89,7 @@ export function AdminDevelopment() {
         <ExpensesPageMockup />
         <HomePageMockup />
         <BacklightVariants />
+        <WildBacklightVariants />
         <DrawerPreview />
       </div>
     </main>
