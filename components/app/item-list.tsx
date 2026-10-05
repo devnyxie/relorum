@@ -11,6 +11,7 @@ import {
   TYPE_META,
   agoLabel,
   formatPrice,
+  itemCurrency,
   relativeLabel,
   shortDate,
 } from "@/lib/domain";
@@ -152,7 +153,7 @@ export function ItemRow({
   selected,
 }: {
   item: Item;
-  currency?: string;
+  currency: string;
   selected?: boolean;
 }) {
   const rel = relativeLabel(item.predictedNext);
@@ -174,7 +175,7 @@ export function ItemRow({
         <span className="min-w-0 flex-1">
           <span className="block truncate text-footnote text-foreground">{item.name}</span>
           <span className="flex items-center truncate text-caption2 text-muted-foreground">
-            {formatPrice(item.price, currency)}
+            {formatPrice(item.price, itemCurrency(item, currency))}
             <EstimatedBadge item={item} />
           </span>
         </span>
@@ -215,7 +216,7 @@ export function ItemCard({
   selected,
 }: {
   item: Item;
-  currency?: string;
+  currency: string;
   selected?: boolean;
 }) {
   const meta = TYPE_META[item.type];
@@ -245,7 +246,7 @@ export function ItemCard({
           <TypePill type={item.type} />
           {item.price != null && (
             <span className="shrink-0 truncate text-caption2 tabular-nums text-muted-foreground">
-              {formatPrice(item.price, currency)}
+              {formatPrice(item.price, itemCurrency(item, currency))}
             </span>
           )}
         </div>
@@ -265,7 +266,7 @@ export function ItemsTable({
   onSelectItem,
 }: {
   items: Item[];
-  currency?: string;
+  currency: string;
   selectedId?: string | null;
   onSelectItem: (id: string) => void;
 }) {
@@ -310,7 +311,7 @@ export function ItemsTable({
                 {item.category}
               </td>
               <td className="px-3 py-2.5 text-caption tabular-nums text-muted-foreground">
-                {formatPrice(item.price, currency)}
+                {formatPrice(item.price, itemCurrency(item, currency))}
               </td>
               <td className="px-3 py-2.5 text-caption tabular-nums text-muted-foreground">
                 {shortDate(item.predictedNext)}

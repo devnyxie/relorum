@@ -81,7 +81,7 @@ export function AdminReportedTransactions() {
                         {r.amount && (
                           <span>
                             {" "}
-                            · {formatPrice(parseFloat(r.amount), r.currency ?? undefined)}
+                            · {formatPrice(parseFloat(r.amount), r.currency ?? "")}
                           </span>
                         )}
                       </div>

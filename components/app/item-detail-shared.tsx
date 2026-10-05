@@ -22,7 +22,7 @@ import {
   usesQuantityStock,
 } from "@/lib/domain";
 import { CUSTOM_INTERVAL_VALUE, MAX_STOCK_COUNT, cadenceOptionsFor } from "@/lib/items-api";
-import { useAuth } from "@/lib/auth-context";
+import { useAuth, useCurrency } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { StockGauge } from "./stock-gauge";
 import { QuantityGauge } from "./quantity-gauge";
@@ -298,7 +298,7 @@ export function ItemQuickActions({
 }) {
   const [addingStock, setAddingStock] = useState(false);
   const { user } = useAuth();
-  const currency = user?.currency || "USD";
+  const currency = useCurrency();
 
   // In-progress "add stock" UI shouldn't carry over to a different item
   // when this stays mounted across a client-side item switch.

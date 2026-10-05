@@ -14,7 +14,7 @@ import {
   shortDate,
 } from "@/lib/domain";
 import { cn } from "@/lib/utils";
-import { useAuth } from "@/lib/auth-context";
+import { useAuth, useCurrency } from "@/lib/auth-context";
 import { useConfirm } from "@/lib/use-confirm";
 
 // The item's full event history + inline per-event editing and bulk
@@ -39,7 +39,7 @@ export function ItemHistoryTimeline({
   const [selectMode, setSelectMode] = useState(false);
   const [selectedEventIds, setSelectedEventIds] = useState<Set<string>>(new Set());
   const { user } = useAuth();
-  const currency = user?.currency || "USD";
+  const currency = useCurrency();
   const { confirm, dialog: confirmDialog } = useConfirm();
   // A bank-linked item's history is matched live from real transactions,
   // not backed by an item_events row at all - nothing there to edit/delete.

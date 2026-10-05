@@ -18,7 +18,7 @@ import {
   monthlySpendByType,
   upcoming,
 } from "@/lib/domain";
-import { useAuth } from "@/lib/auth-context";
+import { useAuth, useCurrency } from "@/lib/auth-context";
 import { pickGreeting } from "@/lib/greeting";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -33,15 +33,15 @@ interface HomeStats {
   dueSoon: Item[];
 }
 
-function useHomeStats(items: Item[]): HomeStats {
+function useHomeStats(items: Item[], currency: string): HomeStats {
   return useMemo(
     () => ({
-      monthlySpend: items.reduce((sum, i) => sum + monthlyEquivalent(i), 0),
+      monthlySpend: items.reduce((sum, i) => sum + monthlyEquivalent(i, currency), 0),
       monthlyByType: monthlySpendByType(items, 6),
       dueThisWeek: dueWithinDays(items, 7),
       dueSoon: upcoming(items, 8),
     }),
-    [items],
+    [items, currency],
   );
 }
 
@@ -49,7 +49,7 @@ const spendChartConfig: ChartConfig = {
   total: { label: "Total spend", color: "var(--accent)" },
 };
 
-function MonthlySpendChart({ data }: { data: MonthlySpend[] }) {
+function MonthlySpendChart({ data, currency }: { data: MonthlySpend[]; currency: string }) {
   const chartData = data.map((m) => ({ label: m.label, total: m.total }));
 
   return (
@@ -62,7 +62,7 @@ function MonthlySpendChart({ data }: { data: MonthlySpend[] }) {
         <CartesianGrid vertical={false} />
         <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 11 }} />
         <YAxis hide domain={["dataMin - 60", "dataMax + 60"]} />
-        <ChartTooltip content={<ChartTooltipContent indicator="line" />} />
+        <ChartTooltip content={<ChartTooltipContent indicator="line" valueFormatter={(v) => formatPrice(v, currency)} />} />
         <Line
           dataKey="total"
           type="monotone"
@@ -143,8 +143,8 @@ export function HomeView({
   onOpenGoal: (id: string) => void;
 }) {
   const { user } = useAuth();
-  const currency = user?.currency || "USD";
-  const stats = useHomeStats(items);
+  const currency = useCurrency();
+  const stats = useHomeStats(items, currency);
   // Picked once per mount (not on every render, or the text would jump
   // around while the page stays open) - recomputes if the user object
   // arrives after the initial render (auth loads async).
@@ -191,7 +191,7 @@ export function HomeView({
                 Monthly spend trend
               </h2>
               <CardContent className="py-4">
-                <MonthlySpendChart data={stats.monthlyByType} />
+                <MonthlySpendChart data={stats.monthlyByType} currency={currency} />
               </CardContent>
             </Card>
           </div>

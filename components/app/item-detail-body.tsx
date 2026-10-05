@@ -5,7 +5,7 @@ import { Banknote, CalendarCheck, Folders, Tag } from "lucide-react";
 import { type Item, CATEGORIES, TYPE_META, formatPrice, isLinked, relativeLabel, shortDate } from "@/lib/domain";
 import type { ItemBinding } from "@/lib/items-api";
 import type { IconSelection } from "@/lib/icon-selection";
-import { useAuth } from "@/lib/auth-context";
+import { useCurrency } from "@/lib/auth-context";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -75,8 +75,7 @@ export function ItemDetailBody({
   onSetIcon: (selection: IconSelection) => void;
 }) {
   const meta = TYPE_META[item.type];
-  const { user } = useAuth();
-  const currency = user?.currency || "USD";
+  const currency = useCurrency();
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const isSheet = variant === "sheet";
@@ -157,7 +156,6 @@ export function ItemDetailBody({
                 value={item.price != null ? String(item.price) : ""}
                 displayValue={item.price != null ? formatPrice(item.price, currency) : undefined}
                 type="number"
-                prefix={<span className="mr-1.5 text-caption2 text-faint">{currency}</span>}
                 parse={(raw) => {
                   const trimmed = raw.trim();
                   if (trimmed === "") return priceRequired ? null : "";

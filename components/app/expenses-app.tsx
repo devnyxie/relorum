@@ -42,7 +42,7 @@ import { SortableHeader } from "@/components/app/sortable-header";
 import { TransactionsFilterBar } from "@/components/app/transactions-filter-bar";
 import { useTransactionsPage } from "@/components/app/use-transactions-page";
 import { useAppState } from "@/lib/app-state";
-import { useAuth } from "@/lib/auth-context";
+import { useAuth, useCurrency } from "@/lib/auth-context";
 import { useIsDesktop } from "@/lib/use-is-desktop";
 import { useRetained } from "@/lib/use-retained";
 import { cn } from "@/lib/utils";
@@ -254,7 +254,7 @@ function CategoryTooltip({
 }: {
   active?: boolean;
   payload?: { payload: { category: string; amount: number; fill: string } }[];
-  currency?: string;
+  currency: string;
   chartId: ChartId;
   activeChartId: ChartId | null;
   onActivate: (id: ChartId | null) => void;
@@ -296,7 +296,7 @@ function TrendTooltip({
   payload?: { payload: Record<string, number | string> }[];
   trendKeys: string[];
   config: ChartConfig;
-  currency?: string;
+  currency: string;
   chartId: ChartId;
   activeChartId: ChartId | null;
   onActivate: (id: ChartId | null) => void;
@@ -501,6 +501,7 @@ function TransactionEditModal({
 
 export function ExpensesApp() {
   const { user } = useAuth();
+  const currency = useCurrency();
   const [flexibleOpen, setFlexibleOpen] = useState(false);
   const { goals, openAddGoal, openGoalDetail, summary, summaryLoading, summaryFailed, refreshSummary } =
     useAppState();
@@ -819,6 +820,13 @@ export function ExpensesApp() {
                 />
               </div>
             )}
+            {summary && summary.excluded_accounts > 0 && (
+              <p className="mt-3 text-footnote text-muted-foreground">
+                {summary.excluded_accounts === 1
+                  ? "1 connected account is in another currency and isn't included in these figures."
+                  : `${summary.excluded_accounts} connected accounts are in other currencies and aren't included in these figures.`}
+              </p>
+            )}
 
             {flexibleSheet && (
               <FlexibleSheet
@@ -832,7 +840,7 @@ export function ExpensesApp() {
             <div className="mt-3">
               <GoalsWidget
                 goals={goals}
-                currency={summary?.currency || user?.currency || "USD"}
+                currency={currency}
                 onOpen={openGoalDetail}
                 onNew={openAddGoal}
               />
@@ -866,7 +874,7 @@ export function ExpensesApp() {
                       <ChartTooltip
                         content={
                           <CategoryTooltip
-                            currency={summary?.currency}
+                            currency={currency}
                             chartId="category"
                             activeChartId={activeChartId}
                             onActivate={setActiveChartId}
@@ -916,7 +924,7 @@ export function ExpensesApp() {
                         <TrendTooltip
                           trendKeys={trendKeys}
                           config={TREND_CHART_CONFIG}
-                          currency={summary?.currency}
+                          currency={currency}
                           chartId="trend"
                           activeChartId={activeChartId}
                           onActivate={setActiveChartId}
@@ -1281,7 +1289,7 @@ export function ExpensesApp() {
                                 {tx.balance_after_amount != null
                                   ? formatPrice(
                                       parseFloat(tx.balance_after_amount),
-                                      tx.balance_after_currency ?? summary?.currency,
+                                      tx.balance_after_currency ?? currency,
                                     )
                                   : "—"}
                               </td>

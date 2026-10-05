@@ -1,5 +1,6 @@
 "use client";
 
+import { browserTimezone, guessCurrency } from "@/lib/regions";
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -47,7 +48,15 @@ function SignUpForm() {
     setLoading(true);
     setFormError(null);
     try {
-      await signup({ firstName, lastName, email, password, inviteCode });
+      await signup({
+        firstName,
+        lastName,
+        email,
+        password,
+        inviteCode,
+        currency: guessCurrency(),
+        timezone: browserTimezone(),
+      });
       router.push("/");
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Sign up failed");

@@ -79,7 +79,7 @@ export function ItemsView({
   onRetry: () => void;
   filter: string | null;
   onFilter: (c: string | null) => void;
-  currency?: string;
+  currency: string;
   selectedId?: string | null;
   onOpenItem: (id: string) => void;
   onAdd: () => void;

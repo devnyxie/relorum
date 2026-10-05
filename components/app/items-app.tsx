@@ -1,12 +1,12 @@
 "use client";
 
 import { useAppState } from "@/lib/app-state";
-import { useAuth } from "@/lib/auth-context";
+import { useCurrency } from "@/lib/auth-context";
 import { ItemsView } from "./items-view";
 
 export function ItemsApp() {
   const { items, visibleItems, loading, loadFailed, reloadItems, filter, setFilter, selectedId, openItem, setAddOpen } = useAppState();
-  const { user } = useAuth();
+  const currency = useCurrency();
 
   return (
     <ItemsView
@@ -17,7 +17,7 @@ export function ItemsApp() {
       onRetry={reloadItems}
       filter={filter}
       onFilter={setFilter}
-      currency={user?.currency}
+      currency={currency}
       selectedId={selectedId}
       onOpenItem={openItem}
       onAdd={() => setAddOpen(true)}

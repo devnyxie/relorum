@@ -14,6 +14,8 @@ export interface AuthUser {
   // server/db/migrations/00001_users.sql) -
   // independent of currency, see updateCountry.
   country: string;
+  // IANA zone ("Europe/Berlin"): month boundaries and "today" follow it.
+  timezone: string;
   share_categorization_corrections: boolean;
   is_admin: boolean;
 }
@@ -38,6 +40,8 @@ export function signup(input: {
   email: string;
   password: string;
   inviteCode: string;
+  currency?: string;
+  timezone?: string;
 }): Promise<AuthUser> {
   return postJSON("/auth/signup", {
     first_name: input.firstName,
@@ -45,6 +49,8 @@ export function signup(input: {
     email: input.email,
     password: input.password,
     invite_code: input.inviteCode,
+    currency: input.currency,
+    timezone: input.timezone,
   });
 }
 
@@ -88,7 +94,31 @@ export async function updateCurrency(currency: string): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ currency }),
   });
-  if (!res.ok) throw new Error("failed to update currency");
+  if (!res.ok) {
+    const message = await res.json().catch(() => null);
+    throw new Error(typeof message === "string" ? message : "failed to update currency");
+  }
+}
+
+export interface CurrencyOption {
+  code: string;
+  name: string;
+}
+
+export async function listCurrencies(): Promise<CurrencyOption[]> {
+  const res = await fetch(apiUrl("/currencies"));
+  if (!res.ok) throw new Error("failed to load currencies");
+  return res.json();
+}
+
+export async function updateTimezone(timezone: string): Promise<void> {
+  const res = await fetch(apiUrl("/users/me/timezone"), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ timezone }),
+  });
+  if (!res.ok) throw new Error("failed to update time zone");
 }
 
 export async function updateCountry(country: string): Promise<void> {

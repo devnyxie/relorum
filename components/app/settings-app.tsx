@@ -1,6 +1,6 @@
 "use client";
 
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
@@ -19,11 +19,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import {
-  updateCategorizationOptIn,
-  updateCountry,
-  updateCurrency,
-} from "@/lib/auth-api";
+import { updateCategorizationOptIn } from "@/lib/auth-api";
+import { RegionalSettings } from "@/components/app/regional-settings";
+import { BANK_COUNTRIES, browserRegion, countryName } from "@/lib/regions";
 import { formatPrice } from "@/lib/domain";
 import { PaymentSeriesSuggestions } from "@/components/app/payment-series-suggestions";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -49,38 +47,7 @@ import {
   type BankSyncStatus,
   type BankTransaction,
 } from "@/lib/bank-api";
-import { matchPolandBanks, type PolandBankTile } from "@/lib/pl-banks";
-
-// Country and currency are independent settings - country is also what
-// server/items.go's userToday uses to compute "today" for fixed-cadence
-// predicted-next roll-forward (a server clock alone can't know a specific
-// user's local calendar day). Unrelated to bank search, which is
-// Poland-only for now (no search UI/country picker - see the connect-bank
-// effect below).
-const COUNTRIES = [
-  { code: "US", label: "United States" },
-  { code: "GB", label: "United Kingdom" },
-  { code: "PL", label: "Poland" },
-  { code: "AT", label: "Austria" },
-  { code: "CZ", label: "Czechia" },
-  { code: "SK", label: "Slovakia" },
-  { code: "RO", label: "Romania" },
-  { code: "HU", label: "Hungary" },
-  { code: "HR", label: "Croatia" },
-  { code: "DK", label: "Denmark" },
-];
-
-// Kept in sync with allowedCurrencies in server/user.go.
-const CURRENCIES = [
-  { code: "USD", label: "US Dollar" },
-  { code: "EUR", label: "Euro" },
-  { code: "GBP", label: "British Pound" },
-  { code: "PLN", label: "Polish Złoty" },
-  { code: "CZK", label: "Czech Koruna" },
-  { code: "HUF", label: "Hungarian Forint" },
-  { code: "RON", label: "Romanian Leu" },
-  { code: "DKK", label: "Danish Krone" },
-];
+import { bankTilesFor, type BankTile } from "@/lib/pl-banks";
 
 // Mirrors a connected bank's shape (an account row + the sync button) so
 // nothing jumps once the real status swaps in.
@@ -125,33 +92,7 @@ export function SettingsApp() {
   // now instead of waiting for the next page load.
   const [paymentSeriesRefresh, setPaymentSeriesRefresh] = useState(0);
   const [syncStatus, setSyncStatus] = useState<BankSyncStatus | null>(null);
-  const [savingCurrency, setSavingCurrency] = useState(false);
-  const [savingCountry, setSavingCountry] = useState(false);
   const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
-
-  async function handleCurrencyChange(currency: string) {
-    setSavingCurrency(true);
-    try {
-      await updateCurrency(currency);
-      await refresh();
-    } catch {
-      toast.error("Couldn't update currency");
-    } finally {
-      setSavingCurrency(false);
-    }
-  }
-
-  async function handleCountryChange(country: string) {
-    setSavingCountry(true);
-    try {
-      await updateCountry(country);
-      await refresh();
-    } catch {
-      toast.error("Couldn't update country");
-    } finally {
-      setSavingCountry(false);
-    }
-  }
 
   const [categorizationOptIn, setCategorizationOptIn] = useState(true);
   const [savingCategorizationOptIn, setSavingCategorizationOptIn] =
@@ -178,7 +119,8 @@ export function SettingsApp() {
     }
   }
 
-  const [bankTiles, setBankTiles] = useState<PolandBankTile[] | null>(null);
+  const [bankCountry, setBankCountry] = useState<string | null>(null);
+  const [bankTiles, setBankTiles] = useState<BankTile[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [connectingName, setConnectingName] = useState<string | null>(null);
 
@@ -246,22 +188,25 @@ export function SettingsApp() {
     return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
   }
 
-  // Poland-only for now, per product decision - no cross-country search UI
-  // yet, so we just load Poland's ASPSPs (including the sandbox's Mock PL)
-  // as soon as the connect section is visible.
+  // Defaults to the user's country, else the device's region, else Poland.
+  const pickerCountry = useMemo(() => {
+    const supported = (c: string | null | undefined): c is string => !!c && (BANK_COUNTRIES as readonly string[]).includes(c);
+    return bankCountry ?? [user?.country, browserRegion()].find(supported) ?? "PL";
+  }, [bankCountry, user?.country]);
+
   useEffect(() => {
     if (!user || connections.length > 0) return;
     setSearching(true);
-    listASPSPs("PL")
-      .then((aspsps) => setBankTiles(matchPolandBanks(aspsps)))
+    listASPSPs(pickerCountry)
+      .then((aspsps) => setBankTiles(bankTilesFor(pickerCountry, aspsps)))
       .catch(() => {
         toast.error("Couldn't reach the bank directory");
         setBankTiles([]);
       })
       .finally(() => setSearching(false));
-  }, [user, connections.length]);
+  }, [user, connections.length, pickerCountry]);
 
-  async function handleConnect(tile: PolandBankTile) {
+  async function handleConnect(tile: BankTile) {
     if (!user || !tile.aspsp) return;
     setConnectingName(tile.name);
     try {
@@ -390,56 +335,7 @@ export function SettingsApp() {
               Preferences
             </h2>
             <div className="flex flex-col gap-6">
-              <Card>
-                <CardHeader>
-                  <CardTitle>Regional</CardTitle>
-                  <CardDescription>
-                    Currency sets what item prices are shown and totaled in
-                    throughout the app. Country is used to work out your local
-                    calendar day for recurring-item predictions.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-4 sm:flex-row">
-                  <Field className="flex-1">
-                    <FieldLabel htmlFor="settings-country">Country</FieldLabel>
-                    <NativeSelect
-                      id="settings-country"
-                      className="w-full"
-                      value={user?.country ?? ""}
-                      onChange={(e) => handleCountryChange(e.target.value)}
-                      disabled={savingCountry}
-                    >
-                      {COUNTRIES.map((c) => (
-                        <NativeSelectOption key={c.code} value={c.code}>
-                          {c.label}
-                        </NativeSelectOption>
-                      ))}
-                    </NativeSelect>
-                    <FieldDescription>Sets your local calendar day for recurring predictions.</FieldDescription>
-                  </Field>
-                  <Field className="flex-1">
-                    <FieldLabel htmlFor="settings-currency">Currency</FieldLabel>
-                    <NativeSelect
-                      id="settings-currency"
-                      className="w-full"
-                      value={lockedCurrency ?? user?.currency ?? "USD"}
-                      onChange={(e) => handleCurrencyChange(e.target.value)}
-                      disabled={savingCurrency || !!lockedCurrency}
-                    >
-                      {CURRENCIES.map((c) => (
-                        <NativeSelectOption key={c.code} value={c.code}>
-                          {c.label} ({c.code})
-                        </NativeSelectOption>
-                      ))}
-                    </NativeSelect>
-                    <FieldDescription>
-                      {lockedCurrency
-                        ? `Locked to ${lockedCurrency} - your connected bank account's own currency.`
-                        : "Item prices are shown and totaled in this currency."}
-                    </FieldDescription>
-                  </Field>
-                </CardContent>
-              </Card>
+              <RegionalSettings user={user} lockedCurrency={lockedCurrency} refresh={refresh} />
 
               <Card>
                 <CardHeader>
@@ -674,7 +570,21 @@ export function SettingsApp() {
                     </div>
                   ) : (
                     <div className="flex flex-col gap-3">
-                      <p className="text-caption text-faint">Poland</p>
+                      <Field>
+                        <FieldLabel htmlFor="bank-country">Bank country</FieldLabel>
+                        <NativeSelect
+                          id="bank-country"
+                          className="w-full sm:w-64"
+                          value={pickerCountry}
+                          onChange={(e) => setBankCountry(e.target.value)}
+                        >
+                          {BANK_COUNTRIES.map((code) => (
+                            <NativeSelectOption key={code} value={code}>
+                              {countryName(code)}
+                            </NativeSelectOption>
+                          ))}
+                        </NativeSelect>
+                      </Field>
 
                       {searching ? (
                         <div className="flex items-center gap-2 text-footnote text-muted-foreground">

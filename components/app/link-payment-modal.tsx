@@ -7,7 +7,7 @@ import type { ItemBinding } from "@/lib/items-api";
 import type { PaymentSeries } from "@/lib/bank-api";
 import type { Item } from "@/lib/domain";
 import { cn } from "@/lib/utils";
-import { useAuth } from "@/lib/auth-context";
+import { useCurrency } from "@/lib/auth-context";
 import { useIsDesktop } from "@/lib/use-is-desktop";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose, DialogBody } from "@/components/ui/dialog";
 import { AddItemSeriesPicker } from "./add-item-series-picker";
@@ -38,8 +38,7 @@ export function LinkPaymentModal({
   onSelect: (series: PaymentSeries) => void;
   onSelectBinding: (binding: ItemBinding) => void;
 }) {
-  const { user } = useAuth();
-  const currency = user?.currency || "USD";
+  const currency = useCurrency();
   const isDesktop = useIsDesktop();
   const [mode, setMode] = useState<Mode>("series");
 

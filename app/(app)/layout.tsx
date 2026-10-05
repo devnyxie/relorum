@@ -147,7 +147,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
       <GoalDetailSheet
         open={viewingGoalId !== null}
         goal={viewedGoal}
-        currency={user?.currency || "USD"}
+        currency={user?.currency ?? ""}
         onClose={closeGoalDetail}
         onDeposit={contributeGoal}
         onAdjustProgress={adjustGoalProgress}

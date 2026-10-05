@@ -45,7 +45,7 @@ function normalize(s: string): string {
     .toLowerCase();
 }
 
-export interface PolandBankTile {
+export interface BankTile {
   name: string;
   // Bundled local asset path, or null for an ASPSP with no curated logo -
   // the tile then renders a generic icon instead of guessing at one.
@@ -61,7 +61,7 @@ export interface PolandBankTile {
 // curated above) still needs a way to be connected to, so it gets its own
 // tile labeled with its real name - never silently dropped, and never
 // disguised as a live connection to one of the curated banks.
-export function matchPolandBanks(aspsps: ASPSP[]): PolandBankTile[] {
+export function matchPolandBanks(aspsps: ASPSP[]): BankTile[] {
   const unclaimed = new Set(aspsps);
   const curated = POLAND_TOP_BANKS.map((bank) => {
     const match = aspsps.find((a) => bank.aliases.some((alias) => normalize(a.name).includes(alias))) ?? null;
@@ -72,4 +72,13 @@ export function matchPolandBanks(aspsps: ASPSP[]): PolandBankTile[] {
   const extra = [...unclaimed].map((aspsp) => ({ name: aspsp.name, logo: null, aspsp }));
 
   return [...curated, ...extra];
+}
+
+// Poland gets the curated, logo'd list; every other country lists what Enable
+// Banking returns, by name.
+export function bankTilesFor(country: string, aspsps: ASPSP[]): BankTile[] {
+  if (country === "PL") return matchPolandBanks(aspsps);
+  return aspsps
+    .map((aspsp) => ({ name: aspsp.name, logo: null, aspsp }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }

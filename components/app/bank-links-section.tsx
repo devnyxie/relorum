@@ -5,7 +5,7 @@ import { Trash2 } from "lucide-react";
 import { type Item, formatPrice } from "@/lib/domain";
 import type { PaymentSeries } from "@/lib/bank-api";
 import type { ItemBinding } from "@/lib/items-api";
-import { useAuth } from "@/lib/auth-context";
+import { useCurrency } from "@/lib/auth-context";
 import { LinkPaymentModal } from "./link-payment-modal";
 
 export function BankLinksSection({
@@ -22,8 +22,7 @@ export function BankLinksSection({
   onUnbind: () => void;
 }) {
   const [adding, setAdding] = useState(false);
-  const { user } = useAuth();
-  const currency = user?.currency || "USD";
+  const currency = useCurrency();
 
   function selectSeries(s: PaymentSeries) {
     onLinkSeries(s.id);

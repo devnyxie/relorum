@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CloseButton } from "@/components/ui/close-button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { useAuth } from "@/lib/auth-context";
+import { useAuth, useCurrency } from "@/lib/auth-context";
 import { formatPrice } from "@/lib/domain";
 import { DAY_OPTIONS, ordinal, type ScheduleMode } from "@/lib/goal-pace";
 import { goalIconInputFromSelection } from "@/lib/goal-icon-selection";
@@ -51,7 +51,7 @@ export function NewGoalSheet({
   ) => Promise<Goal>;
 }) {
   const { user } = useAuth();
-  const currency = user?.currency || "USD";
+  const currency = useCurrency();
   const [name, setName] = useState("");
   const [iconKey, setIconKey] = useState<string | undefined>(undefined);
   const [customIconId, setCustomIconId] = useState<string | undefined>(undefined);

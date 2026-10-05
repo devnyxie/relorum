@@ -41,3 +41,9 @@ export function useAuth(): AuthState {
   if (!ctx) throw new Error("useAuth must be used within AuthProvider");
   return ctx;
 }
+
+// The signed-in user's currency, "" until the user has loaded. formatPrice
+// treats "" as "no symbol yet", so nothing ever renders in a guessed currency.
+export function useCurrency(): string {
+  return useAuth().user?.currency ?? "";
+}

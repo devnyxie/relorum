@@ -288,48 +288,34 @@ export function agoLabel(iso: string): string {
   return `${n} days ago`;
 }
 
-// Symbol placement/style ("94,94 zł" vs "PLN 94.94") is an ICU *locale*
-// convention, independent of the currency code - Intl.NumberFormat(undefined,
-// ...) follows the browser/runtime's language, not the currency, so a PLN
-// price would print as "PLN 94.94" on an English-language browser instead
-// of the native "94,94 zł". Pairing each currency this app supports (see
-// CURRENCIES in settings-app.tsx) with a locale that natively uses it keeps
-// formatting correct regardless of the viewer's own language setting.
-const CURRENCY_LOCALES: Record<string, string> = {
-  USD: "en-US",
-  EUR: "de-DE",
-  GBP: "en-GB",
-  PLN: "pl-PL",
-  CZK: "cs-CZ",
-  HUF: "hu-HU",
-  RON: "ro-RO",
-  DKK: "da-DK",
-};
+// The viewer's language decides separators and placement; the currency decides
+// the symbol (narrow: zł, ₽, €, $). No per-currency locale table - any ISO
+// 4217 code works. An empty currency (account still loading) renders the bare
+// number rather than guessing one.
+const formatters = new Map<string, Intl.NumberFormat>();
 
-// Defaults to USD only when no user (or a user whose currency hasn't
-// loaded yet) is available - every real call site has a signed-in user by
-// the time money is actually shown. The `|| "USD"` (not just a default
-// param) matters: a fresh account with no expense data yet gets back an
-// empty-string currency from the summary API, which the default param
-// alone doesn't catch (it only fires for `undefined`) - `new
-// Intl.NumberFormat(locale, { currency: "" })` throws a RangeError.
-export function formatPrice(p?: number, currency = "USD"): string {
+function moneyFormatter(currency: string, whole: boolean): Intl.NumberFormat {
+  const key = `${currency}|${whole}`;
+  let f = formatters.get(key);
+  if (!f) {
+    const digits = whole ? { maximumFractionDigits: 0, minimumFractionDigits: 0 } : {};
+    f = currency
+      ? new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol", ...digits })
+      : new Intl.NumberFormat(undefined, { maximumFractionDigits: whole ? 0 : 2 });
+    formatters.set(key, f);
+  }
+  return f;
+}
+
+export function formatPrice(p: number | undefined, currency: string): string {
   if (p == null) return "";
-  currency = currency || "USD";
-  const locale = CURRENCY_LOCALES[currency];
-  return new Intl.NumberFormat(locale, { style: "currency", currency }).format(p);
+  return moneyFormatter(currency, false).format(p);
 }
 
 // formatPrice without the cents, for glanceable lists where exact amounts
 // live one tap deeper.
-export function formatWholePrice(p: number, currency = "USD"): string {
-  currency = currency || "USD";
-  return new Intl.NumberFormat(CURRENCY_LOCALES[currency], {
-    style: "currency",
-    currency,
-    maximumFractionDigits: 0,
-    minimumFractionDigits: 0,
-  }).format(p);
+export function formatWholePrice(p: number, currency: string): string {
+  return moneyFormatter(currency, true).format(p);
 }
 
 // Normalizes an item's stable price to a monthly figure so items with
@@ -366,10 +352,17 @@ export function formatWholePrice(p: number, currency = "USD"): string {
 // gap was inflating to 3,548 zł/month against ~506 zł of real trailing-30-
 // day Shopping spend). item.binding.monthlySpend is the real trailing-30-
 // day sum instead - read that for a binding, never the cadence formula.
-export function monthlyEquivalent(item: Item): number {
+export function monthlyEquivalent(item: Item, currency: string): number {
+  if (item.bankLink && item.bankLink.currency !== currency) return 0;
   if (item.binding) return item.binding.monthlySpend;
   if (item.price == null) return 0;
   return item.price * (30 / item.avgIntervalDays);
+}
+
+// The currency an item's own amounts are in: a bank-linked item reports in its
+// series' currency, everything else in the user's.
+export function itemCurrency(item: Item, userCurrency: string): string {
+  return item.bankLink?.currency || userCurrency;
 }
 
 export function dueWithinDays(items: Item[], days: number): number {

@@ -17,7 +17,7 @@ import { CATEGORY_ICONS, TYPE_ICON_FALLBACK } from "@/lib/icon-map";
 import type { PaymentSeries } from "@/lib/bank-api";
 import type { IconSelection } from "@/lib/icon-selection";
 import { cn } from "@/lib/utils";
-import { useAuth } from "@/lib/auth-context";
+import { useAuth, useCurrency } from "@/lib/auth-context";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose, DialogBody } from "@/components/ui/dialog";
 import { ItemIcon } from "./item-icon";
 import { IconPickerModal } from "./icon-picker-modal";
@@ -73,7 +73,7 @@ export function AddItemModal({
   initialSeries?: PaymentSeries | null;
 }) {
   const { user } = useAuth();
-  const currency = user?.currency || "USD";
+  const currency = useCurrency();
 
   // Manual is the universal fallback (always available, no bank connection
   // needed) and matches seedFields()'s own default type ("consumable") -
