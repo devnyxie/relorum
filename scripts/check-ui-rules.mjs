@@ -14,15 +14,12 @@ import { join, relative } from "node:path";
 
 const ROOTS = ["app", "components"];
 const RAW_CONTROL_BASELINE = {
-  "components/app/new-goal-sheet.tsx": 5, // iOS-style grouped rows with bare inputs
   "components/app/inline-editable.tsx": 4, // the inline-edit state machine itself
   "components/app/add-item-modal.tsx": 4, // tinted pill selects
   "components/app/transactions-filter-bar.tsx": 1, // pill search
   "components/app/settings-app.tsx": 1,
   "components/app/item-list.tsx": 1, // toolbar sort pill
   "components/app/icon-picker-modal.tsx": 1, // hidden file input
-  "components/app/goal-detail-sheet.tsx": 1,
-  "components/app/flexible-sheet.tsx": 1,
 };
 
 function* tsxFiles(dir) {

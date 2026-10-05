@@ -5,7 +5,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/
 import { Input } from "@/components/ui/input";
 import { EditorActions } from "./editor-actions";
 import { useEffect, useState } from "react";
-import { CalendarClock, Gauge, History, Link2, Pencil, Plus, RefreshCw, Repeat, type LucideIcon } from "lucide-react";
+import { CalendarClock, Gauge, History, Link2, Pencil, Plus, RefreshCw, Repeat } from "lucide-react";
 import {
   type Item,
   type PlanningVisibility,
@@ -24,6 +24,7 @@ import {
 import { CUSTOM_INTERVAL_VALUE, MAX_STOCK_COUNT, cadenceOptionsFor } from "@/lib/items-api";
 import { useAuth, useCurrency } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
+import { PropertyRow } from "@/components/ui/property-row";
 import { StockGauge } from "./stock-gauge";
 import { QuantityGauge } from "./quantity-gauge";
 
@@ -46,28 +47,6 @@ export function EstimatedBadge({ item }: { item: Item }) {
     >
       est.
     </span>
-  );
-}
-
-// The item page's "properties" idiom (label column + value column, no
-// enclosing card) - siblings sit in a plain divide-y list at the call site.
-export function PropertyRow({
-  label,
-  icon: Icon,
-  children,
-}: {
-  label: string;
-  icon?: LucideIcon;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex min-h-12 items-start gap-3 px-4 py-3 text-callout md:gap-4">
-      <span className="flex w-28 shrink-0 items-center gap-2 pt-0.5 md:w-32 text-muted-foreground">
-        {Icon && <Icon className="size-4 shrink-0" aria-hidden />}
-        {label}
-      </span>
-      <div className="min-w-0 flex-1 text-foreground">{children}</div>
-    </div>
   );
 }
 
@@ -397,7 +376,7 @@ function AddStockForm({
     price.trim() === "" || (parsedPrice !== null && !Number.isNaN(parsedPrice) && parsedPrice >= 0);
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-md bg-raised p-2">
+    <div className="flex w-full flex-col gap-1.5 rounded-md bg-raised p-2">
       <div className="flex items-center gap-2">
         <Input
           autoFocus
@@ -457,7 +436,7 @@ function ItemCadenceEditor({
   const valid = resolvedIntervalDays !== null && resolvedIntervalDays > 0;
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-md bg-raised p-2">
+    <div className="flex w-full flex-col gap-1.5 rounded-md bg-raised p-2">
       <div className="flex gap-2">
         <NativeSelect
           autoFocus
@@ -536,7 +515,7 @@ function ItemStockRangeEditor({
   }
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-md bg-raised p-2">
+    <div className="flex w-full flex-col gap-1.5 rounded-md bg-raised p-2">
       <div className="flex items-center gap-2">
         <Input
           autoFocus

@@ -3,10 +3,13 @@
 import { Input } from "@/components/ui/input";
 import { EditorActions } from "./editor-actions";
 import { useState } from "react";
-import { Check, ChevronDown, Loader2, Trash2, Undo2 } from "lucide-react";
+import { Banknote, CalendarClock, CalendarDays, Check, ChevronDown, Loader2, Repeat, Target, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { CloseButton } from "@/components/ui/close-button";
+import { Badge } from "@/components/ui/badge";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { PropertyRow } from "@/components/ui/property-row";
 import { useConfirm } from "@/lib/use-confirm";
 import { formatPrice } from "@/lib/domain";
 import { DAY_OPTIONS, goalPaceCaption, ordinal } from "@/lib/goal-pace";
@@ -19,7 +22,8 @@ import { IconPickerModal } from "./icon-picker-modal";
 import { InlineEditableSelect, InlineEditableText } from "./inline-editable";
 import { RowEditButton } from "./item-detail-shared";
 import { ItemDetailSheet } from "./item-detail-sheet";
-import { SettingsGroup, SettingsNote, SettingsRow } from "./settings-group";
+import { SettingsGroup, SettingsNote } from "./settings-group";
+import { SheetToolbar, useScrolled } from "./sheet-toolbar";
 
 type GoalEditPayload = { name: string; target?: number; targetDate?: string } & GoalIconInput;
 type SetScheduleInput = { mode: "fixed" | "auto"; amount?: number; dayOfMonth: number; active: boolean };
@@ -136,16 +140,21 @@ function DepositField({
       }}
     >
       <div className="flex gap-2">
-        <input
-          type="number"
-          inputMode="decimal"
-          min={0}
-          step="0.01"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          placeholder={`Amount (${currency})`}
-          className="h-11 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-subhead text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
-        />
+        <InputGroup className="min-w-0 flex-1">
+          <InputGroupAddon>
+            <InputGroupText>{currency}</InputGroupText>
+          </InputGroupAddon>
+          <InputGroupInput
+            type="number"
+            inputMode="decimal"
+            min={0}
+            step="0.01"
+            aria-label="Deposit amount"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            placeholder="Amount"
+          />
+        </InputGroup>
         <Button type="submit" size="lg" disabled={busy || !valid} className="h-11 px-5">
           {busy && <Loader2 className="size-3.5 animate-spin" />}
           Deposit
@@ -225,6 +234,7 @@ function GoalDetailBody({
   onDelete: (id: string) => Promise<void>;
 }) {
   const { confirm, dialog: confirmDialog } = useConfirm();
+  const { scrolled, onScroll } = useScrolled();
   const [depositBusy, setDepositBusy] = useState(false);
   const [progressBusy, setProgressBusy] = useState(false);
   const [editingProgress, setEditingProgress] = useState(false);
@@ -325,11 +335,35 @@ function GoalDetailBody({
   // settings you rarely touch, then history. Settings sit in grouped
   // full-width rows (iOS Settings style) instead of a two-column form.
   return (
-    <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+    <div className="flex min-w-0 flex-1 flex-col overflow-y-auto" onScroll={onScroll}>
       {confirmDialog}
-      <div className="mx-auto flex w-full max-w-xl flex-col gap-7 px-5 py-6 md:px-8 md:py-8">
-        {/* Icon and name are inline-editable; Close is the only header
-            action, so a mis-tap never lands on Delete. */}
+      <SheetToolbar
+        scrolled={scrolled}
+        onClose={onClose}
+        leading={<span className="pl-2 text-footnote text-muted-foreground">Goal</span>}
+        menu={
+          <>
+            {!goal.completed && target != null && (
+              <DropdownMenuItem onClick={() => onComplete(goal.id)}>
+                <Check />
+                Mark as done
+              </DropdownMenuItem>
+            )}
+            {goal.completed && (
+              <DropdownMenuItem onClick={() => onReopen(goal.id)}>
+                <Undo2 />
+                Reopen
+              </DropdownMenuItem>
+            )}
+            {(goal.completed || target != null) && <DropdownMenuSeparator />}
+            <DropdownMenuItem variant="destructive" onClick={handleDelete}>
+              <Trash2 />
+              Delete goal
+            </DropdownMenuItem>
+          </>
+        }
+      />
+      <div className="mx-auto flex w-full max-w-xl flex-col gap-7 px-5 pb-8 pt-4 md:px-8">
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <button
@@ -350,12 +384,12 @@ function GoalDetailBody({
                 value={goal.name}
                 onSave={(name) => onUpdate(goal.id, buildGoalEditPayload(goal, { name }))}
                 ariaLabel="Goal name"
-                className="truncate text-title3 font-semibold tracking-tight text-foreground"
+                className="truncate text-title2 font-semibold tracking-tight text-foreground"
+                appearance="plain"
               />
-              {goal.completed && <span className="text-caption font-medium text-muted-foreground">Done</span>}
+              {goal.completed && <Badge variant="secondary" className="self-start">Done</Badge>}
             </div>
           </div>
-          <CloseButton onClick={onClose} className="mt-1" />
         </div>
 
         <div className="flex flex-col gap-2.5">
@@ -394,20 +428,20 @@ function GoalDetailBody({
 
         {!goal.completed && (
           <SettingsGroup title="Auto-save">
-            <SettingsRow label="Auto-save">
+            <PropertyRow label="Auto-save" icon={Repeat}>
               <InlineEditableSelect
                 value={scheduleOn ? goal.schedule!.mode : "off"}
                 options={[
                   { value: "off", label: "Off" },
-                  { value: "fixed", label: "Fixed amount" },
-                  ...(target != null && goal.targetDate ? [{ value: "auto", label: "Automatic" }] : []),
+                  { value: "fixed", label: "Fixed" },
+                  ...((target != null && goal.targetDate) || (scheduleOn && goal.schedule!.mode === "auto") ? [{ value: "auto", label: "Automatic" }] : []),
                 ]}
                 onSave={handleScheduleMode}
                 ariaLabel="Auto-save"
               />
-            </SettingsRow>
+            </PropertyRow>
             {scheduleOn && goal.schedule!.mode === "fixed" && (
-              <SettingsRow label="Amount">
+              <PropertyRow label="Amount" icon={Banknote}>
                 <InlineEditableText
                   value={goal.schedule!.amount ?? ""}
                   displayValue={goal.schedule!.amount ? formatPrice(parseFloat(goal.schedule!.amount), currency) : undefined}
@@ -427,17 +461,17 @@ function GoalDetailBody({
                   }
                   ariaLabel="Auto-save amount"
                 />
-              </SettingsRow>
+              </PropertyRow>
             )}
             {scheduleOn && goal.schedule!.mode === "auto" && (
-              <SettingsRow label="Amount">
+              <PropertyRow label="Amount" icon={Banknote}>
                 <span className="tabular-nums">
                   {goal.schedule!.amount ? formatPrice(parseFloat(goal.schedule!.amount), currency) : "Nothing needed"}
                 </span>
-              </SettingsRow>
+              </PropertyRow>
             )}
             {scheduleOn && (
-              <SettingsRow label="Day of the month">
+              <PropertyRow label="Day of the month" icon={CalendarClock}>
                 <InlineEditableSelect
                   value={String(goal.schedule!.dayOfMonth)}
                   options={DAY_OPTIONS.map((d) => ({ value: String(d), label: ordinal(d) }))}
@@ -451,7 +485,7 @@ function GoalDetailBody({
                   }
                   ariaLabel="Auto-save day"
                 />
-              </SettingsRow>
+              </PropertyRow>
             )}
             {scheduleOn && goal.schedule!.mode === "auto" && (
               <SettingsNote>Adjusts by itself as you save or the date gets closer.</SettingsNote>
@@ -461,7 +495,7 @@ function GoalDetailBody({
         )}
 
         <SettingsGroup title="Goal">
-          <SettingsRow label="Target">
+          <PropertyRow label="Target" icon={Target}>
             <InlineEditableText
               value={goal.target ?? ""}
               displayValue={target != null ? formatPrice(target, currency) : undefined}
@@ -486,9 +520,9 @@ function GoalDetailBody({
               }}
               ariaLabel="Target amount"
             />
-          </SettingsRow>
+          </PropertyRow>
           {target != null && (
-            <SettingsRow label="Target date">
+            <PropertyRow label="Target date" icon={CalendarDays}>
               <InlineEditableText
                 value={goal.targetDate ?? ""}
                 type="date"
@@ -497,35 +531,11 @@ function GoalDetailBody({
                 onSave={(targetDate) => onUpdate(goal.id, buildGoalEditPayload(goal, { targetDate: targetDate || undefined }))}
                 ariaLabel="Target date"
               />
-            </SettingsRow>
+            </PropertyRow>
           )}
         </SettingsGroup>
 
-        {!goal.completed && target != null && (
-          <Button variant="outline" size="lg" className="h-11" onClick={() => onComplete(goal.id)}>
-            <Check />
-            Mark as done
-          </Button>
-        )}
-        {goal.completed && (
-          <Button variant="outline" size="lg" className="h-11" onClick={() => onReopen(goal.id)}>
-            <Undo2 />
-            Reopen
-          </Button>
-        )}
-
         {goal.contributions.length > 0 && <GoalHistory contributions={goal.contributions} currency={currency} />}
-
-        <div className="flex items-center justify-between gap-4 rounded-xl bg-destructive/5 p-4">
-          <div className="flex flex-col gap-0.5">
-            <span className="text-footnote font-medium text-foreground">Delete this goal</span>
-            <span className="text-caption text-muted-foreground">This can&apos;t be undone.</span>
-          </div>
-          <Button variant="destructive" size="sm" onClick={handleDelete}>
-            <Trash2 className="h-3.5 w-3.5" />
-            Delete
-          </Button>
-        </div>
       </div>
       <IconPickerModal
         open={iconPickerOpen}
@@ -600,8 +610,8 @@ function GoalHistory({ contributions, currency }: { contributions: GoalContribut
 
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="px-1 text-caption font-medium uppercase tracking-wide text-faint">History</h3>
-      <div className="flex flex-col divide-y divide-border/60 rounded-xl bg-muted/40">
+      <h3 className="text-footnote font-medium text-muted-foreground">History</h3>
+      <div className="flex flex-col divide-y divide-border/60">
         {months.map((m) => {
           const expanded = open.has(m.key);
           return (
@@ -610,7 +620,7 @@ function GoalHistory({ contributions, currency }: { contributions: GoalContribut
                 type="button"
                 onClick={() => toggle(m.key)}
                 aria-expanded={expanded}
-                className="flex min-h-12 w-full items-center justify-between gap-4 px-4 py-2.5 text-left text-callout"
+                className="flex min-h-12 w-full items-center justify-between gap-4 py-2.5 text-left text-callout"
               >
                 <span className="text-foreground">{m.label}</span>
                 <span className="flex items-center gap-2 tabular-nums text-muted-foreground">
@@ -619,7 +629,7 @@ function GoalHistory({ contributions, currency }: { contributions: GoalContribut
                 </span>
               </button>
               {expanded && (
-                <ul className="flex flex-col gap-2 px-4 pb-3 text-footnote tabular-nums">
+                <ul className="flex flex-col gap-2 pb-3 text-footnote tabular-nums">
                   {m.entries.map((c) => (
                     <li key={c.id} className="flex justify-between gap-3">
                       <span className="text-muted-foreground">

@@ -10,10 +10,12 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { InfoTooltip } from "@/components/ui/tooltip";
+import { PropertyRow } from "@/components/ui/property-row";
 import { ItemIcon } from "./item-icon";
 import { IconPickerModal } from "./icon-picker-modal";
 import { BankLinksSection } from "./bank-links-section";
 import { ItemDetailHeader } from "./item-detail-header";
+import { useScrolled } from "./sheet-toolbar";
 import { ItemHistoryTimeline } from "./item-history-timeline";
 import { ItemPageEditor } from "./item-page-editor";
 import { InlineEditableText, InlineEditableSelect } from "./inline-editable";
@@ -22,7 +24,6 @@ import {
   ItemQuickActions,
   ItemStatCards,
   ItemStockOverrunPrompt,
-  PropertyRow,
   buildEditPayload,
   type EditPayload,
 } from "./item-detail-shared";
@@ -77,15 +78,12 @@ export function ItemDetailBody({
   const meta = TYPE_META[item.type];
   const currency = useCurrency();
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
+  const { scrolled, onScroll } = useScrolled();
   const isSheet = variant === "sheet";
   const priceRequired = !isLinked(item) && (item.type === "subscription" || item.type === "obligation");
 
   return (
-    <div
-      className="flex min-w-0 flex-1 flex-col overflow-y-auto"
-      onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)}
-    >
+    <div className="flex min-w-0 flex-1 flex-col overflow-y-auto" onScroll={onScroll}>
       <ItemDetailHeader
         item={item}
         variant={variant}
@@ -114,6 +112,7 @@ export function ItemDetailBody({
               value={item.name}
               onSave={(name) => onEdit(buildEditPayload(item, { name }))}
               ariaLabel="Item name"
+              appearance="plain"
               className={cn(
                 "truncate font-semibold text-foreground",
                 isSheet ? "text-title2 tracking-tight" : "text-4xl tracking-tight",
@@ -147,7 +146,6 @@ export function ItemDetailBody({
               options={CATEGORIES.map((c) => ({ value: c.name, label: c.name }))}
               onSave={(category) => onEdit(buildEditPayload(item, { category }))}
               ariaLabel="Category"
-              className="-ml-2"
             />
           </PropertyRow>
           {!isLinked(item) && (
@@ -166,8 +164,7 @@ export function ItemDetailBody({
                   onEdit(buildEditPayload(item, { price: price === "" ? undefined : Number(price) }))
                 }
                 ariaLabel="Price"
-                className="-ml-2"
-              />
+                />
             </PropertyRow>
           )}
           <PropertyRow label="Planning" icon={CalendarCheck}>
@@ -183,8 +180,7 @@ export function ItemDetailBody({
                   onEdit(buildEditPayload(item, { planningVisibility: planningVisibility as Item["planningVisibility"] }))
                 }
                 ariaLabel="Planning visibility"
-                className="-ml-2"
-              />
+                />
               <InfoTooltip content="Whether this item can appear on Calendar and Due Soon. Auto hides items tracked from a whole category/merchant/keyword, since they have no real due date." />
             </span>
           </PropertyRow>

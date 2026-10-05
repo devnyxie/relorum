@@ -3,9 +3,11 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { CloseButton } from "@/components/ui/close-button";
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { Label } from "@/components/ui/label";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { ItemDetailSheet } from "@/components/app/item-detail-sheet";
+import { SheetToolbar, useScrolled } from "@/components/app/sheet-toolbar";
 import { updateFlexibleCushion } from "@/lib/auth-api";
 import type { FlexibleSummary } from "@/lib/bank-api";
 import { formatPrice } from "@/lib/domain";
@@ -31,16 +33,21 @@ export function FlexibleSheet({
   const readyNow = parseFloat(flexible.ready_now);
   const monthlyExtra = flexible.monthly_extra === null ? null : parseFloat(flexible.monthly_extra);
 
+  const { scrolled, onScroll } = useScrolled();
   const window = flexible.history_days >= 90 ? "in the last 3 months" : `in the last ${flexible.history_days} days`;
   const fullyHeldBack = readyNow === 0;
 
   return (
     <ItemDetailSheet open={open} onOpenChange={(open) => !open && onClose()} title="Flexible">
-      <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-xl flex-col gap-7 px-5 py-6 md:px-8 md:py-8">
+      <div className="flex min-w-0 flex-1 flex-col overflow-y-auto" onScroll={onScroll}>
+        <SheetToolbar
+          scrolled={scrolled}
+          onClose={onClose}
+          leading={<span className="pl-2 text-footnote text-muted-foreground">Flexible</span>}
+        />
+        <div className="mx-auto flex w-full max-w-xl flex-col gap-7 px-5 pb-8 pt-4 md:px-8">
           <div className="flex items-start justify-between gap-4">
             <div className="flex flex-col gap-1">
-              <h2 className="text-caption2 font-semibold uppercase tracking-wide text-faint">Flexible</h2>
               <span className="text-display font-semibold leading-tight tracking-tight tabular-nums text-foreground">
                 {formatPrice(readyNow, currency)}
               </span>
@@ -48,7 +55,6 @@ export function FlexibleSheet({
                 Money you can move to a goal or savings without running short before your next payday.
               </p>
             </div>
-            <CloseButton onClick={onClose} className="mt-1" />
           </div>
 
           <section className="flex flex-col gap-3">
@@ -188,22 +194,29 @@ function CushionEditor({
           .
         </p>
       ) : (
-        <label className="flex flex-col gap-1.5">
-          <span className="text-caption2 font-medium uppercase tracking-wide text-faint">Amount to keep ({currency})</span>
-          <input
-            type="number"
-            inputMode="decimal"
-            min={0}
-            step="1"
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            placeholder="0"
-            className="h-11 w-full rounded-lg border border-border bg-card px-3 text-subhead text-foreground placeholder:text-faint focus:border-accent focus:outline-none"
-          />
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="cushion-amount" className="text-footnote text-muted-foreground">
+            Amount to keep
+          </Label>
+          <InputGroup>
+            <InputGroupAddon>
+              <InputGroupText>{currency}</InputGroupText>
+            </InputGroupAddon>
+            <InputGroupInput
+              id="cushion-amount"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="1"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              placeholder="0"
+            />
+          </InputGroup>
           {value.trim() !== "" && !customValid && (
-            <span className="text-caption2 text-destructive">Enter zero or more</span>
+            <span className="text-caption text-destructive">Enter zero or more</span>
           )}
-        </label>
+        </div>
       )}
 
       <Button size="lg" onClick={save} disabled={!canSave} className="h-11">

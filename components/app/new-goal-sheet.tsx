@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Banknote, CalendarClock, CalendarDays, Loader2, Target } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { CloseButton } from "@/components/ui/close-button";
+import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { PropertyRow } from "@/components/ui/property-row";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useAuth, useCurrency } from "@/lib/auth-context";
 import { formatPrice } from "@/lib/domain";
@@ -16,6 +19,7 @@ import { GoalIcon } from "./goal-icon";
 import { IconPickerModal } from "./icon-picker-modal";
 import { ItemDetailSheet } from "./item-detail-sheet";
 import { SettingsGroup } from "./settings-group";
+import { SheetToolbar, useScrolled } from "./sheet-toolbar";
 
 // A quick client-side estimate of the monthly pace a target date implies,
 // only for the form before the goal exists. The authoritative
@@ -28,9 +32,6 @@ function estimateMonthlyPace(target: number, targetDate: string): number | null 
   if (months < 1) months = 1;
   return target > 0 ? target / months : null;
 }
-
-const numberInput =
-  "w-32 min-w-0 bg-transparent text-right text-subhead tabular-nums text-foreground placeholder:text-faint focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
 
 // Creation only - mounted once in AppShell (app/(app)/layout.tsx), driven by
 // app-state's addGoalOpen. Existing goals are edited in goal-detail-sheet.tsx.
@@ -52,6 +53,7 @@ export function NewGoalSheet({
 }) {
   const { user } = useAuth();
   const currency = useCurrency();
+  const { scrolled, onScroll } = useScrolled();
   const [name, setName] = useState("");
   const [iconKey, setIconKey] = useState<string | undefined>(undefined);
   const [customIconId, setCustomIconId] = useState<string | undefined>(undefined);
@@ -156,12 +158,13 @@ export function NewGoalSheet({
             handleSave();
           }}
         >
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <div className="mx-auto flex w-full max-w-xl flex-col gap-7 px-5 py-6 md:px-8 md:py-8">
-              <div className="flex items-center justify-between gap-4">
-                <h2 className="text-title3 font-semibold tracking-tight text-foreground">New goal</h2>
-                <CloseButton onClick={onClose} />
-              </div>
+          <div className="min-h-0 flex-1 overflow-y-auto" onScroll={onScroll}>
+            <SheetToolbar
+              scrolled={scrolled}
+              onClose={onClose}
+              leading={<span className="pl-2 text-footnote text-muted-foreground">New goal</span>}
+            />
+            <div className="mx-auto flex w-full max-w-xl flex-col gap-7 px-5 pb-8 pt-4 md:px-8">
 
               <div className="flex items-center gap-3">
                 <button
@@ -172,14 +175,14 @@ export function NewGoalSheet({
                 >
                   <GoalIcon iconKey={iconKey} customIconId={customIconId} size="lg" />
                 </button>
-                <input
+                <Input
                   id="new-goal-name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="What are you saving for?"
                   aria-label="Goal name"
                   autoComplete="off"
-                  className="h-12 min-w-0 flex-1 rounded-xl bg-muted/40 px-4 text-body text-foreground placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-ring/40"
+                  className="h-12 min-w-0 flex-1 text-body"
                 />
               </div>
 
@@ -188,37 +191,40 @@ export function NewGoalSheet({
                 footer={targetValid ? targetHint : "Enter an amount of zero or more."}
                 footerTone={targetValid ? "muted" : "warning"}
               >
-                <Row label="Amount">
-                  <span className="flex items-center gap-1.5">
-                    <input
+                <PropertyRow label="Target" icon={Target}>
+                  <InputGroup className="w-full max-w-48">
+                    <InputGroupAddon>
+                      <InputGroupText>{currency}</InputGroupText>
+                    </InputGroupAddon>
+                    <InputGroupInput
                       id="new-goal-target"
                       type="number"
                       inputMode="decimal"
                       min={0}
                       step="0.01"
+                      aria-label="Target amount"
                       value={target}
                       onChange={(e) => setTarget(e.target.value)}
                       placeholder="No limit"
-                      className={numberInput}
                     />
-                    <span className="text-footnote text-muted-foreground">{currency}</span>
-                  </span>
-                </Row>
+                  </InputGroup>
+                </PropertyRow>
                 {hasTarget && (
-                  <Row label="By">
-                    <input
+                  <PropertyRow label="Target date" icon={CalendarDays}>
+                    <Input
                       id="new-goal-date"
                       type="date"
+                      aria-label="Target date"
                       value={targetDate}
                       onChange={(e) => setTargetDate(e.target.value)}
-                      className="min-w-0 bg-transparent text-right text-subhead text-foreground focus:outline-none"
+                      className="w-full max-w-48"
                     />
-                  </Row>
+                  </PropertyRow>
                 )}
               </SettingsGroup>
 
               <section className="flex flex-col gap-2">
-                <h3 className="px-1 text-caption font-medium uppercase tracking-wide text-faint">Auto-save monthly</h3>
+                <h3 className="text-footnote font-medium text-muted-foreground">Auto-save</h3>
                 <SegmentedControl
                   value={scheduleMode}
                   onChange={setScheduleMode}
@@ -230,49 +236,53 @@ export function NewGoalSheet({
                   ]}
                 />
                 {scheduleMode !== "off" && (
-                  <div className="mt-1 flex flex-col divide-y divide-border/60 rounded-xl bg-muted/40">
+                  <div className="mt-1 flex flex-col divide-y divide-border/60">
                     {scheduleMode === "fixed" && (
-                      <Row label="Amount">
-                        <span className="flex items-center gap-1.5">
-                          <input
+                      <PropertyRow label="Amount" icon={Banknote}>
+                        <InputGroup className="w-full max-w-48">
+                          <InputGroupAddon>
+                            <InputGroupText>{currency}</InputGroupText>
+                          </InputGroupAddon>
+                          <InputGroupInput
                             id="new-goal-schedule-amount"
                             type="number"
                             inputMode="decimal"
                             min={0}
                             step="0.01"
+                            aria-label="Auto-save amount"
                             value={scheduleAmount}
                             onChange={(e) => setScheduleAmount(e.target.value)}
                             placeholder="0"
-                            className={numberInput}
                           />
-                          <span className="text-footnote text-muted-foreground">{currency}</span>
-                        </span>
-                      </Row>
+                        </InputGroup>
+                      </PropertyRow>
                     )}
                     {scheduleMode === "auto" && suggestedPace != null && (
-                      <Row label="Amount">
-                        <span className="text-subhead tabular-nums">about {formatPrice(suggestedPace, currency)}</span>
-                      </Row>
+                      <PropertyRow label="Amount" icon={Banknote}>
+                        <span className="tabular-nums">about {formatPrice(suggestedPace, currency)}</span>
+                      </PropertyRow>
                     )}
-                    <Row label="On the">
-                      <select
+                    <PropertyRow label="Day of the month" icon={CalendarClock}>
+                      <NativeSelect
                         id="new-goal-schedule-day"
+                        aria-label="Auto-save day"
                         value={scheduleDay}
                         onChange={(e) => setScheduleDay(parseInt(e.target.value, 10))}
-                        className="bg-transparent text-right text-subhead text-foreground focus:outline-none"
+                        className="w-full max-w-48"
+                        data-base-ui-swipe-ignore
                       >
                         {DAY_OPTIONS.map((d) => (
-                          <option key={d} value={d}>
+                          <NativeSelectOption key={d} value={d}>
                             {ordinal(d)}
-                          </option>
+                          </NativeSelectOption>
                         ))}
-                      </select>
-                    </Row>
+                      </NativeSelect>
+                    </PropertyRow>
                   </div>
                 )}
                 {scheduleNote && (
                   <p
-                    className="px-1 text-caption leading-relaxed"
+                    className="text-caption leading-relaxed"
                     style={{ color: scheduleNote.warn ? "var(--expected-spend)" : "var(--muted-foreground)" }}
                   >
                     {scheduleNote.text}
@@ -280,7 +290,7 @@ export function NewGoalSheet({
                 )}
               </section>
 
-              <p className="px-1 text-caption leading-relaxed text-muted-foreground">
+              <p className="text-caption leading-relaxed text-muted-foreground">
                 Nothing moves in your bank. A goal only sets part of your balance aside.
               </p>
             </div>
@@ -302,15 +312,5 @@ export function NewGoalSheet({
         currentCustomIconId={customIconId}
       />
     </>
-  );
-}
-
-
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="flex min-h-12 items-center justify-between gap-4 px-4 py-2 text-subhead">
-      <span className="shrink-0 text-muted-foreground">{label}</span>
-      {children}
-    </label>
   );
 }

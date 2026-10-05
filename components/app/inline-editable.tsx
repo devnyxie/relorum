@@ -12,6 +12,13 @@ function formatDate(iso: string) {
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
+// "field" draws the value as an input at rest (fill + border, so it reads as
+// something to tap); "plain" is for headings like an item's name.
+type Appearance = "field" | "plain";
+
+const fieldRest = "rounded-lg border border-input bg-input/30 px-2.5 py-1.5 hover:bg-input/50";
+const fieldEditing = "rounded-lg border border-accent/60 bg-input/30 px-2.5 py-1.5 focus:outline-none";
+
 // Notion-style "click the value, it becomes an input" editing - shared
 // state machine for any single free-text/number value (Title, Price,
 // Notes). Category needs its own sibling (InlineEditableSelect below)
@@ -28,7 +35,9 @@ export function InlineEditableText({
   prefix,
   className,
   ariaLabel,
+  appearance = "field",
 }: {
+  appearance?: Appearance;
   value: string;
   displayValue?: React.ReactNode;
   onSave: (next: string) => void;
@@ -101,7 +110,8 @@ export function InlineEditableText({
         onBlur={handleBlur}
         onKeyDown={handleKeyDown}
         className={cn(
-          "w-full resize-none rounded-md border border-accent bg-card px-2 py-1 text-foreground focus:outline-none",
+          "w-full resize-none text-foreground",
+          appearance === "field" ? fieldEditing : "rounded-md border border-accent bg-card px-2 py-1 focus:outline-none",
           className,
         )}
       />
@@ -123,7 +133,10 @@ export function InlineEditableText({
         onBlur={handleBlur}
         onKeyDown={handleKeyDown}
         className={cn(
-          "min-w-0 max-w-full rounded-md bg-transparent px-2 py-1 text-foreground ring-1 ring-accent/60 focus:outline-none",
+          "min-w-0 max-w-full text-foreground",
+          appearance === "field"
+            ? fieldEditing
+            : "rounded-md bg-transparent px-2 py-1 ring-1 ring-accent/60 focus:outline-none",
           className,
         )}
       />
@@ -136,7 +149,8 @@ export function InlineEditableText({
       aria-label={ariaLabel}
       onClick={() => setEditing(true)}
       className={cn(
-        "rounded-md px-2 py-1 text-left transition-colors hover:bg-card",
+        "text-left transition-colors",
+        appearance === "field" ? fieldRest : "rounded-md px-2 py-1 hover:bg-card",
         // Multiline content (Notes) wants the page's block width to read
         // comfortably; a short single-line value (Title, Price) should
         // only be as wide as its own text, not stretch the click/hover
@@ -181,7 +195,7 @@ export function InlineEditableSelect({
       // entirely (see components/app/item-detail-sheet.tsx).
       data-base-ui-swipe-ignore
       className={cn(
-        "inline-block max-w-full appearance-none truncate rounded-md bg-transparent py-1 pl-2 pr-7 text-left text-foreground transition-colors hover:bg-card focus:outline-none focus-visible:ring-1 focus-visible:ring-accent/60",
+        "inline-block max-w-full appearance-none truncate rounded-lg border border-input bg-input/30 py-1.5 pl-2.5 pr-8 text-left text-foreground transition-colors hover:bg-input/50 focus:outline-none focus-visible:border-accent/60",
         className,
       )}
     >
@@ -191,7 +205,7 @@ export function InlineEditableSelect({
         </option>
       ))}
     </select>
-    <ChevronsUpDown className="pointer-events-none absolute right-2 size-3.5 text-muted-foreground" aria-hidden />
+    <ChevronsUpDown className="pointer-events-none absolute right-2.5 size-3.5 text-muted-foreground" aria-hidden />
     </span>
   );
 }
