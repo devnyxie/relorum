@@ -187,7 +187,6 @@ export function NewGoalSheet({
               </div>
 
               <SettingsGroup
-                title="Target"
                 footer={targetValid ? targetHint : "Enter an amount of zero or more."}
                 footerTone={targetValid ? "muted" : "warning"}
               >

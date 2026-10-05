@@ -429,7 +429,7 @@ function GoalDetailBody({
         )}
 
         {!goal.completed && (
-          <SettingsGroup title="Auto-save">
+          <SettingsGroup>
             <PropertyRow label="Auto-save" icon={Repeat}>
               <InlineEditableSelect
                 value={scheduleOn ? goal.schedule!.mode : "off"}
@@ -496,7 +496,7 @@ function GoalDetailBody({
           </SettingsGroup>
         )}
 
-        <SettingsGroup title="Goal">
+        <SettingsGroup>
           <PropertyRow label="Target" icon={Target}>
             <InlineEditableText
               value={goal.target ?? ""}
