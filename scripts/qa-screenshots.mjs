@@ -54,8 +54,8 @@ async function login(page) {
   await page.waitForURL((url) => !url.pathname.startsWith("/signin"), { timeout: 15000 });
 }
 
-// Overlays are opened by clicking, the way a user does, so route
-// interception and open transitions behave as in the real app. A missing
+// Overlays are opened by clicking, the way a user does, so open
+// transitions behave as in the real app. A missing
 // trigger is reported, not fatal - the matrix has to keep running.
 const OVERLAYS = [
   {

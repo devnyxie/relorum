@@ -1,14 +1,12 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useAppState } from "@/lib/app-state";
 import { useAuth } from "@/lib/auth-context";
 import { ItemsView } from "./items-view";
 
 export function ItemsApp() {
-  const { items, visibleItems, loading, loadFailed, reloadItems, filter, setFilter, selectedId, setAddOpen } = useAppState();
+  const { items, visibleItems, loading, loadFailed, reloadItems, filter, setFilter, selectedId, openItem, setAddOpen } = useAppState();
   const { user } = useAuth();
-  const router = useRouter();
 
   return (
     <ItemsView
@@ -21,7 +19,7 @@ export function ItemsApp() {
       onFilter={setFilter}
       currency={user?.currency}
       selectedId={selectedId}
-      onOpenItem={(id) => router.push(`/items/${id}`)}
+      onOpenItem={openItem}
       onAdd={() => setAddOpen(true)}
       hasItems={items.length > 0}
     />

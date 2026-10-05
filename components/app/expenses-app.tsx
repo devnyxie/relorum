@@ -1,6 +1,7 @@
 "use client";
 
 import { LoadError } from "@/components/app/load-error";
+import { ItemLink } from "@/components/app/item-link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -410,12 +411,13 @@ function TransactionEditForm({
               <div className="min-w-0 flex-1 truncate text-footnote text-muted-foreground">
                 Linked to &ldquo;{tx.tracked_item_name}&rdquo;
               </div>
-              <Link
-                href={`/items/${tx.tracked_item_id}`}
+              <ItemLink
+                itemId={tx.tracked_item_id!}
+                onOpen={onClose}
                 className="shrink-0 text-caption text-accent hover:underline"
               >
                 Edit item
-              </Link>
+              </ItemLink>
             </div>
           ) : (
             <Field label="Title" htmlFor="tx-title">

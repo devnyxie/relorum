@@ -12,6 +12,7 @@ import { BottomTabBar } from "@/components/app/bottom-tab-bar";
 import { AddItemModal } from "@/components/app/add-item-modal";
 import { NewGoalSheet } from "@/components/app/new-goal-sheet";
 import { GoalDetailSheet } from "@/components/app/goal-detail-sheet";
+import { ItemDetailDrawer } from "@/components/app/item-detail-drawer";
 import { LogEventModal } from "@/components/app/log-event-modal";
 import { CommandPalette } from "@/components/app/command-palette";
 import { DotMatrixLoader } from "@/components/ui/dot-matrix-loader";
@@ -28,15 +29,12 @@ function pageForPathname(pathname: string): Page {
 // Renders Sidebar/AddItemModal/CommandPalette once, shared by every page
 // under this route group, so they stay mounted across client-side
 // navigation instead of remounting (and replaying entrance animations) on
-// every route change. `modal` is the @modal parallel-route slot - it
-// renders the item detail sheet (see app/(app)/@modal/(.)items/[id]) on
-// top of whatever `children` is currently showing; the item's own
-// selection state (selectedItem) is derived from the URL in
-// lib/use-items.ts, not owned here.
-function AppShell({ children, modal }: { children: React.ReactNode; modal: React.ReactNode }) {
+// every route change.
+function AppShell({ children }: { children: React.ReactNode }) {
   const {
     items,
     selectedItem,
+    openItem,
     setFilter,
     addOpen,
     setAddOpen,
@@ -125,7 +123,8 @@ function AppShell({ children, modal }: { children: React.ReactNode; modal: React
       {isDesktop !== false && nav}
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
-      {modal}
+
+      <ItemDetailDrawer />
 
       {isDesktop === false && nav}
 
@@ -174,24 +173,18 @@ function AppShell({ children, modal }: { children: React.ReactNode; modal: React
         items={items}
         open={palette.open}
         onOpenChange={palette.setOpen}
-        onSelectItem={(id) => router.push(`/items/${id}`)}
+        onSelectItem={openItem}
         onAdd={() => setAddOpen(true)}
       />
     </div>
   );
 }
 
-export default function AppLayout({
-  children,
-  modal,
-}: {
-  children: React.ReactNode;
-  modal: React.ReactNode;
-}) {
+export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <AuthProvider>
       <AppStateProvider>
-        <AppShell modal={modal}>{children}</AppShell>
+        <AppShell>{children}</AppShell>
       </AppStateProvider>
     </AuthProvider>
   );

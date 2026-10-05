@@ -1,13 +1,11 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useAppState } from "@/lib/app-state";
 import { MainCalendar } from "./main-calendar";
 
 export function CalendarApp() {
-  const { items, visibleItems, goals, filter, setAddOpen, view, setView, cursor, setCursor } =
+  const { items, visibleItems, goals, filter, setAddOpen, view, setView, cursor, setCursor, openItem } =
     useAppState();
-  const router = useRouter();
 
   return (
     <MainCalendar
@@ -19,7 +17,7 @@ export function CalendarApp() {
       cursor={cursor}
       setCursor={setCursor}
       filter={filter}
-      onSelectItem={(id) => router.push(`/items/${id}`)}
+      onSelectItem={openItem}
       onAdd={() => setAddOpen(true)}
       hasItems={items.length > 0}
     />

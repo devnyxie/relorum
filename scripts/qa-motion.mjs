@@ -22,7 +22,7 @@ const CASES = [
 ];
 
 // Counts distinct popup states in the 900ms after the popup first appears. The
-// window is anchored to appearance, not to the click: an intercepted route can
+// window is anchored to appearance, not to the click: the popup can
 // take a variable time to render, and a fixed window would end before it shows.
 const distinctPositions = (page) =>
   page.evaluate(

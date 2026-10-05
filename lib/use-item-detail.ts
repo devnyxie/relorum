@@ -6,9 +6,9 @@ import type { IconSelection } from "./icon-selection";
 import type { EditPayload } from "@/components/app/item-detail-shared";
 
 // Everything ItemDetailBody needs besides `onClose` - one place owning this
-// wiring so the standalone /items/[id] page and the @modal intercepted
-// sheet render identically instead of each re-destructuring the same ~15
-// callbacks from useAppState().
+// wiring so the standalone /items/[id] page and the drawer render
+// identically instead of each re-destructuring the same ~15 callbacks from
+// useAppState().
 export type ItemDetailProps = {
   item: import("./domain").Item;
   onLog: () => void;

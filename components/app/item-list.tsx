@@ -3,7 +3,6 @@
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Button } from "@/components/ui/button";
 import { useId } from "react";
-import Link from "next/link";
 import { ChevronDown, LayoutGrid, List as ListIcon, Repeat } from "lucide-react";
 import { Area, AreaChart } from "recharts";
 import {
@@ -17,6 +16,7 @@ import {
 } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { ItemIcon } from "./item-icon";
+import { ItemLink } from "./item-link";
 import { EstimatedBadge } from "./item-detail-shared";
 
 // Shared item grid/table presentation - used identically by the Items tab
@@ -144,10 +144,8 @@ function PriceSparkline({ item }: { item: Pick<Item, "history" | "price"> }) {
 // border (scan-by-type), the item's name/price/relative due date. Used
 // both by the full sorted item list (list density) and by any "due
 // soon"-style preview list, which used to each carry their own
-// near-identical markup. A real Link (not an onClick handler) so
-// ctrl/cmd-click opens the standalone item page in a new tab, while a
-// plain click gets intercepted as the item detail sheet - see
-// app/(app)/@modal/(.)items/[id]/page.tsx.
+// near-identical markup. An ItemLink so a plain click opens the drawer and
+// ctrl/cmd-click opens the standalone item page in a new tab.
 export function ItemRow({
   item,
   currency,
@@ -168,8 +166,8 @@ export function ItemRow({
       )}
       style={{ borderLeftColor: TYPE_META[item.type].colorVar }}
     >
-      <Link
-        href={`/items/${item.id}`}
+      <ItemLink
+        itemId={item.id}
         className="flex min-w-0 items-center gap-3 px-4 py-2.5 text-left"
       >
         <ItemIcon item={item} size="md" />
@@ -191,7 +189,7 @@ export function ItemRow({
             {rel}
           </span>
         </span>
-      </Link>
+      </ItemLink>
     </li>
   );
 }
@@ -223,8 +221,8 @@ export function ItemCard({
   const meta = TYPE_META[item.type];
 
   return (
-    <Link
-      href={`/items/${item.id}`}
+    <ItemLink
+      itemId={item.id}
       className={cn(
         "group relative flex flex-col overflow-hidden rounded-lg bg-card text-left ring-1 ring-foreground/10 transition-colors hover:bg-raised",
         selected && "ring-accent/50",
@@ -256,7 +254,7 @@ export function ItemCard({
           <EstimatedBadge item={item} />
         </span>
       </div>
-    </Link>
+    </ItemLink>
   );
 }
 

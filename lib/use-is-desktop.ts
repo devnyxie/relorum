@@ -9,8 +9,8 @@ const QUERY = "(min-width: 768px)";
 // null until mounted (avoids assuming desktop-or-mobile before we can
 // actually check) - callers that need a single boolean should treat null
 // as "not yet known" rather than defaulting it themselves, since the item
-// detail sheet only ever mounts client-side (via the @modal intercepted
-// route) and can afford to wait one tick rather than guess.
+// detail sheet only ever mounts client-side and can afford to wait one
+// tick rather than guess.
 export function useIsDesktop(): boolean | null {
   const [isDesktop, setIsDesktop] = useState<boolean | null>(null);
 

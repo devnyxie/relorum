@@ -5,7 +5,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/
 import { Input } from "@/components/ui/input";
 import { EditorActions } from "./editor-actions";
 import { useEffect, useState } from "react";
-import { Link2, Pencil, Plus, RefreshCw } from "lucide-react";
+import { CalendarClock, Gauge, History, Link2, Pencil, Plus, RefreshCw, Repeat, type LucideIcon } from "lucide-react";
 import {
   type Item,
   type PlanningVisibility,
@@ -51,10 +51,21 @@ export function EstimatedBadge({ item }: { item: Item }) {
 
 // The item page's "properties" idiom (label column + value column, no
 // enclosing card) - siblings sit in a plain divide-y list at the call site.
-export function PropertyRow({ label, children }: { label: string; children: React.ReactNode }) {
+export function PropertyRow({
+  label,
+  icon: Icon,
+  children,
+}: {
+  label: string;
+  icon?: LucideIcon;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="flex min-h-12 items-start gap-4 px-4 py-3 text-callout">
-      <span className="w-28 shrink-0 pt-0.5 text-muted-foreground">{label}</span>
+    <div className="flex min-h-12 items-start gap-3 px-4 py-3 text-callout md:gap-4">
+      <span className="flex w-28 shrink-0 items-center gap-2 pt-0.5 md:w-32 text-muted-foreground">
+        {Icon && <Icon className="size-4 shrink-0" aria-hidden />}
+        {label}
+      </span>
       <div className="min-w-0 flex-1 text-foreground">{children}</div>
     </div>
   );
@@ -133,7 +144,7 @@ export function ItemStatCards({
   if (usesQuantityStock(item)) {
     return (
       <>
-        <PropertyRow label="Stock">
+        <PropertyRow label="Stock" icon={Gauge}>
           {editingStock ? (
             <ItemStockRangeEditor
               item={item}
@@ -151,7 +162,7 @@ export function ItemStatCards({
             </div>
           )}
         </PropertyRow>
-        <PropertyRow label="Last used">{hasHistory ? agoLabel(item.lastLogged) : "No history yet"}</PropertyRow>
+        <PropertyRow label="Last used" icon={History}>{hasHistory ? agoLabel(item.lastLogged) : "No history yet"}</PropertyRow>
       </>
     );
   }
@@ -159,7 +170,7 @@ export function ItemStatCards({
   if (hasStockRange(item)) {
     return (
       <>
-        <PropertyRow label="Stock">
+        <PropertyRow label="Stock" icon={Gauge}>
           {editingStock ? (
             <ItemStockRangeEditor
               item={item}
@@ -177,14 +188,14 @@ export function ItemStatCards({
             </div>
           )}
         </PropertyRow>
-        <PropertyRow label="Last logged">{hasHistory ? agoLabel(item.lastLogged) : "No history yet"}</PropertyRow>
+        <PropertyRow label="Last logged" icon={History}>{hasHistory ? agoLabel(item.lastLogged) : "No history yet"}</PropertyRow>
       </>
     );
   }
 
   return (
     <>
-      <PropertyRow label="Avg interval">
+      <PropertyRow label="Avg interval" icon={Repeat}>
         {editingCadence ? (
           <ItemCadenceEditor
             item={item}
@@ -201,8 +212,8 @@ export function ItemStatCards({
           </div>
         )}
       </PropertyRow>
-      <PropertyRow label="Last logged">{hasHistory ? agoLabel(item.lastLogged) : "No history yet"}</PropertyRow>
-      <PropertyRow label="Predicted">
+      <PropertyRow label="Last logged" icon={History}>{hasHistory ? agoLabel(item.lastLogged) : "No history yet"}</PropertyRow>
+      <PropertyRow label="Predicted" icon={CalendarClock}>
         {shortDate(item.predictedNext)}
         <EstimatedBadge item={item} />
       </PropertyRow>

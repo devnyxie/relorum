@@ -63,15 +63,14 @@ export function ItemHistoryTimeline({
     <div className="flex flex-col">
       {confirmDialog}
       <div className="flex items-center justify-between pb-3">
-        <div className="flex items-center gap-2">
-          <h2 className="px-1 text-caption font-medium uppercase tracking-wide text-faint">History</h2>
-          {item.history.length > 1 && (
-            <span className="flex items-center gap-0.5 text-caption2 text-faint">
-              <ArrowDown className="h-2.5 w-2.5" />
-              Newest first
-            </span>
-          )}
-        </div>
+        {item.history.length > 1 ? (
+          <span className="flex items-center gap-1 text-caption text-muted-foreground">
+            <ArrowDown className="size-3" />
+            Newest first
+          </span>
+        ) : (
+          <span />
+        )}
         {historyEditable && item.history.length > 1 && (
           <button
             type="button"

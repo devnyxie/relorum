@@ -1,23 +1,23 @@
 "use client";
 
 import { useState } from "react";
-import { Trash2 } from "lucide-react";
-import { type Item, CATEGORIES, TYPE_META, formatPrice, isLinked } from "@/lib/domain";
+import { Banknote, CalendarCheck, Folders, Tag } from "lucide-react";
+import { type Item, CATEGORIES, TYPE_META, formatPrice, isLinked, relativeLabel, shortDate } from "@/lib/domain";
 import type { ItemBinding } from "@/lib/items-api";
 import type { IconSelection } from "@/lib/icon-selection";
 import { useAuth } from "@/lib/auth-context";
-import { useConfirm } from "@/lib/use-confirm";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import { CloseButton } from "@/components/ui/close-button";
+import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { InfoTooltip } from "@/components/ui/tooltip";
 import { ItemIcon } from "./item-icon";
 import { IconPickerModal } from "./icon-picker-modal";
 import { BankLinksSection } from "./bank-links-section";
+import { ItemDetailHeader } from "./item-detail-header";
 import { ItemHistoryTimeline } from "./item-history-timeline";
-import { SettingsGroup } from "./settings-group";
 import { ItemPageEditor } from "./item-page-editor";
 import { InlineEditableText, InlineEditableSelect } from "./inline-editable";
+import { SettingsGroup } from "./settings-group";
 import {
   ItemQuickActions,
   ItemStatCards,
@@ -27,22 +27,16 @@ import {
   type EditPayload,
 } from "./item-detail-shared";
 
-// The item's full detail content - icon above title, properties
-// underneath, the "Page" content as the primary body. Every property here
-// is Notion-style inline-editable exactly where it's displayed - there is
-// no separate "Edit item" mode/form, since that used to duplicate whatever
-// it was editing (the read-only property stayed on screen right next to
-// the form asking for the same value).
-//
-// This is pure content with no outer page/sheet chrome - it's rendered
-// identically by the standalone /items/[id] page (wrapped in that page's
-// own max-w-4xl + breadcrumb) and by the @modal intercepted route (wrapped
-// in ItemDetailSheet instead). onClose is only passed by the sheet.
+export type ItemDetailVariant = "sheet" | "page";
+
+// The item's full detail, rendered identically in the drawer and on the
+// standalone /items/[id] page (the deep link). Every property is inline-
+// editable where it's shown - there is no separate edit mode.
 export function ItemDetailBody({
   item,
-  header,
-  compact,
+  variant,
   onClose,
+  onOpenFull,
   onLog,
   onExtend,
   onAddStock,
@@ -59,17 +53,9 @@ export function ItemDetailBody({
   onSetIcon,
 }: {
   item: Item;
-  // Page-only breadcrumb nav, rendered inside this component's own
-  // max-w-4xl wrapper rather than a second one in the caller - the sheet
-  // route omits it entirely.
-  header?: React.ReactNode;
-  // The sheet (@modal route) is a narrower panel than the standalone
-  // /items/[id] page - true there shrinks the page-scale icon/title/
-  // padding down to the same proportions goal-detail-sheet.tsx uses, so
-  // an item drawer doesn't render page-sized type in sheet-sized space.
-  // The standalone page keeps its full Notion-page scale.
-  compact?: boolean;
+  variant: ItemDetailVariant;
   onClose?: () => void;
+  onOpenFull?: () => void;
   onLog: () => void;
   onExtend: () => void;
   onAddStock: (quantity?: number, price?: number) => void;
@@ -81,9 +67,6 @@ export function ItemDetailBody({
   ) => void;
   onRemoveHistoryEvent: (eventId: string) => void;
   onRemoveHistoryEvents: (eventIds: string[]) => void;
-  // Composed by the caller as "leave, then delete" (route back/away plus the
-  // actual delete request) - this body only confirms and delegates, it has
-  // no routing of its own to do once confirmed.
   onDelete: () => void;
   onLinkSeries: (seriesId: string) => void;
   onLinkBinding: (binding: ItemBinding) => void;
@@ -95,68 +78,58 @@ export function ItemDetailBody({
   const { user } = useAuth();
   const currency = user?.currency || "USD";
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
-  const { confirm, dialog: confirmDialog } = useConfirm();
-
-  async function handleDelete() {
-    const confirmed = await confirm({
-      title: `Delete "${item.name}"?`,
-      description: "This can't be undone.",
-      confirmLabel: "Delete",
-      destructive: true,
-    });
-    if (confirmed) onDelete();
-  }
-
+  const [scrolled, setScrolled] = useState(false);
+  const isSheet = variant === "sheet";
   const priceRequired = !isLinked(item) && (item.type === "subscription" || item.type === "obligation");
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
-      {confirmDialog}
+    <div
+      className="flex min-w-0 flex-1 flex-col overflow-y-auto"
+      onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)}
+    >
+      <ItemDetailHeader
+        item={item}
+        variant={variant}
+        scrolled={scrolled}
+        onClose={onClose}
+        onOpenFull={onOpenFull}
+        onDelete={onDelete}
+      />
       <div
         className={cn(
           "mx-auto flex w-full flex-col",
-          compact ? "max-w-xl gap-6 px-5 py-6 md:px-8 md:py-8" : "max-w-4xl gap-8 px-6 py-10 md:px-16 md:py-14",
+          isSheet ? "max-w-xl gap-6 px-5 pb-8 pt-4 md:px-8" : "max-w-4xl gap-8 px-6 pb-10 pt-8 md:px-16 md:pb-14",
         )}
       >
-        {header}
-        {/* Icon and title on one line, same header shape as goals'
-            goal-detail-sheet.tsx (compact matches its exact proportions -
-            the sheet is that same narrow panel; the standalone page keeps
-            its bigger Notion-page scale). Close (sheet only) is the only
-            header action - Delete lives in its own "Danger zone" at the
-            bottom of the page instead of sitting next to Close, where a
-            mis-tap could delete the item while trying to dismiss it. */}
-        <div className="flex items-start justify-between gap-4">
-          <div className={cn("flex min-w-0 flex-1 items-center", compact ? "gap-3" : "gap-4")}>
+        <div className="flex flex-col gap-3">
+          <div className={cn("flex min-w-0 items-center", isSheet ? "gap-3" : "gap-4")}>
             <button
               type="button"
               onClick={() => setIconPickerOpen(true)}
               aria-label="Choose icon"
-              className={cn("shrink-0 transition-transform active:scale-95", compact ? "rounded-xl" : "rounded-2xl")}
+              className={cn("shrink-0 transition-transform active:scale-95", isSheet ? "rounded-xl" : "rounded-2xl")}
             >
-              <ItemIcon item={item} size={compact ? "lg" : "xl"} />
+              <ItemIcon item={item} size={isSheet ? "lg" : "xl"} />
             </button>
             <InlineEditableText
               value={item.name}
               onSave={(name) => onEdit(buildEditPayload(item, { name }))}
               ariaLabel="Item name"
               className={cn(
-                "truncate font-semibold tracking-tight text-foreground",
-                compact ? "text-title3" : "text-4xl",
+                "truncate font-semibold text-foreground",
+                isSheet ? "text-title2 tracking-tight" : "text-4xl tracking-tight",
               )}
             />
           </div>
-          {onClose && <CloseButton onClick={onClose} className="mt-1" />}
+          <ItemStatusLine item={item} />
         </div>
 
         <ItemStockOverrunPrompt item={item} onExtend={onExtend} onLog={onLog} />
 
         <ItemQuickActions item={item} onLog={onLog} onAddStock={onAddStock} />
 
-        {/* Same inset groups as the goal sheet; every value stays editable
-            where it's shown. */}
-        <SettingsGroup title="Tracking">
-          <PropertyRow label="Type">
+        <SettingsGroup>
+          <PropertyRow label="Type" icon={Tag}>
             <span className="flex items-center gap-1.5">
               <span
                 className="flex items-center gap-1.5 font-medium capitalize"
@@ -169,36 +142,17 @@ export function ItemDetailBody({
             </span>
           </PropertyRow>
           <ItemStatCards item={item} onEdit={onEdit} onAdjustStockCount={onAdjustStockCount} />
-          <PropertyRow label="Planning">
-            <span className="flex items-center gap-1.5">
-              <InlineEditableSelect
-                value={item.planningVisibility}
-                options={[
-                  { value: "auto", label: "Auto (recommended)" },
-                  { value: "always", label: "Always show" },
-                  { value: "never", label: "Never show" },
-                ]}
-                onSave={(planningVisibility) =>
-                  onEdit(buildEditPayload(item, { planningVisibility: planningVisibility as Item["planningVisibility"] }))
-                }
-                ariaLabel="Planning visibility"
-              />
-              <InfoTooltip content="Whether this item can appear on Calendar and Due Soon. Auto hides items tracked from a whole category/merchant/keyword, since they have no real due date." />
-            </span>
-          </PropertyRow>
-        </SettingsGroup>
-
-        <SettingsGroup title="Details">
-          <PropertyRow label="Category">
+          <PropertyRow label="Category" icon={Folders}>
             <InlineEditableSelect
               value={item.category}
               options={CATEGORIES.map((c) => ({ value: c.name, label: c.name }))}
               onSave={(category) => onEdit(buildEditPayload(item, { category }))}
               ariaLabel="Category"
+              className="-ml-2"
             />
           </PropertyRow>
           {!isLinked(item) && (
-            <PropertyRow label="Price">
+            <PropertyRow label="Price" icon={Banknote}>
               <InlineEditableText
                 value={item.price != null ? String(item.price) : ""}
                 displayValue={item.price != null ? formatPrice(item.price, currency) : undefined}
@@ -214,10 +168,58 @@ export function ItemDetailBody({
                   onEdit(buildEditPayload(item, { price: price === "" ? undefined : Number(price) }))
                 }
                 ariaLabel="Price"
+                className="-ml-2"
               />
             </PropertyRow>
           )}
-          <PropertyRow label="Bank">
+          <PropertyRow label="Planning" icon={CalendarCheck}>
+            <span className="flex items-center gap-1.5">
+              <InlineEditableSelect
+                value={item.planningVisibility}
+                options={[
+                  { value: "auto", label: "Auto" },
+                  { value: "always", label: "Always" },
+                  { value: "never", label: "Never" },
+                ]}
+                onSave={(planningVisibility) =>
+                  onEdit(buildEditPayload(item, { planningVisibility: planningVisibility as Item["planningVisibility"] }))
+                }
+                ariaLabel="Planning visibility"
+                className="-ml-2"
+              />
+              <InfoTooltip content="Whether this item can appear on Calendar and Due Soon. Auto hides items tracked from a whole category/merchant/keyword, since they have no real due date." />
+            </span>
+          </PropertyRow>
+        </SettingsGroup>
+
+        <ItemPageEditor
+          page={item.page}
+          onSave={(page) => onEdit(buildEditPayload(item, { page: page || undefined }))}
+        />
+
+        <Tabs defaultValue="activity" className="gap-4">
+          <TabsList variant="line" className="h-11 w-full justify-start gap-6 border-b border-border p-0">
+            <TabsTrigger value="activity" className={detailTabClassName}>
+              Activity
+            </TabsTrigger>
+            <TabsTrigger value="payments" className={detailTabClassName}>
+              Payments
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="activity">
+            <ItemHistoryTimeline
+              item={item}
+              onEditHistoryEvent={onEditHistoryEvent}
+              onRemoveHistoryEvent={onRemoveHistoryEvent}
+              onRemoveHistoryEvents={onRemoveHistoryEvents}
+            />
+          </TabsContent>
+          <TabsContent value="payments" className="flex flex-col items-start gap-3">
+            <p className="text-callout text-muted-foreground">
+              {isLinked(item)
+                ? "This item is tracked automatically from your bank payments."
+                : "Link a bank payment and purchases are logged for you."}
+            </p>
             <BankLinksSection
               item={item}
               onLinkSeries={onLinkSeries}
@@ -225,39 +227,8 @@ export function ItemDetailBody({
               onUnlinkSeries={onUnlinkSeries}
               onUnbind={onUnbind}
             />
-          </PropertyRow>
-        </SettingsGroup>
-
-        {/* The description - the primary content, given the most room on
-            the screen. A live markdown editor, autosaved on a debounce -
-            see item-page-editor.tsx. */}
-        <ItemPageEditor
-          page={item.page}
-          onSave={(page) => onEdit(buildEditPayload(item, { page: page || undefined }))}
-        />
-
-        <div>
-          <ItemHistoryTimeline
-            item={item}
-            onEditHistoryEvent={onEditHistoryEvent}
-            onRemoveHistoryEvent={onRemoveHistoryEvent}
-            onRemoveHistoryEvents={onRemoveHistoryEvents}
-          />
-        </div>
-
-        {/* Danger zone - isolated at the very bottom, away from every other
-            action on the page (iOS Settings' own convention for
-            destructive actions), so Delete can't be mis-tapped in passing. */}
-        <div className="flex items-center justify-between gap-4 rounded-xl bg-destructive/5 p-4">
-          <div className="flex flex-col gap-0.5">
-            <span className="text-footnote font-medium text-foreground">Delete this item</span>
-            <span className="text-caption text-muted-foreground">This can&apos;t be undone.</span>
-          </div>
-          <Button variant="destructive" size="sm" onClick={handleDelete}>
-            <Trash2 className="h-3.5 w-3.5" />
-            Delete
-          </Button>
-        </div>
+          </TabsContent>
+        </Tabs>
       </div>
       <IconPickerModal
         open={iconPickerOpen}
@@ -269,6 +240,26 @@ export function ItemDetailBody({
         currentIconKey={item.iconKey}
         currentCustomIconId={item.customIconId}
       />
+    </div>
+  );
+}
+
+const detailTabClassName =
+  "h-full flex-none rounded-none px-0 text-callout group-data-horizontal/tabs:after:bottom-0 group-data-[variant=line]/tabs-list:after:bg-accent";
+
+function ItemStatusLine({ item }: { item: Item }) {
+  const rel = relativeLabel(item.predictedNext);
+  const overdue = rel.endsWith("ago") || rel === "yesterday";
+  const soon = rel === "today" || rel === "tomorrow";
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-callout text-muted-foreground">
+      <span>
+        Next {shortDate(item.predictedNext)}
+        {rel && ` · ${rel}`}
+      </span>
+      {overdue && <Badge variant="destructive">Overdue</Badge>}
+      {soon && <Badge className="bg-accent/15 text-accent">Due soon</Badge>}
     </div>
   );
 }

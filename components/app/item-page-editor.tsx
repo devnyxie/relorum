@@ -8,6 +8,7 @@ import { EditorView } from "@codemirror/view";
 import { syntaxHighlighting } from "@codemirror/language";
 import { markdownHighlightStyle } from "@/lib/markdown/highlight-style";
 import { liveMarkdownPreview } from "@/lib/markdown/live-preview";
+import { FileText } from "lucide-react";
 import { InfoTooltip } from "@/components/ui/tooltip";
 
 // Autosave debounce - long enough that a normal typing burst doesn't spam
@@ -18,7 +19,7 @@ const SAVE_DEBOUNCE_MS = 800;
 
 const theme = EditorView.theme({
   "&": {
-    fontSize: "13px",
+    fontSize: "var(--text-callout)",
     color: "var(--foreground)",
     backgroundColor: "transparent",
   },
@@ -108,18 +109,19 @@ export function ItemPageEditor({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-1.5 px-1">
-        <span className="text-caption font-medium uppercase tracking-wide text-faint">Description</span>
+      <div className="flex items-center gap-2 px-1 text-footnote font-medium text-muted-foreground">
+        <FileText className="size-4" aria-hidden />
+        <span>Description</span>
         <InfoTooltip content="Supports advanced formatting: headings, bold/italic, lists, tables, and code blocks." />
       </div>
+      <div className="rounded-xl border border-border bg-background/40 px-4 py-3 transition-colors focus-within:border-accent/60">
       <CodeMirror
         value={value}
         onChange={handleChange}
         onBlur={flush}
         theme={theme}
-        height="17rem"
-        minHeight="17rem"
-        maxHeight="48rem"
+        minHeight="8rem"
+        maxHeight="32rem"
         basicSetup={{
           lineNumbers: false,
           foldGutter: false,
@@ -141,6 +143,7 @@ export function ItemPageEditor({
         ]}
         placeholder="Add a description..."
       />
+      </div>
     </div>
   );
 }

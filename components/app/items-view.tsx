@@ -56,10 +56,8 @@ function sortItems(items: Item[], sort: SortKey): Item[] {
 // table. The financial pulse (monthly recurring spend, what's due soon)
 // lives on Home instead (see home-view.tsx) - this page is just the list.
 //
-// A click always opens the item's detail - a dismissible sheet when
-// navigated to client-side (from here, Home's due list, or the command
-// palette), or the real standalone page on a direct link/refresh/share of
-// the same URL - see app/(app)/@modal/(.)items/[id]/page.tsx.
+// A click opens the item's drawer without changing the URL; the standalone
+// page at /items/[id] is the deep link.
 export function ItemsView({
   items,
   allItems,

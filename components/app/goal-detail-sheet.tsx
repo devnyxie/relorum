@@ -26,10 +26,8 @@ type SetScheduleInput = { mode: "fixed" | "auto"; amount?: number; dayOfMonth: n
 
 // Same sheet as items' detail (item-detail-sheet.tsx) - a floating side
 // panel on desktop, a bottom sheet with a swipe handle on phone width,
-// picked by the sheet itself. Unlike items, a goal has no standalone route
-// to intercept - nothing deep-links to a single goal yet - so this is
-// driven by plain state (use-goals.ts's viewingGoalId) the same way
-// LogEventModal/NewGoalSheet already are, rather than a @modal route.
+// picked by the sheet itself. Driven by plain state (use-goals.ts's
+// viewingGoalId) the same way LogEventModal/NewGoalSheet are.
 // Always mounted, closed, from page load - a drawer that mounts at the moment
 // it opens has no frame to transition from (reliably skipped on heavy pages
 // like Expenses). Pass the last goal via useRetained so content survives the

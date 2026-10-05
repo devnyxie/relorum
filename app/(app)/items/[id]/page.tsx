@@ -1,24 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
 import { useRef } from "react";
 import { useItemDetail } from "@/lib/use-item-detail";
 import { ItemDetailBody } from "@/components/app/item-detail-body";
 import { DotMatrixLoader } from "@/components/ui/dot-matrix-loader";
 
-// A client component, not an RSC: items are fetched once into client state
-// by lib/use-items.ts (there's no single-item server endpoint). This is the
-// standalone fallback for a direct link/refresh/share of an item's URL -
-// the same content normally shows as a dismissible sheet via
-// app/(app)/@modal/(.)items/[id]/page.tsx, which intercepts client-side
-// navigation to this same route.
+// The standalone item page: the deep link behind "Open in full", and the
+// target of a shared URL or refresh. Items are fetched once into client state
+// by lib/use-items.ts (there's no single-item server endpoint), hence a
+// client component.
 export default function ItemDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const result = useItemDetail(id);
-  // See app/(app)/@modal/(.)items/[id]/page.tsx for why this guard exists.
+  // The delete drops the item from state before the push to /items lands;
+  // this keeps that frame from flashing "Item not found".
   const deletingRef = useRef(false);
 
   if (result.status === "loading") {
@@ -47,20 +45,12 @@ export default function ItemDetailPage() {
   return (
     <ItemDetailBody
       {...bodyProps}
+      variant="page"
       onDelete={() => {
         deletingRef.current = true;
         router.push("/items");
         deleteItem();
       }}
-      header={
-        <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Link href="/items" className="transition-colors hover:text-foreground">
-            Items
-          </Link>
-          <ChevronRight className="h-3 w-3 shrink-0 text-faint" />
-          <span className="truncate text-foreground">{bodyProps.item.name}</span>
-        </nav>
-      }
     />
   );
 }
