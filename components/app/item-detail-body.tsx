@@ -7,7 +7,6 @@ import type { ItemBinding } from "@/lib/items-api";
 import type { IconSelection } from "@/lib/icon-selection";
 import { useCurrency } from "@/lib/auth-context";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
 import { InfoTooltip } from "@/components/ui/tooltip";
 import { PropertyRow } from "@/components/ui/property-row";
 import { ItemIcon } from "./item-icon";
@@ -235,9 +234,6 @@ function ItemStatusLine({ item }: { item: Item }) {
             Overdue by {-days} {days === -1 ? "day" : "days"}.
           </span>{" "}
           It was due {when}.
-          <Badge variant="destructive" className="ml-2 align-middle">
-            Overdue
-          </Badge>
         </>
       ) : days === 0 ? (
         <>
