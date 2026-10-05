@@ -4,12 +4,13 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Input } from "@/components/ui/input";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, X } from "lucide-react";
+import { ChevronDown, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   categorizePaymentSeries,
   dismissPaymentSeries,
   getPaymentSeries,
+  restorePaymentSeries,
   type PaymentSeries,
 } from "@/lib/bank-api";
 import { EDITABLE_CATEGORIES } from "@/lib/expense-categories";
@@ -26,6 +27,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 // Expense-page category/name retroactively, no item created).
 export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: number }) {
   const [suggestions, setSuggestions] = useState<PaymentSeries[]>([]);
+  const [dismissed, setDismissed] = useState<PaymentSeries[]>([]);
+  const [showDismissed, setShowDismissed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -45,9 +48,15 @@ export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: num
 
   const load = useCallback(() => {
     setLoading(true);
-    getPaymentSeries("suggested")
-      .then(setSuggestions)
-      .catch(() => setSuggestions([]))
+    Promise.all([getPaymentSeries("suggested"), getPaymentSeries("dismissed")])
+      .then(([suggested, hidden]) => {
+        setSuggestions(suggested);
+        setDismissed(hidden);
+      })
+      .catch(() => {
+        setSuggestions([]);
+        setDismissed([]);
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -78,9 +87,23 @@ export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: num
     setBusyId(id);
     try {
       await dismissPaymentSeries(id);
+      const hidden = suggestions.find((s) => s.id === id);
       setSuggestions((prev) => prev.filter((s) => s.id !== id));
+      if (hidden) setDismissed((prev) => [{ ...hidden, status: "dismissed" }, ...prev]);
     } catch {
       toast.error("Couldn't dismiss suggestion");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleRestore(id: string) {
+    setBusyId(id);
+    try {
+      await restorePaymentSeries(id);
+      load();
+    } catch {
+      toast.error("Couldn't restore suggestion");
     } finally {
       setBusyId(null);
     }
@@ -118,13 +141,15 @@ export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: num
   }
 
   if (loading) return <SuggestionsSkeleton />;
-  if (suggestions.length === 0) return null;
+  if (suggestions.length === 0 && dismissed.length === 0) return null;
 
   return (
     <div className="flex flex-col gap-2 animate-fade-in">
-      <h3 className="text-caption2 font-medium uppercase tracking-widest text-faint">
-        Recurring payments we noticed
-      </h3>
+      {suggestions.length > 0 && (
+        <h3 className="text-caption2 font-medium uppercase tracking-widest text-faint">
+          Recurring payments we noticed
+        </h3>
+      )}
       {suggestions.map((s) => (
         <div
           key={s.id}
@@ -193,6 +218,37 @@ export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: num
           )}
         </div>
       ))}
+      {dismissed.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <button
+            type="button"
+            onClick={() => setShowDismissed((v) => !v)}
+            aria-expanded={showDismissed}
+            className="flex items-center gap-1 self-start text-caption text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <ChevronDown className={`size-3.5 transition-transform ${showDismissed ? "" : "-rotate-90"}`} />
+            Dismissed ({dismissed.length})
+          </button>
+          {showDismissed &&
+            dismissed.map((s) => (
+              <div
+                key={s.id}
+                className="flex items-center justify-between gap-2 rounded-lg border border-border/60 px-3 py-2 text-footnote"
+              >
+                <div className="min-w-0">
+                  <div className="truncate text-foreground">{s.displayName}</div>
+                  <div className="text-caption text-muted-foreground">
+                    {s.amountVaries ? "~" : ""}
+                    {formatPrice(s.amountMean, s.currency)} · {s.occurrenceCount}×
+                  </div>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => handleRestore(s.id)} disabled={busyId === s.id}>
+                  Restore
+                </Button>
+              </div>
+            ))}
+        </div>
+      )}
     </div>
   );
 }

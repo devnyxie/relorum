@@ -1,0 +1,84 @@
+package payments_test
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/devnyxie/relorum/payments"
+	"github.com/google/uuid"
+	"github.com/labstack/echo/v5"
+)
+
+func seriesCall(t *testing.T, handler func(*echo.Context) error, userID, seriesID uuid.UUID) int {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	c := echo.New().NewContext(httptest.NewRequest(http.MethodPost, "/", nil), rec)
+	c.Set("userID", userID)
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: seriesID.String()}})
+	if err := handler(c); err != nil {
+		t.Fatalf("handler: %v", err)
+	}
+	return rec.Code
+}
+
+func seriesStatus(t *testing.T, svc *payments.Service, id uuid.UUID) string {
+	t.Helper()
+	var status string
+	if err := svc.DB.QueryRow(`SELECT status FROM payment_series WHERE id=$1`, id).Scan(&status); err != nil {
+		t.Fatalf("reading status: %v", err)
+	}
+	return status
+}
+
+func linkableIDs(t *testing.T, svc *payments.Service, userID uuid.UUID) []string {
+	t.Helper()
+	rows, err := svc.DB.Query(
+		`SELECT id FROM payment_series_resolved ps WHERE ps.user_id=$1
+		 AND NOT EXISTS (SELECT 1 FROM tracked_items ti WHERE ti.series_id = ps.id)`, userID)
+	if err != nil {
+		t.Fatalf("querying: %v", err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		_ = rows.Scan(&id)
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func TestDismissThenRestorePaymentSeries(t *testing.T) {
+	db := testDB(t)
+	userID, _ := testBankAccount(t, db)
+	seriesID := insertPaymentSeries(t, db, userID, "Groceries", "Gym")
+	svc := &payments.Service{DB: db}
+	if _, err := db.Exec(`UPDATE payment_series SET status='suggested' WHERE id=$1`, seriesID); err != nil {
+		t.Fatal(err)
+	}
+
+	if code := seriesCall(t, svc.RestorePaymentSeries, userID, seriesID); code != 404 {
+		t.Errorf("restoring a non-dismissed series = %d, want 404", code)
+	}
+	if code := seriesCall(t, svc.DismissPaymentSeries, userID, seriesID); code != 200 {
+		t.Fatalf("dismiss = %d, want 200", code)
+	}
+	if got := seriesStatus(t, svc, seriesID); got != "dismissed" {
+		t.Errorf("status after dismiss = %q", got)
+	}
+	found := false
+	for _, id := range linkableIDs(t, svc, userID) {
+		found = found || id == seriesID.String()
+	}
+	if !found {
+		t.Error("dismissed series must stay linkable")
+	}
+
+	if code := seriesCall(t, svc.RestorePaymentSeries, userID, seriesID); code != 200 {
+		t.Fatalf("restore = %d, want 200", code)
+	}
+	if got := seriesStatus(t, svc, seriesID); got != "suggested" {
+		t.Errorf("status after restore = %q", got)
+	}
+}

@@ -12,7 +12,7 @@ export interface AuthUser {
   currency: string;
   // NOT NULL, defaults to "PL" for new users (see
   // server/db/migrations/00001_users.sql) -
-  // independent of currency, see updateCountry.
+  // independent of currency.
   country: string;
   // IANA zone ("Europe/Berlin"): month boundaries and "today" follow it.
   timezone: string;
@@ -119,16 +119,6 @@ export async function updateTimezone(timezone: string): Promise<void> {
     body: JSON.stringify({ timezone }),
   });
   if (!res.ok) throw new Error("failed to update time zone");
-}
-
-export async function updateCountry(country: string): Promise<void> {
-  const res = await fetch(apiUrl("/users/me/country"), {
-    method: "PATCH",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ country }),
-  });
-  if (!res.ok) throw new Error("failed to update country");
 }
 
 export async function updateCategorizationOptIn(value: boolean): Promise<void> {

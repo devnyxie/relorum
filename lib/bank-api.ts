@@ -324,6 +324,14 @@ export async function dismissPaymentSeries(id: string): Promise<void> {
   if (!res.ok) throw new Error("failed to dismiss suggestion");
 }
 
+export async function restorePaymentSeries(id: string): Promise<void> {
+  const res = await fetch(apiUrl(`/payment-series/${encodeURIComponent(id)}/restore`), {
+    method: "POST",
+    credentials: "include",
+  });
+  if (!res.ok) throw new Error("failed to restore suggestion");
+}
+
 export async function categorizePaymentSeries(
   id: string,
   patch: { category: string; cleanName?: string },

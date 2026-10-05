@@ -255,6 +255,7 @@ func main() {
 	// engine + these handlers).
 	e.GET("/payment-series", app.Auth.RequireAuth(app.Payments.GetPaymentSeries))
 	e.POST("/payment-series/:id/dismiss", app.Auth.RequireAuth(app.Payments.DismissPaymentSeries))
+	e.POST("/payment-series/:id/restore", app.Auth.RequireAuth(app.Payments.RestorePaymentSeries))
 	e.POST("/payment-series/:id/categorize", app.Auth.RequireAuth(app.Payments.CategorizePaymentSeries))
 	e.POST("/payment-series/:id/track", app.Auth.RequireAuth(app.trackPaymentSeries))
 

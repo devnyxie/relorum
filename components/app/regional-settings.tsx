@@ -7,16 +7,15 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   listCurrencies,
-  updateCountry,
   updateCurrency,
   updateTimezone,
   type AuthUser,
   type CurrencyOption,
 } from "@/lib/auth-api";
-import { browserTimezone, COUNTRIES, countryName, timezones } from "@/lib/regions";
+import { browserTimezone, timezones } from "@/lib/regions";
 import { useConfirm } from "@/lib/use-confirm";
 
-// Currency, country and time zone. The bank's currency wins once a bank is
+// Currency and time zone. The bank's currency wins once a bank is
 // connected (lockedCurrency); until then a change only relabels amounts - it
 // never converts them.
 export function RegionalSettings({
@@ -29,7 +28,7 @@ export function RegionalSettings({
   refresh: () => Promise<void>;
 }) {
   const [currencies, setCurrencies] = useState<CurrencyOption[]>([]);
-  const [saving, setSaving] = useState<"currency" | "country" | "timezone" | null>(null);
+  const [saving, setSaving] = useState<"currency" | "timezone" | null>(null);
   const { confirm, dialog } = useConfirm();
 
   useEffect(() => {
@@ -50,7 +49,7 @@ export function RegionalSettings({
     ? currencies
     : [...currencies, ...(currentCurrency ? [{ code: currentCurrency, name: currentCurrency }] : [])];
 
-  async function save(kind: "currency" | "country" | "timezone", run: () => Promise<void>, failure: string) {
+  async function save(kind: "currency" | "timezone", run: () => Promise<void>, failure: string) {
     setSaving(kind);
     try {
       await run();
@@ -123,23 +122,6 @@ export function RegionalSettings({
               ? `This device is on ${browserTimezone().replace(/_/g, " ")}.`
               : "Matches this device."}
           </FieldDescription>
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="settings-country">Country</FieldLabel>
-          <NativeSelect
-            id="settings-country"
-            className="w-full"
-            value={user?.country ?? ""}
-            onChange={(e) => save("country", () => updateCountry(e.target.value), "Couldn't update country")}
-            disabled={saving === "country"}
-          >
-            {COUNTRIES.map((code) => (
-              <NativeSelectOption key={code} value={code}>
-                {countryName(code)}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          <FieldDescription>Which banks we list first when you connect one.</FieldDescription>
         </Field>
       </CardContent>
     </Card>

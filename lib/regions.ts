@@ -4,9 +4,6 @@ export const BANK_COUNTRIES = [
   "LV", "LI", "LT", "LU", "MT", "NL", "NO", "PL", "PT", "RO", "SK", "SI", "ES", "SE", "GB",
 ] as const;
 
-// Every country the profile can be set to (mirrors AllowedCountries in server/user/user.go).
-export const COUNTRIES: readonly string[] = ["US", ...BANK_COUNTRIES];
-
 const EURO_ZONE = new Set([
   "AT", "BE", "HR", "CY", "EE", "FI", "FR", "DE", "GR", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PT", "SK", "SI", "ES",
 ]);

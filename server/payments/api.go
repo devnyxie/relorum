@@ -117,7 +117,7 @@ func (s *Service) GetPaymentSeries(c *echo.Context) error {
 // GetLinkablePaymentSeries - GET /items/linkable-payments - wrapped in
 // requireAuth. Powers the link-picker UI in both the Add Item modal
 // (add-item-series-picker.tsx) and the item detail panel's BankLinksSection.
-// Returns every non-dismissed, unlinked series flat, plus merchant_id - the
+// Returns every unlinked series flat (dismissed ones stay linkable: dismissing only hides the suggestion), plus merchant_id - the
 // caller groups by it client-side (see those components) to collapse
 // several amount-banded series for one real merchant into a single card,
 // rather than this endpoint pre-grouping into a shape only one of its two
@@ -131,7 +131,7 @@ func (s *Service) GetLinkablePaymentSeries(c *echo.Context) error {
 		        ps.first_seen, ps.last_seen, ps.avg_interval_days, ps.confidence, ps.status,
 		        ps.resolved_name, ps.resolved_category, ps.merchant_id
 		 FROM payment_series_resolved ps
-		 WHERE ps.user_id = $1 AND ps.status <> 'dismissed'
+		 WHERE ps.user_id = $1
 		   AND NOT EXISTS (SELECT 1 FROM tracked_items ti WHERE ti.series_id = ps.id)
 		 ORDER BY ps.confidence DESC`,
 		userID,
@@ -206,6 +206,29 @@ func (s *Service) DismissPaymentSeries(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 	return c.JSON(200, map[string]string{"status": "dismissed"})
+}
+
+// RestorePaymentSeries - POST /payment-series/:id/restore - puts a dismissed
+// suggestion back in the feed.
+func (s *Service) RestorePaymentSeries(c *echo.Context) error {
+	userID := auth.UserIDFromContext(c)
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return c.JSON(400, "invalid payment series id")
+	}
+	res, err := s.DB.Exec(
+		`UPDATE payment_series SET status='suggested', updated_at=now()
+		 WHERE id=$1 AND user_id=$2 AND status='dismissed'`,
+		id, userID,
+	)
+	if err != nil {
+		log.Println("Error restoring payment series:", err)
+		return c.JSON(500, "internal server error")
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return c.JSON(404, "dismissed payment series not found")
+	}
+	return c.JSON(200, map[string]string{"status": "suggested"})
 }
 
 type categorizePaymentSeriesRequest struct {
