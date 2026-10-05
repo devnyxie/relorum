@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { MotionConfig } from "motion/react";
 import { Button } from "@/components/ui/button";
+import { ConceptKindCanvas } from "./add-item-sketches/concept-kind-canvas";
 import { ConceptKindMorph } from "./add-item-sketches/concept-kind-morph";
 import { ConceptSentence } from "./add-item-sketches/concept-sentence";
 import { ConceptTimelineCanvas } from "./add-item-sketches/concept-timeline-canvas";
@@ -26,6 +27,15 @@ const CONCEPTS: Concept[] = [
       "Four plain-language tiles. The one you pick grows into a form that only asks what that kind needs, with the option to follow a bank payment, a category or a keyword instead.",
     surface: "Centered dialog",
     Component: ConceptKindMorph,
+  },
+  {
+    id: "kind-canvas",
+    name: "Kind canvas",
+    thought: "Show me how this kind of thing behaves.",
+    description:
+      "The four types are live little instruments. Pick one and it grows into a timeline built for that kind, on its own scale. Following your bank draws the past charges on the same line.",
+    surface: "Centered dialog",
+    Component: ConceptKindCanvas,
   },
   {
     id: "timeline-canvas",
@@ -78,7 +88,7 @@ export function AdminAddItemSketches() {
 
         <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 p-6 pb-24">
           <p className="text-callout text-muted-foreground">
-            Three different ways to add an item, built from scratch. Nothing here saves, so try them freely.
+            Four different ways to add an item, built from scratch. Nothing here saves, so try them freely.
           </p>
           <ul className="flex flex-col divide-y divide-border">
             {CONCEPTS.map((concept) => (

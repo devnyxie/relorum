@@ -1,5 +1,5 @@
 import { CalendarClock, Hourglass, Repeat, Wrench, type LucideIcon } from "lucide-react";
-import { type ItemType, TODAY, addDays, formatPrice, fromISO, toISO } from "@/lib/domain";
+import { type ItemType, TODAY, addDays, diffDays, formatPrice, fromISO, toISO } from "@/lib/domain";
 
 export const SKETCH_CURRENCY = "PLN";
 
@@ -162,6 +162,30 @@ export const CATEGORY_ACTIVITY: Record<string, number> = {
 export function paymentsMatching(keyword: string): SketchPayment[] {
   const needle = keyword.trim().toLowerCase();
   return needle.length < MIN_KEYWORD_LENGTH ? [] : SKETCH_PAYMENTS.filter((p) => p.merchant.toLowerCase().includes(needle));
+}
+
+export function scheduleFromPayment(payment: SketchPayment): Partial<SketchDraft> {
+  return { amount: String(payment.amount), intervalDays: payment.intervalDays, rangeMin: payment.rangeMin, rangeMax: payment.rangeMax };
+}
+
+// Past charges, as day offsets from today, laid out to end where the draft's schedule begins.
+function paymentHistory(payment: SketchPayment, draft: SketchDraft): number[] {
+  const anchor = diffDays(fromISO(draft.date), TODAY);
+  const latest = KIND_COPY[draft.kind].shape === "cadence" ? anchor - payment.intervalDays : anchor;
+  return Array.from({ length: payment.charges }, (_, k) => latest - k * payment.intervalDays);
+}
+
+export function bindingHistory(binding: SketchBinding, draft: SketchDraft): number[] {
+  switch (binding.kind) {
+    case "payment": {
+      const payment = SKETCH_PAYMENTS.find((p) => p.id === binding.paymentId);
+      return payment ? paymentHistory(payment, draft) : [];
+    }
+    case "category":
+      return Array.from({ length: CATEGORY_ACTIVITY[binding.category] ?? 0 }, (_, i) => -1 - ((i * 11) % 30));
+    case "keyword":
+      return paymentsMatching(binding.keyword).flatMap((payment) => paymentHistory(payment, draft));
+  }
 }
 
 export function isBindingComplete(binding: SketchBinding): boolean {

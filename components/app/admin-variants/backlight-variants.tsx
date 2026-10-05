@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef } from "react";
-import { motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "motion/react";
+import { useEffect, useState } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import { formatPrice } from "@/lib/domain";
 import { VariantGroup } from "./variant-group";
 
@@ -10,11 +10,16 @@ const GREEN = "var(--type-consumable)";
 const INDIGO = "var(--type-subscription)";
 const PINK = "var(--type-obligation)";
 
-const drift = (seconds: number, delay = 0, repeatType: "mirror" | "loop" = "mirror") => ({
+export type Trend = "less" | "more";
+export interface BacklightOptions {
+  trend: Trend;
+}
+
+const drift = (seconds: number, delay = 0) => ({
   duration: seconds,
   delay,
   repeat: Infinity,
-  repeatType,
+  repeatType: "mirror" as const,
   ease: "easeInOut" as const,
 });
 
@@ -25,221 +30,225 @@ function useMove() {
     reduce ? undefined : { animate: frames, transition };
 }
 
-function Blob({ color, className, frames, seconds, delay = 0, blur = "blur-3xl", opacity = 0.35 }: {
-  color: string;
-  className: string;
-  frames: Record<string, number[]>;
-  seconds: number;
-  delay?: number;
-  blur?: string;
-  opacity?: number;
-}) {
-  const move = useMove();
-  return (
-    <motion.div
-      aria-hidden
-      className={`absolute rounded-full ${blur} ${className}`}
-      style={{ backgroundColor: color, opacity }}
-      {...move(frames, drift(seconds, delay))}
-    />
-  );
-}
+const glow = (color: string, shape: string, strength = 38) =>
+  `radial-gradient(${shape}, color-mix(in oklab, ${color} ${strength}%, transparent), transparent 70%)`;
 
-// 1. Aurora: three soft blobs drifting slowly.
-function Aurora() {
-  return (
-    <>
-      <Blob color={BLUE} className="-left-10 -top-16 size-64" frames={{ x: [0, 60, 0], y: [0, 30, 0] }} seconds={14} />
-      <Blob color={GREEN} className="right-0 top-10 size-52" frames={{ x: [0, -50, 0], y: [0, 40, 0] }} seconds={17} delay={2} opacity={0.22} />
-      <Blob color={INDIGO} className="bottom-[-5rem] left-1/3 size-64" frames={{ x: [0, 40, -20], y: [0, -30, 0] }} seconds={20} delay={4} opacity={0.25} />
-    </>
-  );
-}
-
-// 2. Spotlight: one wide glow from the top edge that breathes.
+// Spotlight: one wide glow from the top edge that breathes.
 function Spotlight() {
   const move = useMove();
   return (
     <motion.div
       aria-hidden
       className="absolute inset-x-0 top-0 h-3/4"
-      style={{ background: `radial-gradient(60% 100% at 50% 0%, color-mix(in oklab, ${BLUE} 38%, transparent), transparent 70%)` }}
+      style={{ background: glow(BLUE, "60% 100% at 50% 0%") }}
       {...move({ opacity: [0.55, 1, 0.55] }, drift(7))}
     />
   );
 }
 
-// 3. Conic sweep: a slowly rotating colour wheel, blurred and masked to the top.
-function ConicSweep() {
-  const reduce = useReducedMotion();
-  return (
-    <div aria-hidden className="absolute inset-0 [mask-image:linear-gradient(to_bottom,black,transparent_85%)]">
-      <motion.div
-        className="absolute left-1/2 top-[-60%] size-[140%] -translate-x-1/2 rounded-full opacity-45 blur-3xl"
-        style={{ background: `conic-gradient(from 0deg, ${BLUE}, ${GREEN}, ${INDIGO}, ${BLUE})` }}
-        animate={reduce ? undefined : { rotate: 360 }}
-        transition={{ duration: 48, repeat: Infinity, ease: "linear" }}
-      />
-    </div>
-  );
-}
-
-// 4. Mesh: an oversized layered-gradient field that pans very slowly.
-function Mesh() {
-  const move = useMove();
-  return (
-    <motion.div
-      aria-hidden
-      className="absolute -inset-1/4"
-      style={{
-        background: [
-          `radial-gradient(40% 40% at 20% 25%, color-mix(in oklab, ${BLUE} 40%, transparent), transparent)`,
-          `radial-gradient(35% 35% at 80% 20%, color-mix(in oklab, ${PINK} 28%, transparent), transparent)`,
-          `radial-gradient(40% 40% at 70% 80%, color-mix(in oklab, ${GREEN} 30%, transparent), transparent)`,
-          `radial-gradient(35% 35% at 15% 85%, color-mix(in oklab, ${INDIGO} 32%, transparent), transparent)`,
-        ].join(","),
-      }}
-      {...move({ x: [-30, 30], y: [20, -20], rotate: [-2, 2] }, drift(18))}
-    />
-  );
-}
-
-// 5. Orbs: small soft circles floating upward at different speeds.
-function Orbs() {
-  const move = useMove();
-  const orbs = [
-    { c: BLUE, x: "12%", s: 70, d: 9, o: 0.4 },
-    { c: GREEN, x: "38%", s: 46, d: 12, o: 0.35 },
-    { c: INDIGO, x: "62%", s: 90, d: 15, o: 0.28 },
-    { c: BLUE, x: "84%", s: 54, d: 11, o: 0.35 },
-  ];
-  return (
-    <>
-      {orbs.map((o, i) => (
-        <motion.div
-          key={i}
-          aria-hidden
-          className="absolute bottom-[-2rem] rounded-full blur-2xl"
-          style={{ left: o.x, width: o.s, height: o.s, backgroundColor: o.c, opacity: o.o }}
-          {...move({ y: [0, -120, 0] }, drift(o.d, i))}
-        />
-      ))}
-    </>
-  );
-}
-
-// 6. Horizon: a glow band rising from the bottom edge.
+// Horizon: a glow band rising from the bottom edge.
 function Horizon() {
   const move = useMove();
   return (
     <motion.div
       aria-hidden
       className="absolute inset-x-0 bottom-0 h-2/3"
-      style={{ background: `radial-gradient(70% 100% at 50% 100%, color-mix(in oklab, ${GREEN} 38%, transparent), transparent 70%)` }}
+      style={{ background: glow(GREEN, "70% 100% at 50% 100%") }}
       {...move({ opacity: [0.6, 1, 0.6], scaleY: [0.92, 1.05, 0.92] }, drift(8))}
     />
   );
 }
 
-// 7. Shapes: two big rounded rectangles turning slowly behind a blur.
-function Shapes() {
+function RibbonShape({
+  id,
+  className,
+  seconds,
+  delay = 0,
+  reverse = false,
+  opacity = 0.5,
+}: {
+  id: string;
+  className: string;
+  seconds: number;
+  delay?: number;
+  reverse?: boolean;
+  opacity?: number;
+}) {
   const move = useMove();
-  return (
-    <>
-      <motion.div
-        aria-hidden
-        className="absolute -left-10 top-0 size-56 rounded-[3rem] opacity-30 blur-2xl"
-        style={{ backgroundColor: BLUE }}
-        {...move({ rotate: [-12, 18], x: [0, 30] }, drift(16))}
-      />
-      <motion.div
-        aria-hidden
-        className="absolute -bottom-12 right-4 size-48 rounded-[2.5rem] opacity-25 blur-2xl"
-        style={{ backgroundColor: INDIGO }}
-        {...move({ rotate: [20, -10], y: [0, -24] }, drift(19, 1))}
-      />
-    </>
-  );
-}
-
-// 8. Dot grid under a slow roaming spotlight.
-function DotGrid() {
-  const move = useMove();
-  return (
-    <>
-      <div
-        aria-hidden
-        className="absolute inset-0 opacity-35"
-        style={{ backgroundImage: "radial-gradient(var(--foreground) 1px, transparent 1px)", backgroundSize: "18px 18px", maskImage: "radial-gradient(70% 70% at 50% 40%, black, transparent)" }}
-      />
-      <motion.div
-        aria-hidden
-        className="absolute left-0 top-0 size-60 rounded-full opacity-30 blur-3xl"
-        style={{ backgroundColor: BLUE }}
-        {...move({ x: [0, 260, 80, 0], y: [20, 60, 10, 20] }, drift(22, 0, "loop"))}
-      />
-    </>
-  );
-}
-
-// 9. Ribbon: a blurred wave that glides sideways.
-function Ribbon() {
-  const move = useMove();
+  const [a, b] = reverse ? [INDIGO, BLUE] : [BLUE, INDIGO];
   return (
     <motion.svg
       aria-hidden
       viewBox="0 0 800 200"
       preserveAspectRatio="none"
-      className="absolute -left-1/4 top-6 h-32 w-[150%] opacity-50 blur-xl"
-      {...move({ x: [0, 120] }, drift(13))}
+      className={`absolute -left-1/4 h-32 w-[150%] blur-xl ${className}`}
+      style={{ opacity }}
+      {...move({ x: reverse ? [120, 0] : [0, 120] }, drift(seconds, delay))}
     >
       <defs>
-        <linearGradient id="ribbon" x1="0" x2="1">
-          <stop offset="0" stopColor={BLUE} />
+        <linearGradient id={id} x1="0" x2="1">
+          <stop offset="0" stopColor={a} />
           <stop offset="0.5" stopColor={GREEN} />
-          <stop offset="1" stopColor={INDIGO} />
+          <stop offset="1" stopColor={b} />
         </linearGradient>
       </defs>
-      <path d="M0 110 C 120 30, 240 190, 400 100 S 680 30, 800 110 L800 150 C 680 80, 520 170, 400 140 S 120 80, 0 150 Z" fill="url(#ribbon)" />
+      <path d="M0 110 C 120 30, 240 190, 400 100 S 680 30, 800 110 L800 150 C 680 80, 520 170, 400 140 S 120 80, 0 150 Z" fill={`url(#${id})`} />
     </motion.svg>
   );
 }
 
-// 10. Pointer glow: a soft light follows the cursor with spring lag (hover the preview).
-function PointerGlow({ frame }: { frame: React.RefObject<HTMLDivElement | null> }) {
-  const reduce = useReducedMotion();
-  const px = useMotionValue(0.5);
-  const py = useMotionValue(0.3);
-  const sx = useSpring(px, { stiffness: 60, damping: 20 });
-  const sy = useSpring(py, { stiffness: 60, damping: 20 });
-  const left = useTransform(sx, (v) => `${v * 100}%`);
-  const top = useTransform(sy, (v) => `${v * 100}%`);
+// Ribbon: a blurred wave gliding sideways.
+function Ribbon() {
+  return <RibbonShape id="ribbon-single" className="top-6" seconds={13} />;
+}
+
+// Twin ribbons: two waves passing each other in opposite directions.
+function TwinRibbons() {
   return (
-    <div
+    <>
+      <RibbonShape id="ribbon-a" className="top-2" seconds={15} opacity={0.4} />
+      <RibbonShape id="ribbon-b" className="top-16" seconds={19} delay={2} reverse opacity={0.3} />
+    </>
+  );
+}
+
+// Diagonal: blue from the top-left, green from the bottom-right, breathing out of phase.
+function Diagonal() {
+  const move = useMove();
+  return (
+    <>
+      <motion.div
+        aria-hidden
+        className="absolute inset-0"
+        style={{ background: glow(BLUE, "55% 70% at 0% 0%", 42) }}
+        {...move({ opacity: [0.5, 1, 0.5] }, drift(9))}
+      />
+      <motion.div
+        aria-hidden
+        className="absolute inset-0"
+        style={{ background: glow(GREEN, "55% 70% at 100% 100%", 36) }}
+        {...move({ opacity: [1, 0.5, 1] }, drift(9))}
+      />
+    </>
+  );
+}
+
+// Veil: soft vertical bands of light, like sun through blinds, sliding slowly.
+function Veil() {
+  const move = useMove();
+  const band = `color-mix(in oklab, ${BLUE} 24%, transparent)`;
+  return (
+    <motion.div
       aria-hidden
-      className="absolute inset-0"
-      onPointerMove={(e) => {
-        if (reduce || !frame.current) return;
-        const r = frame.current.getBoundingClientRect();
-        px.set((e.clientX - r.left) / r.width);
-        py.set((e.clientY - r.top) / r.height);
-      }}
-    >
-      <motion.div className="absolute size-64 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-40 blur-3xl" style={{ left, top, backgroundColor: BLUE }} />
+      className="absolute inset-y-0 -inset-x-1/4 blur-2xl"
+      style={{ background: `repeating-linear-gradient(100deg, transparent 0, ${band} 7%, transparent 14%, transparent 21%)` }}
+      {...move({ x: [-50, 50] }, drift(16))}
+    />
+  );
+}
+
+// Halo: a base glow with rings that expand and fade, like a slow sonar.
+function Halo() {
+  const reduce = useReducedMotion();
+  return (
+    <div aria-hidden className="absolute inset-x-0 top-0 h-3/4">
+      <div className="absolute inset-0" style={{ background: glow(BLUE, "45% 80% at 50% 0%", 26) }} />
+      {[0, 1, 2].map((i) => (
+        <motion.span
+          key={i}
+          className="absolute left-1/2 -top-24 size-72 -translate-x-1/2 rounded-full border"
+          style={{ borderColor: `color-mix(in oklab, ${BLUE} 55%, transparent)` }}
+          initial={{ scale: 0.7, opacity: reduce ? 0.12 : 0 }}
+          animate={reduce ? undefined : { scale: [0.7, 1.9], opacity: [0.35, 0] }}
+          transition={{ duration: 9, delay: i * 3, repeat: Infinity, ease: "easeOut" }}
+        />
+      ))}
     </div>
   );
 }
 
-function Preview({ title, note, children }: { title: string; note: string; children: React.ReactNode | ((frame: React.RefObject<HTMLDivElement | null>) => React.ReactNode) }) {
-  const frame = useRef<HTMLDivElement>(null);
+const GRAIN =
+  "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")";
+
+// Grain: a very slow gradient wash with film grain on top, so the glow never bands.
+function Grain() {
+  const move = useMove();
+  return (
+    <>
+      <motion.div
+        aria-hidden
+        className="absolute -inset-1/4"
+        style={{
+          background: [glow(BLUE, "40% 45% at 25% 20%", 40), glow(INDIGO, "40% 45% at 75% 15%", 34), glow(GREEN, "35% 40% at 55% 55%", 22)].join(","),
+        }}
+        {...move({ x: [-24, 24], y: [8, -8] }, drift(26))}
+      />
+      <div aria-hidden className="absolute inset-0 opacity-[0.14] mix-blend-overlay" style={{ backgroundImage: GRAIN }} />
+    </>
+  );
+}
+
+// Time of day: the light's colour and position follow the hour, like a sun crossing the page.
+const DAYPARTS = [
+  { until: 5, color: INDIGO },
+  { until: 9, color: "#ff9f0a" },
+  { until: 17, color: BLUE },
+  { until: 21, color: "#bf5af2" },
+  { until: 24, color: INDIGO },
+];
+
+function TimeOfDay() {
+  const [hour, setHour] = useState(12);
+  useEffect(() => setHour(new Date().getHours()), []);
+  const part = DAYPARTS.find((p) => hour < p.until)!;
+  const x = 12 + (hour / 24) * 76;
+  return (
+    <motion.div
+      aria-hidden
+      className="absolute inset-0"
+      initial={false}
+      animate={{ background: glow(part.color, `45% 85% at ${x}% 0%`, 42) }}
+      transition={{ duration: 1.2 }}
+    />
+  );
+}
+
+// Mood: the glow's colour reflects the month, green when spending is down, warm when it is up.
+function Mood({ trend }: { trend: Trend }) {
+  const color = trend === "less" ? GREEN : PINK;
+  return (
+    <motion.div
+      aria-hidden
+      className="absolute inset-x-0 top-0 h-3/4"
+      initial={false}
+      animate={{ background: glow(color, "60% 100% at 50% 0%", trend === "less" ? 34 : 30) }}
+      transition={{ duration: 0.8 }}
+    />
+  );
+}
+
+export const BACKLIGHTS: { title: string; note: string; render: (options: BacklightOptions) => React.ReactNode }[] = [
+  { title: "Spotlight", note: "One wide glow from the top edge, breathing.", render: () => <Spotlight /> },
+  { title: "Horizon", note: "Green glow rising from the bottom edge.", render: () => <Horizon /> },
+  { title: "Ribbon", note: "A blurred wave gliding sideways.", render: () => <Ribbon /> },
+  { title: "Diagonal", note: "Blue top-left, green bottom-right, breathing out of phase.", render: () => <Diagonal /> },
+  { title: "Veil", note: "Soft vertical bands of light sliding slowly.", render: () => <Veil /> },
+  { title: "Twin ribbons", note: "Two waves passing each other.", render: () => <TwinRibbons /> },
+  { title: "Halo", note: "A glow with rings fading outward, like slow sonar.", render: () => <Halo /> },
+  { title: "Grain", note: "Slow gradient wash with film grain, never bands.", render: () => <Grain /> },
+  { title: "Time of day", note: "Colour and position follow the hour: amber morning, blue day, violet evening, indigo night.", render: () => <TimeOfDay /> },
+  { title: "Mood", note: "Green when you spend less than last month, warm when more.", render: ({ trend }) => <Mood trend={trend} /> },
+];
+
+function Preview({ title, note, children }: { title: string; note: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-2">
       <div>
         <h3 className="text-callout font-medium text-foreground">{title}</h3>
         <p className="text-caption text-muted-foreground">{note}</p>
       </div>
-      <div ref={frame} className="relative isolate h-56 overflow-hidden rounded-xl border border-border bg-background">
-        {typeof children === "function" ? children(frame) : children}
+      <div className="relative isolate h-56 overflow-hidden rounded-xl border border-border bg-background">
+        {children}
         <div className="pointer-events-none relative flex h-full flex-col justify-between p-4">
           <span className="text-caption2 font-medium uppercase tracking-widest text-faint">Balance</span>
           <div className="flex flex-col gap-1">
@@ -252,31 +261,16 @@ function Preview({ title, note, children }: { title: string; note: string; child
   );
 }
 
-type Frame = React.RefObject<HTMLDivElement | null>;
-
-export const BACKLIGHTS: { title: string; note: string; render: (frame: Frame) => React.ReactNode }[] = [
-  { title: "1. Aurora", note: "Three soft blobs drifting.", render: () => <Aurora /> },
-  { title: "2. Spotlight", note: "One wide glow from the top edge, breathing.", render: () => <Spotlight /> },
-  { title: "3. Conic sweep", note: "A slow colour wheel fading downward.", render: () => <ConicSweep /> },
-  { title: "4. Mesh", note: "Four gradient pools panning slowly.", render: () => <Mesh /> },
-  { title: "5. Orbs", note: "Soft circles floating up at different speeds.", render: () => <Orbs /> },
-  { title: "6. Horizon", note: "Green glow rising from the bottom edge.", render: () => <Horizon /> },
-  { title: "7. Shapes", note: "Two rounded squares turning behind a blur.", render: () => <Shapes /> },
-  { title: "8. Dot grid", note: "Faint dots with a roaming light.", render: () => <DotGrid /> },
-  { title: "9. Ribbon", note: "A blurred wave gliding sideways.", render: () => <Ribbon /> },
-  { title: "10. Pointer glow", note: "Light follows the cursor with spring lag.", render: (frame) => <PointerGlow frame={frame} /> },
-];
-
 export function BacklightVariants() {
   return (
     <VariantGroup
-      title="Backlight styles, 10 versions"
-      description="Ambient light on its own. All are slow, low-contrast and stay still under reduced motion. Hover the last one. The full-page mockup below puts them behind or inside the widgets."
+      title="Backlight styles"
+      description="Ambient light on its own. All are slow, low-contrast and stay still under reduced motion. The full-page mockup above puts them behind the widgets."
     >
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         {BACKLIGHTS.map((b) => (
           <Preview key={b.title} title={b.title} note={b.note}>
-            {b.render}
+            {b.render({ trend: "less" })}
           </Preview>
         ))}
       </div>

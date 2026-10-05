@@ -1,16 +1,35 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { TODAY, addDays, diffDays, fromISO, monthShort, shortDate, toISO } from "@/lib/domain";
+import { motion } from "motion/react";
+import { type ItemType, TODAY, addDays, diffDays, fromISO, monthShort, shortDate, toISO } from "@/lib/domain";
 import { CADENCE_PRESETS, formatInterval } from "@/lib/interval";
 import { cn } from "@/lib/utils";
 import { KIND_COPY, occurrences, type SketchDraft } from "./sketch-domain";
 import { kindTint } from "./sketch-fields";
 
 // Offsets are days from today. Stock items need room behind today for "last bought".
-interface Domain {
+export interface TrackDomain {
   start: number;
   span: number;
+}
+
+const CLASSIC_DOMAIN: Record<"cadence" | "range", TrackDomain> = {
+  cadence: { start: 0, span: 365 },
+  range: { start: -90, span: 455 },
+};
+
+// Each kind reads its own time scale: weeks for what runs out, years for what wears out.
+// History (bank charges) needs room behind today.
+export function kindDomain(kind: ItemType, withHistory: boolean): TrackDomain {
+  switch (kind) {
+    case "consumable":
+      return withHistory ? { start: -90, span: 210 } : { start: -60, span: 180 };
+    case "durable":
+      return { start: -365, span: 1460 };
+    default:
+      return withHistory ? { start: -180, span: 545 } : { start: 0, span: 365 };
+  }
 }
 
 const DETENT_DAYS = 3;
@@ -24,19 +43,41 @@ function snapToCadence(days: number): number {
   return near ? near.days : days;
 }
 
+// Fortnights on a short scale, months on a year scale, half-years beyond that.
+function ticksFor(domain: TrackDomain): { offset: number; label: string }[] {
+  // Stops short of the right edge so the last label isn't clipped.
+  const end = domain.start + domain.span * 0.96;
+  if (domain.span <= 220) {
+    const first = Math.ceil(domain.start / 14) * 14;
+    return Array.from({ length: Math.ceil((end - first) / 14) }, (_, i) => first + i * 14)
+      .filter((offset) => offset > domain.start && offset < end)
+      .map((offset) => ({ offset, label: shortDate(toISO(addDays(TODAY, offset))) }));
+  }
+  const halfYears = domain.span > 700;
+  const firstMonth = TODAY.getMonth() + Math.floor(domain.start / 30) - 1;
+  return Array.from({ length: Math.ceil(domain.span / 28) + 3 }, (_, i) => new Date(TODAY.getFullYear(), firstMonth + i, 1))
+    .filter((first) => !halfYears || first.getMonth() % 6 === 0)
+    .map((first) => ({
+      offset: diffDays(first, TODAY),
+      label: halfYears ? `${monthShort(first.getMonth())} ${String(first.getFullYear()).slice(2)}` : monthShort(first.getMonth()),
+    }))
+    .filter(({ offset }) => offset > domain.start && offset < end);
+}
+
 interface HandleProps {
   offset: number;
-  domain: Domain;
+  domain: TrackDomain;
   level: number;
   min: number;
   max: number;
   label: string;
   color: string;
+  locked: boolean;
   trackRef: React.RefObject<HTMLDivElement | null>;
   onChange: (offset: number) => void;
 }
 
-function Handle({ offset, domain, level, min, max, label, color, trackRef, onChange }: HandleProps) {
+function Handle({ offset, domain, level, min, max, label, color, locked, trackRef, onChange }: HandleProps) {
   const [dragging, setDragging] = useState(false);
   const grab = useRef(0);
   const percent = clamp(((offset - domain.start) / domain.span) * 100, 0, 100);
@@ -56,6 +97,8 @@ function Handle({ offset, domain, level, min, max, label, color, trackRef, onCha
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuenow={Math.round(offset)}
+        aria-disabled={locked}
+        disabled={locked}
         data-base-ui-swipe-ignore
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -71,19 +114,27 @@ function Handle({ offset, domain, level, min, max, label, color, trackRef, onCha
           if (e.key === "ArrowRight") onChange(clamp(offset + step, min, max));
           if (e.key === "ArrowLeft") onChange(clamp(offset - step, min, max));
         }}
-        className="absolute flex size-11 -translate-x-1/2 -translate-y-1/2 cursor-grab touch-none items-center justify-center outline-none active:cursor-grabbing"
+        className={cn(
+          "absolute flex size-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center outline-none",
+          locked ? "cursor-default" : "cursor-grab touch-none active:cursor-grabbing",
+        )}
         style={{ top: level }}
       >
         <span
           className={cn(
-            "size-5 rounded-full border-2 bg-popover shadow-(--shadow-elevated) transition-transform duration-150 ease-out",
+            "size-5 rounded-full border-2 bg-popover shadow-(--shadow-elevated) transition-[transform,border-color] duration-150 ease-out",
             dragging && "scale-125",
+            locked && "border-dashed",
           )}
-          style={{ borderColor: color }}
+          style={{ borderColor: locked ? "var(--border-strong)" : color }}
         />
       </button>
       <span
-        className={cn("pointer-events-none absolute -translate-y-1/2 whitespace-nowrap text-footnote tabular-nums text-foreground", percent > 72 ? "right-4" : "left-4")}
+        className={cn(
+          "pointer-events-none absolute -translate-y-1/2 whitespace-nowrap text-footnote tabular-nums",
+          locked ? "text-muted-foreground" : "text-foreground",
+          percent > 72 ? "right-4" : "left-4",
+        )}
         style={{ top: level }}
       >
         {label}
@@ -92,16 +143,27 @@ function Handle({ offset, domain, level, min, max, label, color, trackRef, onCha
   );
 }
 
-export function TimelineTrack({ draft, onChange }: { draft: SketchDraft; onChange: (patch: Partial<SketchDraft>) => void }) {
+interface TimelineTrackProps {
+  draft: SketchDraft;
+  onChange: (patch: Partial<SketchDraft>) => void;
+  domain?: TrackDomain;
+  // Past bank charges as day offsets from today, drawn as dots on the rail.
+  history?: number[];
+  // Derived from the bank, so the handles show the dates but can't move them.
+  locked?: boolean;
+}
+
+export function TimelineTrack({ draft, onChange, domain: domainOverride, history = [], locked = false }: TimelineTrackProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const lastDetent = useRef<number | null>(null);
   const isRange = KIND_COPY[draft.kind].shape === "range";
-  const domain: Domain = isRange ? { start: -90, span: 455 } : { start: 0, span: 365 };
+  const domain = domainOverride ?? CLASSIC_DOMAIN[KIND_COPY[draft.kind].shape];
   const end = domain.start + domain.span;
   const color = `var(--type-${draft.kind})`;
   const anchor = diffDays(fromISO(draft.date), TODAY);
   const at = (offset: number) => ((offset - domain.start) / domain.span) * 100;
   const dateFor = (offset: number) => shortDate(toISO(addDays(TODAY, offset)));
+  const anchorMin = isRange ? domain.start : Math.max(0, domain.start);
 
   const moveAnchor = (offset: number) => onChange({ date: toISO(addDays(TODAY, offset)) });
 
@@ -113,13 +175,8 @@ export function TimelineTrack({ draft, onChange }: { draft: SketchDraft; onChang
     onChange({ intervalDays: days });
   };
 
-  const months = Array.from({ length: 17 }, (_, i) => {
-    const first = new Date(TODAY.getFullYear(), TODAY.getMonth() + Math.floor(domain.start / 30) + i, 1);
-    return { first, offset: diffDays(first, TODAY) };
-  }).filter(({ offset }) => offset > domain.start && offset < end);
-
   return (
-    <div ref={trackRef} data-base-ui-swipe-ignore className="relative h-48 w-full select-none">
+    <div ref={trackRef} data-base-ui-swipe-ignore className="relative h-48 w-full shrink-0 select-none">
       {occurrences(draft, end).map(({ date, spanDays }) => {
         const offset = diffDays(date, TODAY);
         return (
@@ -139,9 +196,22 @@ export function TimelineTrack({ draft, onChange }: { draft: SketchDraft; onChang
 
       <div className="absolute inset-x-0 h-px bg-border-strong" style={{ top: RAIL_Y }} />
 
-      {months.map(({ first, offset }) => (
-        <span key={first.getTime()} className="absolute -translate-x-1/2 text-caption2 text-faint" style={{ left: `${at(offset)}%`, top: RAIL_Y + 8 }}>
-          {monthShort(first.getMonth())}
+      {history
+        .filter((offset) => offset >= domain.start && offset < 0)
+        .map((offset, i) => (
+          <motion.span
+            key={offset}
+            initial={{ opacity: 0, scale: 0 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ type: "spring", bounce: 0, duration: 0.3, delay: Math.min(i, 20) * 0.02 }}
+            className="absolute size-1.5 -translate-x-1/2 rounded-full"
+            style={{ left: `${at(offset)}%`, top: RAIL_Y - 3, backgroundColor: color }}
+          />
+        ))}
+
+      {ticksFor(domain).map(({ offset, label }) => (
+        <span key={offset} className="absolute -translate-x-1/2 text-caption2 text-faint" style={{ left: `${at(offset)}%`, top: RAIL_Y + 8 }}>
+          {label}
         </span>
       ))}
       <span className={cn("absolute text-caption2 font-medium text-muted-foreground", at(0) > 4 && "-translate-x-1/2")} style={{ left: `${at(0)}%`, top: RAIL_Y + 24 }}>
@@ -152,10 +222,11 @@ export function TimelineTrack({ draft, onChange }: { draft: SketchDraft; onChang
         offset={anchor}
         domain={domain}
         level={LEVELS[0]}
-        min={isRange ? domain.start : 0}
+        min={anchorMin}
         max={isRange ? 0 : end - 1}
         label={`${KIND_COPY[draft.kind].dateLabel} ${dateFor(anchor)}`}
         color={color}
+        locked={locked}
         trackRef={trackRef}
         onChange={moveAnchor}
       />
@@ -170,6 +241,7 @@ export function TimelineTrack({ draft, onChange }: { draft: SketchDraft; onChang
             max={anchor + draft.rangeMax - 1}
             label={`Soonest ${draft.rangeMin} days`}
             color={color}
+            locked={locked}
             trackRef={trackRef}
             onChange={(offset) => onChange({ rangeMin: offset - anchor })}
           />
@@ -181,6 +253,7 @@ export function TimelineTrack({ draft, onChange }: { draft: SketchDraft; onChang
             max={end}
             label={`Latest ${draft.rangeMax} days`}
             color={color}
+            locked={locked}
             trackRef={trackRef}
             onChange={(offset) => onChange({ rangeMax: offset - anchor })}
           />
@@ -194,6 +267,7 @@ export function TimelineTrack({ draft, onChange }: { draft: SketchDraft; onChang
           max={end}
           label={formatInterval(draft.intervalDays)}
           color={color}
+          locked={locked}
           trackRef={trackRef}
           onChange={moveInterval}
         />
