@@ -14,7 +14,7 @@ export function ItemLink({
 
   return (
     <Link
-      href={`/items/${itemId}`}
+      href={`/tracked/${itemId}`}
       onClick={(e) => {
         props.onClick?.(e);
         if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

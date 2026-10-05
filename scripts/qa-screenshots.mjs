@@ -30,7 +30,7 @@ const VIEWPORTS = args.widths
   : ALL_VIEWPORTS;
 const PAGES = args.only !== "overlays";
 const PUBLIC_ROUTES = ["/signin", "/signup", "/marketing", "/legal", "/legal/terms"];
-const APP_ROUTES = ["/", "/items", "/calendar", "/expenses", "/settings"];
+const APP_ROUTES = ["/", "/tracked", "/calendar", "/expenses", "/settings"];
 
 const slug = (route) => (route === "/" ? "home" : route.slice(1).replaceAll("/", "-"));
 
@@ -60,12 +60,12 @@ async function login(page) {
 const OVERLAYS = [
   {
     name: "item-drawer",
-    route: "/items",
-    trigger: (page) => page.locator('a[href^="/items/"]').first().click({ timeout: 5000 }),
+    route: "/tracked",
+    trigger: (page) => page.locator('a[href^="/tracked/"]').first().click({ timeout: 5000 }),
   },
   {
     name: "add-item",
-    route: "/items",
+    route: "/tracked",
     trigger: (page) =>
       page.getByRole("button", { name: /add/i }).first().click({ timeout: 5000 }),
   },
@@ -112,9 +112,9 @@ try {
     if (PAGES) {
       for (const route of APP_ROUTES) await shoot(page, viewport, route);
 
-      await open(page, "/items");
+      await open(page, "/tracked");
       const itemHref = await page
-        .locator('a[href^="/items/"]')
+        .locator('a[href^="/tracked/"]')
         .first()
         .getAttribute("href")
         .catch(() => null);

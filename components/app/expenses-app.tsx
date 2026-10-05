@@ -342,7 +342,7 @@ function TrendTooltip({
 // then the real content swap (different DOM, different measured chart
 // widths) still reads as a jarring re-render on top of it - two visual
 // events instead of one. Same spinner-then-fade-in this app already uses
-// for the item detail page/sheet (see app/(app)/items/[id]/page.tsx)
+// for the item detail page/sheet (see app/(app)/tracked/[id]/page.tsx)
 // instead: one honest "loading" state, one clean transition into content.
 function ExpensesSpinner() {
   // Not flex-1 - unlike item-detail's loading state, this renders inside a

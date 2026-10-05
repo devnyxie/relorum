@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, Flag, Mail, Tags, Terminal } from "lucide-react";
+import { ArrowLeft, Flag, Mail, SquarePlus, Tags, Terminal } from "lucide-react";
 import { SidebarBrand } from "./sidebar-brand";
 import { SidebarNavLink } from "./sidebar-nav-link";
 
@@ -21,6 +21,7 @@ const NAV = [
     href: "/admin/reported-transactions",
   },
   { key: "development", label: "Development", icon: Terminal, href: "/admin/development" },
+  { key: "add-item", label: "Add item sketches", icon: SquarePlus, href: "/admin/add-item" },
 ] as const;
 
 // Visually mirrors components/app/sidebar.tsx (same width/border/brand
@@ -42,7 +43,7 @@ export function AdminSidebar() {
 
       <div className="p-4">
         <Link
-          href="/items"
+          href="/tracked"
           className="flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
         >
           <ArrowLeft className="h-3.5 w-3.5" />

@@ -7,9 +7,11 @@ import { ChevronDown, LayoutGrid, List as ListIcon, Repeat } from "lucide-react"
 import { Area, AreaChart } from "recharts";
 import {
   type Item,
+  type DueTone,
   type ItemType,
   TYPE_META,
   agoLabel,
+  dueStatus,
   formatPrice,
   itemCurrency,
   relativeLabel,
@@ -20,6 +22,8 @@ import { cn } from "@/lib/utils";
 import { ItemIcon } from "./item-icon";
 import { ItemLink } from "./item-link";
 import { EstimatedBadge } from "./item-detail-shared";
+import { Badge } from "@/components/ui/badge";
+import { formatInterval } from "@/lib/interval";
 
 // Shared item grid/table presentation - used identically by the Items tab
 // and the Overview tab (which is meant to inherit Items' list behavior
@@ -211,6 +215,14 @@ export function TypePill({ type }: { type: ItemType }) {
   );
 }
 
+const DUE_BADGE: Record<DueTone, string> = {
+  overdue: "bg-destructive/15 text-destructive",
+  soon: "bg-accent/15 text-accent",
+  ok: "bg-foreground/8 text-muted-foreground",
+};
+
+// The tile carries the type colour; a badge says when it is due and a thin bar
+// along its foot shows how far through the cycle the item is.
 export function ItemCard({
   item,
   currency,
@@ -221,6 +233,7 @@ export function ItemCard({
   selected?: boolean;
 }) {
   const meta = TYPE_META[item.type];
+  const due = dueStatus(item);
 
   return (
     <ItemLink
@@ -231,33 +244,33 @@ export function ItemCard({
       )}
     >
       <div
-        className="flex aspect-square items-center justify-center border-b border-border"
+        className="relative flex aspect-[5/3] items-center justify-center"
         style={{
           backgroundColor: `color-mix(in oklab, ${meta.colorVar} 8%, transparent)`,
         }}
       >
         <ItemIcon item={item} size="xl" />
+        <Badge className={cn("absolute right-2 top-2 tabular-nums", DUE_BADGE[due.tone])}>{due.short}</Badge>
+        <span className="absolute inset-x-0 bottom-0 h-1 bg-foreground/5">
+          <span
+            className="block h-full rounded-r-full"
+            style={{ width: `${due.progress * 100}%`, backgroundColor: meta.colorVar }}
+          />
+        </span>
       </div>
 
-      <div className="flex flex-col gap-1 p-3">
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="min-w-0 truncate text-footnote text-foreground">{item.name}</span>
+      <div className="flex flex-col gap-0.5 p-3">
+        <span className="truncate text-footnote font-medium text-foreground">{item.name}</span>
+        <span className="truncate text-caption text-muted-foreground">
           {item.price != null && (
-            <span className="shrink-0 text-footnote tabular-nums text-foreground">
-              {formatPrice(item.price, itemCurrency(item, currency))}
-            </span>
+            <>
+              <span className="tabular-nums">{formatPrice(item.price, itemCurrency(item, currency))}</span>
+              {" · "}
+            </>
           )}
-        </div>
-        <div className="flex items-center justify-between gap-2 text-caption2 text-muted-foreground">
-          <span className="flex min-w-0 items-center gap-1.5 truncate">
-            <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: meta.colorVar }} />
-            {meta.label}
-          </span>
-          <span className="shrink-0 tabular-nums">
-            {shortDate(item.predictedNext)}
-            <EstimatedBadge item={item} />
-          </span>
-        </div>
+          {formatInterval(item.avgIntervalDays)}
+          <EstimatedBadge item={item} />
+        </span>
       </div>
     </ItemLink>
   );

@@ -31,7 +31,7 @@ export function ItemDetailHeader({
 
   async function copyLink() {
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}/items/${item.id}`);
+      await navigator.clipboard.writeText(`${window.location.origin}/tracked/${item.id}`);
       toast.success("Link copied");
     } catch {
       toast.error("Couldn't copy the link");
@@ -61,9 +61,9 @@ export function ItemDetailHeader({
                 <IconTooltip
                   label="Open in full"
                   side="bottom"
-                  render={<Button variant="ghost" size="icon-lg" aria-label="Open in full" onClick={onOpenFull} />}
+                  render={<Button variant="ghost" size="icon-lg" aria-label="Open in full" onClick={onOpenFull} className="group/open" />}
                 >
-                  <Maximize2 />
+                  <Maximize2 className="transition-transform duration-200 ease-out group-hover/open:scale-125 group-active/open:scale-95 motion-reduce:transition-none" />
                 </IconTooltip>
               )}
               <span className="flex min-w-0 items-center gap-1.5 truncate pl-1 text-footnote text-muted-foreground">
@@ -74,8 +74,8 @@ export function ItemDetailHeader({
             </>
           ) : (
             <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-footnote text-muted-foreground">
-              <Link href="/items" className="transition-colors hover:text-foreground">
-                Items
+              <Link href="/tracked" className="transition-colors hover:text-foreground">
+                Tracked
               </Link>
               <ChevronRight className="size-3 shrink-0 text-faint" aria-hidden />
               <span className="truncate text-foreground">{item.name}</span>

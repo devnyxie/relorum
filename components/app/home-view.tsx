@@ -81,15 +81,18 @@ function MonthlySpendChart({ data, currency }: { data: MonthlySpend[]; currency:
 // page, matching an iOS Home Screen widget's "one big number" shape rather
 // than Expenses' smaller StatTile (that page has three co-equal stats;
 // this page has one that matters most).
-function MonthlySpendWidget({ value }: { value: string }) {
+function MonthlySpendWidget({ value, count }: { value: string; count: number }) {
   return (
     <Card>
       <CardContent className="flex flex-col gap-1">
         <span className="text-caption2 font-medium uppercase tracking-widest text-faint">
-          Monthly recurring
+          Tracked monthly
         </span>
         <span className="text-title1 font-semibold leading-none tabular-nums text-foreground">
           {value}
+        </span>
+        <span className="mt-1 text-caption text-muted-foreground">
+          Recurring cost across {count} tracked {count === 1 ? "item" : "items"}
         </span>
       </CardContent>
     </Card>
@@ -177,7 +180,7 @@ export function HomeView({
         // elements - see items-view.tsx's identical comment.
         <div className="min-h-0 flex-1 overflow-y-auto animate-fade-in">
           <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
-            <MonthlySpendWidget value={formatPrice(stats.monthlySpend, currency)} />
+            <MonthlySpendWidget value={formatPrice(stats.monthlySpend, currency)} count={items.length} />
             <GoalsWidget
               variant="compact"
               goals={goals}

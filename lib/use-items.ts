@@ -30,9 +30,9 @@ import {
   type NewItemBasics,
 } from "./items-api";
 
-// The standalone /items/[id] page is the one place an item is "selected" by
+// The standalone /tracked/[id] page is the one place an item is "selected" by
 // URL; the drawer is state (openItemId) and never touches the path.
-const ITEM_DETAIL_PATTERN = /^\/items\/([^/]+)$/;
+const ITEM_DETAIL_PATTERN = /^\/tracked\/([^/]+)$/;
 
 export function useItems() {
   const { user } = useAuth();

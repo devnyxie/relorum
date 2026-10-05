@@ -487,11 +487,22 @@
    must stay outside every @layer: unlayered rules beat utilities, so it wins
    over text-footnote/text-caption on the fields. (Inside @layer base it lost
    to them, which is why it never worked.) Phone widths only - desktop keeps
-   the smaller sizes. */
+   the smaller sizes. Fields already larger opt out with data-large-field. */
 @media (max-width: 767px) {
-  input,
+  input:not([data-large-field]),
   select,
   textarea {
     font-size: max(16px, 1rem);
   }
+}
+
+/* Number fields never show the stepper arrows; amounts are typed. */
+input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }

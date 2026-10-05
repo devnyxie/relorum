@@ -10,7 +10,7 @@ import { ItemDetailBody } from "./item-detail-body";
 import { ItemDetailSheet } from "./item-detail-sheet";
 
 // The one item drawer, always mounted and driven by app state (openItemId) so
-// opening it never changes the URL. The full page at /items/[id] is the deep
+// opening it never changes the URL. The full page at /tracked/[id] is the deep
 // link, reached through "Open in full".
 export function ItemDetailDrawer() {
   const { openItemId, closeItem } = useAppState();
@@ -54,7 +54,7 @@ export function ItemDetailDrawer() {
         onClose={closeItem}
         onOpenFull={() => {
           closeItem();
-          router.push(`/items/${bodyProps.item.id}`);
+          router.push(`/tracked/${bodyProps.item.id}`);
         }}
         onDelete={() => {
           closeItem();

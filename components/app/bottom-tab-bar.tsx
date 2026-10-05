@@ -4,13 +4,13 @@ import Link from "next/link";
 import { NAV, SETTINGS_LINK, type Page } from "@/lib/nav-items";
 import { cn } from "@/lib/utils";
 
-// Every real destination gets an equal-weight tab - Home, Items, Calendar,
+// Every real destination gets an equal-weight tab - Home, Tracked, Calendar,
 // Expenses, Settings, exactly HIG's 5-tab budget. Add-item isn't one of
 // them: it's an occasional action, not a destination you reach for as
 // often as the others, so it doesn't deserve the loudest spot on the
 // screen (a permanently-raised center button is a camera-shutter/social-
 // posting convention - this isn't that kind of app). It lives as a header
-// button on the Items page instead (see items-view.tsx), the same way
+// button on the Tracked page instead (see items-view.tsx), the same way
 // Reminders/Notes put "+" in the relevant list's own nav bar rather than
 // in the tab bar. Search/⌘K is intentionally not represented here either;
 // it stays desktop-only.

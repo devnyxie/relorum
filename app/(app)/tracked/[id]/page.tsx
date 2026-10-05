@@ -33,7 +33,7 @@ export default function ItemDetailPage() {
       <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
         <p className="text-callout text-foreground">Item not found</p>
         <p className="text-caption text-muted-foreground">It may have been deleted.</p>
-        <Link href="/items" className="mt-2 text-caption text-accent hover:underline">
+        <Link href="/tracked" className="mt-2 text-caption text-accent hover:underline">
           Back to items
         </Link>
       </div>
@@ -48,7 +48,7 @@ export default function ItemDetailPage() {
       variant="page"
       onDelete={() => {
         deletingRef.current = true;
-        router.push("/items");
+        router.push("/tracked");
         deleteItem();
       }}
     />

@@ -125,25 +125,25 @@ export const TYPE_META: Record<
   { label: string; colorVar: string; dotClass: string; textClass: string }
 > = {
   consumable: {
-    label: "consumable",
+    label: "Consumable",
     colorVar: "var(--type-consumable)",
     dotClass: "bg-type-consumable",
     textClass: "text-type-consumable",
   },
   subscription: {
-    label: "subscription",
+    label: "Subscription",
     colorVar: "var(--type-subscription)",
     dotClass: "bg-type-subscription",
     textClass: "text-type-subscription",
   },
   durable: {
-    label: "durable",
+    label: "Durable",
     colorVar: "var(--type-durable)",
     dotClass: "bg-type-durable",
     textClass: "text-type-durable",
   },
   obligation: {
-    label: "obligation",
+    label: "Obligation",
     colorVar: "var(--type-obligation)",
     dotClass: "bg-type-obligation",
     textClass: "text-type-obligation",
@@ -273,6 +273,25 @@ export function relativeLabel(iso: string): string {
   if (n >= 14) return `in ${Math.round(n / 7)} weeks`;
   if (n < -1) return `${Math.abs(n)} days ago`;
   return "";
+}
+
+export type DueTone = "overdue" | "soon" | "ok";
+
+// Where an item stands against its next due date: how many days are left
+// (negative when overdue), a short badge label, and how far through the
+// current cycle it is (0 just paid, 1 due or late).
+export function dueStatus(item: Pick<Item, "predictedNext" | "avgIntervalDays">): {
+  days: number;
+  tone: DueTone;
+  short: string;
+  progress: number;
+} {
+  const days = diffDays(fromISO(item.predictedNext), TODAY);
+  const tone: DueTone = days < 0 ? "overdue" : days <= 3 ? "soon" : "ok";
+  const short =
+    days < 0 ? `${-days}d late` : days === 0 ? "Today" : days === 1 ? "Tomorrow" : `in ${days}d`;
+  const progress = Math.min(1, Math.max(0, 1 - days / Math.max(item.avgIntervalDays, 1)));
+  return { days, tone, short, progress };
 }
 
 export function shortDate(iso: string): string {

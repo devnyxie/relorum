@@ -17,8 +17,8 @@ const CASES = [
   { name: "expenses / Flexible", route: "/expenses", open: (p) => p.getByText("Flexible", { exact: true }).first().click() },
   { name: "expenses / New goal", route: "/expenses", open: (p) => p.getByText("New goal").first().click() },
   { name: "home / New goal", route: "/", open: (p) => p.getByText("New goal").first().click() },
-  { name: "items / Add item", route: "/items", open: (p) => p.getByRole("button", { name: /add/i }).first().click() },
-  { name: "items / item drawer", route: "/items", open: (p) => p.locator('a[href^="/items/"]').first().click() },
+  { name: "items / Add item", route: "/tracked", open: (p) => p.getByRole("button", { name: /add/i }).first().click() },
+  { name: "items / item drawer", route: "/tracked", open: (p) => p.locator('a[href^="/tracked/"]').first().click() },
 ];
 
 // Counts distinct popup states in the 900ms after the popup first appears. The

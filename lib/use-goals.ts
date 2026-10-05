@@ -33,7 +33,7 @@ export function useGoals() {
   // same "no separate edit modal" rule items already follow.
   const [addOpen, setAddOpen] = useState(false);
   // Viewing a goal's detail (progress, deposit, history, inline editing)
-  // - same split as items' /items/[id] page vs. its edit affordances
+  // - same split as items' /tracked/[id] page vs. its edit affordances
   // within that page.
   const [viewingGoalId, setViewingGoalId] = useState<string | null>(null);
 

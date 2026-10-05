@@ -1,6 +1,7 @@
 "use client";
 
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { cn } from "@/lib/utils";
 
 // iOS-style segmented control: a small set of mutually exclusive options,
 // all visible at once, one tap to switch. Built on shadcn's ToggleGroup, so
@@ -11,11 +12,13 @@ export function SegmentedControl<T extends string>({
   options,
   onChange,
   ariaLabel,
+  accent = false,
 }: {
   value: T;
   options: { value: T; label: string }[];
   onChange: (value: T) => void;
   ariaLabel: string;
+  accent?: boolean;
 }) {
   return (
     <ToggleGroup
@@ -35,7 +38,12 @@ export function SegmentedControl<T extends string>({
         <ToggleGroupItem
           key={option.value}
           value={option.value}
-          className="h-9 rounded-lg px-2 text-footnote text-muted-foreground hover:bg-transparent hover:text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-sm"
+          className={cn(
+            "h-9 rounded-lg px-2 text-footnote text-muted-foreground hover:bg-transparent hover:text-muted-foreground",
+            accent
+              ? "aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:hover:bg-accent aria-pressed:hover:text-accent-foreground"
+              : "aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-sm",
+          )}
         >
           {option.label}
         </ToggleGroupItem>

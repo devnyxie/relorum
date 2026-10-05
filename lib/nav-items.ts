@@ -1,13 +1,13 @@
 import {
   type LucideIcon,
   Home,
-  Boxes,
+  Radar,
   CalendarDays,
   Receipt,
   Settings,
 } from "lucide-react";
 
-export type Page = "home" | "items" | "calendar" | "expenses" | "settings";
+export type Page = "home" | "tracked" | "calendar" | "expenses" | "settings";
 
 export type NavItem = { key: Page; label: string; icon: LucideIcon; href: string };
 
@@ -16,7 +16,7 @@ export type NavItem = { key: Page; label: string; icon: LucideIcon; href: string
 // out of sync with each other.
 export const NAV: NavItem[] = [
   { key: "home", label: "Home", icon: Home, href: "/" },
-  { key: "items", label: "Items", icon: Boxes, href: "/items" },
+  { key: "tracked", label: "Tracked", icon: Radar, href: "/tracked" },
   { key: "calendar", label: "Calendar", icon: CalendarDays, href: "/calendar" },
   { key: "expenses", label: "Expenses", icon: Receipt, href: "/expenses" },
 ];

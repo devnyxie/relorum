@@ -10,7 +10,7 @@ import { chromium } from "playwright";
 const args = Object.fromEntries(process.argv.slice(2).map((a) => a.replace(/^--/, "").split("=")));
 const WIDTH = Number(args.width ?? 390);
 const BASE = process.env.QA_BASE ?? "http://localhost:3000";
-const ROUTES = ["/", "/items", "/calendar", "/expenses", "/settings"];
+const ROUTES = ["/", "/tracked", "/calendar", "/expenses", "/settings"];
 const MIN = 44;
 
 const browser = await chromium.launch();

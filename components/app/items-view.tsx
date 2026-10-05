@@ -57,7 +57,7 @@ function sortItems(items: Item[], sort: SortKey): Item[] {
 // lives on Home instead (see home-view.tsx) - this page is just the list.
 //
 // A click opens the item's drawer without changing the URL; the standalone
-// page at /items/[id] is the deep link.
+// page at /tracked/[id] is the deep link.
 export function ItemsView({
   items,
   allItems,
@@ -102,14 +102,14 @@ export function ItemsView({
         <div className="min-h-0 flex-1 overflow-y-auto animate-fade-in">
           <div className="p-6">
             {loadFailed && !hasItems ? (
-              <LoadError title="Couldn't load your items" onRetry={onRetry} className="h-full" />
+              <LoadError title="Couldn't load what you track" onRetry={onRetry} className="h-full" />
             ) : !hasItems ? (
               <EmptyState onAdd={onAdd} filtered={filtered} className="h-full" />
             ) : (
               <div className="flex flex-col gap-4">
                 <div className="flex items-center justify-between gap-2">
                   <span className="shrink-0 text-caption2 font-medium uppercase tracking-widest text-faint">
-                    {sorted.length} items
+                    {sorted.length} tracked
                   </span>
                   <div className="flex min-w-0 items-center gap-2">
                     <div className="md:hidden">

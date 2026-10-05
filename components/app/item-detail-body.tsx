@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Banknote, CalendarCheck, Folders, Landmark, Tag } from "lucide-react";
-import { type Item, CATEGORIES, TYPE_META, formatPrice, isLinked, relativeLabel, shortDate } from "@/lib/domain";
+import { type Item, CATEGORIES, TYPE_META, dueStatus, formatPrice, isLinked, relativeLabel, shortDate } from "@/lib/domain";
 import type { ItemBinding } from "@/lib/items-api";
 import type { IconSelection } from "@/lib/icon-selection";
 import { useCurrency } from "@/lib/auth-context";
@@ -30,7 +30,7 @@ import {
 export type ItemDetailVariant = "sheet" | "page";
 
 // The item's full detail, rendered identically in the drawer and on the
-// standalone /items/[id] page (the deep link). Every property is inline-
+// standalone /tracked/[id] page (the deep link). Every property is inline-
 // editable where it's shown - there is no separate edit mode.
 export function ItemDetailBody({
   item,
@@ -224,18 +224,34 @@ export function ItemDetailBody({
 }
 
 function ItemStatusLine({ item }: { item: Item }) {
-  const rel = relativeLabel(item.predictedNext);
-  const overdue = rel.endsWith("ago") || rel === "yesterday";
-  const soon = rel === "today" || rel === "tomorrow";
+  const { days, tone } = dueStatus(item);
+  const when = shortDate(item.predictedNext);
 
   return (
-    <div className="flex flex-wrap items-center gap-2 text-callout text-muted-foreground">
-      <span>
-        Next {shortDate(item.predictedNext)}
-        {rel && ` · ${rel}`}
-      </span>
-      {overdue && <Badge variant="destructive">Overdue</Badge>}
-      {soon && <Badge className="bg-accent/15 text-accent">Due soon</Badge>}
-    </div>
+    <p className="text-callout text-muted-foreground">
+      {tone === "overdue" ? (
+        <>
+          <span className="font-medium text-destructive">
+            Overdue by {-days} {days === -1 ? "day" : "days"}.
+          </span>{" "}
+          It was due {when}.
+          <Badge variant="destructive" className="ml-2 align-middle">
+            Overdue
+          </Badge>
+        </>
+      ) : days === 0 ? (
+        <>
+          Due <span className="font-medium text-accent">today</span>.
+        </>
+      ) : (
+        <>
+          Due{" "}
+          <span className={cn("font-medium", tone === "soon" ? "text-accent" : "text-foreground")}>
+            {relativeLabel(item.predictedNext)}
+          </span>
+          , on {when}.
+        </>
+      )}
+    </p>
   );
 }

@@ -1,7 +1,7 @@
 import { type Item } from "@/lib/domain";
 import { ItemIcon } from "./item-icon";
 
-// Sits directly under the "Items" nav row when an item's own detail page is
+// Sits directly under the "Tracked" nav row when an item's own detail page is
 // open, with a tree connector showing it's nested under Items rather than a
 // sibling destination. Not a Link - the detail page is already open, so
 // there's nowhere else for it to navigate to.

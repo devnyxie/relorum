@@ -22,7 +22,7 @@ function pageForPathname(pathname: string): Page {
   if (pathname.startsWith("/calendar")) return "calendar";
   if (pathname.startsWith("/expenses")) return "expenses";
   if (pathname.startsWith("/settings")) return "settings";
-  if (pathname.startsWith("/items")) return "items";
+  if (pathname.startsWith("/tracked")) return "tracked";
   // "/" is Home; "/overview" redirects there.
   return "home";
 }

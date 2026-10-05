@@ -190,9 +190,9 @@ export function Sidebar({
       {/* Primary nav */}
       <nav className="flex flex-col gap-0.5 px-3 pb-4">
         {NAV.map(({ key, label, icon, href }) => {
-          // An open item is the true current page - Items itself reads as
+          // An open item is the true current page - Tracked itself reads as
           // active only down to that drill-in, never alongside it.
-          const isDrilledInto = key === "items" && activeItem;
+          const isDrilledInto = key === "tracked" && activeItem;
           return (
             <Fragment key={key}>
               <SidebarNavLink
