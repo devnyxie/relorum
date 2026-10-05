@@ -34,7 +34,7 @@ function pageForPathname(pathname: string): Page {
 function AppShell({ children }: { children: React.ReactNode }) {
   const {
     items,
-    selectedItem,
+    routeItem,
     openItem,
     setFilter,
     addOpen,
@@ -102,7 +102,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
     <Sidebar
       items={items}
       currentPage={currentPage}
-      activeItem={selectedItem}
+      activeItem={routeItem}
       cursor={cursor}
       onSelectDay={(d) => {
         setCursor(d);

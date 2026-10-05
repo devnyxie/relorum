@@ -92,6 +92,11 @@ export function useItems() {
     () => items.find((i) => i.id === selectedId) ?? null,
     [items, selectedId],
   );
+  // The sidebar reflects the URL only; an open drawer is not a location.
+  const routeItem = useMemo(() => {
+    const id = ITEM_DETAIL_PATTERN.exec(pathname)?.[1];
+    return id ? (items.find((i) => i.id === id) ?? null) : null;
+  }, [items, pathname]);
 
   function replaceItem(updated: Item) {
     setItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
@@ -359,6 +364,7 @@ export function useItems() {
     reloadItems,
     visibleItems,
     selectedItem,
+    routeItem,
     selectedId,
     openItemId,
     openItem,

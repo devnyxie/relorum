@@ -30,7 +30,7 @@ export function SheetToolbar({
   return (
     <header
       className={cn(
-        "sticky top-0 z-10 flex min-h-14 shrink-0 items-center justify-between gap-2 border-b bg-surface/80 px-3 backdrop-blur-xl transition-[border-color] md:px-5",
+        "sticky top-0 z-10 flex min-h-14 shrink-0 items-center justify-between gap-2 border-b bg-surface/80 px-2 backdrop-blur-xl transition-[border-color]",
         scrolled ? "border-border" : "border-transparent",
       )}
     >

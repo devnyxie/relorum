@@ -1,14 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Banknote, CalendarCheck, Folders, Tag } from "lucide-react";
+import { Banknote, CalendarCheck, Folders, Landmark, Tag } from "lucide-react";
 import { type Item, CATEGORIES, TYPE_META, formatPrice, isLinked, relativeLabel, shortDate } from "@/lib/domain";
 import type { ItemBinding } from "@/lib/items-api";
 import type { IconSelection } from "@/lib/icon-selection";
 import { useCurrency } from "@/lib/auth-context";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { InfoTooltip } from "@/components/ui/tooltip";
 import { PropertyRow } from "@/components/ui/property-row";
 import { ItemIcon } from "./item-icon";
@@ -148,6 +147,15 @@ export function ItemDetailBody({
               ariaLabel="Category"
             />
           </PropertyRow>
+          <PropertyRow label="Tracking" icon={Landmark}>
+            <BankLinksSection
+              item={item}
+              onLinkSeries={onLinkSeries}
+              onLinkBinding={onLinkBinding}
+              onUnlinkSeries={onUnlinkSeries}
+              onUnbind={onUnbind}
+            />
+          </PropertyRow>
           {!isLinked(item) && (
             <PropertyRow label="Price" icon={Banknote}>
               <InlineEditableText
@@ -191,38 +199,15 @@ export function ItemDetailBody({
           onSave={(page) => onEdit(buildEditPayload(item, { page: page || undefined }))}
         />
 
-        <Tabs defaultValue="activity" className="gap-4">
-          <TabsList variant="line" className="h-11 w-full justify-start gap-6 border-b border-border p-0">
-            <TabsTrigger value="activity" className={detailTabClassName}>
-              Activity
-            </TabsTrigger>
-            <TabsTrigger value="payments" className={detailTabClassName}>
-              Payments
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="activity">
-            <ItemHistoryTimeline
-              item={item}
-              onEditHistoryEvent={onEditHistoryEvent}
-              onRemoveHistoryEvent={onRemoveHistoryEvent}
-              onRemoveHistoryEvents={onRemoveHistoryEvents}
-            />
-          </TabsContent>
-          <TabsContent value="payments" className="flex flex-col items-start gap-3">
-            <p className="text-callout text-muted-foreground">
-              {isLinked(item)
-                ? "This item is tracked automatically from your bank payments."
-                : "Link a bank payment and purchases are logged for you."}
-            </p>
-            <BankLinksSection
-              item={item}
-              onLinkSeries={onLinkSeries}
-              onLinkBinding={onLinkBinding}
-              onUnlinkSeries={onUnlinkSeries}
-              onUnbind={onUnbind}
-            />
-          </TabsContent>
-        </Tabs>
+        <section className="flex flex-col gap-3">
+          <h2 className="text-callout font-medium text-foreground">Activity</h2>
+          <ItemHistoryTimeline
+            item={item}
+            onEditHistoryEvent={onEditHistoryEvent}
+            onRemoveHistoryEvent={onRemoveHistoryEvent}
+            onRemoveHistoryEvents={onRemoveHistoryEvents}
+          />
+        </section>
       </div>
       <IconPickerModal
         open={iconPickerOpen}
@@ -237,9 +222,6 @@ export function ItemDetailBody({
     </div>
   );
 }
-
-const detailTabClassName =
-  "h-full flex-none rounded-none px-0 text-callout group-data-horizontal/tabs:after:bottom-0 group-data-[variant=line]/tabs-list:after:bg-accent";
 
 function ItemStatusLine({ item }: { item: Item }) {
   const rel = relativeLabel(item.predictedNext);

@@ -14,6 +14,7 @@ import {
   itemCurrency,
   relativeLabel,
   shortDate,
+  trackingLabel,
 } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { ItemIcon } from "./item-icon";
@@ -238,22 +239,25 @@ export function ItemCard({
         <ItemIcon item={item} size="xl" />
       </div>
 
-      <div className="flex flex-col gap-1.5 p-3">
-        <span className="truncate text-footnote text-foreground">
-          {item.name}
-        </span>
-        <div className="flex items-center justify-between gap-2">
-          <TypePill type={item.type} />
+      <div className="flex flex-col gap-1 p-3">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="min-w-0 truncate text-footnote text-foreground">{item.name}</span>
           {item.price != null && (
-            <span className="shrink-0 truncate text-caption2 tabular-nums text-muted-foreground">
+            <span className="shrink-0 text-footnote tabular-nums text-foreground">
               {formatPrice(item.price, itemCurrency(item, currency))}
             </span>
           )}
         </div>
-        <span className="text-caption2 text-faint">
-          {shortDate(item.predictedNext)}
-          <EstimatedBadge item={item} />
-        </span>
+        <div className="flex items-center justify-between gap-2 text-caption2 text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-1.5 truncate">
+            <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: meta.colorVar }} />
+            {meta.label}
+          </span>
+          <span className="shrink-0 tabular-nums">
+            {shortDate(item.predictedNext)}
+            <EstimatedBadge item={item} />
+          </span>
+        </div>
       </div>
     </ItemLink>
   );
@@ -278,6 +282,7 @@ export function ItemsTable({
           <Th>Type</Th>
           <Th>Category</Th>
           <Th>Price</Th>
+          <Th>Tracking</Th>
           <Th>Next predicted</Th>
           <Th>Last logged</Th>
           <Th>Trend</Th>
@@ -312,6 +317,9 @@ export function ItemsTable({
               </td>
               <td className="px-3 py-2.5 text-caption tabular-nums text-muted-foreground">
                 {formatPrice(item.price, itemCurrency(item, currency))}
+              </td>
+              <td className="max-w-40 truncate px-3 py-2.5 text-caption text-muted-foreground">
+                {trackingLabel(item)}
               </td>
               <td className="px-3 py-2.5 text-caption tabular-nums text-muted-foreground">
                 {shortDate(item.predictedNext)}

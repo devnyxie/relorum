@@ -771,7 +771,7 @@ export function ExpensesApp() {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-5xl p-6">
+        <div className="mx-auto w-full max-w-5xl p-6 pb-16">
         {pageLoading ? (
           <ExpensesSpinner />
         ) : summaryFailed && summary === null ? (
@@ -1090,8 +1090,9 @@ export function ExpensesApp() {
                 onChange={setFilters}
               />
 
+              <div className="flex min-h-112 flex-col">
               {noFilterResults ? (
-                  <div className="flex flex-col items-center gap-2 py-12 text-center">
+                  <div className="flex flex-1 flex-col items-center justify-center gap-2 py-12 text-center">
                     <p className="text-footnote text-muted-foreground">
                       No transactions match these filters.
                     </p>
@@ -1301,6 +1302,8 @@ export function ExpensesApp() {
                   </div>
                 )}
 
+              </div>
+
                 {transactionsError && (
                   <div className="mt-3 flex items-center justify-between rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-caption text-destructive">
                     Couldn&apos;t load transactions.
@@ -1312,6 +1315,13 @@ export function ExpensesApp() {
                       Retry
                     </button>
                   </div>
+                )}
+
+                {transactions.length > 0 && !noFilterResults && (
+                  <p className="mt-3 text-center text-caption text-faint">
+                    Showing {transactions.length} transaction{transactions.length === 1 ? "" : "s"}
+                    {nextCursor ? " - there are more" : ""}
+                  </p>
                 )}
 
                 {nextCursor && !noFilterResults && (

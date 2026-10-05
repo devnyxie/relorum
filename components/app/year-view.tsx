@@ -26,7 +26,7 @@ export function YearView({
   const miniWeekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 
   return (
-    <div className="grid grid-cols-2 gap-6 p-6 sm:grid-cols-3 lg:grid-cols-4">
+    <div className="grid min-h-full auto-rows-fr grid-cols-2 gap-4 p-6 sm:grid-cols-3 lg:grid-cols-4">
       {Array.from({ length: 12 }, (_, m) => {
         const monthDate = new Date(year, m, 1)
         const grid = monthGrid(monthDate)
@@ -35,12 +35,12 @@ export function YearView({
             type="button"
             key={m}
             onClick={() => onSelectMonth(m)}
-            className="flex flex-col rounded-lg border border-transparent p-2 text-left transition-colors hover:border-border hover:bg-card/40"
+            className="flex h-full flex-col rounded-lg border border-transparent p-2 text-left transition-colors hover:border-border hover:bg-card/40"
           >
             <span className="mb-2 px-1 text-footnote font-medium text-foreground">
               {monthName(m)}
             </span>
-            <div className="grid grid-cols-7 gap-y-0.5">
+            <div className="grid flex-1 grid-cols-7 content-between gap-y-0.5">
               {miniWeekdays.map((d, idx) => (
                 <span
                   key={idx}

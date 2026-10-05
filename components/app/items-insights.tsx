@@ -1,5 +1,6 @@
 "use client";
 
+import { cn } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
 import { InfoTooltip } from "@/components/ui/tooltip";
 
@@ -24,7 +25,7 @@ export function ChartCard({
   className?: string;
 }) {
   return (
-    <Card className={className}>
+    <Card className={cn("overflow-visible", className)}>
       <CardContent className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-caption2 font-medium uppercase tracking-widest text-faint">{title}</h3>

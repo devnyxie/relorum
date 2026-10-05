@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
-import { type Item, formatPrice } from "@/lib/domain";
+import { type Item, bindingLabel, formatPrice } from "@/lib/domain";
 import type { PaymentSeries } from "@/lib/bank-api";
 import type { ItemBinding } from "@/lib/items-api";
 import { useCurrency } from "@/lib/auth-context";
@@ -43,16 +43,21 @@ export function BankLinksSection({
 
   return (
     <>
-      <BankBindingChip item={item} currency={currency} onUnlinkSeries={onUnlinkSeries} onUnbind={onUnbind} />
-      {canLink && (
-        <button
-          type="button"
-          onClick={() => setAdding(true)}
-          className="text-footnote text-muted-foreground transition-colors hover:text-foreground"
-        >
-          + Link a payment
-        </button>
-      )}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <BankBindingChip item={item} currency={currency} onUnlinkSeries={onUnlinkSeries} onUnbind={onUnbind} />
+        {canLink && (
+          <>
+            <span className="text-muted-foreground">Manual</span>
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="text-callout text-accent transition-colors hover:underline"
+            >
+              Link a bank payment
+            </button>
+          </>
+        )}
+      </div>
       <LinkPaymentModal
         item={item}
         open={adding}
@@ -79,12 +84,7 @@ function BankBindingChip({
   onUnbind: () => void;
 }) {
   if (item.binding) {
-    const label =
-      item.binding.kind === "category"
-        ? `Category: ${item.binding.category}`
-        : item.binding.kind === "merchant"
-          ? (item.binding.merchantName ?? "Merchant")
-          : `Keyword: "${item.binding.keyword}"`;
+    const label = bindingLabel(item.binding);
     return (
       <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-border px-3 py-1">
         <span className="min-w-0 truncate text-caption text-foreground">{label}</span>
