@@ -142,7 +142,7 @@ export function ItemsView({
                 ) : density === "grid" ? (
                   <div
                     className="grid gap-4"
-                    style={{ gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))" }}
+                    style={{ gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))" }}
                   >
                     {sorted.map((item) => (
                       <ItemCard
@@ -177,7 +177,7 @@ function ItemsSkeleton() {
     <div className="p-6">
       <div
         className="grid gap-4"
-        style={{ gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))" }}
+        style={{ gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))" }}
       >
         {Array.from({ length: 8 }, (_, i) => (
           <Skeleton key={i} className="aspect-square w-full" />

@@ -244,7 +244,7 @@ export function ItemCard({
       )}
     >
       <div
-        className="relative flex aspect-[5/3] items-center justify-center"
+        className="relative flex aspect-square items-center justify-center"
         style={{
           backgroundColor: `color-mix(in oklab, ${meta.colorVar} 8%, transparent)`,
         }}
@@ -259,9 +259,9 @@ export function ItemCard({
         </span>
       </div>
 
-      <div className="flex flex-col gap-0.5 p-3">
-        <span className="truncate text-footnote font-medium text-foreground">{item.name}</span>
-        <span className="truncate text-caption text-muted-foreground">
+      <div className="flex flex-col gap-0.5 p-3.5">
+        <span className="truncate text-callout font-medium text-foreground">{item.name}</span>
+        <span className="truncate text-footnote text-muted-foreground">
           {item.price != null && (
             <>
               <span className="tabular-nums">{formatPrice(item.price, itemCurrency(item, currency))}</span>
