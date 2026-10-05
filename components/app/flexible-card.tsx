@@ -1,9 +1,9 @@
 "use client";
 
+import { AnimatedNumber } from "./animated-number";
 import { ChevronRight } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import type { FlexibleSummary } from "@/lib/bank-api";
-import { formatPrice } from "@/lib/domain";
 
 const cardStyle = { "--card-spacing": "1.5rem" } as React.CSSProperties;
 
@@ -45,7 +45,7 @@ export function FlexibleCard({
             <ChevronRight className="size-4 text-faint" />
           </div>
           <span className="mt-1 text-display font-semibold tracking-tight tabular-nums text-foreground">
-            {formatPrice(parseFloat(flexible.ready_now), currency)}
+            <AnimatedNumber value={parseFloat(flexible.ready_now)} currency={currency} />
           </span>
           <span className="text-caption text-muted-foreground">Yours to save without running short</span>
         </CardContent>

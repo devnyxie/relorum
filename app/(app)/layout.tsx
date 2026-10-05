@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { MotionConfig } from "motion/react";
 import { usePathname, useRouter } from "next/navigation";
 import { AppStateProvider, useAppState } from "@/lib/app-state";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
@@ -184,7 +185,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <AuthProvider>
       <AppStateProvider>
-        <AppShell>{children}</AppShell>
+        <MotionConfig reducedMotion="user">
+          <AppShell>{children}</AppShell>
+        </MotionConfig>
       </AppStateProvider>
     </AuthProvider>
   );

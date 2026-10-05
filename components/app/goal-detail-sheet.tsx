@@ -1,11 +1,13 @@
 "use client";
 
+import { AnimatedNumber } from "./animated-number";
 import { Input } from "@/components/ui/input";
 import { EditorActions } from "./editor-actions";
 import { useState } from "react";
 import { Banknote, CalendarClock, CalendarDays, Check, ChevronDown, Loader2, Repeat, Target, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { AnimatePresence, motion } from "motion/react";
 import { Badge } from "@/components/ui/badge";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
@@ -403,7 +405,7 @@ function GoalDetailBody({
           ) : (
             <div className="group/row flex items-baseline justify-between gap-3">
               <span className="flex items-center gap-1.5 text-title1 font-semibold tabular-nums tracking-tight text-foreground">
-                {formatPrice(progress, currency)}
+                <AnimatedNumber value={progress} currency={currency} delay={0.15} />
                 <RowEditButton onClick={() => setEditingProgress(true)} />
               </span>
               {target != null && (
@@ -628,8 +630,15 @@ function GoalHistory({ contributions, currency }: { contributions: GoalContribut
                   <ChevronDown className={`size-4 text-faint transition-transform ${expanded ? "rotate-180" : ""}`} />
                 </span>
               </button>
+              <AnimatePresence initial={false}>
               {expanded && (
-                <ul className="flex flex-col gap-2 pb-3 text-footnote tabular-nums">
+                <motion.ul
+                  className="flex flex-col gap-2 overflow-hidden pb-3 text-footnote tabular-nums"
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                >
                   {m.entries.map((c) => (
                     <li key={c.id} className="flex justify-between gap-3">
                       <span className="text-muted-foreground">
@@ -646,8 +655,9 @@ function GoalHistory({ contributions, currency }: { contributions: GoalContribut
                       </span>
                     </li>
                   )}
-                </ul>
+                </motion.ul>
               )}
+              </AnimatePresence>
             </div>
           );
         })}

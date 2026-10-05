@@ -1,5 +1,5 @@
+import { AnimatedNumber } from "./animated-number";
 import { Card, CardContent } from "@/components/ui/card";
-import { formatPrice } from "@/lib/domain";
 
 const cardStyle = { "--card-spacing": "1.5rem" } as React.CSSProperties;
 
@@ -19,7 +19,7 @@ export function SpentThisMonthCard({
       <CardContent className="flex flex-col gap-1">
         <span className="text-caption2 font-semibold uppercase tracking-wide text-faint">Spent this month</span>
         <span className="mt-1 text-display font-semibold tracking-tight tabular-nums text-foreground">
-          {formatPrice(amount, currency)}
+          <AnimatedNumber value={amount} currency={currency} />
         </span>
         <Comparison changePercent={changePercent} />
       </CardContent>

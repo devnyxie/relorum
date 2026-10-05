@@ -1,6 +1,8 @@
 "use client";
 
+import { AnimatedNumber } from "./animated-number";
 import { useState } from "react";
+import { motion } from "motion/react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
@@ -49,7 +51,7 @@ export function FlexibleSheet({
           <div className="flex items-start justify-between gap-4">
             <div className="flex flex-col gap-1">
               <span className="text-display font-semibold leading-tight tracking-tight tabular-nums text-foreground">
-                {formatPrice(readyNow, currency)}
+                <AnimatedNumber value={readyNow} currency={currency} delay={0.15} />
               </span>
               <p className="text-footnote leading-relaxed text-muted-foreground">
                 Money you can move to a goal or savings without running short before your next payday.
@@ -109,14 +111,24 @@ function AllocationBar({ lowest, goals, cushion }: { lowest: number; goals: numb
   const cushionShare = Math.min(cushion, lowest - goalsShare);
   const ready = Math.max(0, lowest - goalsShare - cushionShare);
   const pct = (n: number) => `${(n / lowest) * 100}%`;
+  const segments = [
+    { value: goalsShare, color: "var(--goals)" },
+    { value: cushionShare, color: "var(--expected-spend)" },
+    { value: ready, color: "var(--type-consumable)" },
+  ].filter((seg) => seg.value > 0);
 
   return (
     <div className="flex h-3 w-full overflow-hidden rounded-full bg-foreground/10" aria-hidden>
-      {goalsShare > 0 && <div className="h-full" style={{ width: pct(goalsShare), backgroundColor: "var(--goals)" }} />}
-      {cushionShare > 0 && (
-        <div className="h-full" style={{ width: pct(cushionShare), backgroundColor: "var(--expected-spend)" }} />
-      )}
-      {ready > 0 && <div className="h-full" style={{ width: pct(ready), backgroundColor: "var(--type-consumable)" }} />}
+      {segments.map((seg, i) => (
+        <motion.div
+          key={seg.color}
+          className="h-full"
+          style={{ backgroundColor: seg.color }}
+          initial={{ width: 0 }}
+          animate={{ width: pct(seg.value) }}
+          transition={{ duration: 0.6, delay: 0.2 + i * 0.12, ease: [0.22, 1, 0.36, 1] }}
+        />
+      ))}
     </div>
   );
 }

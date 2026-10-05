@@ -1,3 +1,4 @@
+import { AnimatedNumber } from "./animated-number";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatPrice } from "@/lib/domain";
 
@@ -31,7 +32,7 @@ export function BalanceCard({
           )}
         </div>
         <span className="mt-1 text-display font-semibold tracking-tight tabular-nums text-foreground">
-          {formatPrice(balance, currency)}
+          <AnimatedNumber value={balance} currency={currency} />
         </span>
         {pending > 0 && (
           <span className="text-caption tabular-nums text-muted-foreground">
