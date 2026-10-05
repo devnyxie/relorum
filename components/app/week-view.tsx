@@ -8,22 +8,26 @@ import {
   addDays,
   sameDay,
   occurrencesOn,
-  isTentativeOccurrence,
-  TYPE_META,
+  goalContributionsOn,
   monthName,
+  TYPE_META,
 } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { useIsDesktop } from "@/lib/use-is-desktop";
+import type { Goal } from "@/lib/goals-api";
 import { DayAgendaList } from "./day-agenda-list";
+import { GoalChip, ItemChip } from "./calendar-chips";
 
 export function WeekView({
   items,
+  goals,
   cursor,
   selectedDay,
   onSelectDay,
   onSelectItem,
 }: {
   items: Item[];
+  goals: Goal[];
   cursor: Date;
   selectedDay: Date;
   onSelectDay: (d: Date) => void;
@@ -84,7 +88,7 @@ export function WeekView({
           <div className="mb-2 text-footnote font-medium text-foreground">
             {monthName(selectedDay.getMonth())} {selectedDay.getDate()}
           </div>
-          <DayAgendaList date={selectedDay} items={items} onSelectItem={onSelectItem} />
+          <DayAgendaList date={selectedDay} items={items} goals={goals} onSelectItem={onSelectItem} />
         </div>
       </div>
     );
@@ -96,6 +100,7 @@ export function WeekView({
         const isToday = sameDay(day, TODAY);
         const isSelected = sameDay(day, selectedDay);
         const occ = occurrencesOn(items, day);
+        const goalOcc = goalContributionsOn(goals, day);
         return (
           <div
             key={day.toISOString()}
@@ -124,42 +129,12 @@ export function WeekView({
               </button>
             </div>
 
-            <div className="flex flex-col gap-2 p-2">
+            <div className="flex flex-col gap-1.5 p-2">
               {occ.map((o, idx) => (
-                <button
-                  type="button"
-                  key={`${o.item.id}-${o.kind}-${idx}`}
-                  onClick={() => onSelectItem(o.item.id)}
-                  className={cn(
-                    "flex gap-2 rounded-md bg-card px-2 py-2 text-left transition-all hover:brightness-125",
-                    isTentativeOccurrence(o) && "opacity-60",
-                  )}
-                >
-                  <div
-                    className="h-full w-1 rounded shrink-0"
-                    style={{
-                      backgroundColor: TYPE_META[o.item.type].colorVar,
-                    }}
-                  ></div>
-                  <div className="flex flex-col grow gap-1">
-                    <span className="flex items-baseline gap-1 text-footnote text-foreground w-full">
-                      <span className="truncate">{o.item.name}</span>
-                      {o.count && (
-                        <span className="shrink-0 text-caption2 text-faint">×{o.count}</span>
-                      )}
-                    </span>
-                    <span
-                      className={cn(
-                        "text-caption2 capitalize",
-                        TYPE_META[o.item.type].textClass,
-                      )}
-                    >
-                      {o.kind === "predicted"
-                        ? `${TYPE_META[o.item.type].label}`
-                        : TYPE_META[o.item.type].label}
-                    </span>
-                  </div>
-                </button>
+                <ItemChip key={`${o.item.id}-${o.kind}-${idx}`} occurrence={o} onSelect={onSelectItem} />
+              ))}
+              {goalOcc.map((g) => (
+                <GoalChip key={`goal-${g.id}`} goal={g} />
               ))}
             </div>
           </div>

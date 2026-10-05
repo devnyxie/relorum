@@ -1,6 +1,7 @@
 import { cn } from "@/lib/utils";
 
 const SIZES = {
+  xs: { tile: "h-5 w-5 rounded", icon: "h-3 w-3" },
   sm: { tile: "h-6 w-6 rounded-md", icon: "h-3 w-3" },
   md: { tile: "h-9 w-9 rounded-lg", icon: "h-4 w-4" },
   lg: { tile: "h-12 w-12 rounded-xl", icon: "h-5 w-5" },

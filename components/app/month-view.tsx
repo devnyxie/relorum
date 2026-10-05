@@ -10,13 +10,16 @@ import {
   diffDays,
   occurrencesOn,
   goalContributionsOn,
-  isTentativeOccurrence,
   TYPE_META,
 } from "@/lib/domain";
 import type { Goal } from "@/lib/goals-api";
 import { cn } from "@/lib/utils";
 import { useIsDesktop } from "@/lib/use-is-desktop";
 import { DayAgendaList } from "./day-agenda-list";
+import { GoalChip, ItemChip } from "./calendar-chips";
+
+// Past this, a day shows its first few and a "+N more" that opens the popover.
+const MAX_CHIPS_PER_DAY = 6;
 
 export function MonthView({
   items,
@@ -112,7 +115,7 @@ export function MonthView({
   }
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex min-h-full flex-col">
       {/* Weekday header */}
       <div className="grid grid-cols-7 border-b border-border">
         {WEEKDAYS.map((d) => (
@@ -125,8 +128,8 @@ export function MonthView({
         ))}
       </div>
 
-      {/* Day grid */}
-      <div className="grid flex-1 grid-cols-7 grid-rows-6">
+      {/* Day grid - rows grow with their busiest day instead of cutting it off */}
+      <div className="grid flex-1 grid-cols-7 grid-rows-[repeat(6,minmax(7rem,auto))]">
         {grid.map((day, i) => {
           const inMonth = day.getMonth() === cursor.getMonth();
           const isToday = sameDay(day, TODAY);
@@ -134,23 +137,27 @@ export function MonthView({
           const isSelected = sameDay(day, selectedDay);
           const occ = occurrencesOn(items, day);
           const goalOcc = goalContributionsOn(goals, day);
-          const visible = occ.slice(0, 3);
-          const visibleGoals = goalOcc.slice(0, Math.max(0, 3 - visible.length));
+          const visible = occ.slice(0, MAX_CHIPS_PER_DAY);
+          const visibleGoals = goalOcc.slice(0, Math.max(0, MAX_CHIPS_PER_DAY - visible.length));
           const overflow = occ.length + goalOcc.length - visible.length - visibleGoals.length;
 
           return (
-            <button
-              type="button"
+            <div
               key={day.toISOString()}
-              onClick={(e) => onDayClick(day, e.currentTarget)}
+              data-day-cell
               className={cn(
-                "flex min-h-[90px] flex-col gap-1 border-b border-r border-border px-1.5 pb-1.5 pt-1 text-left transition-colors",
+                "relative flex flex-col gap-1 border-b border-r border-border px-1.5 pb-1.5 pt-1 transition-colors hover:bg-card/40",
                 (i + 1) % 7 === 0 && "border-r-0",
                 !inMonth && "opacity-35",
-                "hover:bg-card/40",
               )}
             >
-              <div className="flex items-center px-1 pt-0.5">
+              <button
+                type="button"
+                aria-label={`${monthName(day.getMonth())} ${day.getDate()}`}
+                onClick={(e) => onDayClick(day, e.currentTarget.parentElement ?? e.currentTarget)}
+                className="absolute inset-0"
+              />
+              <div className="pointer-events-none relative flex items-center px-1 pt-0.5">
                 <span
                   className={cn(
                     "flex h-5 w-5 items-center justify-center rounded-full text-caption tabular-nums",
@@ -165,55 +172,27 @@ export function MonthView({
                 </span>
               </div>
 
-              <div className="flex flex-col gap-0.5">
+              <div className="relative flex flex-col gap-1">
                 {visible.map((o, idx) => (
-                  <span
-                    key={`${o.item.id}-${o.kind}-${idx}`}
-                    role="button"
-                    tabIndex={0}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelectItem(o.item.id);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.stopPropagation();
-                        onSelectItem(o.item.id);
-                      }
-                    }}
-                    className={cn(
-                      "flex gap-1 truncate rounded-[3px] bg-card py-0.5 px-1 text-caption text-foreground/90 transition-all hover:brightness-125",
-                      isTentativeOccurrence(o) && "opacity-60",
-                    )}
-                  >
-                    <div
-                      className="h-full w-1 rounded shrink-0"
-                      style={{
-                        backgroundColor: TYPE_META[o.item.type].colorVar,
-                      }}
-                    />
-                    <span className="min-w-0 truncate">{o.item.name}</span>
-                    {o.count && (
-                      <span className="shrink-0 text-faint">×{o.count}</span>
-                    )}
-                  </span>
+                  <ItemChip key={`${o.item.id}-${o.kind}-${idx}`} occurrence={o} onSelect={onSelectItem} />
                 ))}
                 {visibleGoals.map((g) => (
-                  <span
-                    key={`goal-${g.id}`}
-                    className="flex gap-1 truncate rounded-[3px] bg-card py-0.5 px-1 text-caption text-foreground/90"
-                  >
-                    <div className="h-full w-1 shrink-0 rounded" style={{ backgroundColor: "var(--goals)" }} />
-                    <span className="min-w-0 truncate">{g.name}</span>
-                  </span>
+                  <GoalChip key={`goal-${g.id}`} goal={g} />
                 ))}
                 {overflow > 0 && (
-                  <span className="pl-1.5 text-caption2 text-faint">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDayClick(day, e.currentTarget.closest("[data-day-cell]") ?? e.currentTarget);
+                    }}
+                    className="self-start rounded px-1.5 py-0.5 text-caption text-muted-foreground transition-colors hover:text-foreground"
+                  >
                     +{overflow} more
-                  </span>
+                  </button>
                 )}
               </div>
-            </button>
+            </div>
           );
         })}
       </div>

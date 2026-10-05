@@ -190,6 +190,7 @@ export function MainCalendar({
         ) : view === "week" ? (
           <WeekView
             items={items}
+            goals={goals}
             cursor={cursor}
             selectedDay={cursor}
             onSelectDay={setCursor}

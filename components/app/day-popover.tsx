@@ -32,6 +32,7 @@ export function DayPopover({
     <Popover open={open && anchor !== null && date !== null} onOpenChange={(o) => !o && onClose()}>
       <PopoverContent
         anchor={anchor}
+        className="max-h-[min(26rem,var(--available-height,26rem))] w-72 overflow-y-auto"
         aria-label={date ? `Items on ${monthName(date.getMonth())} ${date.getDate()}` : "Items on this day"}
       >
         {date && (

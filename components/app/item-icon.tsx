@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { BrandIcon } from "./brand-icon";
 
 export const ICON_TILE_SIZES = {
+  xs: { tile: "h-5 w-5 rounded", icon: 11, emoji: "text-caption2" },
   sm: { tile: "h-6 w-6 rounded-md", icon: 12, emoji: "text-footnote" },
   md: { tile: "h-9 w-9 rounded-lg", icon: 16, emoji: "text-headline" },
   lg: { tile: "h-12 w-12 rounded-xl", icon: 20, emoji: "text-title2" },

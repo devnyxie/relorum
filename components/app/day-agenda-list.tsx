@@ -1,7 +1,8 @@
-import { type Item, occurrencesOn, goalContributionsOn, TYPE_META, EVENT_LABELS } from "@/lib/domain";
+import { type Item, occurrencesOn, goalContributionsOn, EVENT_LABELS } from "@/lib/domain";
+import { useAppState } from "@/lib/app-state";
+import { ItemIcon } from "./item-icon";
 import type { Goal } from "@/lib/goals-api";
 import { GoalIcon } from "./goal-icon";
-import { cn } from "@/lib/utils";
 
 // The row list of a single day's occurrences - shared by DayPopover
 // (desktop, floating), and the mobile month/week views' inline agenda
@@ -21,6 +22,7 @@ export function DayAgendaList({
   onSelectItem: (id: string) => void;
   emptyLabel?: string;
 }) {
+  const { openGoalDetail } = useAppState();
   const occ = occurrencesOn(items, date);
   const goalOcc = goalContributionsOn(goals, date);
 
@@ -35,11 +37,9 @@ export function DayAgendaList({
           <button
             type="button"
             onClick={() => onSelectItem(o.item.id)}
-            className="flex w-full items-center gap-2 rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-raised"
+            className="flex min-h-11 w-full items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-raised"
           >
-            <span
-              className={cn("h-1.5 w-1.5 shrink-0 rounded-full", TYPE_META[o.item.type].dotClass)}
-            />
+            <ItemIcon item={o.item} size="sm" />
             <span className="flex-1 truncate text-footnote text-foreground">
               {o.item.name}
               {o.count && <span className="text-faint"> ×{o.count}</span>}
@@ -52,11 +52,15 @@ export function DayAgendaList({
       ))}
       {goalOcc.map((g) => (
         <li key={`goal-${g.id}`}>
-          <div className="flex w-full items-center gap-2 rounded-md px-1.5 py-1.5">
+          <button
+            type="button"
+            onClick={() => openGoalDetail(g.id)}
+            className="flex min-h-11 w-full items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-raised"
+          >
             <GoalIcon iconKey={g.iconKey} customIconId={g.customIconId} size="sm" />
             <span className="flex-1 truncate text-footnote text-foreground">{g.name}</span>
             <span className="shrink-0 text-caption2 text-muted-foreground">auto-save</span>
-          </div>
+          </button>
         </li>
       ))}
     </ul>
