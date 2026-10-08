@@ -50,7 +50,7 @@ import {
   type BankSyncStatus,
   type BankTransaction,
 } from "@/lib/bank-api";
-import { bankTilesFor, type BankTile } from "@/lib/pl-banks";
+import { bankTilesFor, type BankTile } from "@/lib/bank-directory";
 
 // Mirrors a connected bank's shape (an account row + the sync button) so
 // nothing jumps once the real status swaps in.

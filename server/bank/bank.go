@@ -74,15 +74,15 @@ func syncCooldownStatus(lastTriggered sql.NullTime, hasUnsyncedAccount bool) *ti
 	return &next
 }
 
-// ListBankASPSPs - GET /bank/aspsps?country=AT. Passthrough to Enable
-// Banking so the frontend gets the exact ASPSP `name` per market instead
-// of a hardcoded guess.
+// ListBankASPSPs - GET /bank/aspsps?country=AT. Enable Banking's live
+// directory for that market (see ASPSPsFor), so the frontend gets the
+// exact ASPSP `name`/`country` to connect to instead of a hardcoded guess.
 func (s *Service) ListBankASPSPs(c *echo.Context) error {
 	if s.EB == nil {
 		return c.JSON(503, "bank sync is not configured")
 	}
 	country := c.QueryParam("country")
-	aspsps, err := s.EB.ListASPSPs(country)
+	aspsps, err := s.EB.ASPSPsFor(country)
 	if err != nil {
 		log.Println("Error listing ASPSPs:", err)
 		return c.JSON(502, "failed to reach Enable Banking")
