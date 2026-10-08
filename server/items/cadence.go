@@ -136,8 +136,8 @@ func CadenceCreate(q Querier, userID uuid.UUID, itemType, name string, page sql.
 // CadenceUpdate edits a manually-tracked subscription/obligation's
 // name/page/price/interval/planningVisibility, recomputing
 // predictedNext unconditionally (a no-op if unchanged). intervalDays nil
-// means "leave unchanged" (partial PATCH); price is always required since
-// the edit form always sends it for these types.
+// means "leave unchanged" (partial PATCH); price is required unless the item
+// follows bank charges (see editablePrice).
 func CadenceUpdate(q Querier, userID, itemID uuid.UUID, name string, page sql.NullString, price *float64, intervalDays *int, today time.Time, planningVisibility string) error {
 	row, err := LoadOwnedCadence(q, userID, itemID)
 	if err != nil {
@@ -150,8 +150,9 @@ func CadenceUpdate(q Querier, userID, itemID uuid.UUID, name string, page sql.Nu
 		}
 		newInterval = *intervalDays
 	}
-	if price == nil {
-		return ErrPriceRequired
+	price, err = editablePrice(q, itemID, row.Price, price, true)
+	if err != nil {
+		return err
 	}
 	predictedNext := RollForward(row.LastLogged.AddDate(0, 0, newInterval), newInterval, today)
 

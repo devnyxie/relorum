@@ -417,3 +417,23 @@ func FollowedSeries(q Querier, itemID uuid.UUID) ([]uuid.UUID, error) {
 	}
 	return ids, rows.Err()
 }
+
+// editablePrice resolves the price an item edit stores. An item that follows
+// bank charges takes its price from them, so an edit keeps the stored one
+// instead of requiring or overwriting it.
+func editablePrice(q Querier, itemID uuid.UUID, stored sql.NullFloat64, edited *float64, required bool) (*float64, error) {
+	var bankFed bool
+	if err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM item_rules WHERE item_id=$1)`, itemID).Scan(&bankFed); err != nil {
+		return nil, err
+	}
+	if bankFed {
+		if !stored.Valid {
+			return nil, nil
+		}
+		return &stored.Float64, nil
+	}
+	if edited == nil && required {
+		return nil, ErrPriceRequired
+	}
+	return edited, nil
+}

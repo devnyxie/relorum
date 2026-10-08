@@ -275,3 +275,31 @@ func TestBillRule_OneItemPerBill(t *testing.T) {
 		t.Errorf("err = %v, want ErrRuleTaken", err)
 	}
 }
+
+// Renaming an item that follows a bill sends no price (it comes from the
+// charges); the edit must go through and keep the bill's price.
+func TestRenameBankFedItem_KeepsChargePrice(t *testing.T) {
+	f := newBankFixture(t)
+	interval := 30.0
+	seriesID, _ := f.series(uuid.NullUUID{}, 55, &interval, 31, 1)
+	item := f.item("obligation", items.BankSource{SeriesID: valid(seriesID)})
+
+	if err := items.CadenceUpdate(f.db, f.userID, item.ID, "Water bill", sql.NullString{}, nil, nil, f.today, "auto"); err != nil {
+		t.Fatalf("CadenceUpdate: %v", err)
+	}
+	got := f.load(item.ID)
+	if got.Name != "Water bill" {
+		t.Errorf("name = %q, want %q", got.Name, "Water bill")
+	}
+	if got.Price == nil || *got.Price != 55 {
+		t.Errorf("price = %v, want the bill's 55 kept", got.Price)
+	}
+
+	manualID, err := items.CadenceCreate(f.db, f.userID, "subscription", "Manual", sql.NullString{}, nil, 30, f.today, f.today, "auto")
+	if err != nil {
+		t.Fatalf("CadenceCreate: %v", err)
+	}
+	if err := items.CadenceUpdate(f.db, f.userID, manualID, "Manual", sql.NullString{}, nil, nil, f.today, "auto"); err != items.ErrPriceRequired {
+		t.Errorf("manual item without price: err = %v, want ErrPriceRequired", err)
+	}
+}

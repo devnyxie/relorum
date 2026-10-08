@@ -240,6 +240,10 @@ func StockUpdate(q Querier, userID, itemID uuid.UUID, name string, page sql.Null
 		}
 		newMin, newMax = *minDays, *maxDays
 	}
+	price, err = editablePrice(q, itemID, row.Price, price, false)
+	if err != nil {
+		return err
+	}
 	predictedNext := row.LastLogged.AddDate(0, 0, newMax)
 
 	res, err := q.Exec(
