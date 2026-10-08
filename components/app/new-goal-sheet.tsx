@@ -22,6 +22,7 @@ import { IconPickerModal } from "./icon-picker-modal";
 import { ItemDetailSheet } from "./item-detail-sheet";
 import { SettingsGroup } from "./settings-group";
 import { SheetToolbar, useScrolled } from "./sheet-toolbar";
+import { DateField } from "@/components/app/date-field";
 
 // A quick client-side estimate of the monthly pace a target date implies,
 // only for the form before the goal exists. The authoritative
@@ -224,12 +225,13 @@ export function NewGoalSheet({
                 </p>
                 {hasTarget && (
                   <PropertyRow label="Target date" icon={CalendarDays}>
-                    <Input
+                    <DateField
                       id="new-goal-date"
-                      type="date"
-                      aria-label="Target date"
+                      ariaLabel="Target date"
+                      placeholder="No date"
+                      clearable
                       value={targetDate}
-                      onChange={(e) => setTargetDate(e.target.value)}
+                      onChange={setTargetDate}
                       className="h-9 w-44 text-callout md:text-callout"
                     />
                   </PropertyRow>

@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { Field } from "./item-form-field";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { categoryColor, EDITABLE_CATEGORIES, UNCATEGORIZED_COLOR } from "@/lib/expense-categories";
@@ -19,6 +18,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useCurrency } from "@/lib/auth-context";
 import { currencyAffix } from "@/lib/domain";
+import { DateRangeField } from "@/components/app/date-field";
 
 const FILTER_CATEGORIES = [...EDITABLE_CATEGORIES, "Uncategorized"];
 
@@ -149,22 +149,12 @@ function DateRangeFilter({
           ))}
         </div>
         <div className="mt-2 flex flex-col gap-2 border-t border-border pt-2">
-          <Field label="From" htmlFor="filter-date-from">
-            <Input
-              id="filter-date-from"
-              type="date"
-              value={filters.dateFrom}
-              onChange={(e) => onChange({ ...filters, dateFrom: e.target.value })}
-            />
-          </Field>
-          <Field label="To" htmlFor="filter-date-to">
-            <Input
-              id="filter-date-to"
-              type="date"
-              value={filters.dateTo}
-              onChange={(e) => onChange({ ...filters, dateTo: e.target.value })}
-            />
-          </Field>
+          <DateRangeField
+            idPrefix="filter-date"
+            from={filters.dateFrom}
+            to={filters.dateTo}
+            onChange={({ from, to }) => onChange({ ...filters, dateFrom: from, dateTo: to })}
+          />
         </div>
       </PopoverContent>
     </Popover>

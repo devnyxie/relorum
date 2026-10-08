@@ -1,16 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CalendarDays, ChevronsUpDown } from "lucide-react";
+import { ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/utils";
-
-// "2026-12-31" -> "31 Dec 2026". Date-only strings are read as local dates;
-// new Date("2026-12-31") would parse as UTC and can show the day before.
-function formatDate(iso: string) {
-  const [y, m, d] = iso.split("-").map(Number);
-  if (!y || !m || !d) return iso;
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-}
 
 // "field" draws the value as an input at rest (fill + border, so it reads as
 // something to tap); "plain" is for headings like an item's name.
@@ -47,7 +39,7 @@ export function InlineEditableText({
   placeholder?: string;
   emptyLabel?: string;
   multiline?: boolean;
-  type?: "text" | "number" | "date";
+  type?: "text" | "number";
   prefix?: React.ReactNode;
   className?: string;
   ariaLabel?: string;
@@ -161,8 +153,7 @@ export function InlineEditableText({
       )}
     >
       {prefix}
-      {displayValue ?? (type === "date" && value ? formatDate(value) : value || emptyLabel)}
-      {type === "date" && <CalendarDays className="ml-1.5 inline size-3.5 align-[-2px] text-muted-foreground" aria-hidden />}
+      {displayValue ?? (value || emptyLabel)}
     </button>
   );
 }

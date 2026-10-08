@@ -38,6 +38,7 @@ function PopoverContent({
         className="pointer-events-auto z-(--z-popover)"
       >
         <PopoverPrimitive.Popup
+          data-slot="popover-content"
           className={cn(
             "w-64 rounded-lg border border-border bg-popover p-3 text-foreground shadow-(--shadow-elevated) outline-none duration-100 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0",
             className,

@@ -1,12 +1,12 @@
 "use client";
 
-import { useRef } from "react";
 import { ChevronDown } from "lucide-react";
 import { type ItemType, shortDate } from "@/lib/domain";
 import { kindTint } from "@/lib/item-kinds";
 import { cn } from "@/lib/utils";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { DateField } from "@/components/app/date-field";
 
 // Values you can tap right where they're read: a quiet tint at rest, a stronger one on hover.
 const tokenClass =
@@ -49,22 +49,17 @@ export function InlineChoice<T extends string>({
   );
 }
 
-// Shows "Oct 14" instead of the browser's date field, with the native picker underneath.
 export function InlineDate({ kind, value, onChange, ariaLabel }: { kind: ItemType; value: string; onChange: (iso: string) => void; ariaLabel: string }) {
-  const input = useRef<HTMLInputElement>(null);
   return (
-    <span className={cn(tokenClass, "relative focus-within:ring-2 focus-within:ring-ring")} style={tokenStyle(kind)}>
-      {shortDate(value)}
-      <Input
-        ref={input}
-        type="date"
-        aria-label={ariaLabel}
-        value={value}
-        onChange={(e) => e.target.value && onChange(e.target.value)}
-        onClick={() => input.current?.showPicker?.()}
-        className="absolute inset-0 h-full w-full cursor-pointer border-0 p-0 opacity-0 focus-visible:ring-0"
-      />
-    </span>
+    <DateField
+      appearance="bare"
+      ariaLabel={ariaLabel}
+      value={value}
+      onChange={onChange}
+      format={shortDate}
+      className={cn(tokenClass, "outline-none focus-visible:ring-2 focus-visible:ring-ring")}
+      style={tokenStyle(kind)}
+    />
   );
 }
 

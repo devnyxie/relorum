@@ -17,6 +17,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useAuth, useCurrency } from "@/lib/auth-context";
 import { useConfirm } from "@/lib/use-confirm";
+import { DateField } from "@/components/app/date-field";
 
 // The item's full event history + inline per-event editing and bulk
 // delete - only reachable from the item's own full page now, not the mini
@@ -254,14 +255,7 @@ function HistoryEventEditForm({
   return (
     <div className="flex flex-1 flex-col gap-2 py-1">
       <div className="flex gap-2">
-        <Input
-          autoFocus
-          type="date"
-          aria-label="Date"
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-          className="min-w-0"
-        />
+        <DateField ariaLabel="Date" value={date} onChange={setDate} className="min-w-0" />
         <InputGroup className="w-36 shrink-0">
           <MoneyAddon currency={currency} />
           <InputGroupInput

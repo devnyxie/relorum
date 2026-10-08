@@ -27,6 +27,7 @@ import { RowEditButton } from "./item-detail-shared";
 import { ItemDetailSheet } from "./item-detail-sheet";
 import { SettingsGroup, SettingsNote } from "./settings-group";
 import { SheetToolbar, useScrolled } from "./sheet-toolbar";
+import { DateField } from "@/components/app/date-field";
 
 type GoalEditPayload = { name: string; target?: number; targetDate?: string } & GoalIconInput;
 type SetScheduleInput = { mode: "fixed" | "auto"; amount?: number; dayOfMonth: number; active: boolean };
@@ -524,13 +525,13 @@ function GoalDetailBody({
           </PropertyRow>
           {target != null && (
             <PropertyRow label="Target date" icon={CalendarDays}>
-              <InlineEditableText
+              <DateField
                 value={goal.targetDate ?? ""}
-                type="date"
-                emptyLabel="No date"
-                parse={(raw) => raw.trim()}
-                onSave={(targetDate) => onUpdate(goal.id, buildGoalEditPayload(goal, { targetDate: targetDate || undefined }))}
+                placeholder="No date"
+                clearable
+                onChange={(targetDate) => onUpdate(goal.id, buildGoalEditPayload(goal, { targetDate: targetDate || undefined }))}
                 ariaLabel="Target date"
+                className="h-9 w-44 text-callout md:text-callout"
               />
             </PropertyRow>
           )}
