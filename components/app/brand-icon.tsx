@@ -8,28 +8,18 @@ const SIZES = {
   xl: { tile: "h-16 w-16 rounded-2xl", icon: "h-7 w-7" },
 } as const;
 
-// Renders a single vendored brand logo (public/icons/<slug>/, see
-// scripts/pull-icons.sh) - real file, real fixed color, no npm icon
-// component. `hasDarkVariant` (from lib/icon-map.ts's
-// resolveItemIcon/resolveIconByKey, sourced from the generated
-// lib/generated/icon-render-hints.json manifest) picks the variant drawn
-// for this app's dark card when the brand has one; there's no fallback
-// light-chip background for brands without one, so a very dark logo can
-// be genuinely hard to see - a deliberate choice to keep every tile's
-// background uniform rather than scatter light chips through the grid.
+// A vendored brand logo; `src` comes from lib/icon-map.ts, which already
+// picked the variant that reads on the dark card.
 export function BrandIcon({
-  slug,
-  hasDarkVariant,
+  src,
   size = "md",
   className,
 }: {
-  slug: string;
-  hasDarkVariant: boolean;
+  src: string;
   size?: keyof typeof SIZES;
   className?: string;
 }) {
   const dims = SIZES[size];
-  const src = `/icons/${slug}/${hasDarkVariant ? "dark" : "default"}.svg`;
 
   return (
     <span

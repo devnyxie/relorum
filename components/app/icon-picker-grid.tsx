@@ -48,7 +48,7 @@ function CellContent({ cell }: { cell: PickerCell }) {
       return cell.busy ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />;
     case "catalog": {
       const r = cell.item.resolved;
-      if (r.kind === "brand-svg") return <BrandIcon slug={r.slug} hasDarkVariant={r.hasDarkVariant} size="md" />;
+      if (r.kind === "brand-svg") return <BrandIcon src={r.src} size="md" />;
       if (r.kind === "lucide-dynamic") return <DynamicIcon name={r.name} size={18} />;
       if (r.kind === "emoji") return <span className="text-title3 leading-none">{r.emoji}</span>;
       return <r.Icon size={18} />;

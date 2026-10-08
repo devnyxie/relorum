@@ -62,12 +62,7 @@ export function IconTile({
 
   if (resolved.kind === "brand-svg") {
     return (
-      <BrandIcon
-        slug={resolved.slug}
-        hasDarkVariant={resolved.hasDarkVariant}
-        size={size}
-        className={className}
-      />
+      <BrandIcon src={resolved.src} size={size} className={className} />
     );
   }
 

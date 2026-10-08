@@ -61,25 +61,17 @@ import { type Item, type ItemType } from "./domain";
 
 /**
  * Brand logos render from real vendored SVG files (public/icons/<slug>/,
- * pulled from thesvg's source repo by scripts/pull-icons.sh), not React
- * icon components - they need their true fixed color, never dynamically
- * tinted the way GENERIC_ICONS below are, so a plain `<img>` (see
- * components/app/brand-icon.tsx) is simpler and sufficient. This file's
- * `iconRenderHints` import is the generated, committed manifest (see
- * scripts/build-icon-manifest.mjs) - {key, slug, title, hex,
- * hasDarkVariant, lowContrast, aliases} for every brand/community icon
- * (~4,935). `lowContrast` is computed there from the real hex via WCAG
- * contrast against `--card`, not guessed - it only matters when
- * `hasDarkVariant` is false (a real dark-background variant is already
- * correct, no chip-swap fallback needed).
+ * pulled from thesvg by scripts/pull-icons.sh) as a plain `<img>`, in their
+ * true colors. `iconRenderHints` is the generated, committed manifest (see
+ * scripts/build-icon-manifest.mjs); its `file` is already the variant to
+ * draw on the dark card, including generated light variants of logos that
+ * would otherwise vanish there.
  */
 interface BrandRenderHint {
   key: string;
   slug: string;
   title: string;
-  hex: string;
-  hasDarkVariant: boolean;
-  lowContrast: boolean;
+  file: string;
   aliases: string[];
 }
 
@@ -213,7 +205,7 @@ const TYPE_KEYS: Record<ItemType, string> = {
 };
 
 export type ResolvedIcon =
-  | { kind: "brand-svg"; slug: string; hasDarkVariant: boolean; lowContrast: boolean }
+  | { kind: "brand-svg"; src: string }
   | { kind: "generic"; Icon: LucideIcon }
   | { kind: "lucide-dynamic"; name: IconName }
   | { kind: "emoji"; emoji: string };
@@ -257,7 +249,7 @@ function findEntryByKeyword<T extends { keywords: string[] }>(
 }
 
 function toBrandSvg(hint: BrandRenderHint): ResolvedIcon {
-  return { kind: "brand-svg", slug: hint.slug, hasDarkVariant: hint.hasDarkVariant, lowContrast: hint.lowContrast };
+  return { kind: "brand-svg", src: `/icons/${hint.slug}/${hint.file}` };
 }
 
 /**
