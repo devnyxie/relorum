@@ -1,19 +1,22 @@
 "use client";
 
-import { ChevronRight, Tags } from "lucide-react";
+import { useState } from "react";
+import { ChevronRight, Plus, Tags } from "lucide-react";
 import { useAppState } from "@/lib/app-state";
 import { useCurrency } from "@/lib/auth-context";
-import { type Tag, formatWholePrice, tagSummaries } from "@/lib/domain";
+import { type Tag, type TagColor, formatWholePrice, tagSummaries } from "@/lib/domain";
 import { useConfirm } from "@/lib/use-confirm";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TagDot } from "./tag-chip";
-import { TagEditForm } from "./tag-edit-form";
+import { TagCreateForm, TagEditForm } from "./tag-edit-form";
 
 // Settings' list of every tag, with what its items cost a month. Each row
-// opens the same edit form the item page's tag picker uses.
+// opens the same edit form the item page's tag picker uses; the last row
+// creates a new one.
 export function TagsSettingsSection() {
-  const { tags, items, updateTag, deleteTag } = useAppState();
+  const { tags, items, createTag, updateTag, deleteTag } = useAppState();
+  const [creating, setCreating] = useState(false);
   const currency = useCurrency();
   const { confirm, dialog } = useConfirm();
   const summaries = tagSummaries(items);
@@ -28,6 +31,24 @@ export function TagsSettingsSection() {
     if (ok) await deleteTag(tag.id);
   };
 
+  const create = async (name: string, color?: TagColor) => {
+    const created = (await createTag(name, color)) !== null;
+    if (created) setCreating(false);
+    return created;
+  };
+
+  const newTagRow = (
+    <Popover open={creating} onOpenChange={setCreating}>
+      <PopoverTrigger className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left text-callout text-accent outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-ring">
+        <Plus className="size-4 shrink-0" aria-hidden />
+        New tag
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-64">
+        <TagCreateForm onCreate={create} />
+      </PopoverContent>
+    </Popover>
+  );
+
   return (
     <section className="mb-10 last:mb-0">
       <h2 className="mb-3 text-caption2 font-medium uppercase tracking-widest text-faint">Tags</h2>
@@ -37,13 +58,10 @@ export function TagsSettingsSection() {
             <Tags className="size-4 text-muted-foreground" />
             Your tags
           </CardTitle>
-          <CardDescription>Group items your own way, like Car, Shared or Business. Add them from any item.</CardDescription>
+          <CardDescription>Group items your own way, like Car, Shared or Business. Create one here or from any item.</CardDescription>
         </CardHeader>
         <CardContent>
-          {tags.length === 0 ? (
-            <p className="text-footnote text-muted-foreground">No tags yet. Open an item and tap “Add tag”.</p>
-          ) : (
-            <ul className="-mx-2 flex flex-col">
+          <ul className="-mx-2 flex flex-col">
               {tags.map((tag) => {
                 const summary = summaries.get(tag.id);
                 return (
@@ -69,8 +87,8 @@ export function TagsSettingsSection() {
                   </li>
                 );
               })}
-            </ul>
-          )}
+            <li>{newTagRow}</li>
+          </ul>
         </CardContent>
       </Card>
       {dialog}

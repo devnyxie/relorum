@@ -2,11 +2,7 @@ import { apiRequest } from "./api-config";
 
 const request = apiRequest;
 
-const jsonInit = (method: string, body: unknown): RequestInit => ({
-  method,
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify(body),
-});
+const jsonInit = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
 export interface GoalContribution {
   id: string;
