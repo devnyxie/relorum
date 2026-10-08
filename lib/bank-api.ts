@@ -248,12 +248,32 @@ export async function getExpensesExport(
   return body.transactions;
 }
 
-export async function recategorizeExpenses(): Promise<{ recategorized: number }> {
+// A re-categorize pass runs on the server in the background; poll its run
+// for progress. Starting while one is running returns that one.
+export interface RecategorizeRun {
+  id: string;
+  status: "running" | "succeeded" | "failed";
+  total: number;
+  processed: number;
+  changed: number;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export async function startRecategorize(): Promise<RecategorizeRun> {
   const res = await fetch(apiUrl("/bank/expenses/recategorize"), {
     method: "POST",
     credentials: "include",
   });
-  if (!res.ok) throw new Error("failed to recategorize");
+  if (!res.ok) throw new Error("failed to start recategorize");
+  return res.json();
+}
+
+export async function getRecategorizeRun(id: string): Promise<RecategorizeRun> {
+  const res = await fetch(apiUrl(`/bank/expenses/recategorize/${encodeURIComponent(id)}`), {
+    credentials: "include",
+  });
+  if (!res.ok) throw new Error("failed to load recategorize progress");
   return res.json();
 }
 

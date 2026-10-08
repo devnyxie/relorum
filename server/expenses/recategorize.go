@@ -21,8 +21,9 @@ import (
 // Returns the number of transactions whose category actually changed,
 // not the number written - every row gets a fresh UPDATE, but most
 // already have the right category, so counting writes would be a
-// meaningless number dominated by no-ops.
-func (s *Service) RecategorizeAll(userID uuid.UUID) (int, error) {
+// meaningless number dominated by no-ops. onProgress is called after each
+// transaction; the series/rules pass after the last one isn't counted.
+func (s *Service) RecategorizeAll(userID uuid.UUID, onProgress func(processed, total int)) (int, error) {
 	patterns := merchants.LoadMerchantPatterns()
 
 	var country string
@@ -45,7 +46,7 @@ func (s *Service) RecategorizeAll(userID uuid.UUID) (int, error) {
 	}
 	type row struct {
 		id           uuid.UUID
-		oldCategory  string
+		oldCategory  sql.NullString
 		counterparty string
 		desc         string
 		cd           string
@@ -66,7 +67,8 @@ func (s *Service) RecategorizeAll(userID uuid.UUID) (int, error) {
 	rows.Close()
 
 	changedCount := 0
-	for _, r := range toUpdate {
+	onProgress(0, len(toUpdate))
+	for i, r := range toUpdate {
 		category, cleanName, generic, fsqPlaceID := s.FSQ.CategorizeWithFallback(patterns, r.counterparty, r.desc, r.cd, country)
 		fp := merchants.Fingerprint(patterns, r.counterparty, r.desc, r.cd)
 
@@ -97,10 +99,11 @@ func (s *Service) RecategorizeAll(userID uuid.UUID) (int, error) {
 				log.Println("Error attaching transaction to payment series during recategorize:", attachErr)
 			}
 		}
+		onProgress(i+1, len(toUpdate))
 		if err != nil {
 			continue
 		}
-		if category != r.oldCategory {
+		if category != r.oldCategory.String {
 			changedCount++
 		}
 	}

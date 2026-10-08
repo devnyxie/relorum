@@ -48,18 +48,6 @@ var allowedExpensesPageSizes = map[int]bool{25: true, 50: true, 100: true, 200: 
 // pagination, so this bounds worst-case query cost if filters are broad.
 const exportRowCap = 20000
 
-// RecategorizeHandler - POST /bank/expenses/recategorize - wrapped in
-// requireAuth (see main.go)
-func (s *Service) RecategorizeHandler(c *echo.Context) error {
-	userID := auth.UserIDFromContext(c)
-	count, err := s.RecategorizeAll(userID)
-	if err != nil {
-		log.Println("Error recategorizing transactions:", err)
-		return c.JSON(500, "internal server error")
-	}
-	return c.JSON(200, map[string]int{"recategorized": count})
-}
-
 const maxTransactionTitleLength = 120
 
 type updateTransactionRequest struct {

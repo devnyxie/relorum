@@ -142,6 +142,9 @@ func (a *App) init() error {
 	a.Bank = bank.NewService(db, eb, a.Merchants, a.FSQ, a.Payments, a.Debug)
 
 	a.Expenses = expenses.NewService(db, a.Goals, a.FSQ, a.Payments)
+	if err := a.Expenses.FailInterruptedRecategorizeRuns(); err != nil {
+		log.Printf("Clearing interrupted recategorize runs failed: %v", err)
+	}
 
 	// Optional: custom icon uploads only work once MinIO is configured (see
 	// server/.env.example, docker-compose.yml's minio service). Its absence
@@ -252,7 +255,8 @@ func main() {
 	e.GET("/bank/expenses", app.Auth.RequireAuth(app.Expenses.GetExpensesPage))
 	e.GET("/bank/expenses/export", app.Auth.RequireAuth(app.Expenses.ExportExpenses))
 	e.GET("/bank/expenses/summary", app.Auth.RequireAuth(app.Expenses.GetExpensesSummary))
-	e.POST("/bank/expenses/recategorize", app.Auth.RequireAuth(app.Expenses.RecategorizeHandler))
+	e.POST("/bank/expenses/recategorize", app.Auth.RequireAuth(app.Expenses.StartRecategorize))
+	e.GET("/bank/expenses/recategorize/:id", app.Auth.RequireAuth(app.Expenses.GetRecategorizeRun))
 
 	// See docs/ideas/pattern-recognizer.md - server/payments (clustering
 	// engine + these handlers).

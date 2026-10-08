@@ -35,6 +35,7 @@ import { BalanceCard } from "@/components/app/balance-card";
 import { GoalsWidget } from "@/components/app/goals-widget";
 import { SortSelect } from "@/components/app/item-list";
 import { TransactionDetailDialog } from "@/components/app/transaction-detail";
+import { recategorizeWithProgress } from "@/components/app/recategorize-progress";
 import { useTransactionActions } from "@/components/app/use-transaction-actions";
 import { displayName, truncateDisplayName } from "@/lib/transaction-display";
 import { formatPrice } from "@/lib/domain";
@@ -50,7 +51,6 @@ import { cn } from "@/lib/utils";
 import {
   downloadTransactions,
   getExpensesExport,
-  recategorizeExpenses,
 } from "@/lib/bank-api";
 import {
   filtersToSearchParams,
@@ -369,19 +369,9 @@ export function ExpensesApp() {
 
   async function handleRecategorize() {
     setRecategorizing(true);
-    try {
-      const { recategorized } = await recategorizeExpenses();
-      toast.success(
-        recategorized > 0
-          ? `Re-categorized ${recategorized} transaction${recategorized === 1 ? "" : "s"}`
-          : "Nothing to recategorize",
-      );
-      await Promise.all([refreshSummary(), reloadTransactions()]);
-    } catch {
-      toast.error("Re-categorize failed");
-    } finally {
-      setRecategorizing(false);
-    }
+    const run = await recategorizeWithProgress();
+    setRecategorizing(false);
+    if (run?.status === "succeeded") await Promise.all([refreshSummary(), reloadTransactions()]);
   }
 
   async function handleExport() {
