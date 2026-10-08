@@ -2,14 +2,16 @@
 
 import { Fragment, useState } from "react";
 import Link from "next/link";
-import { Plus, Command, Settings, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Plus, Command, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { type Item } from "@/lib/domain";
-import { NAV, SETTINGS_LINK, type Page } from "@/lib/nav-items";
+import { NAV, type Page } from "@/lib/nav-items";
+import { useWhatsNew } from "@/lib/use-whats-new";
 import { cn } from "@/lib/utils";
 import { MiniCalendar } from "./mini-calendar";
 import { IconTooltip } from "@/components/ui/tooltip";
 import { SidebarBrand } from "./sidebar-brand";
 import { SidebarNavLink } from "./sidebar-nav-link";
+import { SidebarFooter, SidebarRailFooter } from "./sidebar-footer";
 import { SidebarActiveItem } from "./sidebar-active-item";
 
 export type { Page };
@@ -57,6 +59,8 @@ export function Sidebar({
   // server markup to mismatch, and reading in an effect would flash the
   // expanded sidebar before collapsing it on every reload.
   const [collapsed, setCollapsed] = useState(initialCollapsed);
+  // Here, not in each footer, so a dismissal survives collapsing the sidebar.
+  const whatsNew = useWhatsNew();
   function toggleCollapsed() {
     setCollapsed((v) => {
       const next = !v;
@@ -117,24 +121,7 @@ export function Sidebar({
 
         <div className="flex-1" />
 
-        <div className="flex flex-col gap-1.5 border-t border-border pt-3">
-          <IconTooltip
-            label={SETTINGS_LINK.label}
-            render={
-              <Link
-                href={SETTINGS_LINK.href}
-                aria-current={currentPage === "settings" ? "page" : undefined}
-                className={cn(
-                  "flex size-9 items-center justify-center rounded-md transition-colors",
-                  currentPage === "settings"
-                    ? "bg-raised text-foreground"
-                    : "text-muted-foreground hover:bg-raised/60 hover:text-foreground",
-                )}
-              />
-            }
-          >
-            <Settings className="h-4 w-4" />
-          </IconTooltip>
+        <SidebarRailFooter settingsActive={currentPage === "settings"} whatsNew={whatsNew}>
           <IconTooltip
             label="Add item"
             onClick={onAdd}
@@ -142,7 +129,7 @@ export function Sidebar({
           >
             <Plus className="h-4 w-4" />
           </IconTooltip>
-        </div>
+        </SidebarRailFooter>
       </aside>
     );
   }
@@ -219,17 +206,9 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* Settings - separated from the primary nav above, pinned to the
-          bottom so it reads as "app-level" rather than another destination
-          in the middle of the list. */}
-      <div className="border-t border-border p-3">
-        <SidebarNavLink
-          href={SETTINGS_LINK.href}
-          label={SETTINGS_LINK.label}
-          icon={SETTINGS_LINK.icon}
-          active={currentPage === "settings"}
-        />
-      </div>
+      {/* Pinned to the bottom so Settings and the app's version read as
+          app-level, not another destination in the nav. */}
+      <SidebarFooter settingsActive={currentPage === "settings"} whatsNew={whatsNew} />
     </aside>
   );
 }

@@ -18,6 +18,9 @@ export interface AuthUser {
   timezone: string;
   share_categorization_corrections: boolean;
   is_admin: boolean;
+  // The release whose notes were last dismissed (see lib/changelog.ts).
+  last_seen_version: string | null;
+  created_at: string;
 }
 
 async function postJSON<T>(path: string, body: unknown): Promise<T> {
@@ -119,6 +122,16 @@ export async function updateTimezone(timezone: string): Promise<void> {
     body: JSON.stringify({ timezone }),
   });
   if (!res.ok) throw new Error("failed to update time zone");
+}
+
+export async function updateLastSeenVersion(version: string): Promise<void> {
+  const res = await fetch(apiUrl("/users/me/last-seen-version"), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version }),
+  });
+  if (!res.ok) throw new Error("failed to save what's new");
 }
 
 export async function updateCategorizationOptIn(value: boolean): Promise<void> {

@@ -1,0 +1,49 @@
+[
+  {
+    "version": "0.5.0",
+    "date": "2026-10-08",
+    "title": "Tags and a new way to add things",
+    "highlights": [
+      "Tag what you track, and filter by tag with monthly totals",
+      "Add items straight from your bank: bills, whole shops or single charges",
+      "Items is now Tracked, with clearer cards and due badges"
+    ]
+  },
+  {
+    "version": "0.4.0",
+    "date": "2026-09-29",
+    "title": "Flexible spending",
+    "highlights": [
+      "Flexible replaces Safe to spend, projecting from your lowest balance",
+      "Reworked goal and item sheets"
+    ]
+  },
+  {
+    "version": "0.3.0",
+    "date": "2026-09-28",
+    "title": "Goals",
+    "highlights": [
+      "Goals replace Savings, with deposits and auto-save",
+      "One icon picker for items and goals"
+    ]
+  },
+  {
+    "version": "0.2.0",
+    "date": "2026-09-20",
+    "title": "Made for your phone",
+    "highlights": [
+      "A mobile-first pass over the whole app",
+      "Sign in with Google or GitHub",
+      "Filter and sort your expenses"
+    ]
+  },
+  {
+    "version": "0.1.0",
+    "date": "2026-09-07",
+    "title": "Relorum",
+    "highlights": [
+      "Track subscriptions, bills and things that run out",
+      "Connect your bank to categorize spending automatically"
+    ]
+  }
+]

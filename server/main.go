@@ -233,6 +233,7 @@ func main() {
 	e.PATCH("/users/me/timezone", app.Auth.RequireAuth(app.User.UpdateTimezone))
 	e.PATCH("/users/me/country", app.Auth.RequireAuth(app.User.UpdateCountry))
 	e.PATCH("/users/me/flexible-cushion", app.Auth.RequireAuth(app.User.UpdateFlexibleCushion))
+	e.PATCH("/users/me/last-seen-version", app.Auth.RequireAuth(app.User.UpdateLastSeenVersion))
 	e.GET("/users/me/goals", app.Auth.RequireAuth(app.Goals.GetGoals))
 	e.POST("/users/me/goals", app.Auth.RequireAuth(app.Goals.CreateGoal))
 	e.PATCH("/users/me/goals/:id", app.Auth.RequireAuth(app.Goals.UpdateGoal))

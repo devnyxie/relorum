@@ -9,6 +9,8 @@ package user
 import (
 	"database/sql"
 	"log"
+	"regexp"
+	"time"
 
 	"github.com/devnyxie/relorum/auth"
 	"github.com/devnyxie/relorum/oauth"
@@ -60,6 +62,9 @@ type User struct {
 	Timezone                       string `json:"timezone"`
 	ShareCategorizationCorrections bool   `json:"share_categorization_corrections"`
 	IsAdmin                        bool   `json:"is_admin"`
+	// The release whose notes were last dismissed (see lib/changelog.ts).
+	LastSeenVersion *string   `json:"last_seen_version"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 func (s *Service) GetUser(c *echo.Context) error {
@@ -76,10 +81,28 @@ func (s *Service) GetUser(c *echo.Context) error {
 	return c.JSON(200, u)
 }
 
-const userColumns = "id, first_name, last_name, username, email, currency, country, timezone, share_categorization_corrections"
+const userColumns = "id, first_name, last_name, username, email, currency, country, timezone, share_categorization_corrections, last_seen_version, created_at"
 
 func (u *User) scanTargets() []any {
-	return []any{&u.ID, &u.FirstName, &u.LastName, &u.Username, &u.Email, &u.Currency, &u.Country, &u.Timezone, &u.ShareCategorizationCorrections}
+	return []any{&u.ID, &u.FirstName, &u.LastName, &u.Username, &u.Email, &u.Currency, &u.Country, &u.Timezone, &u.ShareCategorizationCorrections, &u.LastSeenVersion, &u.CreatedAt}
+}
+
+var releaseVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+
+// UpdateLastSeenVersion - PATCH /users/me/last-seen-version - wrapped in
+// requireAuth. Records that the user dismissed a release's notes.
+func (s *Service) UpdateLastSeenVersion(c *echo.Context) error {
+	var req struct {
+		Version string `json:"version"`
+	}
+	if err := c.Bind(&req); err != nil || !releaseVersionPattern.MatchString(req.Version) {
+		return c.JSON(400, "a version like 1.2.3 is required")
+	}
+	if _, err := s.DB.Exec(`UPDATE users SET last_seen_version=$1 WHERE id=$2`, req.Version, auth.UserIDFromContext(c)); err != nil {
+		log.Println("Error updating last seen version:", err)
+		return c.JSON(500, "internal server error")
+	}
+	return c.JSON(200, map[string]string{"version": req.Version})
 }
 
 const maxFlexibleCushion = 10_000_000
