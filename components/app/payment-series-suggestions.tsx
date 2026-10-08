@@ -137,7 +137,7 @@ export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: num
   function startTracking(s: PaymentSeries) {
     closeForms();
     trackingFromHere.current = true;
-    openAddItemFor(s);
+    openAddItemFor(s.id);
   }
 
   if (loading) return <SuggestionsSkeleton />;

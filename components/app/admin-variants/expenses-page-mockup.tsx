@@ -1,23 +1,14 @@
 "use client";
 
-import { ChevronRight, PiggyBank, TrendingDown, Wallet, type LucideIcon } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { formatPrice } from "@/lib/domain";
 import { cn } from "@/lib/utils";
-import { BLUE, GREEN, LightPlayground, LitCard, LitIcon, LitNumber, PINK, type LightContext } from "./light-playground";
+import { LightPlayground, LitCard, type LightContext } from "./light-playground";
 
-interface WidgetProps {
-  label: string;
-  value: string;
-  note: string;
-  color: string;
-  icon: LucideIcon;
-  level: number;
-}
-
-const WIDGETS: WidgetProps[] = [
-  { label: "Balance", value: formatPrice(4528.48, "PLN"), note: "Across 1 account", color: BLUE, icon: Wallet, level: 0.72 },
-  { label: "Flexible", value: formatPrice(1180, "PLN"), note: "Yours to save without running short", color: GREEN, icon: PiggyBank, level: 0.26 },
-  { label: "Spent this month", value: formatPrice(2140.2, "PLN"), note: "12% less than last month", color: PINK, icon: TrendingDown, level: 0.55 },
+const WIDGETS = [
+  { label: "Balance", value: formatPrice(4528.48, "PLN"), note: "Across 1 account" },
+  { label: "Flexible", value: formatPrice(1180, "PLN"), note: "Yours to save without running short" },
+  { label: "Spent this month", value: formatPrice(2140.2, "PLN"), note: "12% less than last month" },
 ];
 
 const BARS = [38, 52, 44, 70, 58, 82];
@@ -41,19 +32,14 @@ function Page({ ctx }: { ctx: LightContext }) {
       <div className="flex flex-col gap-3 p-5">
         <div className="grid grid-cols-3 gap-3">
           {WIDGETS.map((w) => (
-            <LitCard key={w.label} ctx={ctx} color={w.color} level={w.level}>
+            <LitCard key={w.label} ctx={ctx}>
               <div className="flex flex-col gap-1 p-4">
                 <span className="flex items-center justify-between text-caption2 font-semibold uppercase tracking-wide text-faint">
-                  <span className="flex items-center gap-2">
-                    {ctx.within && ctx.style === 5 && <LitIcon ctx={ctx} icon={w.icon} color={w.color} />}
-                    {w.label}
-                  </span>
+                  {w.label}
                   <ChevronRight className="size-3.5" aria-hidden />
                 </span>
                 <span className="text-title1 font-semibold tracking-tight tabular-nums text-foreground">
-                  <LitNumber ctx={ctx} color={w.color}>
-                    {w.value}
-                  </LitNumber>
+                  {w.value}
                 </span>
                 <span className="text-caption text-muted-foreground">{w.note}</span>
               </div>
@@ -62,7 +48,7 @@ function Page({ ctx }: { ctx: LightContext }) {
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <LitCard ctx={ctx} color={BLUE} level={0.4}>
+          <LitCard ctx={ctx}>
             <div className="p-4">
               <span className={label}>By category</span>
               <div className="mt-3 flex flex-col gap-2">
@@ -75,7 +61,7 @@ function Page({ ctx }: { ctx: LightContext }) {
               </div>
             </div>
           </LitCard>
-          <LitCard ctx={ctx} color={GREEN} level={0.4}>
+          <LitCard ctx={ctx}>
             <div className="p-4">
               <span className={label}>Last 6 months</span>
               <div className="mt-3 flex h-16 items-end gap-2">
@@ -87,7 +73,7 @@ function Page({ ctx }: { ctx: LightContext }) {
           </LitCard>
         </div>
 
-        <LitCard ctx={ctx} color={BLUE} level={0.3}>
+        <LitCard ctx={ctx}>
           <div className="px-4 py-3">
             <span className={label}>All transactions</span>
             <div className="mt-2 flex flex-col divide-y divide-border/50">

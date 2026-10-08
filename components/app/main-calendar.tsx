@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { PageBar, PageTitle } from "./page-header";
+import { useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Repeat } from "lucide-react";
 import {
   type Item,
@@ -15,6 +16,7 @@ import type { ViewMode } from "@/lib/app-state";
 import type { Goal } from "@/lib/goals-api";
 import { cn } from "@/lib/utils";
 import { useIsDesktop } from "@/lib/use-is-desktop";
+import { useElementWidth } from "@/lib/use-element-width";
 import { MonthView } from "./month-view";
 import { WeekView } from "./week-view";
 import { YearView } from "./year-view";
@@ -47,6 +49,11 @@ function periodLabel(view: ViewMode, cursor: Date): string {
 
 const VIEWS: ViewMode[] = ["week", "month", "year"];
 
+// Below this the 7-column grid can't fit named chips (~108px a day), so the
+// views switch to their compact form. Measured on the calendar itself, since
+// the sidebar takes a different share of the window at every size.
+const FULL_GRID_MIN_WIDTH = 760;
+
 export function MainCalendar({
   items,
   goals,
@@ -77,6 +84,9 @@ export function MainCalendar({
   } | null>(null);
   const shownDayPopover = useRetained(dayPopover);
   const isDesktop = useIsDesktop();
+  const mainRef = useRef<HTMLElement>(null);
+  const width = useElementWidth(mainRef);
+  const compact = width !== null && width < FULL_GRID_MIN_WIDTH;
 
   function navigate(dir: -1 | 1) {
     if (view === "year") setCursor(new Date(cursor.getFullYear() + dir, 0, 1));
@@ -84,13 +94,12 @@ export function MainCalendar({
     else setCursor(addMonths(cursor, dir));
   }
 
-  // On mobile, MonthView renders its own inline agenda for selectedDay
-  // below the grid - a floating popover anchored to a ~50px-wide day cell
-  // has nowhere good to go on that width, so it's desktop-only; the tap
-  // still needs to move the cursor either way.
+  // The compact month view renders its own inline agenda for the selected
+  // day, so the floating popover is only for the full grid; the tap still
+  // moves the cursor either way.
   function openDayPopover(date: Date, el: HTMLElement) {
     setCursor(date);
-    if (isDesktop !== false) setDayPopover({ date, anchor: el });
+    if (!compact) setDayPopover({ date, anchor: el });
   }
 
   function handleSelectMonth(monthIndex: number) {
@@ -147,31 +156,29 @@ export function MainCalendar({
   );
 
   const title = (
-    <h1 className="min-w-0 truncate text-headline font-medium tracking-tight text-foreground">
-      {periodLabel(view, cursor)}
-    </h1>
+    <PageTitle className="min-w-0 truncate">{periodLabel(view, cursor)}</PageTitle>
   );
 
   return (
-    <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+    <main ref={mainRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       {/* Top bar - three items (nav, title, view switch) don't fit one row
           at phone width, so mobile stacks them into two: controls + view
           switch on top, the title (which can run long, e.g. a week range)
           on its own full-width row underneath. */}
       {isDesktop === false ? (
-        <div className="flex shrink-0 flex-col gap-2 border-b border-border bg-surface/80 px-4 py-3 backdrop-blur-xl">
+        <PageBar className="flex-col items-stretch gap-2 px-4 py-3">
           <div className="flex items-center justify-between gap-2">
             {navControls}
             {viewSwitch}
           </div>
           {title}
-        </div>
+        </PageBar>
       ) : (
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-surface/80 px-6 py-4 backdrop-blur-xl">
+        <PageBar>
           {navControls}
           {title}
           {viewSwitch}
-        </div>
+        </PageBar>
       )}
 
       {/* Body */}
@@ -186,6 +193,7 @@ export function MainCalendar({
             selectedDay={cursor}
             onSelectItem={onSelectItem}
             onDayClick={openDayPopover}
+            compact={compact}
           />
         ) : view === "week" ? (
           <WeekView
@@ -195,6 +203,7 @@ export function MainCalendar({
             selectedDay={cursor}
             onSelectDay={setCursor}
             onSelectItem={onSelectItem}
+            compact={compact}
           />
         ) : (
           <YearView
@@ -235,7 +244,7 @@ function EmptyState({
         <Repeat className="h-5 w-5 text-faint" />
       </span>
       <p className="text-callout text-muted-foreground">
-        {filtered ? "Nothing in this category yet" : "Add your first item"}
+        {filtered ? "Nothing with this tag yet" : "Add your first item"}
       </p>
       {!filtered && (
         <button

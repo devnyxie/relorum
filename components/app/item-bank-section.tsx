@@ -1,0 +1,67 @@
+"use client";
+
+import { useState } from "react";
+import { Repeat, Store, X } from "lucide-react";
+import type { Item, ItemRule } from "@/lib/domain";
+import type { BankPick } from "@/lib/bank-picks";
+import { AddFromBankModal } from "./add-from-bank-modal";
+
+// The item page's "Bank" row: what the item follows (a bill, or every charge
+// from a shop), each removable, and one action to add more - something to
+// follow, or specific receipts from any shop.
+export function ItemBankSection({
+  item,
+  onFollow,
+  onUnfollow,
+  onAddCharges,
+}: {
+  item: Item;
+  onFollow: (source: { seriesId: string } | { merchantId: string }) => void;
+  onUnfollow: (ruleId: string) => void;
+  onAddCharges: (transactionIds: string[]) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const charges = item.history.filter((e) => e.fromBank).length;
+
+  const pick = (p: BankPick) => {
+    if (p.kind === "bill") onFollow({ seriesId: p.bill.seriesId });
+    else if (p.kind === "shop") onFollow({ merchantId: p.payee.merchantId! });
+    else onAddCharges(p.charges.map((c) => c.transactionId));
+  };
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        {item.rules.map((rule) => (
+          <RuleChip key={rule.id} rule={rule} onRemove={() => onUnfollow(rule.id)} />
+        ))}
+        {item.rules.length === 0 && (
+          <span className="text-muted-foreground">{charges ? `${charges} ${charges === 1 ? "charge" : "charges"} added by hand` : "Manual"}</span>
+        )}
+        <button type="button" onClick={() => setAdding(true)} className="text-callout text-accent transition-colors hover:underline">
+          Add from bank
+        </button>
+      </div>
+      <AddFromBankModal item={item} open={adding} onClose={() => setAdding(false)} onPick={pick} />
+    </>
+  );
+}
+
+function RuleChip({ rule, onRemove }: { rule: ItemRule; onRemove: () => void }) {
+  const Icon = rule.kind === "shop" ? Store : Repeat;
+  return (
+    <span className="inline-flex max-w-full items-center gap-2 rounded-full border border-border px-3 py-1">
+      <Icon className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+      <span className="min-w-0 truncate text-caption text-foreground">{rule.kind === "shop" ? `Everything from ${rule.name}` : rule.name}</span>
+      <button
+        type="button"
+        aria-label={`Stop following ${rule.name}`}
+        title="Stop following. Charges already here stay."
+        onClick={onRemove}
+        className="shrink-0 text-muted-foreground transition-colors hover:text-destructive"
+      >
+        <X className="size-3" />
+      </button>
+    </span>
+  );
+}

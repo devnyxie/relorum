@@ -4,7 +4,9 @@ import (
 	"database/sql"
 	"log"
 
+	"github.com/devnyxie/relorum/items"
 	"github.com/devnyxie/relorum/merchants"
+	"github.com/devnyxie/relorum/user"
 	"github.com/google/uuid"
 )
 
@@ -110,6 +112,9 @@ func (s *Service) RecategorizeAll(userID uuid.UUID) (int, error) {
 	// recheck status for anything still pending. See ReconcileSeries.
 	if err := s.Payments.ReconcileSeries(userID); err != nil {
 		log.Println("Error reconciling payment series during recategorize:", err)
+	}
+	if err := items.ApplyRules(s.DB, userID, user.Today(s.DB, userID)); err != nil {
+		log.Println("Error giving charges to items during recategorize:", err)
 	}
 
 	return changedCount, nil

@@ -127,7 +127,7 @@ func (s *Service) UpdateTransaction(c *echo.Context) error {
 		var trackedItemID uuid.NullUUID
 		var trackedItemName sql.NullString
 		if err := s.DB.QueryRow(
-			`SELECT id, name FROM tracked_items WHERE series_id=$1`,
+			`SELECT ti.id, ti.name FROM item_rules r JOIN tracked_items ti ON ti.id = r.item_id WHERE r.series_id=$1`,
 			seriesID.UUID,
 		).Scan(&trackedItemID, &trackedItemName); err != nil && err != sql.ErrNoRows {
 			log.Println("Error checking tracked item link:", err)
@@ -572,15 +572,13 @@ const expensesSelectColumns = `t.id, COALESCE(ba.name, ''), t.booking_date, t.am
 	       EXISTS(SELECT 1 FROM transaction_reports r WHERE r.transaction_id = t.id),
 	       t.series_id, ti.id, ti.name`
 
-// The tracked_items join surfaces, per row, whether this transaction is
-// clustered into a payment_series and, if so, whether that series backs a
-// real tracked item (e.g. "Rent") - see UpdateTransaction, which uses the
-// same series_id/tracked_items relationship to decide whether an edit
-// cascades to the whole recurring payment instead of just this one row.
+// The item join surfaces, per row, which tracked item (e.g. "Rent") owns
+// this charge, if any - see 00034_items_own_charges.sql.
 const expensesFromClause = `FROM bank_transactions t
 	JOIN bank_accounts ba ON ba.id = t.account_id
 	JOIN bank_connections bc ON bc.id = ba.connection_id
-	LEFT JOIN tracked_items ti ON ti.series_id = t.series_id`
+	LEFT JOIN item_events ie ON ie.transaction_id = t.id
+	LEFT JOIN tracked_items ti ON ti.id = ie.item_id`
 
 type scannedExpenseRow struct {
 	tx      expenseTransaction

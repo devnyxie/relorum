@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader } from "./page-header";
 import { RibbonBackdrop } from "./ribbon-backdrop";
 import { GLASS } from "./glass";
 import { LoadError } from "@/components/app/load-error";
@@ -279,11 +280,8 @@ function CategoryTooltip({
   );
 }
 
-// "Last N months" - every month lists the same full category set in the
-// same order (sorted by that month's amount, descending), zero-filled for
-// a category with no spend that month, instead of only listing whichever
-// categories happened to have a row - a month missing a category it had
-// spend in every other month read as a data bug, not "zero this month".
+// "Last N months" - lists only the categories with spend that month,
+// largest first. A zero row says nothing the stacked bar doesn't already.
 function TrendTooltip({
   active,
   payload,
@@ -313,6 +311,7 @@ function TrendTooltip({
       color: config[key]?.color,
       amount: typeof row[key] === "number" ? row[key] : 0,
     }))
+    .filter((entry) => entry.amount > 0)
     .sort((a, b) => b.amount - a.amount);
 
   return (
@@ -689,14 +688,13 @@ export function ExpensesApp() {
   }, [summary]);
 
   const trendKeys = useMemo(() => {
-    const keys = CATEGORY_ORDER.map(categoryKey);
     const presentKey = (key: string) =>
       summary?.monthly_trend.some((p) =>
         p.by_category.some((c) => categoryKey(c.category) === key),
       );
-    if (presentKey("other")) keys.push("other");
-    if (presentKey("uncategorized")) keys.push("uncategorized");
-    return keys;
+    return [...CATEGORY_ORDER.map(categoryKey), "other", "uncategorized"].filter(
+      presentKey,
+    );
   }, [summary]);
 
   const balanceData = useMemo(() => {
@@ -746,10 +744,7 @@ export function ExpensesApp() {
           away with the page (overflow-auto lived on <main> itself, not a
           nested wrapper), the one page in the app that didn't follow
           home-view.tsx/items-view.tsx's sticky-header shape. */}
-      <div className="flex shrink-0 items-center justify-between border-b border-border bg-surface/80 px-6 py-4 backdrop-blur-xl">
-        <h1 className="text-headline font-medium tracking-tight text-foreground">
-          Expenses
-        </h1>
+      <PageHeader title="Expenses">
         <Button
           variant="outline"
           size="sm"
@@ -771,7 +766,7 @@ export function ExpensesApp() {
           )}
           Re-categorize
         </Button>
-      </div>
+      </PageHeader>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-5xl p-6 pb-16">

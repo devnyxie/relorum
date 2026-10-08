@@ -10,7 +10,7 @@ import { useRetained } from "@/lib/use-retained";
 import { cn } from "@/lib/utils";
 import { Sidebar, type Page } from "@/components/app/sidebar";
 import { BottomTabBar } from "@/components/app/bottom-tab-bar";
-import { AddItemModal } from "@/components/app/add-item-modal";
+import { AddItemModal } from "@/components/app/add-item/add-item-modal";
 import { NewGoalSheet } from "@/components/app/new-goal-sheet";
 import { GoalDetailSheet } from "@/components/app/goal-detail-sheet";
 import { ItemDetailDrawer } from "@/components/app/item-detail-drawer";
@@ -39,14 +39,12 @@ function AppShell({ children }: { children: React.ReactNode }) {
     setFilter,
     addOpen,
     setAddOpen,
-    presetSeries,
+    presetSeriesId,
     closeAddItem,
     logModalItemId,
     setLogModalItemId,
     logReplacement,
     addItem,
-    trackSeries,
-    trackBinding,
     cursor,
     setCursor,
     palette,
@@ -133,9 +131,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
         open={addOpen}
         onClose={closeAddItem}
         onSave={addItem}
-        onTrack={trackSeries}
-        onTrackBinding={trackBinding}
-        initialSeries={presetSeries}
+        initialSeriesId={presetSeriesId}
       />
 
       <NewGoalSheet

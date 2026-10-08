@@ -1,17 +1,9 @@
 import { CADENCE_PRESETS } from "./interval";
 import type { Item, ItemType, PlanningVisibility } from "./domain";
-import type { PaymentSeries } from "./bank-api";
 import { toIconPatchBody, type IconSelection } from "./icon-selection";
-import { apiUrl } from "./api-config";
+import { apiRequest, apiUrl } from "./api-config";
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(apiUrl(path), { credentials: "include", ...init });
-  if (!res.ok) {
-    const message = await res.json().catch(() => null);
-    throw new Error(typeof message === "string" ? message : "request failed");
-  }
-  return res.json();
-}
+const request = apiRequest;
 
 export function getItems(): Promise<Item[]> {
   return request("/items");
@@ -27,27 +19,34 @@ export type CreateItemDraft =
   | {
       type: "consumable" | "durable";
       name: string;
-      category: string;
       page?: string;
       anchorDate: string;
       intervalMinDays: number;
       intervalMaxDays: number;
       price?: number;
       planningVisibility?: PlanningVisibility;
+      // Started from the bank: dates and price then come from its charges.
+      bank?: BankSource;
     }
   | {
       type: "subscription" | "obligation";
       name: string;
-      category: string;
       page?: string;
       anchorDate: string;
       intervalDays: number;
-      price: number;
+      price?: number;
       planningVisibility?: PlanningVisibility;
+      bank?: BankSource;
     };
 
 export function createItem(draft: CreateItemDraft): Promise<Item> {
   return request("/items", { method: "POST", body: JSON.stringify(draft) });
+}
+
+// Replaces the item's tags. newTags are names that may not exist yet: the
+// server reuses a same-named tag (any case) or creates it.
+export function setItemTags(itemId: string, input: { tagIds: string[]; newTags?: string[] }): Promise<Item> {
+  return request(`/items/${itemId}/tags`, { method: "PUT", body: JSON.stringify(input) });
 }
 
 export function logItemEvent(
@@ -61,7 +60,6 @@ export function updateItem(
   itemId: string,
   input: {
     name: string;
-    category: string;
     page?: string;
     intervalDays?: number;
     intervalMinDays?: number;
@@ -172,117 +170,72 @@ export async function deleteCustomIcon(id: string): Promise<void> {
   await request(`/custom-icons/${id}`, { method: "DELETE" });
 }
 
-// See docs/ideas/pattern-recognizer.md ("Item-linking picker rework").
-// Returns the full linkable candidate set (every payment_series not
-// already tracked or dismissed) - the caller applies its own type-aware
-// quality bar (see detail-panel.tsx) rather than the server pre-filtering,
-// so a search box can still surface a low-confidence/brand-new series on
-// request. This is also what replaces the old free-text "Add custom
-// pattern" fallback entirely: every synced transaction already has a real,
-// amount-scoped series the moment it's synced, so there's never a case
-// with nothing to search for.
-export function getLinkablePaymentSeries(): Promise<PaymentSeries[]> {
-  return request("/items/linkable-payments");
+// Where the bank says money went, as offered for adding an item: a place
+// that charges bills, a shop, or a rare buy. See server/payments/places.go.
+export type Charge = { date: string; amount: number };
+
+export interface BankBill {
+  seriesId: string;
+  name: string;
+  amount: number;
+  avgIntervalDays: number;
+  chargeCount: number;
+  lastSeen: string;
+  suggestedType: ItemType;
+  charges: Charge[];
 }
 
-// Decides what a candidate list shows *by default* (before the user types a
-// search query) - shared by detail-panel.tsx's post-hoc "link a payment"
-// picker and add-item-series-picker.tsx's inline creation-time search. A
-// subscription/obligation/durable wants a real recurring cadence
-// (payment_series only reaches a non-'pending' status once it clears that
-// bar server-side). A consumable's whole point is a fixed-price repurchase
-// habit - a vending machine hitting the same price every few days is exactly
-// the case worth surfacing there, not noise to filter out - so it's allowed
-// through at 'pending' too once occurrenceCount clears 3. Any explicit
-// search bypasses this bar entirely (a search is user intent, don't filter
-// it further) - both call sites apply that themselves.
-export function passesLinkQualityBar(s: PaymentSeries, itemType: ItemType): boolean {
-  if (s.status !== "pending") return true;
-  return itemType === "consumable" && s.occurrenceCount >= 3;
+export interface BankReceipt {
+  transactionId: string;
+  date: string;
+  amount: number;
 }
 
-// Creates a new item pre-linked to a payment_series in one step (the
-// proactive-suggestion "Track as item" action). category here is the
-// item's own small taxonomy (see CATEGORIES in lib/domain.ts), unrelated
-// to the Expense-page category - use categorizePaymentSeries
-// (lib/bank-api.ts) separately for that.
-// Shared by every "create/track a new item as..." call site (series,
-// category/merchant/keyword binding) - they all name the same three basics
-// plus the optional planning-visibility override, so this is declared once
-// instead of repeated as an inline shape at each call site.
-export type NewItemBasics = {
-  itemName: string;
-  itemType: ItemType;
-  category: string;
-  planningVisibility?: PlanningVisibility;
-};
-
-export function trackPaymentSeries(seriesId: string, input: NewItemBasics): Promise<Item> {
-  return request(`/payment-series/${seriesId}/track`, { method: "POST", body: JSON.stringify(input) });
+// Charges no item owns yet that came to the same cent, newest first.
+export interface BankAmount {
+  amount: number;
+  charges: BankReceipt[];
 }
 
-// Links an *existing* item to a series - the "+" flow inside an
-// already-open item's detail panel, as opposed to trackPaymentSeries'
-// create-and-link-in-one-step flow from a suggestion card.
-export function linkItemSeries(itemId: string, seriesId: string): Promise<Item> {
-  return request(`/items/${itemId}/link-series`, { method: "POST", body: JSON.stringify({ seriesId }) });
+export interface BankPayee {
+  key: string;
+  name: string;
+  kind: "bills" | "shop" | "rare";
+  // Set when everything from the payee can be followed.
+  merchantId?: string;
+  currency: string;
+  chargeCount: number;
+  monthlySpend: number;
+  lastSeen: string;
+  suggestedType: ItemType;
+  bills: BankBill[];
+  // Repeats first, then single charges, newest first.
+  amounts: BankAmount[];
+  // The latest charges, oldest first.
+  charges: Charge[];
 }
 
-// Detaches the item's linked series and reverts it to manual logging.
-export function unlinkItemSeries(itemId: string): Promise<Item> {
-  return request(`/items/${itemId}/link-series`, { method: "DELETE" });
+export function getBankPayees(): Promise<BankPayee[]> {
+  return request("/items/bank-payees");
 }
 
-// A binding is the category/merchant/keyword sibling of trackPaymentSeries'
-// single-series link - see server/db/migrations/00012_item_bindings.sql.
-// The three kinds carry different identifying values (a category name, a
-// merchants.id, or a free-text keyword), hence the union rather than one
-// shape with optional fields for all three.
-export type ItemBinding =
-  | { kind: "category"; category: string }
-  | { kind: "merchant"; merchantId: string }
-  | { kind: "keyword"; keyword: string };
+// What an item starts from, or takes on, at the bank: a bill, every charge
+// from a shop, or specific charges.
+export type BankSource = { seriesId: string } | { merchantId: string } | { transactionIds: string[] };
 
-// Creates a new item bound to a whole category/merchant/keyword pattern in
-// one step - the binding sibling of trackPaymentSeries.
-export function createItemFromBinding(binding: ItemBinding, input: NewItemBasics): Promise<Item> {
-  return request("/items/from-binding", {
-    method: "POST",
-    body: JSON.stringify({
-      ...binding,
-      itemName: input.itemName,
-      itemType: input.itemType,
-      itemCategory: input.category,
-      planningVisibility: input.planningVisibility,
-    }),
-  });
+// The item follows a bill or a shop from now on.
+export function addItemRule(itemId: string, source: { seriesId: string } | { merchantId: string }): Promise<Item> {
+  return request(`/items/${itemId}/rules`, { method: "POST", body: JSON.stringify(source) });
 }
 
-// Binds an *existing* item to a whole category/merchant/keyword pattern -
-// the binding counterpart to linkItemSeries.
-export function linkItemBinding(itemId: string, binding: ItemBinding): Promise<Item> {
-  return request(`/items/${itemId}/binding`, { method: "POST", body: JSON.stringify(binding) });
+// Stops following it; charges it already brought stay in the history.
+export function removeItemRule(itemId: string, ruleId: string): Promise<Item> {
+  return request(`/items/${itemId}/rules/${ruleId}`, { method: "DELETE" });
 }
 
-export type BindingPreviewSample = { displayName: string; amount: number; date?: string };
-export type BindingPreview = { occurrenceCount: number; amountMean: number; samples: BindingPreviewSample[] };
-
-// Live match count/sample for a binding before committing to creating an
-// item from it - the main safety net for a keyword binding, where a typo'd
-// or too-broad pattern is easy to write and otherwise only discovered
-// after the fact.
-export function previewItemBinding(binding: ItemBinding): Promise<BindingPreview> {
-  const params = new URLSearchParams({ kind: binding.kind });
-  if (binding.kind === "category") params.set("category", binding.category);
-  if (binding.kind === "merchant") params.set("merchantId", binding.merchantId);
-  if (binding.kind === "keyword") params.set("keyword", binding.keyword);
-  return request(`/items/binding-preview?${params.toString()}`);
-}
-
-// Detaches the item's category/merchant/keyword binding and reverts it to
-// manual logging - the binding counterpart to unlinkItemSeries.
-export function unbindItem(itemId: string): Promise<Item> {
-  return request(`/items/${itemId}/binding`, { method: "DELETE" });
+// Puts specific charges on the item; a charge another item owns moves here.
+export function assignItemCharges(itemId: string, transactionIds: string[]): Promise<Item> {
+  return request(`/items/${itemId}/charges`, { method: "POST", body: JSON.stringify({ transactionIds }) });
 }
 
 // Shared by the cadence/preset <select> in both add-item-modal.tsx (create)

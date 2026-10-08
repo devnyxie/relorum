@@ -187,6 +187,22 @@
   /* Caution/secondary amount: the Flexible safety cushion, goal schedule notes. */
   --expected-spend: #ff9f0a; /* systemOrange (dark) */
 
+  /* Tag colours: Apple's system palette (dark), one per key the server
+     stores for a tag (TAG_COLORS in lib/domain.ts). */
+  --tag-red: #ff453a;
+  --tag-orange: #ff9f0a;
+  --tag-yellow: #ffd60a;
+  --tag-green: #30d158;
+  --tag-mint: #63e6e2;
+  --tag-teal: #40c8e0;
+  --tag-cyan: #64d2ff;
+  --tag-blue: #0a84ff;
+  --tag-indigo: #5e5ce6;
+  --tag-purple: #bf5af2;
+  --tag-pink: #ff375f;
+  --tag-brown: #ac8e68;
+  --tag-gray: #8e8e93;
+
   /* GitHub-style markdown alert (> [!NOTE] etc.) colors - see
      components/app/markdown-view.tsx and remark-github-blockquote-alert's
      .markdown-alert-{type} classes below. Deliberately its own token set

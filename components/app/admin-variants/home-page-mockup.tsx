@@ -3,7 +3,7 @@
 import { CalendarClock, Clock, Dumbbell, Home, PlaneTakeoff, Tv, Zap, type LucideIcon } from "lucide-react";
 import { formatPrice } from "@/lib/domain";
 import { cn } from "@/lib/utils";
-import { BLUE, GREEN, INDIGO, LightPlayground, LitCard, LitIcon, LitNumber, PINK, type LightContext } from "./light-playground";
+import { GREEN, INDIGO, IconChip, LightPlayground, LitCard, type LightContext } from "./light-playground";
 
 const GOALS = [
   { name: "Holiday in Lisbon", saved: 4200, target: 12000, icon: PlaneTakeoff },
@@ -32,24 +32,22 @@ function Page({ ctx }: { ctx: LightContext }) {
       </div>
 
       <div className="mx-auto flex w-full max-w-xl flex-col gap-3 p-5">
-        <LitCard ctx={ctx} color={BLUE} level={0.64}>
+        <LitCard ctx={ctx}>
           <div className="flex flex-col gap-1 p-4">
             <span className={label}>Tracked monthly</span>
             <span className="text-title1 font-semibold leading-none tabular-nums text-foreground">
-              <LitNumber ctx={ctx} color={BLUE}>
-                {formatPrice(6340.2, "PLN")}
-              </LitNumber>
+              {formatPrice(6340.2, "PLN")}
             </span>
             <span className="mt-1 text-caption text-muted-foreground">Recurring cost across 8 tracked items</span>
           </div>
         </LitCard>
 
-        <LitCard ctx={ctx} color={GREEN} level={0.5}>
+        <LitCard ctx={ctx}>
           <div className="flex flex-col gap-3 p-4">
             <span className={label}>Goals</span>
             {GOALS.map((g) => (
               <div key={g.name} className="flex items-center gap-3">
-                <LitIcon ctx={ctx} icon={g.icon} color={GREEN} />
+                <IconChip icon={g.icon} color={GREEN} />
                 <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                   <div className="flex items-baseline justify-between text-footnote">
                     <span className="text-foreground">{g.name}</span>
@@ -66,13 +64,13 @@ function Page({ ctx }: { ctx: LightContext }) {
           </div>
         </LitCard>
 
-        <LitCard ctx={ctx} color={INDIGO} level={0.4}>
+        <LitCard ctx={ctx}>
           <div className="px-4 py-3">
             <span className={label}>Due soon</span>
             <div className="mt-1 flex flex-col divide-y divide-border/50">
               {DUE.map((d) => (
                 <div key={d.name} className="flex items-center gap-3 py-2">
-                  <LitIcon ctx={ctx} icon={d.icon} color={INDIGO} />
+                  <IconChip icon={d.icon} color={INDIGO} />
                   <span className="flex-1 text-footnote text-foreground">{d.name}</span>
                   <span className="text-caption tabular-nums text-muted-foreground">{formatPrice(d.price, "PLN")}</span>
                   <span className={cn("w-14 text-right text-caption tabular-nums", toneText[d.tone])}>{d.when}</span>
@@ -82,7 +80,7 @@ function Page({ ctx }: { ctx: LightContext }) {
           </div>
         </LitCard>
 
-        <LitCard ctx={ctx} color={PINK} level={0.3}>
+        <LitCard ctx={ctx}>
           <div className="p-4">
             <span className={label}>Monthly spend trend</span>
             <svg viewBox="0 0 200 80" preserveAspectRatio="none" className="mt-3 h-20 w-full" aria-hidden>

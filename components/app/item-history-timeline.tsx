@@ -42,9 +42,6 @@ export function ItemHistoryTimeline({
   const { user } = useAuth();
   const currency = useCurrency();
   const { confirm, dialog: confirmDialog } = useConfirm();
-  // A bank-linked item's history is matched live from real transactions,
-  // not backed by an item_events row at all - nothing there to edit/delete.
-  const historyEditable = !(item.bankLinked || !!item.binding);
 
   function toggleSelectMode() {
     setSelectMode((v) => !v);
@@ -72,7 +69,7 @@ export function ItemHistoryTimeline({
         ) : (
           <span />
         )}
-        {historyEditable && item.history.length > 1 && (
+        {item.history.length > 1 && (
           <button
             type="button"
             onClick={toggleSelectMode}
@@ -140,7 +137,10 @@ export function ItemHistoryTimeline({
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="text-footnote text-foreground">{EVENT_LABELS[e.kind]}</span>
-                  <span className="text-caption text-faint">{shortDate(e.date)}</span>
+                  <span className="text-caption text-faint">
+                    {shortDate(e.date)}
+                    {e.fromBank && " · from your bank"}
+                  </span>
                   {e.notes && (
                     <span className="truncate text-caption text-muted-foreground">{e.notes}</span>
                   )}
@@ -150,30 +150,42 @@ export function ItemHistoryTimeline({
                     {formatPrice(e.price, currency)}
                   </span>
                 )}
-                {historyEditable && !selectMode && (
+                {!selectMode && (
                   // Hidden-until-hover only above md (desktop) - see
                   // item-detail-shared.tsx's RowEditButton for the same
                   // reasoning, a touch user has no pointer to hover with.
                   <div className="flex shrink-0 items-center transition-opacity md:opacity-0 md:group-hover:opacity-100">
-                    <button
-                      type="button"
-                      aria-label="Edit history entry"
-                      onClick={() => setEditingEventId(e.id)}
-                      className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
-                    >
-                      <Pencil className="h-3 w-3" />
-                    </button>
+                    {/* A bank charge's date and amount are the bank's. */}
+                    {!e.fromBank && (
+                      <button
+                        type="button"
+                        aria-label="Edit history entry"
+                        onClick={() => setEditingEventId(e.id)}
+                        className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </button>
+                    )}
                     {e.deletable && (
                       <button
                         type="button"
-                        aria-label="Delete history entry"
+                        aria-label={e.fromBank ? "Take charge off item" : "Delete history entry"}
                         onClick={async () => {
-                          const confirmed = await confirm({
-                            title: "Delete this history entry?",
-                            description: "This can't be undone.",
-                            confirmLabel: "Delete",
-                            destructive: true,
-                          });
+                          const confirmed = await confirm(
+                            e.fromBank
+                              ? {
+                                  title: "Take this charge off the item?",
+                                  description: "It stays in your bank history and won't come back here on its own.",
+                                  confirmLabel: "Take off",
+                                  destructive: true,
+                                }
+                              : {
+                                  title: "Delete this history entry?",
+                                  description: "This can't be undone.",
+                                  confirmLabel: "Delete",
+                                  destructive: true,
+                                },
+                          );
                           if (confirmed) onRemoveHistoryEvent(e.id);
                         }}
                         className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-card hover:text-destructive"

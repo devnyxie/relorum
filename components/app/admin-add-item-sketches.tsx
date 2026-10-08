@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { MotionConfig } from "motion/react";
 import { Button } from "@/components/ui/button";
-import { ConceptKindCanvas } from "./add-item-sketches/concept-kind-canvas";
+import { ConceptKindCanvasV22, ConceptKindCanvasV23 } from "./add-item-sketches/concept-kind-canvas-bank-first";
 import { ConceptKindMorph } from "./add-item-sketches/concept-kind-morph";
 import { ConceptSentence } from "./add-item-sketches/concept-sentence";
 import { ConceptTimelineCanvas } from "./add-item-sketches/concept-timeline-canvas";
@@ -29,13 +29,22 @@ const CONCEPTS: Concept[] = [
     Component: ConceptKindMorph,
   },
   {
-    id: "kind-canvas",
-    name: "Kind canvas",
-    thought: "Show me how this kind of thing behaves.",
+    id: "kind-canvas-v2-2",
+    name: "Kind canvas v2.2",
+    thought: "My bank already knows most of these.",
     description:
-      "The four types are live little instruments. Pick one and it grows into a timeline built for that kind, on its own scale. Following your bank draws the past charges on the same line.",
-    surface: "Centered dialog",
-    Component: ConceptKindCanvas,
+      "Bank-first: the payments your bank already found come first, and one tap fills in name, price, kind and dates. Describing it by kind stays below. A manual item links to a payment from one row instead of tabs, and category or keyword following is left to Trackers. Search grows with its results instead of scrolling in a box.",
+    surface: "Centered dialog, sheet on phones",
+    Component: ConceptKindCanvasV22,
+  },
+  {
+    id: "kind-canvas-v2-3",
+    name: "Kind canvas v2.3",
+    thought: "How does this fit with everything else?",
+    description:
+      "v2.2 without the draggable timeline, which only re-edited what the readout already says. Instead, graphs that show what the readout can't: where a bill lands in your month next to the ones you already pay (drag it to spread them out), a linked payment's price history, and what it adds to your monthly total.",
+    surface: "Centered dialog, sheet on phones",
+    Component: ConceptKindCanvasV23,
   },
   {
     id: "timeline-canvas",
@@ -88,7 +97,7 @@ export function AdminAddItemSketches() {
 
         <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 p-6 pb-24">
           <p className="text-callout text-muted-foreground">
-            Four different ways to add an item, built from scratch. Nothing here saves, so try them freely.
+            Five different ways to add an item, built from scratch. Nothing here saves, so try them freely.
           </p>
           <ul className="flex flex-col divide-y divide-border">
             {CONCEPTS.map((concept) => (

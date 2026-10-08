@@ -1,129 +1,102 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { X as XIcon } from "lucide-react";
+import { Loader2, Upload } from "lucide-react";
 import { DynamicIcon } from "lucide-react/dynamic";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { customIconUrl, type CustomIcon } from "@/lib/items-api";
 import type { IconCatalogItem } from "@/lib/icon-map";
+import type { EmojiCatalogItem } from "@/lib/emoji-catalog";
+import { useElementWidth } from "@/lib/use-element-width";
 import { cn } from "@/lib/utils";
 import { BrandIcon } from "./brand-icon";
 import { IconTooltip } from "@/components/ui/tooltip";
 
-type IconCell =
+export type PickerCell =
   | { kind: "custom"; icon: CustomIcon }
-  | { kind: "catalog"; item: IconCatalogItem };
-type Cell = { kind: "header"; label: string } | IconCell;
+  | { kind: "catalog"; item: IconCatalogItem }
+  | { kind: "emoji"; item: EmojiCatalogItem }
+  | { kind: "upload"; busy: boolean };
+export interface PickerSection {
+  label: string;
+  cells: PickerCell[];
+}
 
-// A row is either a header (its own full-width row) or up to COLS icon
-// cells sharing one row - built once per render from the flat `cells`
-// list below, and is what the virtualizer actually measures/mounts. Each
-// icons-row cell keeps its `flatIndex` into `cells`, since that's the
-// index space `selectableIndices`/refs/keyboard nav all operate in.
-type Row =
-  | { kind: "header"; label: string }
-  | { kind: "icons"; cells: { cell: IconCell; flatIndex: number }[] };
+type Row = { kind: "header"; label: string } | { kind: "icons"; cells: { cell: PickerCell; flatIndex: number }[] };
 
-const COLS = 8;
+const CELL = 44;
+const GAP = 8;
 const HEADER_ROW_HEIGHT = 32;
-const ICON_ROW_HEIGHT = 52; // 44px button (h-11) + 8px gap
+const ICON_ROW_HEIGHT = CELL + GAP;
 
-// The searchable, keyboard-navigable icon grid - genuinely new interaction
-// for this app (command-palette.tsx's search+list pattern is the closest
-// precedent, but it's list-based and click-only with no arrow-key nav).
-// Section headers are their own row, not decoration bolted onto a shared
-// CSS grid - "Your icons" (if any) first, then one section per category
-// (see lib/icon-map.ts). Auto/Upload live in IconPickerModal's own
-// toolbar, not in this grid, so they never read as "random items in the
-// list."
-//
-// Virtualized (@tanstack/react-virtual) because the brand catalog is
-// ~4,935 entries - rendering every matched cell eagerly doesn't hold up
-// at that scale. Only rows scrolled into view are ever mounted.
-//
-// Roving tabindex over only the *selectable* cells (headers are never
-// focusable): activePos indexes into `selectableIndices`, not into `cells`
-// directly, so Left/Right always land on an adjacent real icon regardless
-// of where headers fall. Up/Down move by COLS positions in that same
-// selectable-only list - an approximation of "one visual row" that can be
-// slightly off right after a section boundary (a header can shift a
-// section's first row shorter than 8), a deliberately accepted rough edge
-// rather than the header-aware 2D layout math needed to make it exact.
-// Moving focus with a virtualized target that isn't mounted yet is
-// two-phase: `moveTo` scrolls the target's row into view, and an effect
-// re-attempts the actual `.focus()` call on every virtualizer re-render
-// until the button exists in the DOM.
+const cellKey = (cell: PickerCell) =>
+  cell.kind === "custom" ? `custom:${cell.icon.id}` : cell.kind === "catalog" ? cell.item.key : cell.kind === "emoji" ? `emoji:${cell.item.emoji}` : "upload";
+
+function cellLabel(cell: PickerCell): string {
+  if (cell.kind === "custom") return "Your uploaded icon";
+  if (cell.kind === "upload") return "Upload an image";
+  return cell.item.label;
+}
+
+function CellContent({ cell }: { cell: PickerCell }) {
+  switch (cell.kind) {
+    case "custom":
+      return <img src={customIconUrl(cell.icon.id)} alt="" className="size-full rounded-md object-contain p-1" />;
+    case "emoji":
+      return <span className="text-title3 leading-none">{cell.item.emoji}</span>;
+    case "upload":
+      return cell.busy ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />;
+    case "catalog": {
+      const r = cell.item.resolved;
+      if (r.kind === "brand-svg") return <BrandIcon slug={r.slug} hasDarkVariant={r.hasDarkVariant} size="md" />;
+      if (r.kind === "lucide-dynamic") return <DynamicIcon name={r.name} size={18} />;
+      if (r.kind === "emoji") return <span className="text-title3 leading-none">{r.emoji}</span>;
+      return <r.Icon size={18} />;
+    }
+  }
+}
+
+// One virtualized, keyboard-navigable grid over every section the picker
+// shows (the brand catalog alone is ~4,935 entries). Columns follow the
+// width it gets, so it fits a phone as well as the desktop dialog.
+// Roving tabindex runs over icon cells only, never headers; Up/Down move by
+// one row's worth of cells, which can land a little off right after a
+// section boundary - an accepted rough edge.
 export function IconPickerGrid({
   sections,
-  customIcons,
-  currentIconKey,
-  currentCustomIconId,
-  onSelectCatalog,
-  onSelectCustom,
-  onDeleteCustom,
+  isCurrent,
+  onActivate,
 }: {
-  sections: { section: string; items: IconCatalogItem[] }[];
-  customIcons: CustomIcon[];
-  currentIconKey?: string;
-  currentCustomIconId?: string;
-  onSelectCatalog: (key: string) => void;
-  onSelectCustom: (id: string) => void;
-  onDeleteCustom: (id: string) => void;
+  sections: PickerSection[];
+  isCurrent: (cell: PickerCell) => boolean;
+  onActivate: (cell: PickerCell) => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const cellRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [activePos, setActivePos] = useState(0);
-  // Set only by explicit keyboard nav (moveTo) - the search-driven
-  // activePos reset below must NOT trigger a DOM focus() call, or the
-  // search input would lose focus to a grid cell after every keystroke.
+  // Set only by keyboard nav, so typing in the search never moves focus.
   const pendingFocusRef = useRef(false);
+  const width = useElementWidth(scrollRef);
+  const cols = Math.max(4, Math.floor(((width ?? 8 * ICON_ROW_HEIGHT) + GAP) / ICON_ROW_HEIGHT));
 
-  const cells: Cell[] = useMemo(() => {
-    const out: Cell[] = [];
-    if (customIcons.length > 0) {
-      out.push({ kind: "header", label: "Your icons" });
-      for (const icon of customIcons) out.push({ kind: "custom", icon });
-    }
-    for (const s of sections) {
-      if (s.items.length === 0) continue;
-      out.push({ kind: "header", label: s.section });
-      for (const item of s.items) out.push({ kind: "catalog", item });
-    }
-    return out;
-  }, [sections, customIcons]);
-
-  const selectableIndices = useMemo(
-    () => cells.reduce<number[]>((acc, c, i) => (c.kind === "header" ? acc : (acc.push(i), acc)), []),
-    [cells],
-  );
-
-  const { rows, cellIndexToRow } = useMemo(() => {
+  const { cells, rows, cellIndexToRow } = useMemo(() => {
+    const cells: PickerCell[] = [];
     const rows: Row[] = [];
-    const cellIndexToRow: number[] = new Array(cells.length);
-    let pending: { cell: IconCell; flatIndex: number }[] = [];
-
-    function flushPending() {
-      if (pending.length === 0) return;
-      const rowIndex = rows.length;
-      rows.push({ kind: "icons", cells: pending });
-      for (const p of pending) cellIndexToRow[p.flatIndex] = rowIndex;
-      pending = [];
-    }
-
-    cells.forEach((cell, flatIndex) => {
-      if (cell.kind === "header") {
-        flushPending();
-        cellIndexToRow[flatIndex] = rows.length;
-        rows.push({ kind: "header", label: cell.label });
-      } else {
-        pending.push({ cell, flatIndex });
-        if (pending.length === COLS) flushPending();
+    const cellIndexToRow: number[] = [];
+    for (const section of sections) {
+      if (!section.cells.length) continue;
+      rows.push({ kind: "header", label: section.label });
+      for (let i = 0; i < section.cells.length; i += cols) {
+        const rowCells = section.cells.slice(i, i + cols).map((cell) => {
+          cellIndexToRow[cells.length] = rows.length;
+          cells.push(cell);
+          return { cell, flatIndex: cells.length - 1 };
+        });
+        rows.push({ kind: "icons", cells: rowCells });
       }
-    });
-    flushPending();
-
-    return { rows, cellIndexToRow };
-  }, [cells]);
+    }
+    return { cells, rows, cellIndexToRow };
+  }, [sections, cols]);
 
   const rowVirtualizer = useVirtualizer({
     count: rows.length,
@@ -134,20 +107,15 @@ export function IconPickerGrid({
   const virtualRows = rowVirtualizer.getVirtualItems();
 
   useEffect(() => {
-    if (activePos >= selectableIndices.length) setActivePos(0);
+    setActivePos(0);
     rowVirtualizer.scrollToOffset(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectableIndices.length]);
+  }, [sections]);
 
-  // Retries the actual DOM focus on every virtualizer re-render - if the
-  // target row wasn't mounted yet when moveTo scrolled to it, this picks
-  // it up the moment it mounts, with no manual "wait for mount" bookkeeping.
-  // Gated on pendingFocusRef so this never fires for a non-keyboard-nav
-  // activePos change (e.g. the search-reset effect above).
+  // Retries focus on every virtualizer render until the target row mounts.
   useEffect(() => {
-    if (!pendingFocusRef.current || selectableIndices.length === 0) return;
-    const flatIdx = selectableIndices[activePos];
-    const el = cellRefs.current[flatIdx];
+    if (!pendingFocusRef.current || !cells.length) return;
+    const el = cellRefs.current[activePos];
     if (el) {
       el.focus();
       pendingFocusRef.current = false;
@@ -156,106 +124,50 @@ export function IconPickerGrid({
   }, [activePos, virtualRows]);
 
   function moveTo(pos: number) {
-    const clamped = Math.max(0, Math.min(selectableIndices.length - 1, pos));
+    const clamped = Math.max(0, Math.min(cells.length - 1, pos));
     setActivePos(clamped);
     pendingFocusRef.current = true;
-    const flatIdx = selectableIndices[clamped];
-    rowVirtualizer.scrollToIndex(cellIndexToRow[flatIdx], { align: "auto" });
-  }
-
-  function activate(cell: Cell) {
-    if (cell.kind === "custom") onSelectCustom(cell.icon.id);
-    else if (cell.kind === "catalog") onSelectCatalog(cell.item.key);
+    rowVirtualizer.scrollToIndex(cellIndexToRow[clamped], { align: "auto" });
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    switch (e.key) {
-      case "ArrowRight":
-        moveTo(activePos + 1);
-        e.preventDefault();
-        break;
-      case "ArrowLeft":
-        moveTo(activePos - 1);
-        e.preventDefault();
-        break;
-      case "ArrowDown":
-        moveTo(activePos + COLS);
-        e.preventDefault();
-        break;
-      case "ArrowUp":
-        moveTo(activePos - COLS);
-        e.preventDefault();
-        break;
-      case "Enter":
-        if (selectableIndices.length > 0) activate(cells[selectableIndices[activePos]]);
-        e.preventDefault();
-        break;
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
+    if (step) {
+      moveTo(activePos + step);
+      e.preventDefault();
+    } else if (e.key === "Enter" && cells.length) {
+      onActivate(cells[activePos]);
+      e.preventDefault();
     }
   }
 
-  function renderCell({ cell, flatIndex }: { cell: IconCell; flatIndex: number }) {
-    const isCurrent =
-      (cell.kind === "catalog" && cell.item.key === currentIconKey) ||
-      (cell.kind === "custom" && cell.icon.id === currentCustomIconId);
-    const isActive = selectableIndices[activePos] === flatIndex;
-
+  function renderCell({ cell, flatIndex }: { cell: PickerCell; flatIndex: number }) {
+    const current = isCurrent(cell);
     const button = (
       <button
-        key={cell.kind === "custom" ? cell.icon.id : cell.item.key}
+        key={cellKey(cell)}
         ref={(el) => {
           cellRefs.current[flatIndex] = el;
         }}
         type="button"
-        tabIndex={isActive ? 0 : -1}
-        aria-selected={isCurrent}
-        aria-label={cell.kind === "catalog" ? cell.item.label : "Your uploaded icon"}
-        onFocus={() => setActivePos(selectableIndices.indexOf(flatIndex))}
-        onClick={() => activate(cell)}
+        tabIndex={activePos === flatIndex ? 0 : -1}
+        aria-selected={current}
+        aria-label={cellLabel(cell)}
+        disabled={cell.kind === "upload" && cell.busy}
+        onFocus={() => setActivePos(flatIndex)}
+        onClick={() => onActivate(cell)}
         className={cn(
-          "group relative flex h-11 w-11 items-center justify-center rounded-lg border border-transparent transition-all hover:border-border hover:bg-raised active:scale-[0.94]",
-          isCurrent && "border-accent bg-accent/10",
+          "flex size-11 items-center justify-center rounded-lg border border-transparent outline-none transition-all hover:border-border hover:bg-raised focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.94]",
+          cell.kind === "upload" && "border-dashed border-border text-muted-foreground hover:text-foreground",
+          current && "border-accent bg-accent/10",
         )}
       >
-        {cell.kind === "custom" && (
-          <>
-            <img
-              src={customIconUrl(cell.icon.id)}
-              alt=""
-              className="h-full w-full rounded-md object-contain p-1"
-            />
-            <span
-              role="button"
-              aria-label="Delete this icon"
-              onClick={(e) => {
-                e.stopPropagation();
-                onDeleteCustom(cell.icon.id);
-              }}
-              className="absolute -top-1 -right-1 hidden h-4 w-4 items-center justify-center rounded-full bg-destructive text-white group-hover:flex"
-            >
-              <XIcon className="h-2.5 w-2.5" />
-            </span>
-          </>
-        )}
-        {cell.kind === "catalog" &&
-          (cell.item.resolved.kind === "brand-svg" ? (
-            <BrandIcon slug={cell.item.resolved.slug} hasDarkVariant={cell.item.resolved.hasDarkVariant} size="md" />
-          ) : cell.item.resolved.kind === "lucide-dynamic" ? (
-            <DynamicIcon name={cell.item.resolved.name} size={18} />
-          ) : cell.item.resolved.kind === "emoji" ? (
-            // Never actually produced by getGenericIconCatalog/the brand
-            // catalog (the picker's own Emoji tab renders separately, not
-            // through this grid) - only here so ResolvedIcon's union stays
-            // exhaustively handled.
-            <span className="text-body leading-none">{cell.item.resolved.emoji}</span>
-          ) : (
-            <cell.item.resolved.Icon size={18} />
-          ))}
+        <CellContent cell={cell} />
       </button>
     );
-
     if (cell.kind === "catalog") {
       return (
-        <IconTooltip key={cell.item.key} label={cell.item.label} side="top" render={button}>
+        <IconTooltip key={cellKey(cell)} label={cell.item.label} side="top" render={button}>
           {null}
         </IconTooltip>
       );
@@ -267,7 +179,7 @@ export function IconPickerGrid({
     <div
       ref={scrollRef}
       role="grid"
-      aria-label="Icon picker"
+      aria-label="Icons"
       onKeyDown={handleKeyDown}
       className="min-h-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto p-1"
     >
@@ -279,22 +191,12 @@ export function IconPickerGrid({
               key={virtualRow.key}
               ref={rowVirtualizer.measureElement}
               data-index={virtualRow.index}
-              style={{
-                position: "absolute",
-                top: 0,
-                left: 0,
-                width: "100%",
-                transform: `translateY(${virtualRow.start}px)`,
-              }}
+              style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }}
             >
               {row.kind === "header" ? (
-                <div className="mt-2 px-1 pb-0.5 text-caption2 font-medium tracking-wide text-muted-foreground first:mt-0">
-                  {row.label}
-                </div>
+                <div className="flex h-8 items-end px-1 pb-1.5 text-caption2 font-medium uppercase tracking-widest text-faint">{row.label}</div>
               ) : (
-                <div className="grid grid-cols-8 gap-2 pb-2">
-                  {row.cells.map(renderCell)}
-                </div>
+                <div className="flex gap-2 pb-2">{row.cells.map(renderCell)}</div>
               )}
             </div>
           );

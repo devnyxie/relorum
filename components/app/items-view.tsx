@@ -3,25 +3,26 @@
 import { LoadError } from "./load-error";
 import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
-import { type Item, fromISO } from "@/lib/domain";
+import { type Item, type Tag, fromISO } from "@/lib/domain";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CategoryFilterSheet } from "./category-filter-sheet";
+import { TagFilterBar } from "./tag-filter-bar";
+import { PageHeader } from "./page-header";
+import { ItemCompactList } from "./item-compact-list";
+import { cn } from "@/lib/utils";
 import {
-  DensityToggle,
   EmptyState,
-  ItemCard,
   ItemsTable,
+  ItemsViewToggle,
   SortSelect,
-  type Density,
+  type ItemsViewMode,
 } from "./item-list";
 
-type SortKey = "predicted" | "name" | "category" | "type" | "added";
+type SortKey = "predicted" | "name" | "type" | "added";
 
 const SORT_OPTIONS: { key: SortKey; label: string }[] = [
   { key: "predicted", label: "Next predicted date" },
   { key: "name", label: "Name" },
-  { key: "category", label: "Category" },
   { key: "type", label: "Type" },
   { key: "added", label: "Recently added" },
 ];
@@ -30,11 +31,6 @@ function sortItems(items: Item[], sort: SortKey): Item[] {
   const list = items.map((item, index) => ({ item, index }));
   list.sort((a, b) => {
     switch (sort) {
-      case "category":
-        return (
-          a.item.category.localeCompare(b.item.category) ||
-          a.item.name.localeCompare(b.item.name)
-        );
       case "type":
         return (
           a.item.type.localeCompare(b.item.type) || a.item.name.localeCompare(b.item.name)
@@ -61,6 +57,7 @@ function sortItems(items: Item[], sort: SortKey): Item[] {
 export function ItemsView({
   items,
   allItems,
+  tags,
   loading,
   loadFailed,
   onRetry,
@@ -74,6 +71,7 @@ export function ItemsView({
 }: {
   items: Item[];
   allItems: Item[];
+  tags: Tag[];
   loading: boolean;
   loadFailed: boolean;
   onRetry: () => void;
@@ -85,13 +83,37 @@ export function ItemsView({
   onAdd: () => void;
   hasItems: boolean;
 }) {
-  const [density, setDensity] = useState<Density>("grid");
+  const [view, setView] = useState<ItemsViewMode>("list");
   const [sort, setSort] = useState<SortKey>("predicted");
   const sorted = useMemo(() => sortItems(items, sort), [items, sort]);
   const filtered = Boolean(filter);
 
+  const showControls = !loading && hasItems;
+
   return (
     <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      <PageHeader title="Tracked" detail={showControls ? sorted.length : undefined}>
+        {showControls && (
+          <>
+            <SortSelect value={sort} options={SORT_OPTIONS} onChange={setSort} />
+            <ItemsViewToggle view={view} onChange={setView} />
+            {/* Add's mobile entry point - no raised tab bar button for it
+                (see bottom-tab-bar.tsx), so it lives in the page header the
+                way Reminders/Notes put "+" in the list's own header. Desktop
+                has the sidebar's button. Filled and a size up: it's the one
+                primary action here, not another view option. */}
+            <Button
+              variant="default"
+              size="icon-lg"
+              aria-label="Add item"
+              onClick={onAdd}
+              className="ml-1 rounded-full md:hidden"
+            >
+              <Plus className="h-4 w-4" />
+            </Button>
+          </>
+        )}
+      </PageHeader>
       {loading ? (
         <ItemsSkeleton />
       ) : (
@@ -106,55 +128,24 @@ export function ItemsView({
             ) : !hasItems ? (
               <EmptyState onAdd={onAdd} filtered={filtered} className="h-full" />
             ) : (
-              <div className="flex flex-col gap-4">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="shrink-0 text-caption2 font-medium uppercase tracking-widest text-faint">
-                    {sorted.length} tracked
-                  </span>
-                  <div className="flex min-w-0 items-center gap-2">
-                    <div className="md:hidden">
-                      <CategoryFilterSheet items={allItems} filter={filter} onFilter={onFilter} />
-                    </div>
-                    <SortSelect value={sort} options={SORT_OPTIONS} onChange={setSort} />
-                    <DensityToggle density={density} onChange={setDensity} />
-                    {/* Add's mobile entry point - no raised tab bar button
-                        for it (see bottom-tab-bar.tsx), so it lives here
-                        instead, the same way Reminders/Notes put "+" in
-                        the relevant list's own header rather than in the
-                        tab bar. Desktop still has the sidebar's button.
-                        Filled (matching the sidebar's own accent-filled add
-                        button) and a size step up from the read-only
-                        sort/density toggles beside it - it's the one
-                        primary action in this row, not another view option. */}
-                    <Button
-                      variant="default"
-                      size="icon-lg"
-                      aria-label="Add item"
-                      onClick={onAdd}
-                      className="ml-1 rounded-full md:hidden"
-                    >
-                      <Plus className="h-4 w-4" />
-                    </Button>
-                  </div>
+              <>
+                <div className={cn("mb-5", view === "list" ? "mx-auto max-w-2xl" : "max-md:mx-auto max-md:max-w-2xl")}>
+                  <TagFilterBar tags={tags} items={allItems} currency={currency} filter={filter} onFilter={onFilter} />
                 </div>
                 {sorted.length === 0 ? (
                   <EmptyState onAdd={onAdd} onClearFilter={() => onFilter(null)} filtered={filtered} />
-                ) : density === "grid" ? (
-                  <div
-                    className="grid gap-4"
-                    style={{ gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))" }}
-                  >
-                    {sorted.map((item) => (
-                      <ItemCard
-                        key={item.id}
-                        item={item}
-                        currency={currency}
-                        selected={item.id === selectedId}
-                      />
-                    ))}
-                  </div>
                 ) : (
-                  <div className="-mx-6">
+                  <>
+                <div className={cn("mx-auto max-w-2xl", view === "table" && "md:hidden")}>
+                  <ItemCompactList
+                    items={sorted}
+                    currency={currency}
+                    selectedId={selectedId}
+                    grouped={sort === "predicted"}
+                  />
+                </div>
+                {view === "table" && (
+                  <div className="-mx-6 hidden md:block">
                     <ItemsTable
                       items={sorted}
                       currency={currency}
@@ -163,7 +154,9 @@ export function ItemsView({
                     />
                   </div>
                 )}
-              </div>
+                  </>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -174,15 +167,10 @@ export function ItemsView({
 
 function ItemsSkeleton() {
   return (
-    <div className="p-6">
-      <div
-        className="grid gap-4"
-        style={{ gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))" }}
-      >
-        {Array.from({ length: 8 }, (_, i) => (
-          <Skeleton key={i} className="aspect-square w-full" />
-        ))}
-      </div>
+    <div className="mx-auto flex max-w-2xl flex-col gap-2 p-6">
+      {Array.from({ length: 6 }, (_, i) => (
+        <Skeleton key={i} className="h-16 w-full rounded-2xl" />
+      ))}
     </div>
   );
 }

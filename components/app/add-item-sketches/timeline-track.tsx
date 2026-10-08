@@ -45,12 +45,13 @@ function snapToCadence(days: number): number {
 
 // Fortnights on a short scale, months on a year scale, half-years beyond that.
 function ticksFor(domain: TrackDomain): { offset: number; label: string }[] {
-  // Stops short of the right edge so the last label isn't clipped.
+  // Keeps clear of both edges so the first and last labels aren't clipped.
+  const begin = domain.start + domain.span * 0.04;
   const end = domain.start + domain.span * 0.96;
   if (domain.span <= 220) {
     const first = Math.ceil(domain.start / 14) * 14;
     return Array.from({ length: Math.ceil((end - first) / 14) }, (_, i) => first + i * 14)
-      .filter((offset) => offset > domain.start && offset < end)
+      .filter((offset) => offset > begin && offset < end)
       .map((offset) => ({ offset, label: shortDate(toISO(addDays(TODAY, offset))) }));
   }
   const halfYears = domain.span > 700;
@@ -61,7 +62,7 @@ function ticksFor(domain: TrackDomain): { offset: number; label: string }[] {
       offset: diffDays(first, TODAY),
       label: halfYears ? `${monthShort(first.getMonth())} ${String(first.getFullYear()).slice(2)}` : monthShort(first.getMonth()),
     }))
-    .filter(({ offset }) => offset > domain.start && offset < end);
+    .filter(({ offset }) => offset > begin && offset < end);
 }
 
 interface HandleProps {
@@ -210,7 +211,7 @@ export function TimelineTrack({ draft, onChange, domain: domainOverride, history
         ))}
 
       {ticksFor(domain).map(({ offset, label }) => (
-        <span key={offset} className="absolute -translate-x-1/2 text-caption2 text-faint" style={{ left: `${at(offset)}%`, top: RAIL_Y + 8 }}>
+        <span key={offset} className="absolute -translate-x-1/2 whitespace-nowrap text-caption2 text-faint" style={{ left: `${at(offset)}%`, top: RAIL_Y + 8 }}>
           {label}
         </span>
       ))}

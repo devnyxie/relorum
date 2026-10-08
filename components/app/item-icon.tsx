@@ -90,7 +90,7 @@ export function IconTile({
 // Accepts iconKey/customIconId as part of the same `item` object (rather
 // than as separate top-level props) so every call site that already
 // passes a real Item needs zero changes once Item carries these fields -
-// only the two call sites building a synthetic {name, category, type}
+// only the call sites building a synthetic {name, type}
 // literal for a not-yet-tracked PaymentSeries preview are excluded, since
 // those have no icon-override concept at all.
 export function ItemIcon({
@@ -98,7 +98,7 @@ export function ItemIcon({
   size = "md",
   className,
 }: {
-  item: Pick<Item, "name" | "category" | "type" | "iconKey" | "customIconId">;
+  item: Pick<Item, "name" | "type" | "iconKey" | "customIconId">;
   size?: IconSize;
   className?: string;
 }) {

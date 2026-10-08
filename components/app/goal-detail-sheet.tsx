@@ -539,6 +539,7 @@ function GoalDetailBody({
         {goal.contributions.length > 0 && <GoalHistory contributions={goal.contributions} currency={currency} />}
       </div>
       <IconPickerModal
+        name={goal.name}
         open={iconPickerOpen}
         onClose={() => setIconPickerOpen(false)}
         onSelect={handleIconSelect}

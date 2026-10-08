@@ -34,3 +34,14 @@ export function isApiConfigured(): boolean {
 export function apiUrl(path: string): string {
   return `${apiOrigin()}${path}`;
 }
+
+// A JSON request to the API with the session cookie. A failed request throws
+// with the server's message when it sent one.
+export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(apiUrl(path), { credentials: "include", ...init });
+  if (!res.ok) {
+    const message = await res.json().catch(() => null);
+    throw new Error(typeof message === "string" ? message : "request failed");
+  }
+  return res.json();
+}

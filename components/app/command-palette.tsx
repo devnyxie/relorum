@@ -59,7 +59,7 @@ export function CommandPalette({
     if (!query.trim()) return [];
     const q = normalizeForSearch(query);
     return items
-      .filter((i) => normalizeForSearch(i.name).includes(q) || normalizeForSearch(i.category).includes(q))
+      .filter((i) => normalizeForSearch(i.name).includes(q) || i.tags.some((t) => normalizeForSearch(t.name).includes(q)))
       .slice(0, 6);
   }, [items, query]);
 
@@ -146,7 +146,9 @@ export function CommandPalette({
                         >
                           <ItemIcon item={item} size="sm" />
                           <span className="truncate">{item.name}</span>
-                          <span className="ml-auto shrink-0 text-caption2 text-muted-foreground">{item.category}</span>
+                          {item.tags.length > 0 && (
+                            <span className="ml-auto shrink-0 truncate text-caption2 text-muted-foreground">{item.tags.map((t) => t.name).join(", ")}</span>
+                          )}
                         </CommandItem>
                       ))
                     )}

@@ -1,13 +1,6 @@
-import { apiUrl } from "./api-config";
+import { apiRequest } from "./api-config";
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(apiUrl(path), { credentials: "include", ...init });
-  if (!res.ok) {
-    const message = await res.json().catch(() => null);
-    throw new Error(typeof message === "string" ? message : "request failed");
-  }
-  return res.json();
-}
+const request = apiRequest;
 
 const jsonInit = (method: string, body: unknown): RequestInit => ({
   method,

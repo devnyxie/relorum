@@ -22,59 +22,38 @@ export interface HistoryEvent {
   // Server-computed: whether deleting this entry is currently safe (mirrors
   // StockDeleteEvent/CadenceDeleteEvent's own rules) - false for the one row
   // whose removal would break the item's stock ledger or leave nothing to
-  // recalibrate from, regardless of its position in the list.
+  // recalibrate from, regardless of its position in the list. A bank charge
+  // can always be taken off.
   deletable: boolean;
+  // A bank charge: its date and amount are the bank's.
+  fromBank: boolean;
 }
 
-// One payment_series an item is tracked from - see
-// docs/ideas/pattern-recognizer.md. An item links to at most one series
-// (not a list of free-text patterns like the old item_bank_links model),
-// so this is a single optional field on Item below, not an array.
-export interface BankLink {
-  seriesId: string;
-  displayName: string;
-  currency: string;
-  amountMean: number;
-  amountVaries: boolean;
-}
-
-// A category/merchant/keyword binding an item tracks instead of one
-// specific series - see server/db/migrations/00012_item_bindings.sql and
-// lib/items-api.ts's ItemBinding. Deliberately a separate shape from
-// BankLink, which names one specific series (seriesId is never optional
-// there) and has no equivalent for a binding matching a whole set of
-// transactions instead.
-export interface ItemBindingInfo {
-  kind: "category" | "merchant" | "keyword";
-  category?: string;
-  merchantId?: string;
-  merchantName?: string;
-  keyword?: string;
-  occurrenceCount: number;
-  amountMean: number;
-  // Real sum of matching transactions in the trailing 30 days - what
-  // monthlyEquivalent reads for a binding instead of extrapolating
-  // amountMean by avgIntervalDays (see that function's comment for why).
-  monthlySpend: number;
+// What an item follows at the bank: a bill, or every charge from one shop.
+// Charges it follows arrive in its history by themselves (see
+// server/items/charges.go).
+export interface ItemRule {
+  id: string;
+  kind: "bill" | "shop";
+  name: string;
 }
 
 export interface Item {
   id: string;
   name: string;
   type: ItemType;
-  category: string;
+  tags: Tag[];
   avgIntervalDays: number;
   // Only present for consumable/durable items with a real stored range -
-  // absent for subscription/obligation (fixed cadence) and for bank-linked
-  // items with live-matched transactions. Gauge rendering (stockPercent/
-  // stockPhase below) gates on presence of both, not on item.type.
+  // absent for subscription/obligation (fixed cadence). Gauge rendering
+  // (stockPercent/stockPhase below) gates on presence of both, not on
+  // item.type.
   intervalMinDays?: number;
   intervalMaxDays?: number;
   // Real current stock quantity, derived server-side from item_events
   // (purchases minus real usage minus manual corrections - see
   // server/items.go's currentStockCount/enrichItems). Always 0 for
-  // subscription/obligation and for bank-linked items with live-matched
-  // transactions, same as the interval fields above.
+  // subscription/obligation.
   stockCount: number;
   lastLogged: string; // ISO yyyy-mm-dd
   predictedNext: string; // ISO yyyy-mm-dd
@@ -86,17 +65,10 @@ export interface Item {
   // deliberately keeps reading real logged prices only (see both below).
   price?: number;
   history: HistoryEvent[];
-  // True once the item is linked to a payment_series - its recurrence/
-  // history is then tracked automatically from real bank transactions
-  // instead of manual logging (see lib/items-api.ts). bankLink is only
-  // present when bankLinked is true.
-  bankLinked: boolean;
-  bankLink?: BankLink;
-  // Present instead of bankLink for a category/merchant/keyword-bound item
-  // (see ItemBindingInfo) - bankLinked stays false for these, since they
-  // aren't linked to one series, but their price/cadence/history are
-  // equally live-derived and equally not manually loggable.
-  binding?: ItemBindingInfo;
+  rules: ItemRule[];
+  // Set for an item following a whole shop: an average month of its real
+  // charges, which is what it costs (see monthlyEquivalent).
+  monthlySpend?: number;
   // Server-computed - do not re-derive these client-side. showInPlanning is
   // the resolved auto/always/never rule (server/items/core.go's
   // ShowInPlanning): whether Calendar/Due Soon/any future planning view
@@ -104,10 +76,9 @@ export interface Item {
   // shipped so an edit form can display the current setting.
   showInPlanning: boolean;
   planningVisibility: PlanningVisibility;
-  // "estimated" means predictedNext/avgIntervalDays come from a fabricated
-  // placeholder cadence (a binding or brand-new bank-linked series with
-  // fewer than 2 real data points), not a real measurement - UI should badge
-  // it rather than present it as fact.
+  // "estimated" means a bank-fed item has fewer than 2 charges yet, so its
+  // rhythm is a guess, not a measurement - UI should badge it rather than
+  // present it as fact.
   predictionConfidence: PredictionConfidence;
   // Explicit icon override, set via IconPickerModal - undefined means "use
   // the auto-derived icon" (lib/icon-map.ts's resolveItemIcon), today's
@@ -150,19 +121,61 @@ export const TYPE_META: Record<
   },
 };
 
-export interface Category {
+// Tag colours are keys into Apple's system palette (the --tag-* tokens in
+// globals.css). The server stores the key, so a tag follows light and dark
+// mode instead of carrying one fixed hex value.
+export const TAG_COLORS = [
+  "blue", "orange", "green", "pink", "purple", "teal", "yellow",
+  "indigo", "red", "mint", "cyan", "brown", "gray",
+] as const;
+export type TagColor = (typeof TAG_COLORS)[number];
+
+export interface Tag {
   id: string;
   name: string;
+  color: TagColor;
 }
 
-export const CATEGORIES: Category[] = [
-  { id: "household", name: "Household" },
-  { id: "health", name: "Health & care" },
-  { id: "digital", name: "Digital" },
-  { id: "home", name: "Home & tech" },
-  { id: "finance", name: "Finance" },
-  { id: "transport", name: "Transport" },
-];
+export interface TagWithCount extends Tag {
+  itemCount: number;
+}
+
+export const tagColorVar = (color: TagColor) => `var(--tag-${color})`;
+
+// Offered while someone has no tags of their own; a tag only exists once used.
+export const SUGGESTED_TAGS = ["Household", "Health", "Digital", "Home", "Finance", "Transport", "Car", "Shared", "Business"];
+
+// The tag filter's value for items without any tag.
+export const UNTAGGED = "untagged";
+
+export function matchesTagFilter(item: Pick<Item, "tags">, filter: string | null): boolean {
+  if (!filter) return true;
+  if (filter === UNTAGGED) return item.tags.length === 0;
+  return item.tags.some((t) => t.id === filter);
+}
+
+export interface TagSummary {
+  count: number;
+  monthly: number;
+}
+
+// How many items carry each tag (plus UNTAGGED and the overall total under
+// null) and what they cost a month. An item with two tags counts toward
+// both, so the per-tag totals can add up to more than the overall one.
+export function tagSummaries(items: Item[]): Map<string | null, TagSummary> {
+  const out = new Map<string | null, TagSummary>();
+  const add = (key: string | null, monthly: number) => {
+    const s = out.get(key) ?? { count: 0, monthly: 0 };
+    out.set(key, { count: s.count + 1, monthly: s.monthly + monthly });
+  };
+  for (const item of items) {
+    const monthly = monthlyEquivalent(item);
+    add(null, monthly);
+    if (item.tags.length === 0) add(UNTAGGED, monthly);
+    for (const tag of item.tags) add(tag.id, monthly);
+  }
+  return out;
+}
 
 /* ----------------------------- date helpers ----------------------------- */
 
@@ -278,20 +291,34 @@ export function relativeLabel(iso: string): string {
 export type DueTone = "overdue" | "soon" | "ok";
 
 // Where an item stands against its next due date: how many days are left
-// (negative when overdue), a short badge label, and how far through the
-// current cycle it is (0 just paid, 1 due or late).
+// (negative when overdue), and how far through the current cycle it is
+// (0 just paid, 1 due or late).
 export function dueStatus(item: Pick<Item, "predictedNext" | "avgIntervalDays">): {
   days: number;
   tone: DueTone;
-  short: string;
   progress: number;
 } {
   const days = diffDays(fromISO(item.predictedNext), TODAY);
   const tone: DueTone = days < 0 ? "overdue" : days <= 3 ? "soon" : "ok";
-  const short =
-    days < 0 ? `${-days}d late` : days === 0 ? "Today" : days === 1 ? "Tomorrow" : `in ${days}d`;
   const progress = Math.min(1, Math.max(0, 1 - days / Math.max(item.avgIntervalDays, 1)));
-  return { days, tone, short, progress };
+  return { days, tone, progress };
+}
+
+export type DueChipTone = "overdue" | "soon" | "far";
+
+const CHIP_RELATIVE_WINDOW_DAYS = 7;
+
+// The one status chip every item surface shows. Wording is relative while the
+// date is close ("in 3 days") and a plain date once it is far, because
+// "in 23 days" makes people do maths and "Oct 25" does not. Emphasis grows as
+// the date nears.
+export function dueChip(item: Pick<Item, "predictedNext">): { label: string; tone: DueChipTone } {
+  const days = diffDays(fromISO(item.predictedNext), TODAY);
+  if (days < 0) return { label: `${-days} ${days === -1 ? "day" : "days"} late`, tone: "overdue" };
+  if (days === 0) return { label: "Today", tone: "soon" };
+  if (days === 1) return { label: "Tomorrow", tone: "soon" };
+  if (days <= CHIP_RELATIVE_WINDOW_DAYS) return { label: `in ${days} days`, tone: "soon" };
+  return { label: shortDate(item.predictedNext), tone: "far" };
 }
 
 export function shortDate(iso: string): string {
@@ -363,44 +390,13 @@ export function formatWholePrice(p: number, currency: string): string {
 // no price at all (the quick Log button never asks for one), which would
 // otherwise zero this out the moment an item's logged even once.
 //
-// For a bank-linked item, item.price/avgIntervalDays are guaranteed live -
-// always the linked payment_series' current amount_mean/real cadence, never
-// a stale snapshot (see server/items.go's enrichItems and
-// 00004_tracked_items.sql). Don't special-case
-// item.bankLink.amountMean here; that would just recreate a second,
-// independently-driftable source of truth for the same number.
-//
-// A bank-linked item's avgIntervalDays is a *measured* gap between real
-// transaction dates, so this is a literal extrapolation of that measurement,
-// not a claim that the item is "really" billed on some rounder cadence - a
-// item that happens to post every 25 days is shown at its true 25-day rate,
-// even though that reads higher than its raw per-charge amount. (A snap-to-
-// nearest-preset version of this was tried and reverted: it can't tell "32
-// days is noise around a real monthly bill" apart from "25 days is a
-// genuinely different cadence we've only seen twice" without also weighing
-// how far off the preset it is and how much history backs the measurement -
-// worth revisiting with that nuance, not as a blind nearest-neighbor snap.)
-//
-// A category/merchant/keyword binding (item.binding) matches every
-// transaction in its category, not one bill per cycle - avgIntervalDays
-// there measures the gap between routine day-to-day purchases (often <2
-// days for something like Groceries), so extrapolating a single purchase's
-// price across a 30-day cycle from that gap overstated real spend by an
-// order of magnitude (confirmed: a 118 zł Shopping average with a 1-day
-// gap was inflating to 3,548 zł/month against ~506 zł of real trailing-30-
-// day Shopping spend). item.binding.monthlySpend is the real trailing-30-
-// day sum instead - read that for a binding, never the cadence formula.
-export function monthlyEquivalent(item: Item, currency: string): number {
-  if (item.bankLink && item.bankLink.currency !== currency) return 0;
-  if (item.binding) return item.binding.monthlySpend;
+// An item following a whole shop costs its real spend instead
+// (item.monthlySpend): shop visits are days apart, so stretching one receipt
+// over that gap would overstate a month tenfold.
+export function monthlyEquivalent(item: Item): number {
+  if (item.monthlySpend != null) return item.monthlySpend;
   if (item.price == null) return 0;
   return item.price * (30 / item.avgIntervalDays);
-}
-
-// The currency an item's own amounts are in: a bank-linked item reports in its
-// series' currency, everything else in the user's.
-export function itemCurrency(item: Item, userCurrency: string): string {
-  return item.bankLink?.currency || userCurrency;
 }
 
 export function dueWithinDays(items: Item[], days: number): number {
@@ -584,26 +580,15 @@ export function isOutOfStock(item: Item): boolean {
   return usesQuantityStock(item) && item.stockCount <= 0;
 }
 
-// True for either linking mechanism (one series, or a category/merchant/
-// keyword binding) - both derive cadence/range/price live server-side
-// (see server/items/enrich.go), so neither has anything for manual
-// editing to correct.
-export function isLinked(item: Item): boolean {
-  return item.bankLinked || !!item.binding;
+// An item following a bill or a shop: its charges, price and rhythm come
+// from the bank, so there's nothing to log or set by hand.
+export function isBankFed(item: Item): boolean {
+  return item.rules.length > 0;
 }
 
-export function bindingLabel(binding: ItemBindingInfo): string {
-  if (binding.kind === "category") return `Category: ${binding.category}`;
-  if (binding.kind === "merchant") return binding.merchantName ?? "Merchant";
-  return `Keyword: "${binding.keyword}"`;
-}
-
-// How an item's amounts arrive: a bank payment series, a whole
-// category/merchant/keyword binding, or typed in by hand.
+// How an item's amounts arrive: what it follows at the bank, or by hand.
 export function trackingLabel(item: Item): string {
-  if (item.binding) return bindingLabel(item.binding);
-  if (item.bankLink) return item.bankLink.displayName;
-  return "Manual";
+  return item.rules.length ? item.rules.map((r) => r.name).join(", ") : "Manual";
 }
 
 // Consumable/durable use a stored min/max day range (edited as a range),
@@ -680,10 +665,4 @@ export function upcoming(items: Item[], n: number): Item[] {
         fromISO(a.predictedNext).getTime() - fromISO(b.predictedNext).getTime(),
     )
     .slice(0, n);
-}
-
-export function categoryCounts(items: Item[]): Record<string, number> {
-  const counts: Record<string, number> = {};
-  for (const i of items) counts[i.category] = (counts[i.category] ?? 0) + 1;
-  return counts;
 }

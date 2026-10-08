@@ -351,6 +351,16 @@ func (s *Service) SyncBank(c *echo.Context) error {
 
 	userID := auth.UserIDFromContext(c)
 
+	release, locked, err := s.tryLockSync(c.Request().Context(), userID)
+	if err != nil {
+		log.Println("Error taking bank sync lock:", err)
+		return c.JSON(500, "internal server error")
+	}
+	if !locked {
+		return c.JSON(409, map[string]any{"error": "sync_in_progress", "message": "A sync is already running."})
+	}
+	defer release()
+
 	rows, err := s.DB.Query(
 		`SELECT ba.id, ba.account_uid, ba.last_synced_at FROM bank_accounts ba
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
@@ -649,6 +659,9 @@ func (s *Service) SyncBank(c *echo.Context) error {
 	if err := s.Payments.ReconcileSeries(userID); err != nil {
 		log.Println("Error reconciling payment series after sync:", err)
 	}
+	if err := items.ApplyRules(s.DB, userID, user.Today(s.DB, userID)); err != nil {
+		log.Println("Error giving new charges to items after sync:", err)
+	}
 
 	// Surface a failure rather than reporting 200 with "0 new" - the UI
 	// needs to tell a real rate limit apart from "nothing changed".
@@ -790,12 +803,16 @@ func (s *Service) DisconnectBank(c *echo.Context) error {
 	// onto that stale, stats-frozen row instead of starting clean - the
 	// exact mechanism behind the occurrence_count drift this fix
 	// addresses. Must run before the connection (and its cascade) is
-	// deleted below, while the real member set is still visible.
+	// deleted below, while the real member set is still visible. A bill an
+	// item follows is kept: a reconnect lands its new charges back on it
+	// (and the post-sync reconcile recomputes its stats from them), so the
+	// item keeps following it.
 	rows, err := tx.Query(
 		`SELECT ps.id FROM payment_series ps
 		 WHERE ps.user_id = $1
 		   AND EXISTS (SELECT 1 FROM bank_transactions t JOIN bank_accounts ba ON ba.id=t.account_id WHERE t.series_id=ps.id AND ba.connection_id=$2)
-		   AND NOT EXISTS (SELECT 1 FROM bank_transactions t JOIN bank_accounts ba ON ba.id=t.account_id WHERE t.series_id=ps.id AND ba.connection_id<>$2)`,
+		   AND NOT EXISTS (SELECT 1 FROM bank_transactions t JOIN bank_accounts ba ON ba.id=t.account_id WHERE t.series_id=ps.id AND ba.connection_id<>$2)
+		   AND NOT EXISTS (SELECT 1 FROM item_rules r WHERE r.series_id=ps.id)`,
 		userID, connID,
 	)
 	if err != nil {
@@ -814,42 +831,7 @@ func (s *Service) DisconnectBank(c *echo.Context) error {
 	}
 	rows.Close()
 
-	now := time.Now().UTC()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	for _, seriesID := range orphanedSeriesIDs {
-		// A tracked item linked to a series about to be orphaned survives
-		// as a manual item instead of dangling on a stale link - same
-		// snapshot-then-detach path a user's own unlink action uses (see
-		// server/items.go's unlinkItemSeries).
-		var itemID uuid.UUID
-		var itemType string
-		err := tx.QueryRow(`SELECT id, type FROM tracked_items WHERE series_id=$1`, seriesID).Scan(&itemID, &itemType)
-		if err != nil && err != sql.ErrNoRows {
-			log.Println("Error finding item linked to orphaned series:", err)
-			return c.JSON(500, "internal server error")
-		}
-		if err == nil {
-			current, err := items.LoadSingleItem(tx, today, userID, itemID)
-			if err != nil {
-				log.Println("Error loading item before disconnect-detach:", err)
-				return c.JSON(500, "internal server error")
-			}
-			lastLogged, err := time.Parse("2006-01-02", current.LastLogged)
-			if err != nil {
-				log.Println("Error parsing lastLogged before disconnect-detach:", err)
-				return c.JSON(500, "internal server error")
-			}
-			predictedNext, err := time.Parse("2006-01-02", current.PredictedNext)
-			if err != nil {
-				log.Println("Error parsing predictedNext before disconnect-detach:", err)
-				return c.JSON(500, "internal server error")
-			}
-			if err := items.DetachSeries(tx, itemID, itemType, current.AvgIntervalDays, lastLogged, predictedNext, current.Price); err != nil {
-				log.Println("Error detaching item from orphaned series:", err)
-				return c.JSON(500, "internal server error")
-			}
-		}
-
 		if _, err := tx.Exec(`DELETE FROM payment_series WHERE id=$1`, seriesID); err != nil {
 			log.Println("Error deleting orphaned payment series:", err)
 			return c.JSON(500, "internal server error")

@@ -25,7 +25,12 @@ export function ChartCard({
   className?: string;
 }) {
   return (
-    <Card className={cn("overflow-visible", className)}>
+    <Card
+      className={cn(
+        "relative overflow-visible hover:z-10 focus-within:z-10",
+        className,
+      )}
+    >
       <CardContent className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-caption2 font-medium uppercase tracking-widest text-faint">{title}</h3>

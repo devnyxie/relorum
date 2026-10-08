@@ -8,7 +8,7 @@ import { ItemIcon } from "./item-icon";
 export function SidebarActiveItem({
   item,
 }: {
-  item: Pick<Item, "name" | "category" | "type">;
+  item: Pick<Item, "name" | "type">;
 }) {
   return (
     <div className="relative pl-6.75">

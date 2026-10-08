@@ -10,13 +10,11 @@ import {
   diffDays,
   occurrencesOn,
   goalContributionsOn,
-  TYPE_META,
 } from "@/lib/domain";
 import type { Goal } from "@/lib/goals-api";
 import { cn } from "@/lib/utils";
-import { useIsDesktop } from "@/lib/use-is-desktop";
 import { DayAgendaList } from "./day-agenda-list";
-import { GoalChip, ItemChip } from "./calendar-chips";
+import { DayIconStack, GoalChip, ItemChip } from "./calendar-chips";
 
 // Past this, a day shows its first few and a "+N more" that opens the popover.
 const MAX_CHIPS_PER_DAY = 6;
@@ -28,6 +26,7 @@ export function MonthView({
   selectedDay,
   onSelectItem,
   onDayClick,
+  compact,
 }: {
   items: Item[];
   goals: Goal[];
@@ -35,15 +34,14 @@ export function MonthView({
   selectedDay: Date;
   onSelectItem: (id: string) => void;
   onDayClick: (date: Date, el: HTMLElement) => void;
+  compact: boolean;
 }) {
   const grid = monthGrid(cursor);
-  const isDesktop = useIsDesktop();
 
-  // Narrow viewports can't fit event chips into a 7-column grid (cells
-  // shrink to ~55px) - drop to a compact grid with just a due-count dot per
-  // day, matching iOS Calendar's own month view, plus an inline agenda for
-  // the selected day below it instead of the desktop grid's per-cell chips.
-  if (isDesktop === false) {
+  // A narrow calendar can't fit named chips into a 7-column grid - drop to a
+  // compact grid with each day's icons, plus an inline agenda for the
+  // selected day below it, like iOS Calendar's month view.
+  if (compact) {
     return (
       <div className="flex flex-col">
         <div className="grid grid-cols-7 border-b border-border">
@@ -87,18 +85,7 @@ export function MonthView({
                 >
                   {day.getDate()}
                 </span>
-                <span className="flex h-1 items-center gap-0.5">
-                  {occ.slice(0, 3).map((o, idx) => (
-                    <span
-                      key={idx}
-                      className="h-1 w-1 rounded-full"
-                      style={{ backgroundColor: TYPE_META[o.item.type].colorVar }}
-                    />
-                  ))}
-                  {goalOcc.length > 0 && (
-                    <span className="h-1 w-1 rounded-full" style={{ backgroundColor: "var(--goals)" }} />
-                  )}
-                </span>
+                <DayIconStack occurrences={occ} goals={goalOcc} />
               </button>
             );
           })}

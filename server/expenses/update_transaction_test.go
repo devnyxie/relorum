@@ -114,10 +114,16 @@ func updateTxInsertTrackedItem(t *testing.T, db *sql.DB, userID, seriesID uuid.U
 	t.Helper()
 	itemID := uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO tracked_items (id, user_id, name, type, category, series_id) VALUES ($1,$2,$3,'obligation','Finance',$4)`,
-		itemID, userID, name, seriesID,
+		`INSERT INTO tracked_items (id, user_id, name, type) VALUES ($1,$2,$3,'obligation')`,
+		itemID, userID, name,
 	); err != nil {
 		t.Fatalf("creating test tracked item: %v", err)
+	}
+	if _, err := db.Exec(
+		`INSERT INTO item_rules (item_id, user_id, kind, series_id) VALUES ($1,$2,'series',$3)`,
+		itemID, userID, seriesID,
+	); err != nil {
+		t.Fatalf("making test item follow its bill: %v", err)
 	}
 	return itemID
 }

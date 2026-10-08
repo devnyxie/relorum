@@ -1,8 +1,9 @@
 "use client";
 
+import { PageHeader } from "@/components/app/page-header";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
   ChevronDown,
@@ -24,6 +25,8 @@ import { RegionalSettings } from "@/components/app/regional-settings";
 import { BANK_COUNTRIES, browserRegion, countryName } from "@/lib/regions";
 import { formatPrice } from "@/lib/domain";
 import { PaymentSeriesSuggestions } from "@/components/app/payment-series-suggestions";
+import { TagsSettingsSection } from "@/components/app/tags-settings-section";
+import { CustomIconsSettingsSection } from "@/components/app/custom-icons-settings-section";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Card,
@@ -64,6 +67,10 @@ export function SettingsApp() {
   const { user, refresh, logout } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
+  // The bank redirect's ?bank= result, once handled. The effect below can
+  // run several times before the URL is cleaned up, and each run would
+  // otherwise start its own sync.
+  const handledBankResult = useRef<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const { confirm, dialog: confirmDialog } = useConfirm();
 
@@ -146,7 +153,12 @@ export function SettingsApp() {
 
   useEffect(() => {
     const bank = searchParams.get("bank");
-    if (!bank) return;
+    if (!bank) {
+      handledBankResult.current = null;
+      return;
+    }
+    if (handledBankResult.current === bank) return;
+    handledBankResult.current = bank;
     if (bank === "connected") {
       toast.success("Bank connected");
       refreshStatus();
@@ -285,11 +297,7 @@ export function SettingsApp() {
   return (
     <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       {confirmDialog}
-      <div className="flex shrink-0 items-center justify-between border-b border-border bg-surface/80 px-6 py-4 backdrop-blur-xl">
-        <h1 className="text-headline font-medium tracking-tight text-foreground">
-          Settings
-        </h1>
-      </div>
+      <PageHeader title="Settings" />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-2xl p-6 animate-fade-in">
@@ -647,6 +655,9 @@ export function SettingsApp() {
               </Card>
             </div>
           </section>
+
+          <TagsSettingsSection />
+          <CustomIconsSettingsSection />
 
           {user?.is_admin && (
             <section className="mb-10 last:mb-0">

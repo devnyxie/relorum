@@ -312,6 +312,7 @@ export function NewGoalSheet({
         </form>
       </ItemDetailSheet>
       <IconPickerModal
+        name={name}
         open={iconPickerOpen}
         onClose={() => setIconPickerOpen(false)}
         onSelect={handleIconSelect}

@@ -1,7 +1,7 @@
 dev:
-	docker-compose up -d && air
+	colima start && docker-compose up -d && air
 start:
-	docker-compose up -d
+	colima start && docker-compose up -d
 stop:
 	docker-compose down
 clean:

@@ -16,7 +16,7 @@ import {
   LOG_ACTION_LABELS,
   agoLabel,
   hasStockRange,
-  isLinked,
+  isBankFed,
   isOutOfStock,
   isStockType,
   shortDate,
@@ -60,7 +60,6 @@ export function EstimatedBadge({ item }: { item: Item }) {
 // the server expects for this item's type/linking state.
 export type EditPayload = {
   name: string;
-  category: string;
   page?: string;
   intervalDays?: number;
   intervalMinDays?: number;
@@ -73,7 +72,6 @@ export function buildEditPayload(
   item: Item,
   overrides: Partial<{
     name: string;
-    category: string;
     page?: string;
     price?: number;
     intervalDays?: number;
@@ -82,13 +80,12 @@ export function buildEditPayload(
     planningVisibility?: PlanningVisibility;
   }>,
 ): EditPayload {
-  const linked = isLinked(item);
+  const linked = isBankFed(item);
   const stockType = isStockType(item);
   const showCadence = !stockType && !linked;
   const showRange = stockType && !linked;
   return {
     name: overrides.name ?? item.name,
-    category: overrides.category ?? item.category,
     page: "page" in overrides ? overrides.page : item.page,
     intervalDays: showCadence ? (overrides.intervalDays ?? item.avgIntervalDays) : undefined,
     intervalMinDays: showRange
@@ -121,7 +118,7 @@ export function ItemStatCards({
   const hasHistory = item.history.length > 0;
   const [editingStock, setEditingStock] = useState(false);
   const [editingCadence, setEditingCadence] = useState(false);
-  const canEditCadence = !isLinked(item) && !isStockType(item);
+  const canEditCadence = !isBankFed(item) && !isStockType(item);
 
   if (usesQuantityStock(item)) {
     return (
@@ -239,7 +236,7 @@ export function ItemStockOverrunPrompt({
     item.type === "durable" &&
     hasStockRange(item) &&
     stockPhase(item) === "overrun" &&
-    !isLinked(item) &&
+    !isBankFed(item) &&
     item.stockCount === 0;
   if (!show) return null;
 
@@ -288,11 +285,11 @@ export function ItemQuickActions({
     setAddingStock(false);
   }, [item.id]);
 
-  if (isLinked(item)) {
+  if (isBankFed(item)) {
     return (
       <p className="flex items-center gap-1.5 text-footnote text-muted-foreground">
         <Link2 className="h-3.5 w-3.5" />
-        Tracked automatically from linked bank payments
+        Tracked automatically from your bank
       </p>
     );
   }

@@ -209,7 +209,19 @@ func recomputeStatus(agg reconcileAggregate, rep reconcileMember) string {
 // user's already-synced data the next time they hit "Recategorize",
 // without a one-off migration.
 func (s *Service) ReconcileSeries(userID uuid.UUID) error {
-	rows, err := s.DB.Query(
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Exclusive over the user's series: two reconciles reading the same
+	// starting state would each mint their own replacement series, and the
+	// loser's would be left empty forever. Attaches hold this lock shared.
+	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, userSeriesLockKey(userID)); err != nil {
+		return err
+	}
+
+	rows, err := tx.Query(
 		`SELECT t.id, t.series_id, t.fingerprint, t.currency, t.credit_debit, t.amount, t.booking_date, t.creditor_iban, t.category, t.category_generic, t.merchant_id
 		 FROM bank_transactions t
 		 JOIN bank_accounts ba ON ba.id = t.account_id
@@ -239,7 +251,10 @@ func (s *Service) ReconcileSeries(userID uuid.UUID) error {
 	}
 	rows.Close()
 	if len(members) == 0 {
-		return nil
+		if err := deleteEmptySeries(tx, userID); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
 
 	identityGroups := map[reconcileGroupKey][]reconcileMember{}
@@ -279,7 +294,7 @@ func (s *Service) ReconcileSeries(userID uuid.UUID) error {
 	seriesInfo := map[uuid.UUID]reconcileSeriesInfo{}
 	for id := range seriesIDsInvolved {
 		var info reconcileSeriesInfo
-		if err := s.DB.QueryRow(`SELECT status, created_at FROM payment_series WHERE id=$1`, id).
+		if err := tx.QueryRow(`SELECT status, created_at FROM payment_series WHERE id=$1`, id).
 			Scan(&info.status, &info.createdAt); err != nil {
 			return err
 		}
@@ -342,12 +357,6 @@ func (s *Service) ReconcileSeries(userID uuid.UUID) error {
 		// already claimed by an earlier unit (a split) - handled below by
 		// minting a fresh series id.
 	}
-
-	tx, err := s.DB.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 
 	for i, u := range units {
 		if skip[i] {
@@ -433,6 +442,28 @@ func (s *Service) ReconcileSeries(userID uuid.UUID) error {
 			return err
 		}
 	}
+	if err := deleteEmptySeries(tx, userID); err != nil {
+		return err
+	}
 
 	return tx.Commit()
+}
+
+func userSeriesLockKey(userID uuid.UUID) string {
+	return "payment_series:" + userID.String()
+}
+
+// deleteEmptySeries removes series left with no charges (a disconnect
+// deletes a bank's transactions but not their series), unless they carry a
+// user's decision: tracked, categorized and dismissed series stay, so a
+// reconnect lands the same payments back on them.
+func deleteEmptySeries(tx *sql.Tx, userID uuid.UUID) error {
+	_, err := tx.Exec(
+		`DELETE FROM payment_series ps
+		 WHERE ps.user_id = $1 AND ps.status IN ('pending', 'suggested')
+		   AND NOT EXISTS (SELECT 1 FROM bank_transactions t WHERE t.series_id = ps.id)
+		   AND NOT EXISTS (SELECT 1 FROM item_rules r WHERE r.series_id = ps.id)`,
+		userID,
+	)
+	return err
 }

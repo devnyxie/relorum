@@ -5,13 +5,14 @@ import { useCurrency } from "@/lib/auth-context";
 import { ItemsView } from "./items-view";
 
 export function ItemsApp() {
-  const { items, visibleItems, loading, loadFailed, reloadItems, filter, setFilter, selectedId, openItem, setAddOpen } = useAppState();
+  const { items, tags, visibleItems, loading, loadFailed, reloadItems, filter, setFilter, selectedId, openItem, setAddOpen } = useAppState();
   const currency = useCurrency();
 
   return (
     <ItemsView
       items={visibleItems}
       allItems={items}
+      tags={tags}
       loading={loading}
       loadFailed={loadFailed}
       onRetry={reloadItems}

@@ -127,6 +127,10 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 	}
 	defer tx.Rollback()
 
+	// Shared: attaches run side by side, but never during a reconcile.
+	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, userSeriesLockKey(userID)); err != nil {
+		return err
+	}
 	lockKey := fmt.Sprintf("%s:%s:%s:%s", userID, fp, currency, direction)
 	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey); err != nil {
 		return err

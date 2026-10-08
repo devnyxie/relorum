@@ -5,12 +5,12 @@ import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Loader2, OctagonX } from "lucide-react";
-import { SiGoogle, SiGithub } from "@icons-pack/react-simple-icons";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { signup, googleAuthURL, githubAuthURL } from "@/lib/auth-api";
+import { signup } from "@/lib/auth-api";
+import { OAuthButtons } from "@/components/auth/oauth-buttons";
 
 const oauthErrorMessages: Record<string, string> = {
   oauth_invite_required: "Enter your invite code below, then try again.",
@@ -139,29 +139,7 @@ function SignUpForm() {
               Sign up
             </Button>
           </form>
-          <div className="my-4 flex items-center gap-3 text-caption2 text-muted-foreground">
-            <div className="h-px flex-1 bg-border" />
-            or
-            <div className="h-px flex-1 bg-border" />
-          </div>
-          <Button
-            variant="outline"
-            className="w-full justify-center gap-2"
-            nativeButton={false}
-            render={<a href={googleAuthURL("signup", inviteCode)} />}
-          >
-            <SiGoogle className="size-3.5" />
-            Continue with Google
-          </Button>
-          <Button
-            variant="outline"
-            className="mt-2 w-full justify-center gap-2"
-            nativeButton={false}
-            render={<a href={githubAuthURL("signup", inviteCode)} />}
-          >
-            <SiGithub className="size-3.5" />
-            Continue with GitHub
-          </Button>
+          <OAuthButtons flow="signup" inviteCode={inviteCode} />
           <p className="mt-4 text-center text-footnote text-muted-foreground">
             Already have an account?{" "}
             <Link href="/signin" className="text-foreground underline underline-offset-2">

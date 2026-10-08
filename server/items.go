@@ -30,8 +30,7 @@ func startOfUTCDay(t time.Time) time.Time {
 // that needs "now" as a calendar day, rather than that package querying
 // users itself.
 func (a *App) userToday(userID uuid.UUID) time.Time {
-	now := time.Now().In(user.Location(a.DB, userID))
-	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	return user.Today(a.DB, userID)
 }
 
 // resolvePlanningVisibility defaults an empty planningVisibility field to
@@ -56,8 +55,10 @@ func mapItemError(c *echo.Context, err error) error {
 	switch {
 	case errors.Is(err, items.ErrNotFound):
 		return c.JSON(404, "item not found")
-	case errors.Is(err, items.ErrBankLinked):
+	case errors.Is(err, items.ErrRuleTaken), errors.Is(err, items.ErrChargeFromBank):
 		return c.JSON(409, err.Error())
+	case errors.Is(err, items.ErrRuleNotFound), errors.Is(err, items.ErrChargeNotFound):
+		return c.JSON(404, err.Error())
 	case errors.Is(err, items.ErrWrongType):
 		return c.JSON(400, "item type does not support this operation")
 	case errors.Is(err, items.ErrNoStockRange):
@@ -103,7 +104,6 @@ func (a *App) getItems(c *echo.Context) error {
 type createItemRequest struct {
 	Type               string   `json:"type"`
 	Name               string   `json:"name"`
-	Category           string   `json:"category"`
 	Page               string   `json:"page"`
 	AnchorDate         string   `json:"anchorDate"`
 	IntervalDays       *int     `json:"intervalDays"`
@@ -111,13 +111,38 @@ type createItemRequest struct {
 	IntervalMaxDays    *int     `json:"intervalMaxDays"`
 	Price              *float64 `json:"price"`
 	PlanningVisibility string   `json:"planningVisibility"`
+	// What the item starts from at the bank, if anything: a bill, a whole
+	// shop, or specific charges. Its dates and price then come from them.
+	Bank *bankSourceRequest `json:"bank"`
+}
+
+type bankSourceRequest struct {
+	SeriesID       *uuid.UUID  `json:"seriesId"`
+	MerchantID     *uuid.UUID  `json:"merchantId"`
+	TransactionIDs []uuid.UUID `json:"transactionIds"`
+}
+
+func (r *bankSourceRequest) source() items.BankSource {
+	var s items.BankSource
+	if r == nil {
+		return s
+	}
+	if r.SeriesID != nil {
+		s.SeriesID = uuid.NullUUID{UUID: *r.SeriesID, Valid: true}
+	}
+	if r.MerchantID != nil {
+		s.MerchantID = uuid.NullUUID{UUID: *r.MerchantID, Valid: true}
+	}
+	s.TransactionIDs = r.TransactionIDs
+	return s
 }
 
 // POST /items - wrapped in requireAuth. Recurrence differs by type:
 // consumable/durable take a min/max day range (a learned stock-depletion
 // estimate); subscription/obligation take an explicit intervalDays
 // computed client-side from the chosen cadence preset, keeping that
-// mapping in one place (the frontend).
+// mapping in one place (the frontend). An item started from the bank takes
+// its dates and price from its charges instead of anchorDate/price.
 func (a *App) createItem(c *echo.Context) error {
 	userID := userIDFromContext(c)
 
@@ -131,12 +156,17 @@ func (a *App) createItem(c *echo.Context) error {
 	}
 
 	req.Name = strings.TrimSpace(req.Name)
-	if req.Name == "" || req.Category == "" || req.AnchorDate == "" {
-		return c.JSON(400, "name, category and anchorDate are required")
+	source := req.Bank.source()
+	fromBank := !source.Empty()
+	if req.Name == "" || (req.AnchorDate == "" && !fromBank) {
+		return c.JSON(400, "name and anchorDate are required")
 	}
-	anchorDate, err := time.Parse("2006-01-02", req.AnchorDate)
-	if err != nil {
-		return c.JSON(400, "anchorDate must be YYYY-MM-DD")
+	var anchorDate time.Time
+	if !fromBank {
+		var err error
+		if anchorDate, err = time.Parse("2006-01-02", req.AnchorDate); err != nil {
+			return c.JSON(400, "anchorDate must be YYYY-MM-DD")
+		}
 	}
 
 	var stockMin, stockMax, cadenceInterval int
@@ -153,7 +183,7 @@ func (a *App) createItem(c *echo.Context) error {
 		if req.IntervalDays == nil || *req.IntervalDays <= 0 {
 			return c.JSON(400, "intervalDays is required for "+req.Type+"s")
 		}
-		if req.Price == nil {
+		if req.Price == nil && !fromBank {
 			return c.JSON(400, "price is required for "+req.Type+"s")
 		}
 		cadenceInterval = *req.IntervalDays
@@ -178,14 +208,16 @@ func (a *App) createItem(c *echo.Context) error {
 	defer tx.Rollback()
 
 	var itemID uuid.UUID
-	if items.IsStockType(req.Type) {
-		itemID, err = items.StockCreate(tx, userID, req.Type, req.Name, req.Category, page, req.Price, stockMin, stockMax, anchorDate, planningVisibility)
-	} else {
-		itemID, err = items.CadenceCreate(tx, userID, req.Type, req.Name, req.Category, page, req.Price, cadenceInterval, anchorDate, today, planningVisibility)
+	switch {
+	case fromBank:
+		itemID, err = items.CreateFromBank(tx, userID, req.Type, req.Name, page, cadenceInterval, stockMin, stockMax, planningVisibility, source, today)
+	case items.IsStockType(req.Type):
+		itemID, err = items.StockCreate(tx, userID, req.Type, req.Name, page, req.Price, stockMin, stockMax, anchorDate, planningVisibility)
+	default:
+		itemID, err = items.CadenceCreate(tx, userID, req.Type, req.Name, page, req.Price, cadenceInterval, anchorDate, today, planningVisibility)
 	}
 	if err != nil {
-		log.Println("Error creating item:", err)
-		return c.JSON(500, "internal server error")
+		return mapItemError(c, err)
 	}
 	if err := tx.Commit(); err != nil {
 		log.Println("Error committing item creation:", err)
@@ -309,6 +341,12 @@ func (a *App) updateItemEvent(c *echo.Context) error {
 	if err != nil {
 		return mapItemError(c, err)
 	}
+	if isCharge, err := items.IsCharge(a.DB, itemID, eventID); err != nil || isCharge {
+		if err == nil {
+			err = items.ErrChargeFromBank
+		}
+		return mapItemError(c, err)
+	}
 	today := a.userToday(userID)
 
 	tx, err := a.DB.Begin()
@@ -367,9 +405,14 @@ func (a *App) deleteItemEvent(c *echo.Context) error {
 	}
 	defer tx.Rollback()
 
-	if items.IsStockType(row.Type) {
+	isCharge, err := items.IsCharge(tx, itemID, eventID)
+	switch {
+	case err != nil:
+	case isCharge:
+		err = items.RemoveCharge(tx, userID, itemID, eventID, today)
+	case items.IsStockType(row.Type):
 		err = items.StockDeleteEvent(tx, userID, itemID, eventID)
-	} else {
+	default:
 		err = items.CadenceDeleteEvent(tx, userID, itemID, eventID, today)
 	}
 	if err != nil {
@@ -390,7 +433,6 @@ func (a *App) deleteItemEvent(c *echo.Context) error {
 
 type updateItemRequest struct {
 	Name               string   `json:"name"`
-	Category           string   `json:"category"`
 	Page               string   `json:"page"`
 	IntervalDays       *int     `json:"intervalDays"`
 	IntervalMinDays    *int     `json:"intervalMinDays"`
@@ -399,12 +441,11 @@ type updateItemRequest struct {
 	PlanningVisibility string   `json:"planningVisibility"`
 }
 
-// PATCH /items/:id - wrapped in requireAuth. Name/category/page always
+// PATCH /items/:id - wrapped in requireAuth. Name/page always
 // editable. Recurrence editing differs by type, same split as createItem
 // (intervalDays for subscription/obligation, min/max range for consumable/
-// durable); type itself stays locked. A linked item's price/interval/dates
-// come from its series or binding (IsLinked covers both - see
-// server/items/core.go) - only name/category/page are editable for it.
+// durable); type itself stays locked. Tags have their own endpoint,
+// PUT /items/:id/tags.
 func (a *App) updateItem(c *echo.Context) error {
 	userID := userIDFromContext(c)
 	itemID, err := uuid.Parse(c.Param("id"))
@@ -421,8 +462,8 @@ func (a *App) updateItem(c *echo.Context) error {
 		return c.JSON(400, "invalid JSON body")
 	}
 	req.Name = strings.TrimSpace(req.Name)
-	if req.Name == "" || req.Category == "" {
-		return c.JSON(400, "name and category are required")
+	if req.Name == "" {
+		return c.JSON(400, "name is required")
 	}
 	trimmedPage := strings.TrimSpace(req.Page)
 	page := sql.NullString{String: trimmedPage, Valid: trimmedPage != ""}
@@ -438,22 +479,18 @@ func (a *App) updateItem(c *echo.Context) error {
 	}
 	today := a.userToday(userID)
 
-	if row.IsLinked() {
-		if err := items.UpdateBasicFields(a.DB, userID, itemID, req.Name, req.Category, page, planningVisibility); err != nil {
-			return mapItemError(c, err)
-		}
-	} else if items.IsStockType(row.Type) {
+	if items.IsStockType(row.Type) {
 		if req.IntervalDays != nil {
 			return c.JSON(400, row.Type+" items use intervalMinDays/intervalMaxDays, not intervalDays")
 		}
-		if err := items.StockUpdate(a.DB, userID, itemID, req.Name, req.Category, page, req.Price, req.IntervalMinDays, req.IntervalMaxDays, planningVisibility); err != nil {
+		if err := items.StockUpdate(a.DB, userID, itemID, req.Name, page, req.Price, req.IntervalMinDays, req.IntervalMaxDays, planningVisibility); err != nil {
 			return mapItemError(c, err)
 		}
 	} else {
 		if req.IntervalMinDays != nil || req.IntervalMaxDays != nil {
 			return c.JSON(400, "intervalMinDays/intervalMaxDays only apply to consumable/durable items")
 		}
-		if err := items.CadenceUpdate(a.DB, userID, itemID, req.Name, req.Category, page, req.Price, req.IntervalDays, today, planningVisibility); err != nil {
+		if err := items.CadenceUpdate(a.DB, userID, itemID, req.Name, page, req.Price, req.IntervalDays, today, planningVisibility); err != nil {
 			return mapItemError(c, err)
 		}
 	}
@@ -621,266 +658,16 @@ func (a *App) deleteItem(c *echo.Context) error {
 		return c.JSON(400, "invalid item id")
 	}
 
-	seriesID, err := items.Delete(a.DB, userID, itemID)
+	followed, err := items.Delete(a.DB, userID, itemID)
 	if err != nil {
 		return mapItemError(c, err)
 	}
-	if seriesID.Valid {
-		// detachSeriesFromItem recomputes the series' own status from
-		// scratch rather than a hardcoded 'dismissed', which would hide it
-		// from GET /items/linkable-payments and block re-linking later.
-		if err := a.detachSeriesFromItem(seriesID.UUID); err != nil {
+	for _, seriesID := range followed {
+		// Recomputes the bill's own status rather than a hardcoded
+		// 'dismissed', which would keep it from being offered again.
+		if err := a.Payments.DetachSeriesFromItem(seriesID); err != nil {
 			log.Println("Error reverting payment series after item delete:", err)
 		}
 	}
 	return c.JSON(200, map[string]string{"status": "deleted"})
-}
-
-type trackPaymentSeriesRequest struct {
-	ItemName           string `json:"itemName"`
-	ItemType           string `json:"itemType"`
-	Category           string `json:"category"`
-	PlanningVisibility string `json:"planningVisibility"`
-}
-
-var validTrackItemTypes = map[string]bool{"consumable": true, "subscription": true, "durable": true, "obligation": true}
-
-// POST /payment-series/:id/track - wrapped in requireAuth. Creates a real
-// tracked_items row already linked to this series, which fully determines
-// its starting cadence/price. Only sets the item's own category taxonomy,
-// not the unrelated Expense-page category vocabulary.
-func (a *App) trackPaymentSeries(c *echo.Context) error {
-	userID := userIDFromContext(c)
-	seriesID, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		return c.JSON(400, "invalid payment series id")
-	}
-
-	var req trackPaymentSeriesRequest
-	body := c.Request().Body
-	defer body.Close()
-	decoder := json.NewDecoder(body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		return c.JSON(400, "invalid JSON body")
-	}
-	req.ItemName = strings.TrimSpace(req.ItemName)
-	if req.ItemName == "" {
-		return c.JSON(400, "itemName is required")
-	}
-	if !validTrackItemTypes[req.ItemType] {
-		return c.JSON(400, "invalid item type")
-	}
-	if req.Category == "" {
-		return c.JSON(400, "category is required")
-	}
-	planningVisibility, err := resolvePlanningVisibility(req.PlanningVisibility)
-	if err != nil {
-		return c.JSON(400, err.Error())
-	}
-
-	var seriesExists, alreadyTracked bool
-	err = a.DB.QueryRow(
-		`SELECT EXISTS(SELECT 1 FROM payment_series WHERE id=$1 AND user_id=$2),
-		        EXISTS(SELECT 1 FROM tracked_items WHERE series_id=$1 AND user_id=$2)`,
-		seriesID, userID,
-	).Scan(&seriesExists, &alreadyTracked)
-	if err != nil {
-		log.Println("Error loading payment series to track:", err)
-		return c.JSON(500, "internal server error")
-	}
-	if !seriesExists {
-		return c.JSON(404, "payment series not found")
-	}
-	if alreadyTracked {
-		return c.JSON(409, "this payment series is already tracked as an item")
-	}
-
-	tx, err := a.DB.Begin()
-	if err != nil {
-		log.Println("Error starting transaction:", err)
-		return c.JSON(500, "internal server error")
-	}
-	defer tx.Rollback()
-
-	itemID, err := items.CreateFromSeries(tx, userID, seriesID, req.ItemType, req.ItemName, req.Category, planningVisibility)
-	if err != nil {
-		log.Println("Error creating tracked item from payment series:", err)
-		return c.JSON(500, "internal server error")
-	}
-	if _, err := tx.Exec(
-		`UPDATE payment_series SET status='tracked', clean_name=$1, updated_at=now() WHERE id=$2`,
-		req.ItemName, seriesID,
-	); err != nil {
-		log.Println("Error linking payment series to item:", err)
-		return c.JSON(500, "internal server error")
-	}
-	if err := tx.Commit(); err != nil {
-		log.Println("Error committing track:", err)
-		return c.JSON(500, "internal server error")
-	}
-
-	created, err := items.LoadSingleItem(a.DB, a.userToday(userID), userID, itemID)
-	if err != nil {
-		log.Println("Error loading item after track:", err)
-		return c.JSON(500, "internal server error")
-	}
-	return c.JSON(200, created)
-}
-
-type linkItemSeriesRequest struct {
-	SeriesID string `json:"seriesId"`
-}
-
-// POST /items/:id/link-series - wrapped in requireAuth. Companion to
-// /payment-series/:id/track: track creates a new item pre-linked to a
-// series in one step, this attaches a series to an item that already
-// exists. Same one-series-per-item rule as track: both sides must
-// currently be unlinked.
-func (a *App) linkItemSeries(c *echo.Context) error {
-	userID := userIDFromContext(c)
-	itemID, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		return c.JSON(400, "invalid item id")
-	}
-
-	var req linkItemSeriesRequest
-	body := c.Request().Body
-	defer body.Close()
-	decoder := json.NewDecoder(body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		return c.JSON(400, "invalid JSON body")
-	}
-	seriesID, err := uuid.Parse(req.SeriesID)
-	if err != nil {
-		return c.JSON(400, "invalid seriesId")
-	}
-
-	row, err := items.LoadOwned(a.DB, userID, itemID)
-	if err != nil {
-		return mapItemError(c, err)
-	}
-	if row.SeriesID.Valid {
-		return c.JSON(409, "item is already linked to a payment")
-	}
-
-	var seriesExists, seriesAlreadyTracked bool
-	err = a.DB.QueryRow(
-		`SELECT EXISTS(SELECT 1 FROM payment_series WHERE id=$1 AND user_id=$2),
-		        EXISTS(SELECT 1 FROM tracked_items WHERE series_id=$1 AND user_id=$2)`,
-		seriesID, userID,
-	).Scan(&seriesExists, &seriesAlreadyTracked)
-	if err != nil {
-		log.Println("Error loading payment series to link:", err)
-		return c.JSON(500, "internal server error")
-	}
-	if !seriesExists {
-		return c.JSON(404, "payment series not found")
-	}
-	if seriesAlreadyTracked {
-		return c.JSON(409, "this payment series is already tracked as an item")
-	}
-
-	tx, err := a.DB.Begin()
-	if err != nil {
-		log.Println("Error starting transaction:", err)
-		return c.JSON(500, "internal server error")
-	}
-	defer tx.Rollback()
-
-	if err := items.AttachSeries(tx, itemID, row.Type, seriesID); err != nil {
-		log.Println("Error linking item to series:", err)
-		return c.JSON(500, "internal server error")
-	}
-	if _, err := tx.Exec(
-		`UPDATE payment_series SET status='tracked', clean_name=$1, updated_at=now() WHERE id=$2`,
-		row.Name, seriesID,
-	); err != nil {
-		log.Println("Error linking series to item:", err)
-		return c.JSON(500, "internal server error")
-	}
-	if err := tx.Commit(); err != nil {
-		log.Println("Error committing link:", err)
-		return c.JSON(500, "internal server error")
-	}
-
-	updated, err := items.LoadSingleItem(a.DB, a.userToday(userID), userID, itemID)
-	if err != nil {
-		log.Println("Error loading item after link:", err)
-		return c.JSON(500, "internal server error")
-	}
-	return c.JSON(200, updated)
-}
-
-// DELETE /items/:id/link-series - wrapped in requireAuth. Detaches the
-// item's linked series and reverts it to manual logging.
-func (a *App) unlinkItemSeries(c *echo.Context) error {
-	userID := userIDFromContext(c)
-	itemID, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		return c.JSON(400, "invalid item id")
-	}
-
-	row, err := items.LoadOwned(a.DB, userID, itemID)
-	if err != nil {
-		return mapItemError(c, err)
-	}
-	if !row.SeriesID.Valid {
-		return c.JSON(400, "item has no linked payment")
-	}
-	seriesID := row.SeriesID.UUID
-	today := a.userToday(userID)
-
-	// Snapshot whatever EnrichItems is currently deriving for this item
-	// (the same numbers the UI showed a second ago) rather than
-	// duplicating that derivation logic here - the item needs a real row
-	// in whichever subtype table its type uses the moment series_id goes
-	// NULL, since neither subtype table allows a NULL interval.
-	current, err := items.LoadSingleItem(a.DB, today, userID, itemID)
-	if err != nil {
-		log.Println("Error loading item before unlink:", err)
-		return c.JSON(500, "internal server error")
-	}
-	lastLogged, err := time.Parse("2006-01-02", current.LastLogged)
-	if err != nil {
-		log.Println("Error parsing lastLogged before unlink:", err)
-		return c.JSON(500, "internal server error")
-	}
-	predictedNext, err := time.Parse("2006-01-02", current.PredictedNext)
-	if err != nil {
-		log.Println("Error parsing predictedNext before unlink:", err)
-		return c.JSON(500, "internal server error")
-	}
-
-	tx, err := a.DB.Begin()
-	if err != nil {
-		log.Println("Error starting transaction:", err)
-		return c.JSON(500, "internal server error")
-	}
-	defer tx.Rollback()
-
-	if err := items.DetachSeries(tx, itemID, row.Type, current.AvgIntervalDays, lastLogged, predictedNext, current.Price); err != nil {
-		log.Println("Error unlinking item series:", err)
-		return c.JSON(500, "internal server error")
-	}
-	if err := tx.Commit(); err != nil {
-		log.Println("Error committing unlink:", err)
-		return c.JSON(500, "internal server error")
-	}
-	// Same revert-on-detach as deleteItem - recomputes status instead of a
-	// hardcoded 'dismissed', which would have permanently hidden this
-	// series from GET /items/linkable-payments. See
-	// detachSeriesFromItem's doc comment in server/payment_series.go.
-	if err := a.detachSeriesFromItem(seriesID); err != nil {
-		log.Println("Error reverting payment series on unlink:", err)
-		return c.JSON(500, "internal server error")
-	}
-
-	updated, err := items.LoadSingleItem(a.DB, today, userID, itemID)
-	if err != nil {
-		log.Println("Error loading item after unlink:", err)
-		return c.JSON(500, "internal server error")
-	}
-	return c.JSON(200, updated)
 }

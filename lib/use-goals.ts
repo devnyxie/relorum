@@ -181,8 +181,14 @@ export function useGoals() {
     }
   }, []);
 
+  // A deleted upload: the server already put its goals back on their automatic icon.
+  const applyCustomIconDeleteToGoals = useCallback((id: string) => {
+    setGoals((prev) => prev.map((g) => (g.customIconId === id ? { ...g, customIconId: undefined } : g)));
+  }, []);
+
   return {
     goals,
+    applyCustomIconDeleteToGoals,
     goalsLoading: loading,
     addGoalOpen: addOpen,
     viewingGoalId,

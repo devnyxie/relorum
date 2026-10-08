@@ -35,7 +35,7 @@ func linkableIDs(t *testing.T, svc *payments.Service, userID uuid.UUID) []string
 	t.Helper()
 	rows, err := svc.DB.Query(
 		`SELECT id FROM payment_series_resolved ps WHERE ps.user_id=$1
-		 AND NOT EXISTS (SELECT 1 FROM tracked_items ti WHERE ti.series_id = ps.id)`, userID)
+		 AND NOT EXISTS (SELECT 1 FROM item_rules r WHERE r.series_id = ps.id)`, userID)
 	if err != nil {
 		t.Fatalf("querying: %v", err)
 	}

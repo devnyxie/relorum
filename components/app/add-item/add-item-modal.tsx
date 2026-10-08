@@ -1,0 +1,322 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { LayoutGroup, motion } from "motion/react";
+import { ChevronRight, Landmark, Search, X } from "lucide-react";
+import type { ItemType } from "@/lib/domain";
+import { useAppState } from "@/lib/app-state";
+import { useCurrency } from "@/lib/auth-context";
+import { type BankPick, pickFacts } from "@/lib/bank-picks";
+import { getBankPayees, type BankPayee, type CreateItemDraft } from "@/lib/items-api";
+import {
+  KIND_COPY,
+  KIND_ORDER,
+  type ItemDraft,
+  draftFromPick,
+  isDraftComplete,
+  kindTint,
+  newItemDraft,
+  newItemMonthlyCost,
+  toCreateDraft,
+  withKind,
+} from "@/lib/item-kinds";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogBody, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
+import { Skeleton } from "@/components/ui/skeleton";
+import { MoneyAddon } from "../money-addon";
+import { PayeeList, PayeeSearch, suggestedPayees } from "./bank-payees";
+import { KindGlyph } from "./kind-glyph";
+import { KindReadout } from "./kind-readout";
+import { MonthStrip } from "./month-strip";
+import { MonthlyImpact } from "./monthly-impact";
+import { PriceHistory } from "./price-history";
+
+const morph = { type: "spring", bounce: 0, duration: 0.45 } as const;
+const reveal = { type: "spring", bounce: 0, duration: 0.4 } as const;
+const sectionTitle = "text-caption2 font-medium uppercase tracking-widest text-faint";
+
+// What the item will follow, in a line under the form.
+function pickSummary(pick: BankPick): { title: string; detail: string } {
+  const name = pick.payee.name;
+  if (pick.kind === "shop") return { title: `Every charge from ${name}`, detail: "Now and later. Its monthly cost is what you really spend." };
+  if (pick.kind === "bill") return { title: `Follows the ${name} bill`, detail: "Price, dates and history update themselves from your bank." };
+  const n = pick.charges.length;
+  return {
+    title: n === 1 ? `One charge from ${name}` : `${n} charges from ${name}`,
+    detail: "Add more charges, from anywhere, on the item's page.",
+  };
+}
+
+// Adding an item. With a bank connected, the payees it found come first: a
+// bill, a whole shop, or specific receipts fill in name, price, kind and
+// dates in one tap; otherwise (or for anything the bank doesn't know) you
+// pick what kind of thing it is and the form speaks that kind's language.
+// Tags are never asked for here; they belong to the item page.
+export function AddItemModal({
+  open,
+  onClose,
+  onSave,
+  initialSeriesId,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onSave: (draft: CreateItemDraft) => void;
+  // Opens straight on this bill (Settings' "Track as item").
+  initialSeriesId?: string | null;
+}) {
+  const { items } = useAppState();
+  const currency = useCurrency();
+  const [payees, setPayees] = useState<BankPayee[] | null>(null);
+  const [stage, setStage] = useState<"pick" | "form">("pick");
+  const [draft, setDraft] = useState<ItemDraft>(() => newItemDraft("subscription"));
+  const [pick, setPick] = useState<BankPick | null>(null);
+  const [searching, setSearching] = useState(false);
+
+  const patch = (next: Partial<ItemDraft>) => setDraft((d) => ({ ...d, ...next }));
+
+  useEffect(() => {
+    if (!open) return;
+    setStage("pick");
+    setDraft(newItemDraft("subscription"));
+    setPick(null);
+    setSearching(false);
+    setPayees(null);
+    let cancelled = false;
+    getBankPayees()
+      .then((list) => !cancelled && setPayees(list))
+      .catch(() => !cancelled && setPayees([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const choose = (next: BankPick, kind?: ItemType) => {
+    setDraft((d) => {
+      const drafted = draftFromPick(pickFacts(next), kind);
+      return d.name.trim() ? { ...drafted, name: d.name } : drafted;
+    });
+    setPick(next);
+    setSearching(false);
+    setStage("form");
+  };
+
+  useEffect(() => {
+    if (!open || !initialSeriesId || !payees) return;
+    for (const payee of payees) {
+      const bill = payee.bills.find((b) => b.seriesId === initialSeriesId);
+      if (bill) return choose({ kind: "bill", payee, bill });
+    }
+  }, [open, initialSeriesId, payees]);
+
+  const pickKind = (kind: ItemType) => {
+    if (pick) choose(pick, kind);
+    else {
+      setDraft((d) => withKind(d, kind));
+      setStage("form");
+    }
+  };
+
+  const facts = pick ? pickFacts(pick) : null;
+  const canSave = isDraftComplete(draft) || (facts !== null && draft.name.trim() !== "");
+  const save = () => canSave && onSave(toCreateDraft(draft, facts));
+
+  const hasBank = (payees?.length ?? 0) > 0;
+  const selectedKey = facts?.key ?? null;
+  const suggestions = payees ? suggestedPayees(payees) : [];
+  if (pick && !suggestions.some((p) => p.key === pick.payee.key)) suggestions.unshift(pick.payee);
+  // One bill or receipt from a shop: the impact line names the whole shop.
+  const shop = pick && pick.kind !== "shop" && pick.payee.kind === "shop" ? { name: pick.payee.name, monthlySpend: pick.payee.monthlySpend } : null;
+  // A bill or a whole shop sets its own rhythm; picked charges leave it to you.
+  const followsRule = pick?.kind === "bill" || pick?.kind === "shop";
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent size="xl" className="max-w-2xl bg-surface">
+        <DialogHeader>
+          <DialogTitle>{stage === "form" ? "New item" : "What are you adding?"}</DialogTitle>
+          <DialogClose>
+            <X className="size-4" />
+          </DialogClose>
+        </DialogHeader>
+
+        <LayoutGroup>
+          {stage === "pick" ? (
+            <DialogBody className="gap-6">
+              {payees === null ? (
+                <div className="flex flex-col gap-2">
+                  <Skeleton className="h-3 w-32" />
+                  <Skeleton className="h-40 w-full rounded-xl" />
+                </div>
+              ) : (
+                hasBank && (
+                  <section className="flex flex-col gap-2">
+                    <h3 className={sectionTitle}>Found in your bank</h3>
+                    {pick && (
+                      <p className="text-footnote text-muted-foreground">
+                        Picked <span className="text-foreground">{pick.payee.name}</span>. Pick something else, or a kind below to keep it.
+                      </p>
+                    )}
+                    {searching || suggestions.length === 0 ? (
+                      <PayeeSearch payees={payees!} selectedKey={selectedKey} onPick={(p) => choose(p)} />
+                    ) : (
+                      <>
+                        <PayeeList payees={suggestions} selectedKey={selectedKey} onPick={(p) => choose(p)} />
+                        <button
+                          type="button"
+                          onClick={() => setSearching(true)}
+                          className="flex items-center gap-2 self-start rounded-md px-1 py-1 text-footnote text-accent outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <Search className="size-3.5" aria-hidden />
+                          Search all {payees!.length} payments
+                        </button>
+                      </>
+                    )}
+                  </section>
+                )
+              )}
+
+              <section className="flex flex-col gap-2">
+                <h3 className={sectionTitle}>{hasBank && !pick ? "Or describe it yourself" : "What kind of thing is it?"}</h3>
+                <div className="grid grid-cols-2 gap-3">
+                  {KIND_ORDER.map((kind) => (
+                    <motion.button
+                      key={kind}
+                      type="button"
+                      layoutId={`add-item-kind-${kind}`}
+                      transition={morph}
+                      whileTap={{ scale: 0.98 }}
+                      onClick={() => pickKind(kind)}
+                      className={cn(
+                        "flex flex-col items-stretch justify-between gap-3 rounded-xl p-4 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                        hasBank ? "h-32" : "h-36",
+                      )}
+                      style={{ backgroundColor: kindTint(kind, 10), boxShadow: `inset 0 0 0 1px ${kindTint(kind, 24)}` }}
+                    >
+                      <KindGlyph kind={kind} />
+                      <span className="flex flex-col gap-0.5">
+                        <span className="text-callout font-medium text-foreground">{KIND_COPY[kind].title}</span>
+                        <span className="text-caption text-muted-foreground">{KIND_COPY[kind].example}</span>
+                      </span>
+                    </motion.button>
+                  ))}
+                </div>
+              </section>
+            </DialogBody>
+          ) : (
+            <div className="flex min-h-0 flex-col gap-5">
+              <motion.div
+                layoutId={`add-item-kind-${draft.kind}`}
+                transition={morph}
+                className="flex items-center gap-3 rounded-xl p-3"
+                style={{ backgroundColor: kindTint(draft.kind, 10), boxShadow: `inset 0 0 0 1px ${kindTint(draft.kind, 24)}` }}
+              >
+                <KindGlyph kind={draft.kind} />
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <span className="text-callout font-medium text-foreground">{KIND_COPY[draft.kind].title}</span>
+                  <span className="truncate text-caption text-muted-foreground">{KIND_COPY[draft.kind].example}</span>
+                </div>
+                <Button variant="ghost" size="sm" onClick={() => setStage("pick")}>
+                  Change
+                </Button>
+              </motion.div>
+
+              <DialogBody className="gap-5">
+                <div className="flex items-start gap-4">
+                  <Input
+                    aria-label="Name"
+                    placeholder="Name it"
+                    autoFocus={!pick}
+                    value={draft.name}
+                    onChange={(e) => patch({ name: e.target.value })}
+                    onKeyDown={(e) => e.key === "Enter" && save()}
+                    className="h-auto min-w-0 flex-1 rounded-none border-0 bg-transparent px-0 py-1 text-display font-semibold tracking-tight focus-visible:ring-0 md:text-display dark:bg-transparent"
+                    data-large-field
+                  />
+                  {!pick && (
+                    <InputGroup className="w-36 shrink-0">
+                      <MoneyAddon currency={currency} />
+                      <InputGroupInput
+                        aria-label="Price"
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        step="0.01"
+                        placeholder="0.00"
+                        value={draft.amount}
+                        onChange={(e) => patch({ amount: e.target.value })}
+                      />
+                    </InputGroup>
+                  )}
+                </div>
+
+                <KindReadout draft={draft} currency={currency} onChange={patch} locked={followsRule} />
+
+                <div className="flex flex-col gap-3">
+                  {facts ? (
+                    <PriceHistory history={{ charges: facts.chart, currency, avgIntervalDays: facts.intervalDays }} kind={draft.kind} />
+                  ) : (
+                    <MonthStrip draft={draft} items={items} onChange={patch} />
+                  )}
+                  <MonthlyImpact monthly={newItemMonthlyCost(draft, facts)} items={items} currency={currency} shop={shop} />
+                </div>
+
+                {pick ? (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={reveal}
+                    className="flex items-center gap-3 rounded-xl bg-card p-3 ring-1 ring-foreground/10"
+                  >
+                    <Landmark className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate text-footnote text-foreground">{pickSummary(pick).title}</span>
+                      <span className="truncate text-caption text-muted-foreground">{pickSummary(pick).detail}</span>
+                    </span>
+                    <Button variant="ghost" size="sm" onClick={() => setPick(null)}>
+                      Unlink
+                    </Button>
+                  </motion.div>
+                ) : (
+                  hasBank &&
+                  (searching ? (
+                    <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} transition={reveal} className="flex flex-col gap-2">
+                      <PayeeSearch payees={payees!} selectedKey={null} onPick={(p) => choose(p, draft.kind)} />
+                      <Button variant="ghost" size="sm" className="self-start text-muted-foreground" onClick={() => setSearching(false)}>
+                        Keep it manual
+                      </Button>
+                    </motion.div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setSearching(true)}
+                      className="flex items-center gap-3 rounded-xl border border-dashed border-border px-3 py-3 text-left outline-none transition-colors hover:border-accent/60 hover:bg-card/50 focus-visible:ring-2 focus-visible:ring-ring/50"
+                    >
+                      <Landmark className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="text-footnote text-foreground">Start it from your bank</span>
+                        <span className="text-caption text-muted-foreground">A bill, a shop, or one receipt.</span>
+                      </span>
+                      <ChevronRight className="size-4 shrink-0 text-faint" aria-hidden />
+                    </button>
+                  ))
+                )}
+              </DialogBody>
+
+              <Button
+                size="lg"
+                className="h-11 bg-accent text-accent-foreground hover:bg-accent/90 active:scale-[0.98]"
+                disabled={!canSave}
+                onClick={save}
+              >
+                Add item
+              </Button>
+            </div>
+          )}
+        </LayoutGroup>
+      </DialogContent>
+    </Dialog>
+  );
+}

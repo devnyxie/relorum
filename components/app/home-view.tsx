@@ -1,5 +1,7 @@
 "use client";
 
+import { PageHeader } from "./page-header";
+import { AnimatedNumber } from "./animated-number";
 import { RibbonBackdrop } from "./ribbon-backdrop";
 import { cn } from "@/lib/utils";
 import { GLASS } from "./glass";
@@ -39,7 +41,7 @@ interface HomeStats {
 function useHomeStats(items: Item[], currency: string): HomeStats {
   return useMemo(
     () => ({
-      monthlySpend: items.reduce((sum, i) => sum + monthlyEquivalent(i, currency), 0),
+      monthlySpend: items.reduce((sum, i) => sum + monthlyEquivalent(i), 0),
       monthlyByType: monthlySpendByType(items, 6),
       dueThisWeek: dueWithinDays(items, 7),
       dueSoon: upcoming(items, 8),
@@ -84,7 +86,7 @@ function MonthlySpendChart({ data, currency }: { data: MonthlySpend[]; currency:
 // page, matching an iOS Home Screen widget's "one big number" shape rather
 // than Expenses' smaller StatTile (that page has three co-equal stats;
 // this page has one that matters most).
-function MonthlySpendWidget({ value, count }: { value: string; count: number }) {
+function MonthlySpendWidget({ value, currency, count }: { value: number; currency: string; count: number }) {
   return (
     <Card className={GLASS}>
       <CardContent className="flex flex-col gap-1">
@@ -92,7 +94,7 @@ function MonthlySpendWidget({ value, count }: { value: string; count: number }) 
           Tracked monthly
         </span>
         <span className="text-title1 font-semibold leading-none tabular-nums text-foreground">
-          {value}
+          <AnimatedNumber value={value} currency={currency} />
         </span>
         <span className="mt-1 text-caption text-muted-foreground">
           Recurring cost across {count} tracked {count === 1 ? "item" : "items"}
@@ -119,7 +121,7 @@ function DueList({
       {items.length === 0 ? (
         <p className="px-4 py-6 text-center text-footnote text-faint">Nothing due soon</p>
       ) : (
-        <ul className="divide-y divide-border">
+        <ul>
           {items.map((item) => (
             <ItemRow key={item.id} item={item} currency={currency} selected={item.id === selectedId} />
           ))}
@@ -169,13 +171,12 @@ export function HomeView({
           into content below: the hero number gets its own widget, "due
           this week" is a self-contained tinted chip beside the greeting
           rather than a subtitle line implying it continues the sentence. */}
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-surface/80 px-6 py-3 backdrop-blur-xl">
-        <h1 className="text-headline font-medium tracking-tight text-foreground">{greeting}</h1>
+      <PageHeader title={greeting}>
         <span className="flex shrink-0 items-center gap-1 rounded-full bg-accent/10 px-2.5 py-1 text-caption2 font-medium text-accent">
           <Clock className="h-3 w-3" />
           {stats.dueThisWeek} due this week
         </span>
-      </div>
+      </PageHeader>
 
       {loading ? (
         <HomeSkeleton />
@@ -184,7 +185,7 @@ export function HomeView({
         // elements - see items-view.tsx's identical comment.
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
-            <MonthlySpendWidget value={formatPrice(stats.monthlySpend, currency)} count={items.length} />
+            <MonthlySpendWidget value={stats.monthlySpend} currency={currency} count={items.length} />
             <GoalsWidget
               variant="compact"
               goals={goals}

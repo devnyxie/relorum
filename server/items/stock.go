@@ -29,22 +29,19 @@ type StockRow struct {
 }
 
 // LoadOwnedStock loads a consumable/durable item's full row, scoped to
-// userID. Returns ErrBankLinked if the item is bank-linked (its range is
-// derived live from the series instead, see EnrichItems - item_stock_profiles
-// has no row at all for it), ErrWrongType if the item isn't
-// consumable/durable, and ErrNoStockRange if - unexpectedly - a
-// non-bank-linked stock item has no profile row.
+// userID. Returns ErrWrongType if the item isn't consumable/durable, and
+// ErrNoStockRange if - unexpectedly - it has no profile row.
 func LoadOwnedStock(q Querier, userID, itemID uuid.UUID) (*StockRow, error) {
 	var r StockRow
 	var minDays, maxDays sql.NullInt64
 	var lastLogged, predictedNext sql.NullTime
 	err := q.QueryRow(
-		`SELECT ti.id, ti.name, ti.type, ti.category, ti.page, ti.price, ti.series_id,
+		`SELECT ti.id, ti.name, ti.type, ti.page, ti.price,
 		        sp.interval_min_days, sp.interval_max_days, sp.last_logged, sp.predicted_next
 		 FROM tracked_items ti LEFT JOIN item_stock_profiles sp ON sp.item_id = ti.id
 		 WHERE ti.id=$1 AND ti.user_id=$2`,
 		itemID, userID,
-	).Scan(&r.ID, &r.Name, &r.Type, &r.Category, &r.Page, &r.Price, &r.SeriesID,
+	).Scan(&r.ID, &r.Name, &r.Type, &r.Page, &r.Price,
 		&minDays, &maxDays, &lastLogged, &predictedNext)
 	if err == sql.ErrNoRows {
 		return nil, ErrNotFound
@@ -54,9 +51,6 @@ func LoadOwnedStock(q Querier, userID, itemID uuid.UUID) (*StockRow, error) {
 	}
 	if !IsStockType(r.Type) {
 		return nil, ErrWrongType
-	}
-	if err := r.RequireNotBankLinked(); err != nil {
-		return nil, err
 	}
 	if !minDays.Valid || !maxDays.Valid {
 		return nil, ErrNoStockRange
@@ -87,6 +81,17 @@ func ExtendIntervalIncrement(minDays, maxDays int) int {
 // cycle event - 'purchase'/'adjustment' rows are excluded, or a restock/
 // correction would masquerade as a real usage-cadence data point.
 func RecomputeStockStats(q Querier, itemID uuid.UUID, fallbackMinDays, fallbackMaxDays int, cycleKind string) error {
+	// A consumable whose use is never logged (bought at the bank, say) runs
+	// out on the rhythm it's bought on.
+	if cycleKind == "consumed" {
+		var logsUse bool
+		if err := q.QueryRow(`SELECT EXISTS(SELECT 1 FROM item_events WHERE item_id=$1 AND kind='consumed')`, itemID).Scan(&logsUse); err != nil {
+			return err
+		}
+		if !logsUse {
+			cycleKind = "purchase"
+		}
+	}
 	// DISTINCT occurred_at, not one row per event: logging several units in
 	// one occasion is legitimate but still a single occasion - counting it
 	// as a same-day data point would insert a spurious 0-day gap.
@@ -180,7 +185,7 @@ func stockMidpoint(minDays, maxDays int) int {
 // always seeds last_logged and a real item_events row; predictedNext is
 // anchor+maxDays (the "should really have refilled/replaced by" end of the
 // range, not the averaged midpoint).
-func StockCreate(q Querier, userID uuid.UUID, itemType, name, category string, page sql.NullString, price *float64, minDays, maxDays int, anchorDate time.Time, planningVisibility string) (uuid.UUID, error) {
+func StockCreate(q Querier, userID uuid.UUID, itemType, name string, page sql.NullString, price *float64, minDays, maxDays int, anchorDate time.Time, planningVisibility string) (uuid.UUID, error) {
 	predictedNext := anchorDate.AddDate(0, 0, maxDays)
 
 	itemID, err := uuid.NewRandom()
@@ -188,9 +193,9 @@ func StockCreate(q Querier, userID uuid.UUID, itemType, name, category string, p
 		return uuid.Nil, err
 	}
 	if _, err := q.Exec(
-		`INSERT INTO tracked_items (id, user_id, name, type, category, page, price, created_at, planning_visibility)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		itemID, userID, name, itemType, category, page, price, time.Now().UTC(), planningVisibility,
+		`INSERT INTO tracked_items (id, user_id, name, type, page, price, created_at, planning_visibility)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		itemID, userID, name, itemType, page, price, time.Now().UTC(), planningVisibility,
 	); err != nil {
 		return uuid.Nil, err
 	}
@@ -216,11 +221,11 @@ func StockCreate(q Querier, userID uuid.UUID, itemType, name, category string, p
 }
 
 // StockUpdate edits a manually-tracked consumable/durable's
-// name/category/page/price/range/planningVisibility - a direct manual edit,
+// name/page/price/range/planningVisibility - a direct manual edit,
 // so it doesn't go through RecomputeStockStats' usage-derived blending.
 // minDays/maxDays nil means "leave unchanged" (partial PATCH); providing
 // either validates both together.
-func StockUpdate(q Querier, userID, itemID uuid.UUID, name, category string, page sql.NullString, price *float64, minDays, maxDays *int, planningVisibility string) error {
+func StockUpdate(q Querier, userID, itemID uuid.UUID, name string, page sql.NullString, price *float64, minDays, maxDays *int, planningVisibility string) error {
 	row, err := LoadOwnedStock(q, userID, itemID)
 	if err != nil {
 		return err
@@ -238,8 +243,8 @@ func StockUpdate(q Querier, userID, itemID uuid.UUID, name, category string, pag
 	predictedNext := row.LastLogged.AddDate(0, 0, newMax)
 
 	res, err := q.Exec(
-		`UPDATE tracked_items SET name=$1, category=$2, page=$3, price=$4, planning_visibility=$5 WHERE id=$6 AND user_id=$7`,
-		name, category, page, price, planningVisibility, itemID, userID,
+		`UPDATE tracked_items SET name=$1, page=$2, price=$3, planning_visibility=$4 WHERE id=$5 AND user_id=$6`,
+		name, page, price, planningVisibility, itemID, userID,
 	)
 	if err != nil {
 		return err

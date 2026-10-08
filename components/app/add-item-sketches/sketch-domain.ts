@@ -137,6 +137,11 @@ export const SKETCH_PAYMENTS: SketchPayment[] = [
   { id: "panorama", merchant: "Panorama Fitness", amount: 129, kind: "obligation", intervalDays: 30, rangeMin: 28, rangeMax: 32, charges: 11 },
   { id: "rossmann", merchant: "Rossmann", amount: 38.4, kind: "consumable", intervalDays: 28, rangeMin: 22, rangeMax: 34, charges: 17 },
   { id: "leroy", merchant: "Leroy Merlin", amount: 89.9, kind: "durable", intervalDays: 180, rangeMin: 150, rangeMax: 210, charges: 3 },
+  { id: "orange", merchant: "Orange Flex", amount: 59, kind: "subscription", intervalDays: 30, rangeMin: 28, rangeMax: 32, charges: 18 },
+  { id: "icloud", merchant: "Apple iCloud+", amount: 3.99, kind: "subscription", intervalDays: 30, rangeMin: 28, rangeMax: 32, charges: 24 },
+  { id: "pzu", merchant: "PZU Ubezpieczenie", amount: 128.5, kind: "obligation", intervalDays: 91, rangeMin: 88, rangeMax: 93, charges: 6 },
+  { id: "zabka", merchant: "Żabka Coffee", amount: 12.5, kind: "consumable", intervalDays: 7, rangeMin: 5, rangeMax: 9, charges: 40 },
+  { id: "decathlon", merchant: "Decathlon", amount: 249, kind: "durable", intervalDays: 365, rangeMin: 330, rangeMax: 400, charges: 2 },
 ];
 
 // What an item can follow in the bank instead of being logged by hand.
@@ -148,6 +153,16 @@ export type SketchBinding =
 export const EMPTY_BINDING: SketchBinding = { kind: "payment", paymentId: null };
 
 export const MIN_KEYWORD_LENGTH = 3;
+
+// Mock bank categories an item could follow.
+export const SKETCH_EXPENSE_CATEGORIES = [
+  { id: "household", name: "Household" },
+  { id: "health", name: "Health & care" },
+  { id: "digital", name: "Digital" },
+  { id: "home", name: "Home & tech" },
+  { id: "finance", name: "Finance" },
+  { id: "transport", name: "Transport" },
+];
 
 // Mock transactions in the last 30 days, per category id.
 export const CATEGORY_ACTIVITY: Record<string, number> = {

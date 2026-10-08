@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/devnyxie/relorum/balance"
+	"github.com/devnyxie/relorum/items"
 	"github.com/devnyxie/relorum/merchants"
+	"github.com/devnyxie/relorum/user"
 	"github.com/google/uuid"
 )
 
@@ -135,6 +137,9 @@ func (s *Service) ImportTransactions(userID, accountID uuid.UUID, txs []Transact
 	// alone. Best-effort: never worth failing the import over.
 	if err := s.Payments.ReconcileSeries(userID); err != nil {
 		log.Println("Error reconciling payment series after import:", err)
+	}
+	if err := items.ApplyRules(s.DB, userID, user.Today(s.DB, userID)); err != nil {
+		log.Println("Error giving new charges to items after import:", err)
 	}
 
 	return newCount, nil

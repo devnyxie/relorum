@@ -26,6 +26,7 @@ import (
 	"github.com/devnyxie/relorum/oauth"
 	"github.com/devnyxie/relorum/objectstore"
 	"github.com/devnyxie/relorum/payments"
+	"github.com/devnyxie/relorum/tags"
 	"github.com/devnyxie/relorum/user"
 	"github.com/devnyxie/relorum/waitlist"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -48,6 +49,7 @@ type App struct {
 	Debug       *debug.Service
 	Waitlist    *waitlist.Service
 	Goals       *goals.Service
+	Tags        *tags.Service
 	Merchants   *merchants.Service
 	FSQ         *fsq.Service
 	Payments    *payments.Service
@@ -122,6 +124,7 @@ func (a *App) init() error {
 	a.Debug = debug.NewService(db)
 	a.Waitlist = waitlist.NewService(db)
 	a.Goals = goals.NewService(db)
+	a.Tags = tags.NewService(db)
 	a.Merchants = merchants.NewService(db)
 
 	fsqFallbackEnabled := os.Getenv("FSQ_FALLBACK_ENABLED") == "true"
@@ -257,17 +260,13 @@ func main() {
 	e.POST("/payment-series/:id/dismiss", app.Auth.RequireAuth(app.Payments.DismissPaymentSeries))
 	e.POST("/payment-series/:id/restore", app.Auth.RequireAuth(app.Payments.RestorePaymentSeries))
 	e.POST("/payment-series/:id/categorize", app.Auth.RequireAuth(app.Payments.CategorizePaymentSeries))
-	e.POST("/payment-series/:id/track", app.Auth.RequireAuth(app.trackPaymentSeries))
 
 	e.GET("/items", app.Auth.RequireAuth(app.getItems))
 	e.POST("/items", app.Auth.RequireAuth(app.createItem))
-	e.POST("/items/from-binding", app.Auth.RequireAuth(app.createItemFromBinding))
-	e.GET("/items/binding-preview", app.Auth.RequireAuth(app.previewItemBinding))
-	e.POST("/items/:id/binding", app.Auth.RequireAuth(app.attachItemBinding))
-	e.DELETE("/items/:id/binding", app.Auth.RequireAuth(app.unbindItem))
-	e.GET("/items/linkable-payments", app.Auth.RequireAuth(app.Payments.GetLinkablePaymentSeries))
-	e.POST("/items/:id/link-series", app.Auth.RequireAuth(app.linkItemSeries))
-	e.DELETE("/items/:id/link-series", app.Auth.RequireAuth(app.unlinkItemSeries))
+	e.GET("/items/bank-payees", app.Auth.RequireAuth(app.getBankPayees))
+	e.POST("/items/:id/rules", app.Auth.RequireAuth(app.addItemRule))
+	e.DELETE("/items/:id/rules/:ruleId", app.Auth.RequireAuth(app.removeItemRule))
+	e.POST("/items/:id/charges", app.Auth.RequireAuth(app.assignItemCharges))
 	e.POST("/items/:id/log", app.Auth.RequireAuth(app.logItemEvent))
 	e.POST("/items/:id/extend", app.Auth.RequireAuth(app.extendItemInterval))
 	e.POST("/items/:id/backup", app.Auth.RequireAuth(app.addStockPurchase))
@@ -277,6 +276,12 @@ func main() {
 	e.PATCH("/items/:id", app.Auth.RequireAuth(app.updateItem))
 	e.DELETE("/items/:id", app.Auth.RequireAuth(app.deleteItem))
 	e.PATCH("/items/:id/icon", app.Auth.RequireAuth(app.setItemIcon))
+	e.PUT("/items/:id/tags", app.Auth.RequireAuth(app.setItemTags))
+
+	e.GET("/tags", app.Auth.RequireAuth(app.Tags.GetTags))
+	e.POST("/tags", app.Auth.RequireAuth(app.Tags.CreateTag))
+	e.PATCH("/tags/:id", app.Auth.RequireAuth(app.Tags.UpdateTag))
+	e.DELETE("/tags/:id", app.Auth.RequireAuth(app.Tags.DeleteTag))
 
 	e.POST("/custom-icons", app.Auth.RequireAuth(app.CustomIcons.Upload))
 	e.GET("/custom-icons", app.Auth.RequireAuth(app.CustomIcons.List))

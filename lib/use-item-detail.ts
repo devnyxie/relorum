@@ -1,7 +1,6 @@
 "use client";
 
 import { useAppState } from "./app-state";
-import type { ItemBinding } from "./items-api";
 import type { IconSelection } from "./icon-selection";
 import type { EditPayload } from "@/components/app/item-detail-shared";
 
@@ -23,10 +22,9 @@ export type ItemDetailProps = {
   onRemoveHistoryEvent: (eventId: string) => void;
   onRemoveHistoryEvents: (eventIds: string[]) => void;
   onDelete: () => void;
-  onLinkSeries: (seriesId: string) => void;
-  onLinkBinding: (binding: ItemBinding) => void;
-  onUnlinkSeries: () => void;
-  onUnbind: () => void;
+  onFollow: (source: { seriesId: string } | { merchantId: string }) => void;
+  onUnfollow: (ruleId: string) => void;
+  onAddCharges: (transactionIds: string[]) => void;
   onSetIcon: (selection: IconSelection) => void;
 };
 
@@ -44,10 +42,9 @@ export function useItemDetail(id: string): ItemDetailResult {
     removeHistoryEvent,
     removeHistoryEvents,
     removeItem,
-    linkSeries,
-    linkBinding,
-    unlinkSeries,
-    unbind,
+    followAtBank,
+    unfollowAtBank,
+    addCharges,
     extendInterval,
     addStock,
     adjustStockCount,
@@ -72,10 +69,9 @@ export function useItemDetail(id: string): ItemDetailResult {
     onRemoveHistoryEvent: (eventId) => removeHistoryEvent(item.id, eventId),
     onRemoveHistoryEvents: (eventIds) => removeHistoryEvents(item.id, eventIds),
     onDelete: () => removeItem(item.id),
-    onLinkSeries: (seriesId) => linkSeries(item.id, seriesId),
-    onLinkBinding: (binding) => linkBinding(item.id, binding),
-    onUnlinkSeries: () => unlinkSeries(item.id),
-    onUnbind: () => unbind(item.id),
+    onFollow: (source) => followAtBank(item.id, source),
+    onUnfollow: (ruleId) => unfollowAtBank(item.id, ruleId),
+    onAddCharges: (transactionIds) => addCharges(item.id, transactionIds),
     onSetIcon: (selection) => setIcon(item.id, selection),
   };
 }

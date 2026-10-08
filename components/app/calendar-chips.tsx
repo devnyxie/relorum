@@ -54,3 +54,38 @@ export function GoalChip({ goal }: { goal: GoalOccurrence }) {
     </button>
   );
 }
+
+const STACK_MAX = 2;
+
+// What a compact day cell shows: the first couple of item and goal icons,
+// overlapped, and "+N" for the rest. Icons are recognisable at a glance where
+// a coloured dot only says "something".
+export function DayIconStack({ occurrences, goals }: { occurrences: Occurrence[]; goals: GoalOccurrence[] }) {
+  const total = occurrences.length + goals.length;
+  if (total === 0) return <span aria-hidden className="h-5" />;
+
+  const shownItems = occurrences.slice(0, STACK_MAX);
+  const shownGoals = goals.slice(0, STACK_MAX - shownItems.length);
+  const rest = total - shownItems.length - shownGoals.length;
+
+  return (
+    <span aria-hidden className="flex h-5 items-center">
+      <span className="flex -space-x-1.5">
+        {shownItems.map((o, i) => (
+          <span
+            key={`${o.item.id}-${i}`}
+            className={cn("rounded-md bg-background ring-2 ring-background", isTentativeOccurrence(o) && "opacity-60")}
+          >
+            <ItemIcon item={o.item} size="xs" />
+          </span>
+        ))}
+        {shownGoals.map((g) => (
+          <span key={g.id} className="rounded-md bg-background ring-2 ring-background">
+            <GoalIcon iconKey={g.iconKey} customIconId={g.customIconId} size="xs" />
+          </span>
+        ))}
+      </span>
+      {rest > 0 && <span className="ml-0.5 text-caption2 leading-none text-muted-foreground">+{rest}</span>}
+    </span>
+  );
+}

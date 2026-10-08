@@ -6,15 +6,11 @@ import {
   SprayCan,
   Wind,
   Sparkles,
-  HeartPulse,
   Pill,
   Home,
-  Car,
   Fuel,
   ShieldCheck,
-  Landmark,
   Dumbbell,
-  Wifi,
   Lightbulb,
   Battery,
   Shirt,
@@ -126,14 +122,10 @@ const BRAND_KEYWORD_INDEX: { re: RegExp; hint: BrandRenderHint }[] = BRAND_HINTS
  * resolve to the rent/mortgage icon). `tags` is separate and picker-search
  * only: broader, more literal/visual synonyms for what the icon looks like
  * (e.g. "house" for the rent/mortgage icon) - deliberately excluded from
- * auto-resolve. `category` is one of `CATEGORIES`' names (lib/domain.ts) -
- * it's what groups these into IconPickerModal's sections, reusing the
- * same taxonomy already shown elsewhere in the app rather than inventing
- * a second one.
+ * auto-resolve.
  */
 interface GenericIconEntry {
   key: string;
-  category: string;
   keywords: string[];
   tags?: string[];
   icon: LucideIcon;
@@ -141,90 +133,69 @@ interface GenericIconEntry {
 
 const GENERIC_ICONS: GenericIconEntry[] = [
   // Household
-  { key: "generic:coffee", category: "Household", keywords: ["coffee"], icon: Coffee },
-  { key: "generic:water-filter", category: "Household", keywords: ["water filter", "brita"], icon: Droplets, tags: ["water"] },
-  { key: "generic:soap", category: "Household", keywords: ["soap", "detergent", "cleaner", "cleaning"], icon: SprayCan },
-  { key: "generic:toothpaste", category: "Household", keywords: ["toothpaste", "toothbrush", "floss"], icon: Sparkles, tags: ["hygiene", "dental care"] },
-  { key: "generic:kitchen", category: "Household", keywords: ["kitchen", "pan", "cookware"], icon: Utensils },
-  { key: "generic:laundry", category: "Household", keywords: ["laundry", "clothing", "clothes"], icon: Shirt },
-  { key: "generic:pet", category: "Household", keywords: ["dog", "pet food", "cat litter", "pet"], icon: Dog, tags: ["cat"] },
-  { key: "generic:baby", category: "Household", keywords: ["diaper", "baby"], icon: Baby },
-  { key: "generic:trash", category: "Household", keywords: ["trash bags", "paper towels", "tissue"], icon: Trash2, tags: ["garbage", "waste"] },
-  { key: "generic:furniture", category: "Household", keywords: ["furniture", "sofa", "couch"], icon: Sofa },
-  { key: "generic:decor", category: "Household", keywords: ["candle", "plant", "decor"], icon: Flower2, tags: ["home decor", "flowers"] },
+  { key: "generic:coffee", keywords: ["coffee"], icon: Coffee },
+  { key: "generic:water-filter", keywords: ["water filter", "brita"], icon: Droplets, tags: ["water"] },
+  { key: "generic:soap", keywords: ["soap", "detergent", "cleaner", "cleaning"], icon: SprayCan },
+  { key: "generic:toothpaste", keywords: ["toothpaste", "toothbrush", "floss"], icon: Sparkles, tags: ["hygiene", "dental care"] },
+  { key: "generic:kitchen", keywords: ["kitchen", "pan", "cookware"], icon: Utensils },
+  { key: "generic:laundry", keywords: ["laundry", "clothing", "clothes"], icon: Shirt },
+  { key: "generic:pet", keywords: ["dog", "pet food", "cat litter", "pet"], icon: Dog, tags: ["cat"] },
+  { key: "generic:baby", keywords: ["diaper", "baby"], icon: Baby },
+  { key: "generic:trash", keywords: ["trash bags", "paper towels", "tissue"], icon: Trash2, tags: ["garbage", "waste"] },
+  { key: "generic:furniture", keywords: ["furniture", "sofa", "couch"], icon: Sofa },
+  { key: "generic:decor", keywords: ["candle", "plant", "decor"], icon: Flower2, tags: ["home decor", "flowers"] },
 
   // Health & care
-  { key: "generic:vitamin", category: "Health & care", keywords: ["vitamin", "supplement"], icon: Pill, tags: ["medicine", "prescription"] },
-  { key: "generic:contact-lens", category: "Health & care", keywords: ["contact lens", "lens"], icon: Glasses, tags: ["glasses", "eyewear"] },
-  { key: "generic:gym", category: "Health & care", keywords: ["gym", "fitness", "membership"], icon: Dumbbell, tags: ["workout", "exercise"] },
-  { key: "generic:medical", category: "Health & care", keywords: ["doctor", "medical", "clinic"], icon: Stethoscope, tags: ["checkup", "appointment"] },
-  { key: "generic:skincare", category: "Health & care", keywords: ["sunscreen", "skincare"], icon: Sun, tags: ["spf"] },
-  { key: "generic:therapy", category: "Health & care", keywords: ["therapy", "counseling", "wellness"], icon: Brain, tags: ["mental health"] },
+  { key: "generic:vitamin", keywords: ["vitamin", "supplement"], icon: Pill, tags: ["medicine", "prescription"] },
+  { key: "generic:contact-lens", keywords: ["contact lens", "lens"], icon: Glasses, tags: ["glasses", "eyewear"] },
+  { key: "generic:gym", keywords: ["gym", "fitness", "membership"], icon: Dumbbell, tags: ["workout", "exercise"] },
+  { key: "generic:medical", keywords: ["doctor", "medical", "clinic"], icon: Stethoscope, tags: ["checkup", "appointment"] },
+  { key: "generic:skincare", keywords: ["sunscreen", "skincare"], icon: Sun, tags: ["spf"] },
+  { key: "generic:therapy", keywords: ["therapy", "counseling", "wellness"], icon: Brain, tags: ["mental health"] },
 
   // Digital
-  { key: "generic:software", category: "Digital", keywords: ["software", "app subscription"], icon: AppWindow, tags: ["app", "subscription"] },
-  { key: "generic:cloud-storage", category: "Digital", keywords: ["cloud storage", "backup"], icon: Cloud, tags: ["storage", "backup"] },
-  { key: "generic:password-manager", category: "Digital", keywords: ["password manager"], icon: KeyRound, tags: ["security", "password"] },
-  { key: "generic:notes", category: "Digital", keywords: ["notes", "notebook app"], icon: NotebookPen, tags: ["notebook", "writing"] },
-  { key: "generic:music", category: "Digital", keywords: ["music streaming"], icon: Music, tags: ["music", "audio"] },
-  { key: "generic:gaming", category: "Digital", keywords: ["gaming subscription"], icon: Gamepad2, tags: ["games", "video games"] },
-  { key: "generic:ebook", category: "Digital", keywords: ["ebook", "audiobook"], icon: BookOpen, tags: ["reading", "books"] },
-  { key: "generic:internet", category: "Digital", keywords: ["wifi", "internet", "broadband"], icon: Router, tags: ["router", "isp"] },
+  { key: "generic:software", keywords: ["software", "app subscription"], icon: AppWindow, tags: ["app", "subscription"] },
+  { key: "generic:cloud-storage", keywords: ["cloud storage", "backup"], icon: Cloud, tags: ["storage", "backup"] },
+  { key: "generic:password-manager", keywords: ["password manager"], icon: KeyRound, tags: ["security", "password"] },
+  { key: "generic:notes", keywords: ["notes", "notebook app"], icon: NotebookPen, tags: ["notebook", "writing"] },
+  { key: "generic:music", keywords: ["music streaming"], icon: Music, tags: ["music", "audio"] },
+  { key: "generic:gaming", keywords: ["gaming subscription"], icon: Gamepad2, tags: ["games", "video games"] },
+  { key: "generic:ebook", keywords: ["ebook", "audiobook"], icon: BookOpen, tags: ["reading", "books"] },
+  { key: "generic:internet", keywords: ["wifi", "internet", "broadband"], icon: Router, tags: ["router", "isp"] },
 
   // Home & tech
-  { key: "generic:air-filter", category: "Home & tech", keywords: ["air filter", "ac filter", "hvac"], icon: Wind },
-  { key: "generic:electric", category: "Home & tech", keywords: ["electric", "power", "utility"], icon: Lightbulb, tags: ["electricity", "energy"] },
-  { key: "generic:battery", category: "Home & tech", keywords: ["battery", "batteries"], icon: Battery },
-  { key: "generic:phone", category: "Home & tech", keywords: ["phone", "mobile"], icon: Smartphone, tags: ["smartphone"] },
-  { key: "generic:laptop", category: "Home & tech", keywords: ["laptop", "computer"], icon: Laptop, tags: ["pc", "desktop"] },
-  { key: "generic:repair", category: "Home & tech", keywords: ["repair", "maintenance", "tool"], icon: Wrench, tags: ["tools"] },
-  { key: "generic:fridge", category: "Home & tech", keywords: ["fridge", "refrigerator"], icon: Refrigerator },
-  { key: "generic:washer", category: "Home & tech", keywords: ["washing machine", "dryer"], icon: WashingMachine, tags: ["laundry machine"] },
-  { key: "generic:tv", category: "Home & tech", keywords: ["television"], icon: Tv, tags: ["tv"] },
-  { key: "generic:printer", category: "Home & tech", keywords: ["printer", "ink"], icon: Printer },
+  { key: "generic:air-filter", keywords: ["air filter", "ac filter", "hvac"], icon: Wind },
+  { key: "generic:electric", keywords: ["electric", "power", "utility"], icon: Lightbulb, tags: ["electricity", "energy"] },
+  { key: "generic:battery", keywords: ["battery", "batteries"], icon: Battery },
+  { key: "generic:phone", keywords: ["phone", "mobile"], icon: Smartphone, tags: ["smartphone"] },
+  { key: "generic:laptop", keywords: ["laptop", "computer"], icon: Laptop, tags: ["pc", "desktop"] },
+  { key: "generic:repair", keywords: ["repair", "maintenance", "tool"], icon: Wrench, tags: ["tools"] },
+  { key: "generic:fridge", keywords: ["fridge", "refrigerator"], icon: Refrigerator },
+  { key: "generic:washer", keywords: ["washing machine", "dryer"], icon: WashingMachine, tags: ["laundry machine"] },
+  { key: "generic:tv", keywords: ["television"], icon: Tv, tags: ["tv"] },
+  { key: "generic:printer", keywords: ["printer", "ink"], icon: Printer },
 
   // Finance
-  { key: "generic:bank", category: "Finance", keywords: ["bank", "loan", "tax"], icon: Banknote },
-  { key: "generic:credit-card", category: "Finance", keywords: ["credit card", "debit card"], icon: CreditCard, tags: ["card"] },
-  { key: "generic:insurance", category: "Finance", keywords: ["insurance"], icon: ShieldCheck, tags: ["coverage"] },
-  { key: "generic:savings", category: "Finance", keywords: ["savings", "piggy bank"], icon: PiggyBank, tags: ["savings account"] },
-  { key: "generic:receipt", category: "Finance", keywords: ["invoice", "receipt"], icon: Receipt, tags: ["bill"] },
-  { key: "generic:investing", category: "Finance", keywords: ["investment", "stocks"], icon: TrendingUp, tags: ["investing", "portfolio"] },
-  { key: "generic:wallet", category: "Finance", keywords: ["wallet"], icon: Wallet },
-  { key: "generic:rent", category: "Finance", keywords: ["rent", "mortgage"], icon: Home, tags: ["house", "home", "housing"] },
-  { key: "generic:cash", category: "Finance", keywords: ["cash", "coins"], icon: Coins, tags: ["money"] },
+  { key: "generic:bank", keywords: ["bank", "loan", "tax"], icon: Banknote },
+  { key: "generic:credit-card", keywords: ["credit card", "debit card"], icon: CreditCard, tags: ["card"] },
+  { key: "generic:insurance", keywords: ["insurance"], icon: ShieldCheck, tags: ["coverage"] },
+  { key: "generic:savings", keywords: ["savings", "piggy bank"], icon: PiggyBank, tags: ["savings account"] },
+  { key: "generic:receipt", keywords: ["invoice", "receipt"], icon: Receipt, tags: ["bill"] },
+  { key: "generic:investing", keywords: ["investment", "stocks"], icon: TrendingUp, tags: ["investing", "portfolio"] },
+  { key: "generic:wallet", keywords: ["wallet"], icon: Wallet },
+  { key: "generic:rent", keywords: ["rent", "mortgage"], icon: Home, tags: ["house", "home", "housing"] },
+  { key: "generic:cash", keywords: ["cash", "coins"], icon: Coins, tags: ["money"] },
 
   // Transport
-  { key: "generic:gas", category: "Transport", keywords: ["gas", "fuel", "petrol"], icon: Fuel },
-  { key: "generic:car-insurance", category: "Transport", keywords: ["car insurance", "auto insurance"], icon: ShieldCheck, tags: ["auto insurance"] },
-  { key: "generic:parking", category: "Transport", keywords: ["parking"], icon: ParkingCircle, tags: ["car park"] },
-  { key: "generic:bus", category: "Transport", keywords: ["bus", "public transit"], icon: Bus, tags: ["transit"] },
-  { key: "generic:train", category: "Transport", keywords: ["train"], icon: TrainFront, tags: ["railway", "commute"] },
-  { key: "generic:bike", category: "Transport", keywords: ["bike", "bicycle", "scooter"], icon: Bike },
-  { key: "generic:flight", category: "Transport", keywords: ["flight", "airline"], icon: Plane, tags: ["travel"] },
-  { key: "generic:luggage", category: "Transport", keywords: ["luggage", "suitcase"], icon: Luggage, tags: ["travel"] },
+  { key: "generic:gas", keywords: ["gas", "fuel", "petrol"], icon: Fuel },
+  { key: "generic:car-insurance", keywords: ["car insurance", "auto insurance"], icon: ShieldCheck, tags: ["auto insurance"] },
+  { key: "generic:parking", keywords: ["parking"], icon: ParkingCircle, tags: ["car park"] },
+  { key: "generic:bus", keywords: ["bus", "public transit"], icon: Bus, tags: ["transit"] },
+  { key: "generic:train", keywords: ["train"], icon: TrainFront, tags: ["railway", "commute"] },
+  { key: "generic:bike", keywords: ["bike", "bicycle", "scooter"], icon: Bike },
+  { key: "generic:flight", keywords: ["flight", "airline"], icon: Plane, tags: ["travel"] },
+  { key: "generic:luggage", keywords: ["luggage", "suitcase"], icon: Luggage, tags: ["travel"] },
 ];
-
-export const CATEGORY_ICONS: Record<string, LucideIcon> = {
-  Household: ShoppingBag,
-  "Health & care": HeartPulse,
-  Digital: Wifi,
-  "Home & tech": Package,
-  Finance: Landmark,
-  Transport: Car,
-};
-
-/** Stable catalog keys for CATEGORY_ICONS, parallel map since the Record
- * above is read directly by add-item-modal.tsx's Type/Category pills and
- * shouldn't change shape. */
-const CATEGORY_KEYS: Record<string, string> = {
-  Household: "category:household",
-  "Health & care": "category:health-care",
-  Digital: "category:digital",
-  "Home & tech": "category:home-tech",
-  Finance: "category:finance",
-  Transport: "category:transport",
-};
 
 export const TYPE_ICON_FALLBACK: Record<ItemType, LucideIcon> = {
   consumable: ShoppingBag,
@@ -291,11 +262,11 @@ function toBrandSvg(hint: BrandRenderHint): ResolvedIcon {
 
 /**
  * Resolves the best icon for an item: brand logo → keyword-matched product
- * icon → category icon → generic type icon. Always returns something —
+ * icon → generic type icon. Always returns something —
  * never a blank/broken icon.
  */
 export function resolveItemIcon(
-  item: Pick<Item, "name" | "category" | "type">,
+  item: Pick<Item, "name" | "type">,
 ): ResolvedIcon {
   const match = BRAND_KEYWORD_INDEX.find(({ re }) => re.test(item.name));
   if (match) return toBrandSvg(match.hint);
@@ -303,21 +274,30 @@ export function resolveItemIcon(
   const generic = findEntryByKeyword(item.name, GENERIC_ICONS);
   if (generic) return { kind: "generic", Icon: generic.icon };
 
-  const category = CATEGORY_ICONS[item.category];
-  if (category) return { kind: "generic", Icon: category };
-
   return { kind: "generic", Icon: TYPE_ICON_FALLBACK[item.type] };
 }
 
-/** key -> ResolvedIcon for generic/category/type only - brand lookups go
+/**
+ * What the icon picker suggests for a name: every brand and generic icon
+ * its words point to, using the same matching as resolveItemIcon, so the
+ * automatic icon always comes first.
+ */
+export function suggestedIconsFor(name: string): IconCatalogItem[] {
+  const lower = name.toLowerCase();
+  const brands = [...new Set(BRAND_KEYWORD_INDEX.filter(({ re }) => re.test(name)).map(({ hint }) => hint))];
+  const generics = GENERIC_ICONS.filter((g) => [...g.keywords, ...(g.tags ?? [])].some((k) => lower.includes(k)));
+  return [
+    ...brands.map((hint) => ({ key: hint.key, label: hint.title, resolved: toBrandSvg(hint), keywords: hint.aliases })),
+    ...generics.map((g) => ({ key: g.key, label: lucideLabel(g.keywords[0].replace(/ /g, "-")), resolved: { kind: "generic", Icon: g.icon } as ResolvedIcon, keywords: g.keywords })),
+  ];
+}
+
+/** key -> ResolvedIcon for generic/type only - brand lookups go
  * through BRAND_HINTS_BY_KEY instead (see resolveIconByKey), since that
  * pool is generated separately and far larger. */
 const ICON_BY_KEY = new Map<string, ResolvedIcon>();
 for (const g of GENERIC_ICONS) {
   ICON_BY_KEY.set(g.key, { kind: "generic", Icon: g.icon });
-}
-for (const [name, Icon] of Object.entries(CATEGORY_ICONS)) {
-  ICON_BY_KEY.set(CATEGORY_KEYS[name], { kind: "generic", Icon });
 }
 for (const [type, Icon] of Object.entries(TYPE_ICON_FALLBACK) as [ItemType, LucideIcon][]) {
   ICON_BY_KEY.set(TYPE_KEYS[type], { kind: "generic", Icon });
@@ -364,7 +344,7 @@ function lucideLabel(name: string): string {
  * exists and is unchanged - it's a different, narrower job (mapping an
  * item's typed name to a sensible icon automatically), not a browsing
  * catalog. One flat searchable list, same shape as the brand tab, rather
- * than trying to sort ~1,994 icons into the app's 6 item categories
+ * than trying to sort ~1,994 icons into hand-made groups
  * (there's no data source for that mapping, and forcing one would just
  * reintroduce the "small curated set" problem this replaces). `iconNames`
  * is tiny (just strings), so unlike the brand catalog this is fine to

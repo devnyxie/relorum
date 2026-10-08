@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Banknote, CalendarCheck, Folders, Landmark, Tag } from "lucide-react";
-import { type Item, CATEGORIES, TYPE_META, dueStatus, formatPrice, isLinked, relativeLabel, shortDate } from "@/lib/domain";
-import type { ItemBinding } from "@/lib/items-api";
+import { Banknote, CalendarCheck, Landmark, Shapes, Tags } from "lucide-react";
+import { type Item, TYPE_META, dueStatus, formatPrice, isBankFed, relativeLabel, shortDate } from "@/lib/domain";
 import type { IconSelection } from "@/lib/icon-selection";
 import { useCurrency } from "@/lib/auth-context";
 import { cn } from "@/lib/utils";
@@ -11,12 +10,13 @@ import { InfoTooltip } from "@/components/ui/tooltip";
 import { PropertyRow } from "@/components/ui/property-row";
 import { ItemIcon } from "./item-icon";
 import { IconPickerModal } from "./icon-picker-modal";
-import { BankLinksSection } from "./bank-links-section";
+import { ItemBankSection } from "./item-bank-section";
 import { ItemDetailHeader } from "./item-detail-header";
 import { useScrolled } from "./sheet-toolbar";
 import { ItemHistoryTimeline } from "./item-history-timeline";
 import { ItemPageEditor } from "./item-page-editor";
 import { InlineEditableText, InlineEditableSelect } from "./inline-editable";
+import { ItemTagsField } from "./item-tags-field";
 import { SettingsGroup } from "./settings-group";
 import {
   ItemQuickActions,
@@ -45,10 +45,9 @@ export function ItemDetailBody({
   onRemoveHistoryEvent,
   onRemoveHistoryEvents,
   onDelete,
-  onLinkSeries,
-  onLinkBinding,
-  onUnlinkSeries,
-  onUnbind,
+  onFollow,
+  onUnfollow,
+  onAddCharges,
   onSetIcon,
 }: {
   item: Item;
@@ -67,10 +66,9 @@ export function ItemDetailBody({
   onRemoveHistoryEvent: (eventId: string) => void;
   onRemoveHistoryEvents: (eventIds: string[]) => void;
   onDelete: () => void;
-  onLinkSeries: (seriesId: string) => void;
-  onLinkBinding: (binding: ItemBinding) => void;
-  onUnlinkSeries: () => void;
-  onUnbind: () => void;
+  onFollow: (source: { seriesId: string } | { merchantId: string }) => void;
+  onUnfollow: (ruleId: string) => void;
+  onAddCharges: (transactionIds: string[]) => void;
   onSetIcon: (selection: IconSelection) => void;
 }) {
   const meta = TYPE_META[item.type];
@@ -78,7 +76,7 @@ export function ItemDetailBody({
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const { scrolled, onScroll } = useScrolled();
   const isSheet = variant === "sheet";
-  const priceRequired = !isLinked(item) && (item.type === "subscription" || item.type === "obligation");
+  const priceRequired = !isBankFed(item) && (item.type === "subscription" || item.type === "obligation");
 
   return (
     <div className="flex min-w-0 flex-1 flex-col overflow-y-auto" onScroll={onScroll}>
@@ -125,7 +123,7 @@ export function ItemDetailBody({
         <ItemQuickActions item={item} onLog={onLog} onAddStock={onAddStock} />
 
         <SettingsGroup>
-          <PropertyRow label="Type" icon={Tag}>
+          <PropertyRow label="Type" icon={Shapes}>
             <span className="flex items-center gap-1.5">
               <span
                 className="flex items-center gap-1.5 font-medium capitalize"
@@ -138,24 +136,13 @@ export function ItemDetailBody({
             </span>
           </PropertyRow>
           <ItemStatCards item={item} onEdit={onEdit} onAdjustStockCount={onAdjustStockCount} />
-          <PropertyRow label="Category" icon={Folders}>
-            <InlineEditableSelect
-              value={item.category}
-              options={CATEGORIES.map((c) => ({ value: c.name, label: c.name }))}
-              onSave={(category) => onEdit(buildEditPayload(item, { category }))}
-              ariaLabel="Category"
-            />
+          <PropertyRow label="Tags" icon={Tags}>
+            <ItemTagsField item={item} />
           </PropertyRow>
           <PropertyRow label="Tracking" icon={Landmark}>
-            <BankLinksSection
-              item={item}
-              onLinkSeries={onLinkSeries}
-              onLinkBinding={onLinkBinding}
-              onUnlinkSeries={onUnlinkSeries}
-              onUnbind={onUnbind}
-            />
+            <ItemBankSection item={item} onFollow={onFollow} onUnfollow={onUnfollow} onAddCharges={onAddCharges} />
           </PropertyRow>
-          {!isLinked(item) && (
+          {!isBankFed(item) && (
             <PropertyRow label="Price" icon={Banknote}>
               <InlineEditableText
                 value={item.price != null ? String(item.price) : ""}
@@ -209,6 +196,7 @@ export function ItemDetailBody({
         </section>
       </div>
       <IconPickerModal
+        name={item.name}
         open={iconPickerOpen}
         onClose={() => setIconPickerOpen(false)}
         onSelect={(selection) => {

@@ -120,11 +120,13 @@ function DialogClose({ className, children, ...props }: React.ComponentProps<typ
   );
 }
 
+// The scroll area spans the panel's padding (-mx-5 px-5), so rings and
+// focus outlines on full-width content aren't clipped at its edges.
 function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "flex max-h-[70dvh] touch-pan-y flex-col gap-4 overflow-x-hidden overflow-y-auto max-md:min-h-0 max-md:max-h-none max-md:flex-1",
+        "-mx-5 flex max-h-[70dvh] px-5 touch-pan-y flex-col gap-4 overflow-x-hidden overflow-y-auto max-md:min-h-0 max-md:max-h-none max-md:flex-1",
         className,
       )}
       {...props}

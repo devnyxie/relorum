@@ -1,0 +1,116 @@
+import { CalendarClock, Hourglass, Repeat, Wrench, type LucideIcon } from "lucide-react";
+import { TODAY, addDays, fromISO, toISO, type ItemType } from "./domain";
+import type { PickFacts } from "./bank-picks";
+import type { CreateItemDraft } from "./items-api";
+
+// The four item types in the words people think about them in: what the
+// thing does, not what it's called in the code.
+export interface KindCopy {
+  title: string;
+  example: string;
+  // What the one date the add flow asks for means for this kind.
+  dateLabel: string;
+  // "range" kinds run out somewhere inside a window; "cadence" kinds repeat
+  // on a fixed interval.
+  shape: "cadence" | "range";
+  icon: LucideIcon;
+}
+
+export const KIND_COPY: Record<ItemType, KindCopy> = {
+  consumable: { title: "Runs out", example: "Coffee, filters, detergent", dateLabel: "Last bought", shape: "range", icon: Hourglass },
+  subscription: { title: "Charges regularly", example: "Streaming, software, memberships", dateLabel: "Next renewal", shape: "cadence", icon: Repeat },
+  durable: { title: "Wears out", example: "Water filter, tyres, mattress", dateLabel: "Last replaced", shape: "range", icon: Wrench },
+  obligation: { title: "Falls due", example: "Rent, insurance, car tax", dateLabel: "Due date", shape: "cadence", icon: CalendarClock },
+};
+
+export const KIND_ORDER: ItemType[] = ["consumable", "subscription", "durable", "obligation"];
+
+export const kindColorVar = (kind: ItemType) => `var(--type-${kind})`;
+export const kindTint = (kind: ItemType, percent: number) => `color-mix(in oklab, var(--type-${kind}) ${percent}%, transparent)`;
+
+// What's being added, before it's saved. amount stays the raw input text.
+export interface ItemDraft {
+  name: string;
+  kind: ItemType;
+  amount: string;
+  date: string;
+  intervalDays: number;
+  rangeMin: number;
+  rangeMax: number;
+}
+
+const KIND_DEFAULTS: Record<ItemType, { dateOffset: number; intervalDays: number; rangeMin: number; rangeMax: number }> = {
+  consumable: { dateOffset: 0, intervalDays: 30, rangeMin: 25, rangeMax: 35 },
+  subscription: { dateOffset: 30, intervalDays: 30, rangeMin: 28, rangeMax: 32 },
+  durable: { dateOffset: 0, intervalDays: 182, rangeMin: 150, rangeMax: 210 },
+  obligation: { dateOffset: 30, intervalDays: 30, rangeMin: 28, rangeMax: 32 },
+};
+
+export function newItemDraft(kind: ItemType, name = "", amount = ""): ItemDraft {
+  const d = KIND_DEFAULTS[kind];
+  return { name, kind, amount, date: toISO(addDays(TODAY, d.dateOffset)), intervalDays: d.intervalDays, rangeMin: d.rangeMin, rangeMax: d.rangeMax };
+}
+
+// Switching kind keeps what was typed and swaps in a schedule that makes sense for it.
+export function withKind(draft: ItemDraft, kind: ItemType): ItemDraft {
+  return newItemDraft(kind, draft.name, draft.amount);
+}
+
+// What the bank already knows about a pick, as a draft of the kind it most
+// likely is (the server's guess).
+export function draftFromPick(facts: PickFacts, kind: ItemType = facts.suggestedType): ItemDraft {
+  const interval = Math.max(1, Math.round(facts.intervalDays ?? KIND_DEFAULTS[kind].intervalDays));
+  const lastSeen = facts.lastSeen ? fromISO(facts.lastSeen) : TODAY;
+  const range = KIND_COPY[kind].shape === "range";
+  const defaults = KIND_DEFAULTS[kind];
+  return {
+    name: facts.name,
+    kind,
+    amount: String(Math.round(facts.amount * 100) / 100),
+    date: toISO(range ? lastSeen : addDays(lastSeen, interval)),
+    intervalDays: interval,
+    rangeMin: facts.intervalDays ? Math.max(1, Math.round(interval * 0.8)) : defaults.rangeMin,
+    rangeMax: facts.intervalDays ? Math.max(2, Math.round(interval * 1.2)) : defaults.rangeMax,
+  };
+}
+
+export function parseAmount(raw: string): number | null {
+  const n = Number.parseFloat(raw.replace(",", "."));
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+function cycleDays(draft: ItemDraft): number {
+  return KIND_COPY[draft.kind].shape === "cadence" ? draft.intervalDays : Math.round((draft.rangeMin + draft.rangeMax) / 2);
+}
+
+// Same formula as monthlyEquivalent in lib/domain.ts, so the number the add
+// flow shows is the one Home will add to its total.
+export function draftMonthlyCost(draft: ItemDraft): number | null {
+  const amount = parseAmount(draft.amount);
+  return amount == null ? null : amount * (30 / Math.max(1, cycleDays(draft)));
+}
+
+// What the new item adds to the monthly total once saved. A whole shop
+// counts its real recent spend, as Home will.
+export function newItemMonthlyCost(draft: ItemDraft, facts: PickFacts | null): number | null {
+  return facts?.monthlySpend ?? draftMonthlyCost(draft);
+}
+
+// Subscriptions and bills need a price to be saved; things that run out or
+// wear out can go without one.
+export function isDraftComplete(draft: ItemDraft): boolean {
+  if (!draft.name.trim()) return false;
+  return KIND_COPY[draft.kind].shape === "range" || parseAmount(draft.amount) != null;
+}
+
+// An item started from the bank takes its dates and price from its
+// charges; the draft still says what kind it is and its rhythm.
+export function toCreateDraft(draft: ItemDraft, facts?: PickFacts | null): CreateItemDraft {
+  const name = draft.name.trim();
+  const price = parseAmount(draft.amount) ?? undefined;
+  const bank = facts?.source;
+  if (draft.kind === "consumable" || draft.kind === "durable") {
+    return { type: draft.kind, name, anchorDate: draft.date, intervalMinDays: draft.rangeMin, intervalMaxDays: draft.rangeMax, price, bank };
+  }
+  return { type: draft.kind, name, anchorDate: draft.date, intervalDays: draft.intervalDays, price: price ?? 0, bank };
+}

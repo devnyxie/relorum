@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CATEGORIES, type ItemType } from "@/lib/domain";
+import { type ItemType } from "@/lib/domain";
 import {
   EMPTY_BINDING,
+  SKETCH_EXPENSE_CATEGORIES,
   SKETCH_PAYMENTS,
   isBindingComplete,
   scheduleFromPayment,
@@ -25,7 +26,7 @@ function bindingDetail(binding: SketchBinding): string {
     case "payment":
       return `linked to ${SKETCH_PAYMENTS.find((p) => p.id === binding.paymentId)?.merchant}`;
     case "category":
-      return `following ${CATEGORIES.find((c) => c.id === binding.category)?.name}`;
+      return `following ${SKETCH_EXPENSE_CATEGORIES.find((c) => c.id === binding.category)?.name}`;
     case "keyword":
       return `following "${binding.keyword.trim()}"`;
   }

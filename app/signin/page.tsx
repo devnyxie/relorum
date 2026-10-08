@@ -4,12 +4,12 @@ import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Loader2, OctagonX } from "lucide-react";
-import { SiGoogle, SiGithub } from "@icons-pack/react-simple-icons";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { login, googleAuthURL, githubAuthURL } from "@/lib/auth-api";
+import { login } from "@/lib/auth-api";
+import { OAuthButtons } from "@/components/auth/oauth-buttons";
 
 const oauthErrorMessages: Record<string, string> = {
   oauth_no_account: "No account found for that email - sign up first.",
@@ -95,29 +95,7 @@ function SignInForm() {
               Sign in
             </Button>
           </form>
-          <div className="my-4 flex items-center gap-3 text-caption2 text-muted-foreground">
-            <div className="h-px flex-1 bg-border" />
-            or
-            <div className="h-px flex-1 bg-border" />
-          </div>
-          <Button
-            variant="outline"
-            className="w-full justify-center gap-2"
-            nativeButton={false}
-            render={<a href={googleAuthURL("signin")} />}
-          >
-            <SiGoogle className="size-3.5" />
-            Continue with Google
-          </Button>
-          <Button
-            variant="outline"
-            className="mt-2 w-full justify-center gap-2"
-            nativeButton={false}
-            render={<a href={githubAuthURL("signin")} />}
-          >
-            <SiGithub className="size-3.5" />
-            Continue with GitHub
-          </Button>
+          <OAuthButtons flow="signin" />
           <p className="mt-4 text-center text-footnote text-muted-foreground">
             Need an account?{" "}
             <Link href="/signup" className="text-foreground underline underline-offset-2">

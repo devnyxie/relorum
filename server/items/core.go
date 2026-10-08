@@ -23,11 +23,6 @@ import (
 // requesting user - callers map this to a 404.
 var ErrNotFound = errors.New("item not found")
 
-// ErrBankLinked is returned by a mutation that only makes sense for a
-// manually-tracked item, when attempted against an item whose cadence/price
-// are instead derived live from a linked payment_series - see EnrichItems.
-var ErrBankLinked = errors.New("this item is tracked automatically from linked bank payments")
-
 // ErrWrongType is returned when a cadence-only or stock-only operation is
 // attempted against an item of the other group.
 var ErrWrongType = errors.New("item type does not support this operation")
@@ -93,21 +88,12 @@ type Querier interface {
 
 // Core holds the supertype fields every tracked item has regardless of type
 // - see server/db/migrations/00004_tracked_items.sql's tracked_items table.
-// SeriesID and the four Binding* fields are the two linking mechanisms
-// added by 00012_item_bindings.sql - mutually exclusive at the DB level
-// (tracked_items_one_link_chk), never both valid on the same row.
+// What an item follows at the bank lives in item_rules (see charges.go).
 type Core struct {
-	ID       uuid.UUID
-	Name     string
-	Category string
-	Page     sql.NullString
-	Price    sql.NullFloat64
-	SeriesID uuid.NullUUID
-
-	BindingKind       sql.NullString
-	BindingCategory   sql.NullString
-	BindingMerchantID uuid.NullUUID
-	BindingKeyword    sql.NullString
+	ID    uuid.UUID
+	Name  string
+	Page  sql.NullString
+	Price sql.NullFloat64
 
 	// IconKey/CustomIconID are the two icon-override mechanisms added by
 	// 00021_item_icons.sql - mutually exclusive at the DB level
@@ -123,35 +109,19 @@ type Core struct {
 	PlanningVisibility string
 }
 
-// IsLinked reports whether this item's price/cadence are derived live from
-// real bank data - either a single linked series, or a category/merchant/
-// keyword binding - rather than set manually.
-func (c Core) IsLinked() bool {
-	return c.SeriesID.Valid || c.BindingKind.Valid
-}
-
-// IsBindingTracked reports whether this item's price/cadence are derived
-// from aggregating a whole category/merchant/keyword's bank transactions,
-// rather than one specific scheduled obligation - see ShowInPlanning.
-func (c Core) IsBindingTracked() bool {
-	return c.BindingKind.Valid
-}
-
 // ShowInPlanning resolves PlanningVisibility into whether this item should
 // surface on a "planning" view (Calendar, Due Soon, and any future one) -
-// computed once here so no caller re-derives the rule. A binding-tracked
-// item aggregates live bank spend rather than representing one real
-// scheduled obligation, so its predictedNext is frequently a fabricated
-// placeholder (see enrich.go's PredictionConfidence) - not worth cluttering
-// a calendar with by default.
-func (c Core) ShowInPlanning() bool {
+// computed once here so no caller re-derives the rule. An item following a
+// whole shop is spending, not one scheduled bill, so by default it stays
+// off the calendar.
+func (c Core) ShowInPlanning(followsShop bool) bool {
 	switch c.PlanningVisibility {
 	case "always":
 		return true
 	case "never":
 		return false
 	default: // "auto"
-		return !c.IsBindingTracked()
+		return !followsShop
 	}
 }
 
@@ -166,16 +136,6 @@ func IsValidPlanningVisibility(v string) bool {
 	}
 }
 
-// RequireNotBankLinked rejects a mutation that only applies to a manually-
-// tracked item - covers both linking mechanisms despite the name (kept for
-// the existing ErrBankLinked message/call sites; see IsLinked).
-func (c Core) RequireNotBankLinked() error {
-	if c.IsLinked() {
-		return ErrBankLinked
-	}
-	return nil
-}
-
 // Row is the supertype-plus-type view used to decide which type-specific
 // loader a caller should dispatch to, before either subtype's fields are
 // loaded - see LoadOwned.
@@ -185,20 +145,13 @@ type Row struct {
 }
 
 // LoadOwned loads an item's supertype fields and type, scoped to userID.
-// Applies no bank-link guard - linking needs the raw link state itself as
-// its guard condition, so guarding is left to callers that want it (see
-// Core.RequireNotBankLinked, used by LoadOwnedCadence/LoadOwnedStock).
 func LoadOwned(q Querier, userID, itemID uuid.UUID) (*Row, error) {
 	var r Row
 	err := q.QueryRow(
-		`SELECT id, name, type, category, page, price, series_id,
-		        binding_kind, binding_category, binding_merchant_id, binding_keyword,
-		        icon_key, custom_icon_id, planning_visibility
+		`SELECT id, name, type, page, price, icon_key, custom_icon_id, planning_visibility
 		 FROM tracked_items WHERE id=$1 AND user_id=$2`,
 		itemID, userID,
-	).Scan(&r.ID, &r.Name, &r.Type, &r.Category, &r.Page, &r.Price, &r.SeriesID,
-		&r.BindingKind, &r.BindingCategory, &r.BindingMerchantID, &r.BindingKeyword,
-		&r.IconKey, &r.CustomIconID, &r.PlanningVisibility)
+	).Scan(&r.ID, &r.Name, &r.Type, &r.Page, &r.Price, &r.IconKey, &r.CustomIconID, &r.PlanningVisibility)
 	if err == sql.ErrNoRows {
 		return nil, ErrNotFound
 	}
@@ -208,34 +161,21 @@ func LoadOwned(q Querier, userID, itemID uuid.UUID) (*Row, error) {
 	return &r, nil
 }
 
-// UpdateBasicFields updates the name/category/page/planningVisibility
-// fields every item type shares, regardless of bank-link status - a
-// bank-linked item's cadence/price are derived live from its series, so
-// this is its whole update; each type's fuller update also calls this for
-// a manually-tracked item.
-func UpdateBasicFields(q Querier, userID, itemID uuid.UUID, name, category string, page sql.NullString, planningVisibility string) error {
-	res, err := q.Exec(
-		`UPDATE tracked_items SET name=$1, category=$2, page=$3, planning_visibility=$4 WHERE id=$5 AND user_id=$6`,
-		name, category, page, planningVisibility, itemID, userID,
-	)
+// Delete removes an item, cascading to its schedule, history and rules,
+// and returns the bills it followed so the caller can put them back among
+// suggestions.
+func Delete(q Querier, userID, itemID uuid.UUID) ([]uuid.UUID, error) {
+	if _, err := LoadOwned(q, userID, itemID); err != nil {
+		return nil, err
+	}
+	series, err := FollowedSeries(q, itemID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
+	if _, err := q.Exec(`DELETE FROM tracked_items WHERE id=$1 AND user_id=$2`, itemID, userID); err != nil {
+		return nil, err
 	}
-	return nil
-}
-
-// Delete removes an item (cascading to its subtype row and event history)
-// and reports whether it was bank-linked, so the caller can decide whether
-// to revert the payment series it was linked to.
-func Delete(q Querier, userID, itemID uuid.UUID) (seriesID uuid.NullUUID, err error) {
-	err = q.QueryRow(`DELETE FROM tracked_items WHERE id=$1 AND user_id=$2 RETURNING series_id`, itemID, userID).Scan(&seriesID)
-	if err == sql.ErrNoRows {
-		return uuid.NullUUID{}, ErrNotFound
-	}
-	return seriesID, err
+	return series, nil
 }
 
 // IsCadenceType reports whether t is a fixed-interval item type

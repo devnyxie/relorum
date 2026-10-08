@@ -1,15 +1,17 @@
 "use client";
 
-import { createContext, useContext, useState } from "react";
+import { createContext, useCallback, useContext, useState } from "react";
 import { TODAY } from "./domain";
 import { useItems } from "./use-items";
 import { useGoals } from "./use-goals";
+import { useTags } from "./use-tags";
 import { useExpensesSummary } from "./use-expenses-summary";
 import { useCommandPalette } from "@/components/app/command-palette";
 
 export type ViewMode = "week" | "month" | "year";
 
 type AppState = ReturnType<typeof useItems> &
+  ReturnType<typeof useTags> &
   ReturnType<typeof useGoals> &
   ReturnType<typeof useExpensesSummary> & {
     cursor: Date;
@@ -17,11 +19,13 @@ type AppState = ReturnType<typeof useItems> &
     view: ViewMode;
     setView: (v: ViewMode) => void;
     palette: ReturnType<typeof useCommandPalette>;
+    // An uploaded icon was deleted: items and goals using it fall back to automatic.
+    forgetCustomIcon: (id: string) => void;
   };
 
 const AppStateContext = createContext<AppState | null>(null);
 
-// Wraps the whole app so item state (items, selection, category filter),
+// Wraps the whole app so item state (items, selection, tag filter),
 // the calendar's cursor (the single source of truth for "the selected
 // day", shared by both the mini-calendar and the main calendar grid), the
 // calendar view, and the command palette's open state all survive
@@ -39,7 +43,28 @@ const AppStateContext = createContext<AppState | null>(null);
 // separate from "which day is selected."
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const itemsState = useItems();
+  const tagsState = useTags({ onUpdated: itemsState.applyTagUpdate, onDeleted: itemsState.applyTagDelete });
+  const { setTags: setItemTagsOnly } = itemsState;
+  const { rememberTags } = tagsState;
+  // Tagging an item can create tags on the server; the tag list learns them here.
+  const setTags = useCallback(
+    async (id: string, input: { tagIds: string[]; newTags?: string[] }) => {
+      const updated = await setItemTagsOnly(id, input);
+      if (updated) rememberTags(updated.tags);
+      return updated;
+    },
+    [setItemTagsOnly, rememberTags],
+  );
   const goalsState = useGoals();
+  const { applyCustomIconDelete: forgetIconOnItems } = itemsState;
+  const { applyCustomIconDeleteToGoals: forgetIconOnGoals } = goalsState;
+  const forgetCustomIcon = useCallback(
+    (id: string) => {
+      forgetIconOnItems(id);
+      forgetIconOnGoals(id);
+    },
+    [forgetIconOnItems, forgetIconOnGoals],
+  );
   const expensesSummaryState = useExpensesSummary(goalsState.goals);
   const [cursor, setCursor] = useState<Date>(TODAY);
   const [view, setView] = useState<ViewMode>("month");
@@ -49,7 +74,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     <AppStateContext.Provider
       value={{
         ...itemsState,
+        ...tagsState,
+        setTags,
         ...goalsState,
+        forgetCustomIcon,
         ...expensesSummaryState,
         cursor,
         setCursor,

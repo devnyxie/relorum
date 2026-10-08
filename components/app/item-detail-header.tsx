@@ -67,8 +67,6 @@ export function ItemDetailHeader({
                 </IconTooltip>
               )}
               <span className="flex min-w-0 items-center gap-1.5 truncate pl-1 text-footnote text-muted-foreground">
-                {item.category}
-                <ChevronRight className="size-3 shrink-0 text-faint" aria-hidden />
                 {TYPE_META[item.type].label}
               </span>
             </>

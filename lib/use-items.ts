@@ -3,31 +3,26 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
-import { toISO, type Item, type PlanningVisibility } from "./domain";
+import { matchesTagFilter, toISO, type Item, type PlanningVisibility, type Tag } from "./domain";
 import { useAuth } from "./auth-context";
-import type { PaymentSeries } from "./bank-api";
 import type { IconSelection } from "./icon-selection";
 import {
   addStockPurchase as apiAddStockPurchase,
-  linkItemSeries as apiLinkItemSeries,
-  linkItemBinding as apiLinkItemBinding,
+  addItemRule as apiAddItemRule,
+  assignItemCharges as apiAssignItemCharges,
+  removeItemRule as apiRemoveItemRule,
   createItem as apiCreateItem,
-  createItemFromBinding as apiCreateItemFromBinding,
   deleteItem as apiDeleteItem,
   deleteItemEvent as apiDeleteItemEvent,
   extendItemInterval as apiExtendItemInterval,
   logItemEvent as apiLogItemEvent,
   setItemIcon as apiSetItemIcon,
-  unlinkItemSeries as apiUnlinkItemSeries,
-  unbindItem as apiUnbindItem,
+  setItemTags as apiSetItemTags,
   adjustStockCount as apiAdjustStockCount,
-  trackPaymentSeries as apiTrackPaymentSeries,
   updateItem as apiUpdateItem,
   updateItemEvent as apiUpdateItemEvent,
   getItems,
   type CreateItemDraft,
-  type ItemBinding,
-  type NewItemBasics,
 } from "./items-api";
 
 // The standalone /tracked/[id] page is the one place an item is "selected" by
@@ -50,11 +45,10 @@ export function useItems() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [filter, setFilter] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
-  // Seeds the Add Item modal's inline series picker with a preselected
-  // series - set by openAddItemFor, used by payment-series-suggestions.tsx's
-  // "Track as item" so it opens this same global modal instance instead of
-  // mounting a second one (see add-item-modal.tsx's initialSeries prop).
-  const [presetSeries, setPresetSeries] = useState<PaymentSeries | null>(null);
+  // Opens the Add Item modal on one bill - set by openAddItemFor, used by
+  // payment-series-suggestions.tsx's "Track as item" so it opens this same
+  // global modal instance instead of mounting a second one.
+  const [presetSeriesId, setPresetSeriesId] = useState<string | null>(null);
   const [logModalItemId, setLogModalItemId] = useState<string | null>(null);
   const [openItemId, setOpenItemId] = useState<string | null>(null);
   const openItem = useCallback((id: string) => setOpenItemId(id), []);
@@ -78,7 +72,7 @@ export function useItems() {
   }, [user, reloadItems]);
 
   const visibleItems = useMemo(
-    () => (filter ? items.filter((i) => i.category === filter) : items),
+    () => items.filter((i) => matchesTagFilter(i, filter)),
     [items, filter],
   );
 
@@ -118,29 +112,23 @@ export function useItems() {
     }
   }, []);
 
-  // Opens the global Add Item modal preselected to a series - used by
-  // payment-series-suggestions.tsx's "Track as item" so it drives this one
-  // shared modal instance instead of mounting its own (see
-  // add-item-modal.tsx's initialSeries prop).
-  const openAddItemFor = useCallback((series: PaymentSeries) => {
-    setPresetSeries(series);
+  const openAddItemFor = useCallback((seriesId: string) => {
+    setPresetSeriesId(seriesId);
     setAddOpen(true);
   }, []);
 
-  // Always clears presetSeries on close, regardless of how the modal was
+  // Always clears the preset on close, regardless of how the modal was
   // opened - otherwise a stale preset from a previous "Track as item" could
   // leak into the next plain "Add" click.
   const closeAddItem = useCallback(() => {
     setAddOpen(false);
-    setPresetSeries(null);
+    setPresetSeriesId(null);
   }, []);
 
   // iconSelection, when given, is applied as a follow-up setItemIcon call
-  // right after creation succeeds - mirrors this hook's own "create, then
-  // a follow-up call" shape (see trackSeries/trackBinding below), since
-  // CreateItemDraft has no icon field of its own (icon is a display
-  // override, orthogonal to how an item is created - see
-  // server/items/icon.go).
+  // right after creation succeeds, since CreateItemDraft has no icon field
+  // of its own (icon is a display override, orthogonal to how an item is
+  // created - see server/items/icon.go).
   const addItem = useCallback(
     async (draft: CreateItemDraft, iconSelection?: IconSelection) => {
       try {
@@ -156,51 +144,11 @@ export function useItems() {
     [closeAddItem, openItem],
   );
 
-  // The series-linked counterpart to addItem - creates the item pre-linked
-  // to a payment_series in one step (see lib/items-api.ts's
-  // trackPaymentSeries), fired by AddItemModal's onTrack whenever a series
-  // is selected. Reachable from every global "Add" entry point now, not
-  // just payment-series-suggestions.tsx's suggestion cards.
-  const trackSeries = useCallback(
-    async (seriesId: string, input: NewItemBasics, iconSelection?: IconSelection) => {
-      try {
-        let created = await apiTrackPaymentSeries(seriesId, input);
-        if (iconSelection) created = await apiSetItemIcon(created.id, iconSelection);
-        setItems((prev) => [created, ...prev]);
-        closeAddItem();
-        openItem(created.id);
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Couldn't track this item");
-      }
-    },
-    [closeAddItem, openItem],
-  );
-
-  // The binding counterpart to trackSeries - creates the item pre-bound to
-  // a whole category/merchant/keyword pattern in one step (see
-  // lib/items-api.ts's createItemFromBinding), fired by AddItemModal's
-  // onTrackBinding.
-  const trackBinding = useCallback(
-    async (binding: ItemBinding, input: NewItemBasics, iconSelection?: IconSelection) => {
-      try {
-        let created = await apiCreateItemFromBinding(binding, input);
-        if (iconSelection) created = await apiSetItemIcon(created.id, iconSelection);
-        setItems((prev) => [created, ...prev]);
-        closeAddItem();
-        openItem(created.id);
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Couldn't track this item");
-      }
-    },
-    [closeAddItem, openItem],
-  );
-
   const editItem = useCallback(
     async (
       id: string,
       input: {
         name: string;
-        category: string;
         page?: string;
         intervalDays?: number;
         intervalMinDays?: number;
@@ -274,43 +222,31 @@ export function useItems() {
     [],
   );
 
-  const linkSeries = useCallback(async (id: string, seriesId: string) => {
+  // What an item follows at the bank, and charges put on it by hand.
+  const followAtBank = useCallback(async (id: string, source: { seriesId: string } | { merchantId: string }) => {
     try {
-      const updated = await apiLinkItemSeries(id, seriesId);
-      replaceItem(updated);
+      replaceItem(await apiAddItemRule(id, source));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't link payment");
+      toast.error(err instanceof Error ? err.message : "Couldn't follow this");
     }
   }, []);
 
-  // Binds an existing item to a category/merchant/keyword pattern - the
-  // binding counterpart to linkSeries, fired from LinkPaymentModal's
-  // Category/Keyword tabs and its Payment tab's "track this merchant"
-  // action.
-  const linkBinding = useCallback(async (id: string, binding: ItemBinding) => {
+  const unfollowAtBank = useCallback(async (id: string, ruleId: string) => {
     try {
-      const updated = await apiLinkItemBinding(id, binding);
-      replaceItem(updated);
+      replaceItem(await apiRemoveItemRule(id, ruleId));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't link this pattern");
+      toast.error(err instanceof Error ? err.message : "Couldn't stop following this");
     }
   }, []);
 
-  const unlinkSeries = useCallback(async (id: string) => {
+  // A charge another item owned moves here, so every item refreshes
+  // (quietly, without the page's loading state).
+  const addCharges = useCallback(async (id: string, transactionIds: string[]) => {
     try {
-      const updated = await apiUnlinkItemSeries(id);
-      replaceItem(updated);
+      await apiAssignItemCharges(id, transactionIds);
+      setItems(await getItems());
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't remove link");
-    }
-  }, []);
-
-  const unbind = useCallback(async (id: string) => {
-    try {
-      const updated = await apiUnbindItem(id);
-      replaceItem(updated);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't remove binding");
+      toast.error(err instanceof Error ? err.message : "Couldn't add these charges");
     }
   }, []);
 
@@ -357,11 +293,42 @@ export function useItems() {
     }
   }, []);
 
+  // Returns the updated item so the caller can learn about tags the server
+  // created along the way.
+  const setTags = useCallback(async (id: string, input: { tagIds: string[]; newTags?: string[] }) => {
+    try {
+      const updated = await apiSetItemTags(id, input);
+      replaceItem(updated);
+      return updated;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't update tags");
+      return null;
+    }
+  }, []);
+
+  // A tag renamed or recoloured elsewhere: every item carrying it follows.
+  const applyTagUpdate = useCallback((tag: Tag) => {
+    setItems((prev) =>
+      prev.map((it) => (it.tags.some((t) => t.id === tag.id) ? { ...it, tags: it.tags.map((t) => (t.id === tag.id ? tag : t)) } : it)),
+    );
+  }, []);
+
+  const applyTagDelete = useCallback((id: string) => {
+    setItems((prev) => prev.map((it) => (it.tags.some((t) => t.id === id) ? { ...it, tags: it.tags.filter((t) => t.id !== id) } : it)));
+    setFilter((current) => (current === id ? null : current));
+  }, []);
+
+  // A deleted upload: the server already put its items back on their automatic icon.
+  const applyCustomIconDelete = useCallback((id: string) => {
+    setItems((prev) => prev.map((it) => (it.customIconId === id ? { ...it, customIconId: undefined } : it)));
+  }, []);
+
   return {
     items,
     loading,
     loadFailed,
     reloadItems,
+    applyCustomIconDelete,
     visibleItems,
     selectedItem,
     routeItem,
@@ -373,27 +340,27 @@ export function useItems() {
     setFilter,
     addOpen,
     setAddOpen,
-    presetSeries,
+    presetSeriesId,
     openAddItemFor,
     closeAddItem,
     logModalItemId,
     setLogModalItemId,
     logReplacement,
     addItem,
-    trackSeries,
-    trackBinding,
     editItem,
     editHistoryEvent,
     removeHistoryEvent,
     removeHistoryEvents,
     removeItem,
-    linkSeries,
-    linkBinding,
-    unlinkSeries,
-    unbind,
+    followAtBank,
+    unfollowAtBank,
+    addCharges,
     extendInterval,
     addStock,
     adjustStockCount,
     setIcon,
+    setTags,
+    applyTagUpdate,
+    applyTagDelete,
   };
 }

@@ -10,13 +10,11 @@ import {
   occurrencesOn,
   goalContributionsOn,
   monthName,
-  TYPE_META,
 } from "@/lib/domain";
 import { cn } from "@/lib/utils";
-import { useIsDesktop } from "@/lib/use-is-desktop";
 import type { Goal } from "@/lib/goals-api";
 import { DayAgendaList } from "./day-agenda-list";
-import { GoalChip, ItemChip } from "./calendar-chips";
+import { DayIconStack, GoalChip, ItemChip } from "./calendar-chips";
 
 export function WeekView({
   items,
@@ -25,6 +23,7 @@ export function WeekView({
   selectedDay,
   onSelectDay,
   onSelectItem,
+  compact,
 }: {
   items: Item[];
   goals: Goal[];
@@ -32,15 +31,15 @@ export function WeekView({
   selectedDay: Date;
   onSelectDay: (d: Date) => void;
   onSelectItem: (id: string) => void;
+  compact: boolean;
 }) {
   const start = startOfWeek(cursor);
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
-  const isDesktop = useIsDesktop();
 
-  // Seven parallel columns don't fit a phone width - a day-selector strip
+  // Seven parallel columns don't fit a narrow calendar - a day-selector strip
   // plus a single day's agenda below reuses the same days/occurrencesOn
   // data as the desktop grid, just presented one day at a time.
-  if (isDesktop === false) {
+  if (compact) {
     return (
       <div className="flex h-full flex-col">
         <div className="flex items-center justify-between gap-1 border-b border-border px-2 py-3">
@@ -48,6 +47,7 @@ export function WeekView({
             const isToday = sameDay(day, TODAY);
             const isSelected = sameDay(day, selectedDay);
             const occ = occurrencesOn(items, day);
+            const goalOcc = goalContributionsOn(goals, day);
             return (
               <button
                 type="button"
@@ -70,15 +70,7 @@ export function WeekView({
                 >
                   {day.getDate()}
                 </span>
-                <span className="flex h-1 items-center gap-0.5">
-                  {occ.slice(0, 3).map((o, idx) => (
-                    <span
-                      key={idx}
-                      className="h-1 w-1 rounded-full"
-                      style={{ backgroundColor: TYPE_META[o.item.type].colorVar }}
-                    />
-                  ))}
-                </span>
+                <DayIconStack occurrences={occ} goals={goalOcc} />
               </button>
             );
           })}

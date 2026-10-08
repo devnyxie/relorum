@@ -19,6 +19,3 @@ func userIDFromContext(c *echo.Context) uuid.UUID {
 	return auth.UserIDFromContext(c)
 }
 
-func (a *App) detachSeriesFromItem(seriesID uuid.UUID) error {
-	return a.Payments.DetachSeriesFromItem(seriesID)
-}

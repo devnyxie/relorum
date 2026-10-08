@@ -40,6 +40,15 @@ function Spotlight() {
   );
 }
 
+// Still glow: Spotlight without the breathing. The recommended page light.
+function StillGlow() {
+  return (
+    <div aria-hidden className="absolute inset-x-0 top-0 h-3/4" style={{ background: glow(BLUE, "60% 100% at 50% 0%", 28) }} />
+  );
+}
+
+export const STILL_GLOW_TITLE = "Still glow";
+
 // Horizon: a glow band rising from the bottom edge.
 function Horizon() {
   const move = useMove();
@@ -215,6 +224,7 @@ function Twist() {
 }
 
 export const BACKLIGHTS: { title: string; note: string; render: () => React.ReactNode }[] = [
+  { title: STILL_GLOW_TITLE, note: "One wide accent glow from the top edge, not moving. The pick.", render: () => <StillGlow /> },
   { title: "Spotlight", note: "One wide glow from the top edge, breathing.", render: () => <Spotlight /> },
   { title: "Horizon", note: "Green glow rising from the bottom edge.", render: () => <Horizon /> },
   { title: "Ribbon", note: "A blurred wave gliding sideways.", render: () => <Ribbon /> },

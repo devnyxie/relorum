@@ -25,6 +25,13 @@ func Location(db *sql.DB, userID uuid.UUID) *time.Location {
 	return loc
 }
 
+// Today is the start of the user's current calendar day, as a UTC-midnight
+// date - the "today" every schedule is computed against.
+func Today(db *sql.DB, userID uuid.UUID) time.Time {
+	now := time.Now().In(Location(db, userID))
+	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+}
+
 func validTimezone(name string) bool {
 	if name == "" || name == "Local" {
 		return false

@@ -12,7 +12,6 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-// PaymentSeriesSuggestion is also reused by GetLinkablePaymentSeries below.
 type PaymentSeriesSuggestion struct {
 	ID              uuid.UUID `json:"id"`
 	DisplayName     string    `json:"displayName"`
@@ -26,15 +25,16 @@ type PaymentSeriesSuggestion struct {
 	AvgIntervalDays *float64  `json:"avgIntervalDays,omitempty"`
 	Confidence      float64   `json:"confidence"`
 	Status          string    `json:"status"`
-	// MerchantID groups several amount-banded series under one real
-	// merchant (see the merchants table / SyncMerchantCatalog) - nil for a
-	// fingerprint that never matched a specific-merchant pattern
-	// (CategoryWord match, or no match at all). Client-side pickers
-	// (add-item-series-picker.tsx, detail-panel.tsx's BankLinksSection)
-	// group by this to collapse duplicate-looking cards for the same
-	// merchant instead of showing one per amount band.
-	MerchantID *uuid.UUID `json:"merchantId,omitempty"`
 }
+
+type Charge struct {
+	Date   string  `json:"date"`
+	Amount float64 `json:"amount"`
+}
+
+// Enough charges to chart a year or two without sending a payee's whole
+// history.
+const chargesPerSeries = 24
 
 // AmountVariesThreshold: a series' amount shows as "~varies" once its
 // coefficient of variation (stddev/mean) crosses this - below it, float
@@ -108,68 +108,6 @@ func (s *Service) GetPaymentSeries(c *echo.Context) error {
 		}
 		if sug.AmountMean != 0 {
 			sug.AmountVaries = amountStddev/sug.AmountMean > AmountVariesThreshold
-		}
-		suggestions = append(suggestions, sug)
-	}
-	return c.JSON(200, suggestions)
-}
-
-// GetLinkablePaymentSeries - GET /items/linkable-payments - wrapped in
-// requireAuth. Powers the link-picker UI in both the Add Item modal
-// (add-item-series-picker.tsx) and the item detail panel's BankLinksSection.
-// Returns every unlinked series flat (dismissed ones stay linkable: dismissing only hides the suggestion), plus merchant_id - the
-// caller groups by it client-side (see those components) to collapse
-// several amount-banded series for one real merchant into a single card,
-// rather than this endpoint pre-grouping into a shape only one of its two
-// callers would want. Moved here from items.go (see that file's git
-// history) - this is a payment_series-domain read, not items-package logic,
-// and its shape already duplicated GetPaymentSeries above.
-func (s *Service) GetLinkablePaymentSeries(c *echo.Context) error {
-	userID := auth.UserIDFromContext(c)
-	rows, err := s.DB.Query(
-		`SELECT ps.id, ps.currency, ps.amount_mean, ps.amount_stddev, ps.occurrence_count,
-		        ps.first_seen, ps.last_seen, ps.avg_interval_days, ps.confidence, ps.status,
-		        ps.resolved_name, ps.resolved_category, ps.merchant_id
-		 FROM payment_series_resolved ps
-		 WHERE ps.user_id = $1
-		   AND NOT EXISTS (SELECT 1 FROM tracked_items ti WHERE ti.series_id = ps.id)
-		 ORDER BY ps.confidence DESC`,
-		userID,
-	)
-	if err != nil {
-		log.Println("Error querying linkable payment series:", err)
-		return c.JSON(500, "internal server error")
-	}
-	defer rows.Close()
-
-	suggestions := []PaymentSeriesSuggestion{}
-	for rows.Next() {
-		var sug PaymentSeriesSuggestion
-		var amountStddev float64
-		var avgIntervalDays sql.NullFloat64
-		var firstSeen, lastSeen sql.NullTime
-		var merchantID uuid.NullUUID
-		if err := rows.Scan(&sug.ID, &sug.Currency, &sug.AmountMean, &amountStddev, &sug.OccurrenceCount,
-			&firstSeen, &lastSeen, &avgIntervalDays, &sug.Confidence, &sug.Status,
-			&sug.DisplayName, &sug.Category, &merchantID); err != nil {
-			log.Println("Error scanning linkable payment series:", err)
-			continue
-		}
-		if firstSeen.Valid {
-			sug.FirstSeen = firstSeen.Time.Format("2006-01-02")
-		}
-		if lastSeen.Valid {
-			sug.LastSeen = lastSeen.Time.Format("2006-01-02")
-		}
-		if avgIntervalDays.Valid {
-			v := avgIntervalDays.Float64
-			sug.AvgIntervalDays = &v
-		}
-		if sug.AmountMean != 0 {
-			sug.AmountVaries = amountStddev/sug.AmountMean > AmountVariesThreshold
-		}
-		if merchantID.Valid {
-			sug.MerchantID = &merchantID.UUID
 		}
 		suggestions = append(suggestions, sug)
 	}
