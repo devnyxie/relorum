@@ -2,8 +2,8 @@
 
 import { toast } from "sonner";
 import { getRecategorizeRun, startRecategorize, type RecategorizeRun } from "@/lib/bank-api";
+import { followRun } from "@/lib/follow-run";
 
-const POLL_MS = 1000;
 const TOAST_ID = "recategorize";
 
 function ProgressBar({ run }: { run: RecategorizeRun }) {
@@ -64,21 +64,11 @@ export async function recategorizeWithProgress(): Promise<RecategorizeRun | null
   }
   showProgress(run);
 
-  let failures = 0;
-  while (run.status === "running") {
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-    try {
-      run = await getRecategorizeRun(run.id);
-      failures = 0;
-      showProgress(run);
-    } catch {
-      // A blip shouldn't end the toast; a server that stays unreachable should.
-      if (++failures >= 5) {
-        toast.error("Lost track of re-categorizing. Refresh to see the result.", { id: TOAST_ID, description: undefined });
-        return null;
-      }
-    }
+  const finished = await followRun(run, getRecategorizeRun, showProgress);
+  if (!finished) {
+    toast.error("Lost track of re-categorizing. Refresh to see the result.", { id: TOAST_ID, description: undefined });
+    return null;
   }
-  showResult(run);
-  return run;
+  showResult(finished);
+  return finished;
 }

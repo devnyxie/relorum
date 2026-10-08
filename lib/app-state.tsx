@@ -6,6 +6,7 @@ import { useItems } from "./use-items";
 import { useGoals } from "./use-goals";
 import { useTags } from "./use-tags";
 import { useExpensesSummary } from "./use-expenses-summary";
+import { useBankStatus } from "./use-bank-status";
 import { useCommandPalette } from "@/components/app/command-palette";
 
 export type ViewMode = "week" | "month" | "year";
@@ -13,7 +14,8 @@ export type ViewMode = "week" | "month" | "year";
 type AppState = ReturnType<typeof useItems> &
   ReturnType<typeof useTags> &
   ReturnType<typeof useGoals> &
-  ReturnType<typeof useExpensesSummary> & {
+  ReturnType<typeof useExpensesSummary> &
+  ReturnType<typeof useBankStatus> & {
     cursor: Date;
     setCursor: (d: Date) => void;
     view: ViewMode;
@@ -66,6 +68,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     [forgetIconOnItems, forgetIconOnGoals],
   );
   const expensesSummaryState = useExpensesSummary(goalsState.goals);
+  const { refreshSummary } = expensesSummaryState;
+  const { refreshItems } = itemsState;
+  // A sync brings new transactions and hands charges to items.
+  const onBankSynced = useCallback(() => {
+    refreshSummary();
+    refreshItems();
+  }, [refreshSummary, refreshItems]);
+  const bankState = useBankStatus({ onSynced: onBankSynced });
   const [cursor, setCursor] = useState<Date>(TODAY);
   const [view, setView] = useState<ViewMode>("month");
   const palette = useCommandPalette();
@@ -79,6 +89,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         ...goalsState,
         forgetCustomIcon,
         ...expensesSummaryState,
+        ...bankState,
         cursor,
         setCursor,
         view,

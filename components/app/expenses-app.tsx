@@ -16,8 +16,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import Link from "next/link";
-import { Loader2, RefreshCw, Receipt, Download, Link2 } from "lucide-react";
+import { Loader2, RefreshCw, SearchX, Download, Link2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -42,6 +41,7 @@ import { formatPrice } from "@/lib/domain";
 import { DotMatrixLoader } from "@/components/ui/dot-matrix-loader";
 import { SortableHeader } from "@/components/app/sortable-header";
 import { TransactionsFilterBar } from "@/components/app/transactions-filter-bar";
+import { NoBankEmpty } from "@/components/app/no-bank-empty";
 import { useTransactionsPage } from "@/components/app/use-transactions-page";
 import { useAppState } from "@/lib/app-state";
 import { useAuth, useCurrency } from "@/lib/auth-context";
@@ -506,22 +506,11 @@ export function ExpensesApp() {
         ) : summaryFailed && summary === null ? (
           <LoadError title="Couldn't load your expenses" onRetry={refreshSummary} className="py-16" />
         ) : !hasData ? (
-          <Empty className="py-16">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <Receipt />
-              </EmptyMedia>
-              <EmptyTitle>No expenses yet</EmptyTitle>
-              <EmptyDescription>
-                Connect a bank and sync to see your spending here.
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>
-              <Button size="sm" nativeButton={false} render={<Link href="/settings" />}>
-                Go to Settings
-              </Button>
-            </EmptyContent>
-          </Empty>
+          <NoBankEmpty
+            className="py-16"
+            title="No expenses yet"
+            description="Connect your bank to see where your money goes."
+          />
         ) : (
           <div>
             {/* Nothing here is projected: Balance is real, Flexible comes
@@ -822,30 +811,36 @@ export function ExpensesApp() {
 
               <div className="flex min-h-112 flex-col">
               {noFilterResults ? (
-                  <div className="flex flex-1 flex-col items-center justify-center gap-2 py-12 text-center">
-                    <p className="text-footnote text-muted-foreground">
-                      No transactions match these filters.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFilters({
-                          ...filters,
-                          categories: [],
-                          q: "",
-                          dateFrom: "",
-                          dateTo: "",
-                          amountMin: "",
-                          amountMax: "",
-                          direction: undefined,
-                          reported: undefined,
-                        })
-                      }
-                      className="text-caption text-accent hover:underline"
-                    >
-                      Clear filters
-                    </button>
-                  </div>
+                  <Empty className="py-12">
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon">
+                        <SearchX />
+                      </EmptyMedia>
+                      <EmptyTitle>No matching transactions</EmptyTitle>
+                      <EmptyDescription>Try a wider date range or fewer filters.</EmptyDescription>
+                    </EmptyHeader>
+                    <EmptyContent>
+                      <Button
+                        variant="outline"
+                        className="h-11"
+                        onClick={() =>
+                          setFilters({
+                            ...filters,
+                            categories: [],
+                            q: "",
+                            dateFrom: "",
+                            dateTo: "",
+                            amountMin: "",
+                            amountMax: "",
+                            direction: undefined,
+                            reported: undefined,
+                          })
+                        }
+                      >
+                        Clear filters
+                      </Button>
+                    </EmptyContent>
+                  </Empty>
                 ) : isDesktop === false ? (
                   // Stacked rows, not a scrolling table - a multi-column
                   // table has no honest phone-width equivalent (iOS itself

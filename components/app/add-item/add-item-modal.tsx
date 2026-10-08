@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { LayoutGroup, motion } from "motion/react";
 import { ChevronRight, Landmark, Search, X } from "lucide-react";
 import type { ItemType } from "@/lib/domain";
@@ -67,7 +68,7 @@ export function AddItemModal({
   // Opens straight on this bill (Settings' "Track as item").
   initialSeriesId?: string | null;
 }) {
-  const { items } = useAppState();
+  const { items, bankState } = useAppState();
   const currency = useCurrency();
   const [payees, setPayees] = useState<BankPayee[] | null>(null);
   const [stage, setStage] = useState<"pick" | "form">("pick");
@@ -123,7 +124,7 @@ export function AddItemModal({
   const canSave = isDraftComplete(draft) || (facts !== null && draft.name.trim() !== "");
   const save = () => canSave && onSave(toCreateDraft(draft, facts));
 
-  const hasBank = (payees?.length ?? 0) > 0;
+  const hasPayees = (payees?.length ?? 0) > 0;
   const selectedKey = facts?.key ?? null;
   const suggestions = payees ? suggestedPayees(payees) : [];
   if (pick && !suggestions.some((p) => p.key === pick.payee.key)) suggestions.unshift(pick.payee);
@@ -151,7 +152,7 @@ export function AddItemModal({
                   <Skeleton className="h-40 w-full rounded-xl" />
                 </div>
               ) : (
-                hasBank && (
+                hasPayees && (
                   <section className="flex flex-col gap-2">
                     <h3 className={sectionTitle}>Found in your bank</h3>
                     {pick && (
@@ -179,7 +180,7 @@ export function AddItemModal({
               )}
 
               <section className="flex flex-col gap-2">
-                <h3 className={sectionTitle}>{hasBank && !pick ? "Or describe it yourself" : "What kind of thing is it?"}</h3>
+                <h3 className={sectionTitle}>{hasPayees && !pick ? "Or describe it yourself" : "What kind of thing is it?"}</h3>
                 <div className="grid grid-cols-2 gap-3">
                   {KIND_ORDER.map((kind) => (
                     <motion.button
@@ -191,7 +192,7 @@ export function AddItemModal({
                       onClick={() => pickKind(kind)}
                       className={cn(
                         "flex flex-col items-stretch justify-between gap-3 rounded-xl p-4 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-                        hasBank ? "h-32" : "h-36",
+                        hasPayees ? "h-32" : "h-36",
                       )}
                       style={{ backgroundColor: kindTint(kind, 10), boxShadow: `inset 0 0 0 1px ${kindTint(kind, 24)}` }}
                     >
@@ -204,6 +205,14 @@ export function AddItemModal({
                   ))}
                 </div>
               </section>
+              {bankState === "none" && (
+                <p className="text-footnote text-muted-foreground">
+                  <Link href="/settings#bank" onClick={onClose} className="text-accent hover:underline">
+                    Connect a bank
+                  </Link>{" "}
+                  to add bills and subscriptions straight from your statements.
+                </p>
+              )}
             </DialogBody>
           ) : (
             <div className="flex min-h-0 flex-col gap-5">
@@ -280,7 +289,7 @@ export function AddItemModal({
                     </Button>
                   </motion.div>
                 ) : (
-                  hasBank &&
+                  hasPayees &&
                   (searching ? (
                     <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} transition={reveal} className="flex flex-col gap-2">
                       <PayeeSearch payees={payees!} selectedKey={null} onPick={(p) => choose(p, draft.kind)} />

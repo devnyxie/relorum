@@ -71,6 +71,16 @@ export function useItems() {
     reloadItems();
   }, [user, reloadItems]);
 
+  // Without the page's loading state - for changes made elsewhere (a charge
+  // moving between items, a bank sync handing out new charges).
+  const refreshItems = useCallback(async () => {
+    try {
+      setItems(await getItems());
+    } catch {
+      // The list on screen stays; the next load will catch up.
+    }
+  }, []);
+
   const visibleItems = useMemo(
     () => items.filter((i) => matchesTagFilter(i, filter)),
     [items, filter],
@@ -239,16 +249,15 @@ export function useItems() {
     }
   }, []);
 
-  // A charge another item owned moves here, so every item refreshes
-  // (quietly, without the page's loading state).
+  // A charge another item owned moves here, so every item refreshes.
   const addCharges = useCallback(async (id: string, transactionIds: string[]) => {
     try {
       await apiAssignItemCharges(id, transactionIds);
-      setItems(await getItems());
+      await refreshItems();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't add these charges");
     }
-  }, []);
+  }, [refreshItems]);
 
   const extendInterval = useCallback(async (id: string) => {
     try {
@@ -328,6 +337,7 @@ export function useItems() {
     loading,
     loadFailed,
     reloadItems,
+    refreshItems,
     applyCustomIconDelete,
     visibleItems,
     selectedItem,

@@ -145,6 +145,9 @@ func (a *App) init() error {
 	if err := a.Expenses.FailInterruptedRecategorizeRuns(); err != nil {
 		log.Printf("Clearing interrupted recategorize runs failed: %v", err)
 	}
+	if err := a.Bank.FailInterruptedSyncRuns(); err != nil {
+		log.Printf("Clearing interrupted bank sync runs failed: %v", err)
+	}
 
 	// Optional: custom icon uploads only work once MinIO is configured (see
 	// server/.env.example, docker-compose.yml's minio service). Its absence
@@ -247,7 +250,8 @@ func main() {
 	e.GET("/bank/callback", app.Bank.BankCallback)
 	e.GET("/bank/status", app.Auth.RequireAuth(app.Bank.GetBankStatus))
 	e.DELETE("/bank/connections/:id", app.Auth.RequireAuth(app.Bank.DisconnectBank))
-	e.POST("/bank/sync", app.Auth.RequireAuth(app.Bank.SyncBank))
+	e.POST("/bank/sync", app.Auth.RequireAuth(app.Bank.StartSync))
+	e.GET("/bank/sync/:id", app.Auth.RequireAuth(app.Bank.GetSyncRun))
 	e.GET("/bank/transactions", app.Auth.RequireAuth(app.Bank.GetBankTransactions))
 	e.PATCH("/bank/transactions/:id", app.Auth.RequireAuth(app.Expenses.UpdateTransaction))
 	e.POST("/bank/transactions/:id/report", app.Auth.RequireAuth(app.Expenses.ReportTransaction))

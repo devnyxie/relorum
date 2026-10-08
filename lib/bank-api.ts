@@ -25,10 +25,23 @@ export interface BankConnection {
   accounts: BankAccount[];
 }
 
+export type BankSyncFailure = "rate_limited" | "bank_unreachable" | "internal";
+
+export interface BankSyncRun {
+  id: string;
+  status: "running" | "succeeded" | "failed";
+  failure: BankSyncFailure | null;
+  new_transactions: number;
+  recategorized: number;
+  started_at: string;
+  finished_at: string | null;
+}
+
 export interface BankSyncStatus {
-  last_sync_triggered_at: string | null;
-  // null = a sync can be triggered right now.
+  // null = a sync can be started right now.
   next_sync_at: string | null;
+  // The latest run - a running one is followed until it ends.
+  run: BankSyncRun | null;
 }
 
 export interface BankTransaction {
@@ -88,18 +101,24 @@ export async function disconnectBank(connectionId: string): Promise<void> {
   if (!res.ok) throw new Error("failed to disconnect bank");
 }
 
-export async function syncBank(): Promise<{ new_transactions: number; recategorized: number }> {
+// Starts a sync, or joins the one already running (e.g. the connect
+// callback's first sync).
+export async function startBankSync(): Promise<BankSyncRun> {
   const res = await fetch(apiUrl("/bank/sync"), {
     method: "POST",
     credentials: "include",
   });
   if (!res.ok) {
-    // 429/502 bodies carry a user-facing `message` (see server/bank.go) -
-    // surface it instead of a generic failure so a bank-side rate limit
-    // (which retrying won't fix) reads differently from a transient error.
+    // 404/429 bodies carry a user-facing `message` (see server/bank/sync_runs.go).
     const body = await res.json().catch(() => null);
-    throw new Error(body?.message || "failed to sync bank transactions");
+    throw new Error(body?.message || "failed to start bank sync");
   }
+  return res.json();
+}
+
+export async function getBankSyncRun(id: string): Promise<BankSyncRun> {
+  const res = await fetch(apiUrl(`/bank/sync/${encodeURIComponent(id)}`), { credentials: "include" });
+  if (!res.ok) throw new Error("failed to load bank sync");
   return res.json();
 }
 

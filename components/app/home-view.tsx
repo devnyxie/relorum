@@ -29,6 +29,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ItemRow } from "./item-list";
 import { GoalsWidget } from "./goals-widget";
+import { NoBankEmpty } from "./no-bank-empty";
+import { Empty, EmptyDescription } from "@/components/ui/empty";
+import { useAppState } from "@/lib/app-state";
 import type { Goal } from "@/lib/goals-api";
 
 interface HomeStats {
@@ -119,7 +122,9 @@ function DueList({
         Due soon
       </h2>
       {items.length === 0 ? (
-        <p className="px-4 py-6 text-center text-footnote text-faint">Nothing due soon</p>
+        <Empty className="py-6">
+          <EmptyDescription>Nothing due soon</EmptyDescription>
+        </Empty>
       ) : (
         <ul>
           {items.map((item) => (
@@ -153,6 +158,7 @@ export function HomeView({
   const { user } = useAuth();
   const currency = useCurrency();
   const stats = useHomeStats(items, currency);
+  const { bankState } = useAppState();
   // Picked once per mount (not on every render, or the text would jump
   // around while the page stays open) - recomputes if the user object
   // arrives after the initial render (auth loads async).
@@ -185,6 +191,11 @@ export function HomeView({
         // elements - see items-view.tsx's identical comment.
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
+            {bankState === "none" && (
+              <Card className={cn("py-0", GLASS)}>
+                <NoBankEmpty description="Relorum fills in your bills, subscriptions and spending from your bank." />
+              </Card>
+            )}
             <MonthlySpendWidget value={stats.monthlySpend} currency={currency} count={items.length} />
             <GoalsWidget
               variant="compact"

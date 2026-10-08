@@ -2,7 +2,8 @@
 
 import { PageBar, PageTitle } from "./page-header";
 import { useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Repeat } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { EmptyState } from "./item-list";
 import {
   type Item,
   TODAY,
@@ -184,7 +185,7 @@ export function MainCalendar({
       {/* Body */}
       <div className="min-h-0 flex-1 overflow-auto">
         {!hasItems ? (
-          <EmptyState onAdd={onAdd} filtered={Boolean(filter)} />
+          <EmptyState onAdd={onAdd} filtered={Boolean(filter)} className="h-full" />
         ) : view === "month" ? (
           <MonthView
             items={items}
@@ -228,33 +229,5 @@ export function MainCalendar({
         }}
       />
     </main>
-  );
-}
-
-function EmptyState({
-  onAdd,
-  filtered,
-}: {
-  onAdd: () => void;
-  filtered: boolean;
-}) {
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-4 px-6">
-      <span className="flex h-12 w-12 items-center justify-center rounded-full border border-border">
-        <Repeat className="h-5 w-5 text-faint" />
-      </span>
-      <p className="text-callout text-muted-foreground">
-        {filtered ? "Nothing with this tag yet" : "Add your first item"}
-      </p>
-      {!filtered && (
-        <button
-          type="button"
-          onClick={onAdd}
-          className="rounded-md bg-accent px-4 py-2 text-footnote font-medium text-accent-foreground transition-opacity hover:opacity-90"
-        >
-          Add item
-        </button>
-      )}
-    </div>
   );
 }

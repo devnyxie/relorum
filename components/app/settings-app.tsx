@@ -1,18 +1,14 @@
 "use client";
 
 import { PageHeader } from "@/components/app/page-header";
-import { BankPicker } from "@/components/app/bank-picker";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams, useRouter } from "next/navigation";
+import { BankConnectionCard } from "@/components/app/bank-connection-card";
+import { useAppState } from "@/lib/app-state";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
-  ChevronDown,
-  ChevronUp,
-  Download,
-  Landmark,
   Loader2,
   LogOut,
   Mail,
-  RefreshCw,
   ShieldCheck,
   Tag,
   User as UserIcon,
@@ -21,11 +17,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { updateCategorizationOptIn } from "@/lib/auth-api";
 import { RegionalSettings } from "@/components/app/regional-settings";
-import { formatPrice } from "@/lib/domain";
-import { PaymentSeriesSuggestions } from "@/components/app/payment-series-suggestions";
 import { TagsSettingsSection } from "@/components/app/tags-settings-section";
 import { CustomIconsSettingsSection } from "@/components/app/custom-icons-settings-section";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Card,
   CardAction,
@@ -35,39 +28,11 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { useAuth } from "@/lib/auth-context";
-import { useConfirm } from "@/lib/use-confirm";
-import {
-  disconnectBank,
-  downloadTransactions,
-  getBankStatus,
-  getBankTransactions,
-  syncBank,
-  type BankConnection,
-  type BankSyncStatus,
-  type BankTransaction,
-} from "@/lib/bank-api";
-
-// Mirrors a connected bank's shape (an account row + the sync button) so
-// nothing jumps once the real status swaps in.
-function BankConnectionSkeleton() {
-  return (
-    <div className="flex flex-col gap-3">
-      <Skeleton className="h-16 w-full rounded-lg" />
-      <Skeleton className="h-8 w-40" />
-    </div>
-  );
-}
 
 export function SettingsApp() {
   const { user, refresh, logout } = useAuth();
   const router = useRouter();
-  const searchParams = useSearchParams();
-  // The bank redirect's ?bank= result, once handled. The effect below can
-  // run several times before the URL is cleaned up, and each run would
-  // otherwise start its own sync.
-  const handledBankResult = useRef<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
-  const { confirm, dialog: confirmDialog } = useConfirm();
 
   async function handleSignOut() {
     setSigningOut(true);
@@ -80,21 +45,7 @@ export function SettingsApp() {
     }
   }
 
-  const [connections, setConnections] = useState<BankConnection[]>([]);
-  const [transactions, setTransactions] = useState<BankTransaction[]>([]);
-  const [showTransactions, setShowTransactions] = useState(false);
-  // Starts true, not false - same reasoning as expenses-app.tsx's
-  // summaryLoading: refreshStatus() early-returns without touching this
-  // while auth is still resolving, so starting at false let the page show
-  // "not connected" before the real status ever loaded.
-  const [statusLoading, setStatusLoading] = useState(true);
-  const [syncing, setSyncing] = useState(false);
-  // Bumped after a sync reports new_transactions > 0 - the only signal
-  // PaymentSeriesSuggestions needs to know it's worth refetching right
-  // now instead of waiting for the next page load.
-  const [paymentSeriesRefresh, setPaymentSeriesRefresh] = useState(0);
-  const [syncStatus, setSyncStatus] = useState<BankSyncStatus | null>(null);
-  const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
+  const { bankConnections } = useAppState();
 
   const [categorizationOptIn, setCategorizationOptIn] = useState(true);
   const [savingCategorizationOptIn, setSavingCategorizationOptIn] =
@@ -121,142 +72,19 @@ export function SettingsApp() {
     }
   }
 
-  const refreshStatus = useCallback(async () => {
-    if (!user) return;
-    setStatusLoading(true);
-    try {
-      const { connections, sync } = await getBankStatus();
-      setConnections(connections ?? []);
-      setSyncStatus(sync ?? null);
-      setTransactions(connections?.length ? await getBankTransactions() : []);
-    } catch {
-      // Bank sync isn't configured on the server yet - leave the section
-      // showing its empty "connect" state rather than erroring the page.
-    } finally {
-      setStatusLoading(false);
-    }
-  }, [user]);
-
-  useEffect(() => {
-    refreshStatus();
-  }, [refreshStatus]);
-
-  useEffect(() => {
-    const bank = searchParams.get("bank");
-    if (!bank) {
-      handledBankResult.current = null;
-      return;
-    }
-    if (handledBankResult.current === bank) return;
-    handledBankResult.current = bank;
-    if (bank === "connected") {
-      toast.success("Bank connected");
-      refreshStatus();
-      // The server aligns the user's currency with the bank's on connect.
-      refresh();
-      // A newly connected account has never been synced, so this is
-      // allowed through the backend's once-a-day throttle regardless of
-      // any earlier sync today - see syncCooldownStatus in server/bank.go.
-      handleSync();
-    } else if (bank === "denied") {
-      toast.info("Bank connection cancelled");
-    } else if (bank === "error") {
-      toast.error("Couldn't connect to your bank");
-    }
-    router.replace("/settings");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams, router, refreshStatus]);
-
-  // Keeps the "next sync available in..." hint counting down live without
-  // re-polling the backend - no date library or countdown pattern already
-  // exists in this codebase to reuse, so this is a minimal hand-rolled tick.
-  const [nowTick, setNowTick] = useState(() => Date.now());
-  useEffect(() => {
-    if (!syncStatus?.next_sync_at) return;
-    const id = setInterval(() => setNowTick(Date.now()), 60_000);
-    return () => clearInterval(id);
-  }, [syncStatus?.next_sync_at]);
-
-  const canSyncNow =
-    !syncStatus?.next_sync_at ||
-    new Date(syncStatus.next_sync_at).getTime() <= nowTick;
-
-  function formatRemaining(nextSyncAt: string): string {
-    const ms = new Date(nextSyncAt).getTime() - nowTick;
-    if (ms <= 0) return "now";
-    const totalMinutes = Math.ceil(ms / 60_000);
-    const hours = Math.floor(totalMinutes / 60);
-    const minutes = totalMinutes % 60;
-    return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
-  }
-
-  async function handleSync() {
-    if (!user) return;
-    setSyncing(true);
-    try {
-      const { new_transactions, recategorized } = await syncBank();
-      const parts: string[] = [];
-      if (new_transactions > 0) {
-        parts.push(
-          `Pulled ${new_transactions} new transaction${new_transactions === 1 ? "" : "s"}`,
-        );
-      }
-      if (recategorized > 0) {
-        parts.push(`recategorized ${recategorized}`);
-      }
-      toast.success(parts.length > 0 ? parts.join(", ") : "Already up to date");
-      if (new_transactions > 0) {
-        setPaymentSeriesRefresh((n) => n + 1);
-      }
-      // Refreshes syncStatus too, so the cooldown hint/disabled state is
-      // current immediately after this sync (manual or automatic).
-      await refreshStatus();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Sync failed");
-    } finally {
-      setSyncing(false);
-    }
-  }
-
-  async function handleDisconnect(connectionId: string) {
-    if (
-      !(await confirm({
-        title: "Sign out of this bank connection?",
-        description:
-          "This deletes its synced transactions too - you'll need to reconnect and sync again to get them back.",
-        confirmLabel: "Disconnect",
-        destructive: true,
-      }))
-    )
-      return;
-    setDisconnectingId(connectionId);
-    try {
-      await disconnectBank(connectionId);
-      await refreshStatus();
-      toast.success("Bank disconnected");
-    } catch {
-      toast.error("Couldn't disconnect bank");
-    } finally {
-      setDisconnectingId(null);
-    }
-  }
-
-  const hasConnection = connections.length > 0;
-
   // The server rejects a currency other than the bank's (no FX conversion
   // exists), so the select is locked to it while the accounts agree.
   const bankCurrencies = useMemo(
     () =>
       Array.from(
-        new Set(connections.flatMap((c) => c.accounts.map((a) => a.currency))),
+        new Set(bankConnections.flatMap((c) => c.accounts.map((a) => a.currency))),
       ),
-    [connections],
+    [bankConnections],
   );
   const lockedCurrency = bankCurrencies.length === 1 ? bankCurrencies[0] : null;
 
   return (
     <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-      {confirmDialog}
       <PageHeader title="Settings" />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -346,201 +174,7 @@ export function SettingsApp() {
               Money
             </h2>
             <div className="flex flex-col gap-6">
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Landmark className="size-4 text-muted-foreground" />
-                    Bank connection
-                  </CardTitle>
-                  <CardDescription>
-                    Connect your bank to pull in recent transactions
-                    automatically, via Enable Banking (a licensed PSD2 provider
-                    — we never see your bank login).
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-4">
-                  {statusLoading ? (
-                    <BankConnectionSkeleton />
-                  ) : hasConnection ? (
-                    <div className="flex flex-col gap-4 animate-fade-in">
-                      <div className="flex flex-col gap-3">
-                        {connections.map((conn) => (
-                          <div
-                            key={conn.id}
-                            className="flex items-start justify-between gap-3 rounded-lg bg-raised p-3 text-footnote"
-                          >
-                            <div>
-                              <div className="font-medium text-foreground">
-                                {conn.aspsp_name}
-                              </div>
-                              <ul className="mt-1 flex flex-col gap-0.5 text-muted-foreground">
-                                {conn.accounts.map((acc) => (
-                                  <li key={acc.id}>
-                                    {acc.name || acc.iban || "Account"}{" "}
-                                    {acc.currency && (
-                                      <span className="text-faint">
-                                        · {acc.currency}
-                                      </span>
-                                    )}
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => handleDisconnect(conn.id)}
-                              disabled={disconnectingId !== null}
-                            >
-                              {disconnectingId === conn.id ? (
-                                <Loader2 className="size-3.5 animate-spin" />
-                              ) : (
-                                <LogOut className="size-3.5" />
-                              )}
-                              Sign out
-                            </Button>
-                          </div>
-                        ))}
-                        <div className="flex items-center gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={handleSync}
-                            disabled={syncing || !user || !canSyncNow}
-                            className="self-start"
-                          >
-                            {syncing ? (
-                              <Loader2 className="size-3.5 animate-spin" />
-                            ) : (
-                              <RefreshCw className="size-3.5" />
-                            )}
-                            Sync transactions
-                          </Button>
-                          {!syncing &&
-                            !canSyncNow &&
-                            syncStatus?.next_sync_at && (
-                              <p className="text-caption text-faint">
-                                Next sync available in{" "}
-                                {formatRemaining(syncStatus.next_sync_at)}
-                              </p>
-                            )}
-                        </div>
-                      </div>
-
-                      <PaymentSeriesSuggestions
-                        refreshSignal={paymentSeriesRefresh}
-                      />
-
-                      <div className="flex flex-col gap-3 border-t border-border pt-4">
-                        <div className="flex items-center justify-between">
-                          <h3 className="text-footnote font-medium text-foreground">
-                            Recent transactions
-                          </h3>
-                          {transactions.length > 0 && (
-                            <div className="flex items-center gap-1">
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                onClick={() =>
-                                  downloadTransactions(transactions)
-                                }
-                                aria-label="Download transactions"
-                                title="Download as JSON - already loaded, no request sent"
-                              >
-                                <Download className="size-3.5" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                onClick={() => setShowTransactions((v) => !v)}
-                                aria-label={
-                                  showTransactions
-                                    ? "Hide transactions"
-                                    : "Show transactions"
-                                }
-                                aria-expanded={showTransactions}
-                              >
-                                {showTransactions ? (
-                                  <ChevronUp className="size-3.5" />
-                                ) : (
-                                  <ChevronDown className="size-3.5" />
-                                )}
-                              </Button>
-                            </div>
-                          )}
-                        </div>
-                        {transactions.length === 0 ? (
-                          <p className="text-footnote text-muted-foreground">
-                            No transactions yet — hit Sync above.
-                          </p>
-                        ) : (
-                          showTransactions && (
-                            <div className="overflow-x-auto">
-                              <table className="w-full text-footnote">
-                                <tbody>
-                                  {transactions.map((tx) => (
-                                    <tr
-                                      key={tx.id}
-                                      className="last:[&_td]:border-b-0"
-                                    >
-                                      <td className="border-b border-border/50 py-1.5 pr-3 text-muted-foreground">
-                                        {tx.booking_date ?? "—"}
-                                      </td>
-                                      <td className="border-b border-border/50 py-1.5 pr-3 text-foreground">
-                                        <span
-                                          className="block max-w-55 truncate"
-                                          title={
-                                            tx.counterparty_name ||
-                                            tx.description ||
-                                            "—"
-                                          }
-                                        >
-                                          {tx.counterparty_name ||
-                                            tx.description ||
-                                            "—"}
-                                        </span>
-                                      </td>
-                                      <td
-                                        className={`border-b border-border/50 py-1.5 text-right tabular-nums ${
-                                          tx.credit_debit === "DBIT"
-                                            ? "text-foreground"
-                                            : "text-type-consumable"
-                                        }`}
-                                      >
-                                        {tx.credit_debit === "DBIT" ? "-" : "+"}
-                                        {formatPrice(
-                                          parseFloat(tx.amount),
-                                          tx.currency,
-                                        )}
-                                      </td>
-                                      <td
-                                        className="border-b border-border/50 py-1.5 pl-3 text-right tabular-nums text-muted-foreground"
-                                        title="Balance after this transaction"
-                                      >
-                                        {tx.balance_after_amount != null
-                                          ? formatPrice(
-                                              parseFloat(
-                                                tx.balance_after_amount,
-                                              ),
-                                              tx.balance_after_currency ??
-                                                tx.currency,
-                                            )
-                                          : "—"}
-                                      </td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
-                          )
-                        )}
-                      </div>
-                    </div>
-                  ) : (
-                    <BankPicker />
-                  )}
-                </CardContent>
-              </Card>
+              <BankConnectionCard />
             </div>
           </section>
 
