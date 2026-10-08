@@ -1,4 +1,5 @@
 import { apiUrl } from "./api-config";
+import type { ReportReason } from "./bank-api";
 
 // Every function here hits an /admin/* route (see server/admin.go and
 // server/merchant_categories.go) - all gated server-side by requireAdmin,
@@ -24,6 +25,10 @@ export interface ReportedTransaction {
   category: string | null;
   amount: string | null;
   currency: string | null;
+  reason: ReportReason;
+  note: string | null;
+  suggested_title: string | null;
+  suggested_category: string | null;
   created_at: string;
 }
 

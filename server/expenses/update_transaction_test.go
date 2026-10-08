@@ -267,3 +267,117 @@ func TestUpdateTransaction_TrackedItem_TitleRejectedCategoryCascades(t *testing.
 		t.Errorf("sibling transaction category = %q, want the category edit to have cascaded to it too", cat2)
 	}
 }
+
+// TestUpdateTransaction_ApplyToSeriesFalse_UpdatesOnlyThatRow: opting out of
+// the series-wide edit relabels the clicked row alone, leaving the series'
+// own label and its other members untouched.
+func TestUpdateTransaction_ApplyToSeriesFalse_UpdatesOnlyThatRow(t *testing.T) {
+	db := updateTxTestDB(t)
+	userID, accountID := updateTxFixture(t, db)
+	seriesID := updateTxInsertSeries(t, db, userID)
+	tx1 := updateTxInsertTransaction(t, db, accountID)
+	tx2 := updateTxInsertTransaction(t, db, accountID)
+	if _, err := db.Exec(`UPDATE bank_transactions SET series_id=$1 WHERE id IN ($2,$3)`, seriesID, tx1, tx2); err != nil {
+		t.Fatalf("linking transactions to series: %v", err)
+	}
+	svc := &Service{DB: db, Payments: &payments.Service{DB: db}}
+
+	c, rec := newPatchContext(t, userID, tx1, `{"category":"Dining","title":"Birthday dinner","apply_to_series":false}`)
+	if err := svc.UpdateTransaction(c); err != nil {
+		t.Fatalf("UpdateTransaction: %v", err)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	var cat1, name1, cat2, seriesCat sql.NullString
+	if err := db.QueryRow(`SELECT category, clean_merchant_name FROM bank_transactions WHERE id=$1`, tx1).Scan(&cat1, &name1); err != nil {
+		t.Fatalf("reading tx1: %v", err)
+	}
+	if err := db.QueryRow(`SELECT category FROM bank_transactions WHERE id=$1`, tx2).Scan(&cat2); err != nil {
+		t.Fatalf("reading tx2: %v", err)
+	}
+	if err := db.QueryRow(`SELECT category FROM payment_series WHERE id=$1`, seriesID).Scan(&seriesCat); err != nil {
+		t.Fatalf("reading series: %v", err)
+	}
+	if cat1.String != "Dining" || name1.String != "Birthday dinner" {
+		t.Errorf("tx1 = (%q, %q), want (%q, %q)", cat1.String, name1.String, "Dining", "Birthday dinner")
+	}
+	if cat2.Valid {
+		t.Errorf("sibling category = %q, want untouched (NULL)", cat2.String)
+	}
+	if seriesCat.Valid {
+		t.Errorf("series category = %q, want untouched (NULL)", seriesCat.String)
+	}
+}
+
+// TestUpdateTransaction_ReEdit_Applies guards against a manual edit being
+// frozen forever: a second edit of an already hand-edited row (and a second
+// series-wide edit) must land, not be clamped back to the first one.
+func TestUpdateTransaction_ReEdit_Applies(t *testing.T) {
+	db := updateTxTestDB(t)
+	userID, accountID := updateTxFixture(t, db)
+	seriesID := updateTxInsertSeries(t, db, userID)
+	tx1 := updateTxInsertTransaction(t, db, accountID)
+	tx2 := updateTxInsertTransaction(t, db, accountID)
+	if _, err := db.Exec(`UPDATE bank_transactions SET series_id=$1 WHERE id IN ($2,$3)`, seriesID, tx1, tx2); err != nil {
+		t.Fatalf("linking transactions to series: %v", err)
+	}
+	svc := &Service{DB: db, Payments: &payments.Service{DB: db}}
+
+	for _, category := range []string{"Dining", "Groceries"} {
+		c, rec := newPatchContext(t, userID, tx1, `{"category":"`+category+`"}`)
+		if err := svc.UpdateTransaction(c); err != nil {
+			t.Fatalf("UpdateTransaction: %v", err)
+		}
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+	}
+
+	var cat1, cat2 string
+	if err := db.QueryRow(`SELECT category FROM bank_transactions WHERE id=$1`, tx1).Scan(&cat1); err != nil {
+		t.Fatalf("reading tx1: %v", err)
+	}
+	if err := db.QueryRow(`SELECT category FROM bank_transactions WHERE id=$1`, tx2).Scan(&cat2); err != nil {
+		t.Fatalf("reading tx2: %v", err)
+	}
+	if cat1 != "Groceries" || cat2 != "Groceries" {
+		t.Errorf("categories = (%q, %q), want the second series-wide edit on both", cat1, cat2)
+	}
+}
+
+// TestReportTransaction_StoresReasonAndSuggestedFix: the report keeps the
+// snapshot of what the app showed next to what the reporter says it should be.
+func TestReportTransaction_StoresReasonAndSuggestedFix(t *testing.T) {
+	db := updateTxTestDB(t)
+	userID, accountID := updateTxFixture(t, db)
+	txID := updateTxInsertTransaction(t, db, accountID)
+	svc := &Service{DB: db, Payments: &payments.Service{DB: db}}
+
+	bad, badRec := newPatchContext(t, userID, txID, `{"reason":"because"}`)
+	if err := svc.ReportTransaction(bad); err != nil {
+		t.Fatalf("ReportTransaction: %v", err)
+	}
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown reason status = %d, want 400", badRec.Code)
+	}
+
+	c, rec := newPatchContext(t, userID, txID, `{"reason":"wrong_category","note":"  it's my landlord  ","suggested_title":"Rent","suggested_category":"Bills & Subscriptions"}`)
+	if err := svc.ReportTransaction(c); err != nil {
+		t.Fatalf("ReportTransaction: %v", err)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	var reason, note, title, category, counterparty string
+	if err := db.QueryRow(
+		`SELECT reason, note, suggested_title, suggested_category, counterparty_name FROM transaction_reports WHERE transaction_id=$1`, txID,
+	).Scan(&reason, &note, &title, &category, &counterparty); err != nil {
+		t.Fatalf("reading report: %v", err)
+	}
+	if reason != "wrong_category" || note != "it's my landlord" || title != "Rent" || category != "Bills & Subscriptions" || counterparty != "Landlord" {
+		t.Errorf("report = (%q, %q, %q, %q, %q)", reason, note, title, category, counterparty)
+	}
+}

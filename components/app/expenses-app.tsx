@@ -4,7 +4,6 @@ import { PageHeader } from "./page-header";
 import { RibbonBackdrop } from "./ribbon-backdrop";
 import { GLASS } from "./glass";
 import { LoadError } from "@/components/app/load-error";
-import { ItemLink } from "@/components/app/item-link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -18,7 +17,7 @@ import {
   YAxis,
 } from "recharts";
 import Link from "next/link";
-import { Loader2, RefreshCw, Receipt, Pencil, Download, X, Link2 } from "lucide-react";
+import { Loader2, RefreshCw, Receipt, Download, Link2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -27,7 +26,6 @@ import {
   ChartTooltip,
   type ChartConfig,
 } from "@/components/ui/chart";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose, DialogBody } from "@/components/ui/dialog";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription, EmptyContent } from "@/components/ui/empty";
 import { ChartCard } from "@/components/app/items-insights";
 import { FlexibleCard } from "@/components/app/flexible-card";
@@ -36,9 +34,9 @@ import { SpentThisMonthCard } from "@/components/app/spent-this-month";
 import { BalanceCard } from "@/components/app/balance-card";
 import { GoalsWidget } from "@/components/app/goals-widget";
 import { SortSelect } from "@/components/app/item-list";
-import { Field } from "@/components/app/item-form-field";
-import { Input } from "@/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { TransactionDetailDialog } from "@/components/app/transaction-detail";
+import { useTransactionActions } from "@/components/app/use-transaction-actions";
+import { displayName, truncateDisplayName } from "@/lib/transaction-display";
 import { formatPrice } from "@/lib/domain";
 import { DotMatrixLoader } from "@/components/ui/dot-matrix-loader";
 import { SortableHeader } from "@/components/app/sortable-header";
@@ -53,9 +51,6 @@ import {
   downloadTransactions,
   getExpensesExport,
   recategorizeExpenses,
-  reportTransaction,
-  updateTransaction,
-  type ExpenseTransaction,
 } from "@/lib/bank-api";
 import {
   filtersToSearchParams,
@@ -69,7 +64,6 @@ import {
   CATEGORY_ORDER,
   categoryColor,
   categoryKey,
-  EDITABLE_CATEGORIES,
   UNCATEGORIZED_COLOR,
 } from "@/lib/expense-categories";
 
@@ -105,42 +99,6 @@ const BALANCE_WINDOW_DAYS: Record<Exclude<BalanceWindow, "all">, number> = {
 const CATEGORY_SHORT_LABELS: Record<string, string> = {
   "Bills & Subscriptions": "Bills & Subs",
 };
-
-// The name as actually shown in the table (cleaned up for display) - used
-// as the edit input's starting value too, so editing starts from what the
-// user sees rather than the raw, un-stripped counterparty text. A
-// transaction tracked as an item (see tracked_item_id/tracked_item_name,
-// server/expenses/expenses.go's tracked_items join) shows the item's name
-// first - that's the name the user actually curated, and it's what
-// UpdateTransaction treats as canonical for a linked transaction.
-function displayName(
-  tx: Pick<
-    ExpenseTransaction,
-    | "clean_merchant_name"
-    | "counterparty_name"
-    | "description"
-    | "tracked_item_name"
-  >,
-): string {
-  return (
-    tx.tracked_item_name ||
-    tx.clean_merchant_name ||
-    tx.counterparty_name ||
-    tx.description ||
-    ""
-  );
-}
-
-// Raw bank text falling through to counterparty_name/description (no
-// clean_merchant_name resolved) can run to 100+ characters - a single
-// column can't be sized for that, so cap what's rendered and keep the
-// full string in the title tooltip.
-const MAX_DISPLAY_NAME_LENGTH = 60;
-
-function truncateDisplayName(name: string): string {
-  if (name.length <= MAX_DISPLAY_NAME_LENGTH) return name;
-  return `${name.slice(0, MAX_DISPLAY_NAME_LENGTH - 1).trimEnd()}…`;
-}
 
 const TREND_CHART_CONFIG: ChartConfig = {
   ...Object.fromEntries(
@@ -356,150 +314,6 @@ function ExpensesSpinner() {
   );
 }
 
-// Built on the shared Dialog primitive (components/ui/dialog.tsx), matching
-// add-item-modal.tsx's pattern - this used to hand-roll its own fixed-overlay
-// markup, which duplicated that chrome without base-ui's focus trap,
-// Escape-to-close, or exit transition. Edits are still saved per-field
-// (title, category) exactly like the inline editors this replaced, just
-// launched from one button instead of two.
-function TransactionEditForm({
-  tx,
-  onClose,
-  onSaveTitle,
-  onSaveCategory,
-  onReport,
-}: {
-  tx: ExpenseTransaction;
-  onClose: () => void;
-  onSaveTitle: (title: string) => void;
-  onSaveCategory: (category: string) => void;
-  onReport: () => void;
-}) {
-  const [title, setTitle] = useState(displayName(tx));
-  const [category, setCategory] = useState(tx.category ?? "");
-  const trackedByItem = Boolean(tx.tracked_item_id);
-
-  function handleSave() {
-    if (!trackedByItem) {
-      const trimmed = title.trim();
-      if (trimmed && trimmed !== displayName(tx)) {
-        onSaveTitle(trimmed);
-      }
-    }
-    if (category && category !== tx.category) {
-      onSaveCategory(category);
-    }
-    onClose();
-  }
-
-  return (
-    <>
-        <DialogHeader>
-          <DialogTitle>Edit transaction</DialogTitle>
-          <DialogClose>
-            <X className="h-4 w-4" />
-          </DialogClose>
-        </DialogHeader>
-
-        <DialogBody>
-          {trackedByItem ? (
-            // State (this title comes from a linked item) and action (go
-            // rename it) as separate, clearly-scoped elements - matching
-            // add-item-modal.tsx's "Linked to X ... Change" card - rather
-            // than one run-on sentence with the link buried mid-clause.
-            <div className="flex items-center gap-2 rounded-md border border-border bg-card/40 px-3 py-2.5">
-              <Link2 className="size-3.5 shrink-0 text-faint" />
-              <div className="min-w-0 flex-1 truncate text-footnote text-muted-foreground">
-                Linked to &ldquo;{tx.tracked_item_name}&rdquo;
-              </div>
-              <ItemLink
-                itemId={tx.tracked_item_id!}
-                onOpen={onClose}
-                className="shrink-0 text-caption text-accent hover:underline"
-              >
-                Edit item
-              </ItemLink>
-            </div>
-          ) : (
-            <Field label="Title" htmlFor="tx-title">
-              <Input
-                id="tx-title"
-                autoFocus
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                maxLength={120}
-              />
-            </Field>
-          )}
-
-          <Field label="Category" htmlFor="tx-category">
-            <NativeSelect
-              id="tx-category"
-              className="w-full"
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-            >
-              {!category && <NativeSelectOption value="">Uncategorized</NativeSelectOption>}
-              {EDITABLE_CATEGORIES.map((c) => (
-                <NativeSelectOption key={c} value={c}>
-                  {c}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Field>
-
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 rounded-md border border-border py-2.5 text-footnote font-medium text-muted-foreground transition-colors hover:bg-raised"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              className="flex-2 rounded-md bg-accent py-2.5 text-footnote font-medium text-accent-foreground shadow-sm transition-all hover:opacity-90 active:scale-[0.98]"
-            >
-              Save
-            </button>
-          </div>
-
-          <button
-            type="button"
-            disabled={tx.reported}
-            onClick={onReport}
-            className="text-caption text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
-          >
-            {tx.reported ? "Reported — thanks" : "Report a problem"}
-          </button>
-        </DialogBody>
-    </>
-  );
-}
-
-// Always mounted (closed) so the dialog can transition both ways; the form
-// inside only exists while the popup does, so its fields re-seed on every open.
-function TransactionEditModal({
-  open,
-  tx,
-  onClose,
-  ...actions
-}: {
-  open: boolean;
-  tx: ExpenseTransaction | null;
-  onClose: () => void;
-  onSaveTitle: (title: string) => void;
-  onSaveCategory: (category: string) => void;
-  onReport: () => void;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent size="sm">{tx && <TransactionEditForm tx={tx} onClose={onClose} {...actions} />}</DialogContent>
-    </Dialog>
-  );
-}
-
 export function ExpensesApp() {
   const { user } = useAuth();
   const currency = useCurrency();
@@ -543,80 +357,7 @@ export function ExpensesApp() {
     [transactions, editingTxId],
   );
   const shownTx = useRetained(editingTx);
-
-  // A transaction clustered into a payment_series is edited at the series
-  // level server-side (UpdateTransaction cascades to every other
-  // transaction in the cluster, see server/expenses/expenses.go) - so the
-  // optimistic update here has to match every currently-loaded row sharing
-  // that series_id too, not just the one the user clicked, or siblings go
-  // stale until the next reload.
-  function matchesEdited(t: ExpenseTransaction, edited: ExpenseTransaction) {
-    return t.id === edited.id || (!!t.series_id && t.series_id === edited.series_id);
-  }
-
-  const handleCategoryChange = useCallback(
-    async (id: string, category: string) => {
-      const edited = transactions.find((t) => t.id === id);
-      if (!edited) return;
-      const previous = transactions;
-      setTransactions((prev) =>
-        prev.map((t) =>
-          matchesEdited(t, edited) ? { ...t, category, category_manual: true } : t,
-        ),
-      );
-      try {
-        await updateTransaction(id, { category });
-        refreshSummary();
-      } catch {
-        toast.error("Couldn't save category");
-        setTransactions(previous);
-      }
-    },
-    [transactions, refreshSummary],
-  );
-
-  const handleTitleChange = useCallback(
-    async (id: string, title: string) => {
-      const trimmed = title.trim();
-      const edited = transactions.find((t) => t.id === id);
-      if (!trimmed || !edited || trimmed === displayName(edited)) return;
-      const previous = transactions;
-      setTransactions((prev) =>
-        prev.map((t) =>
-          matchesEdited(t, edited)
-            ? {
-                ...t,
-                clean_merchant_name: trimmed,
-                clean_merchant_name_manual: true,
-              }
-            : t,
-        ),
-      );
-      try {
-        await updateTransaction(id, { title: trimmed });
-        refreshSummary();
-      } catch {
-        toast.error("Couldn't save title");
-        setTransactions(previous);
-      }
-    },
-    [transactions, refreshSummary],
-  );
-
-  const handleReport = useCallback(async (id: string) => {
-    setTransactions((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, reported: true } : t)),
-    );
-    try {
-      await reportTransaction(id);
-      toast.success("Reported — thanks");
-    } catch {
-      toast.error("Couldn't report this transaction");
-      setTransactions((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, reported: false } : t)),
-      );
-    }
-  }, []);
+  const submitTransaction = useTransactionActions(transactions, setTransactions, refreshSummary);
 
   async function handleLoadMore() {
     try {
@@ -1119,10 +860,8 @@ export function ExpensesApp() {
                   // Stacked rows, not a scrolling table - a multi-column
                   // table has no honest phone-width equivalent (iOS itself
                   // never uses one; Wallet/Mail-style two-line rows are
-                  // the native pattern). The whole row is the tap target
-                  // (opens the same edit modal the desktop table's
-                  // hover-only pencil button does), since a touch device
-                  // never has a hover state to reveal it in.
+                  // the native pattern). The whole row opens the
+                  // transaction's detail sheet, same as the desktop table.
                   <ul className="flex flex-col divide-y divide-border/50">
                     {transactions.map((tx) => (
                       <li key={tx.id}>
@@ -1216,7 +955,7 @@ export function ExpensesApp() {
                         {transactions.map((tx) => (
                           <tr
                             key={tx.id}
-                            className="group last:[&_td]:border-b-0"
+                            className="relative cursor-pointer transition-colors hover:bg-raised/60 last:[&_td]:border-b-0"
                           >
                             <td className="whitespace-nowrap border-b border-border/50 py-1.5 pr-3 text-muted-foreground">
                               {tx.booking_date ? dayLabel(tx.booking_date) : "—"}
@@ -1236,21 +975,17 @@ export function ExpensesApp() {
                                     aria-label="Tracked automatically from a linked item"
                                   />
                                 )}
-                                <span
-                                  className="min-w-0 flex-1 truncate"
+                                {/* Stretched over the whole row (the <tr> is
+                                    relative), so the row is one real button
+                                    without giving up table semantics. */}
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingTxId(tx.id)}
+                                  className="min-w-0 flex-1 truncate text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring"
                                   title={displayName(tx) || undefined}
                                 >
                                   {truncateDisplayName(displayName(tx)) || "—"}
-                                </span>
-                                <Button
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  className="shrink-0 opacity-0 group-hover:opacity-100"
-                                  aria-label="Edit transaction"
-                                  onClick={() => setEditingTxId(tx.id)}
-                                >
-                                  <Pencil className="size-3" />
-                                </Button>
+                                </button>
                               </span>
                             </td>
                             <td
@@ -1344,13 +1079,11 @@ export function ExpensesApp() {
         )}
         </div>
       </div>
-      <TransactionEditModal
+      <TransactionDetailDialog
         open={editingTx !== null}
         tx={shownTx}
         onClose={() => setEditingTxId(null)}
-        onSaveTitle={(title) => shownTx && handleTitleChange(shownTx.id, title)}
-        onSaveCategory={(category) => shownTx && handleCategoryChange(shownTx.id, category)}
-        onReport={() => shownTx && handleReport(shownTx.id)}
+        onSubmit={submitTransaction}
       />
     </main>
   );

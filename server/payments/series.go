@@ -293,8 +293,10 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 	// it stays resolved through a later resync rather than reverting.
 	if match.category.Valid {
 		res, err := tx.Exec(
-			`UPDATE bank_transactions SET series_id=$1, category=$2, category_manual=true,
-			 clean_merchant_name=COALESCE($3, clean_merchant_name), clean_merchant_name_manual=true
+			`UPDATE bank_transactions SET series_id=$1,
+			   category = CASE WHEN category_manual THEN category ELSE $2 END, category_manual=true,
+			   clean_merchant_name = CASE WHEN clean_merchant_name_manual THEN clean_merchant_name ELSE COALESCE($3, clean_merchant_name) END,
+			   clean_merchant_name_manual=true
 			 WHERE id=$4`,
 			match.id, match.category.String, match.cleanName, txID,
 		)

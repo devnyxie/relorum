@@ -80,11 +80,10 @@ func (s *Service) RecategorizeAll(userID uuid.UUID) (int, error) {
 			}
 		}
 
-		// clean_merchant_name is written unconditionally, even for a
-		// manually-named row - a DB trigger clamps it back to the manual
-		// value, so this doesn't need its own copy of that rule.
 		_, err := s.DB.Exec(
-			`UPDATE bank_transactions SET category=$1, category_generic=$2, fingerprint=$3, clean_merchant_name=$4, merchant_id=$5
+			`UPDATE bank_transactions SET category=$1, category_generic=$2, fingerprint=$3,
+			   clean_merchant_name = CASE WHEN clean_merchant_name_manual THEN clean_merchant_name ELSE $4 END,
+			   merchant_id=$5
 			 WHERE id=$6`,
 			category, generic, fp, cleanName, merchantID, r.id,
 		)

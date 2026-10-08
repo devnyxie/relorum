@@ -10,7 +10,10 @@ import {
   listReportedTransactions,
   type ReportedTransaction,
 } from "@/lib/admin-api";
+import { REPORT_REASONS } from "@/lib/bank-api";
 import { formatPrice } from "@/lib/domain";
+
+const REASON_LABELS = Object.fromEntries(REPORT_REASONS.map((r) => [r.value, r.label]));
 
 export function AdminReportedTransactions() {
   const [reports, setReports] = useState<ReportedTransaction[] | null>(null);
@@ -53,8 +56,8 @@ export function AdminReportedTransactions() {
               Flagged for review
             </CardTitle>
             <CardDescription>
-              Transactions users flagged with the report button on the
-              Expenses page - one-click flags, no reason attached.
+              Transactions users flagged from the Expenses page, with what
+              they say is wrong and the fix they made, if any.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -72,10 +75,18 @@ export function AdminReportedTransactions() {
                     key={r.id}
                     className="flex items-start justify-between gap-3 rounded-lg border border-border p-3 text-footnote"
                   >
-                    <div>
-                      <div className="font-medium text-foreground">
-                        {r.counterparty_name || r.description || "—"}
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium text-foreground">
+                          {r.counterparty_name || r.description || "—"}
+                        </span>
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-caption2 text-muted-foreground">
+                          {REASON_LABELS[r.reason] ?? r.reason}
+                        </span>
                       </div>
+                      {r.counterparty_name && r.description && (
+                        <div className="mt-1 break-words text-faint">{r.description}</div>
+                      )}
                       <div className="mt-1 text-muted-foreground">
                         {r.category ?? "Uncategorized"}
                         {r.amount && (
@@ -85,6 +96,12 @@ export function AdminReportedTransactions() {
                           </span>
                         )}
                       </div>
+                      {(r.suggested_title || r.suggested_category) && (
+                        <div className="mt-1 text-foreground">
+                          Suggested: {[r.suggested_title, r.suggested_category].filter(Boolean).join(" · ")}
+                        </div>
+                      )}
+                      {r.note && <p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">&ldquo;{r.note}&rdquo;</p>}
                       <div className="mt-1 text-faint">
                         Reported by {r.reporter_email} ·{" "}
                         {new Date(r.created_at).toLocaleString()}

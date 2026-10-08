@@ -543,9 +543,9 @@ func (s *Service) SyncBank(c *echo.Context) error {
 					   debtor_iban = EXCLUDED.debtor_iban,
 					   creditor_iban = EXCLUDED.creditor_iban,
 					   counterparty_name = EXCLUDED.counterparty_name,
-					   category = EXCLUDED.category,
-					   category_generic = EXCLUDED.category_generic,
-					   clean_merchant_name = EXCLUDED.clean_merchant_name,
+					   category = CASE WHEN bank_transactions.category_manual THEN bank_transactions.category ELSE EXCLUDED.category END,
+					   category_generic = CASE WHEN bank_transactions.category_manual THEN bank_transactions.category_generic ELSE EXCLUDED.category_generic END,
+					   clean_merchant_name = CASE WHEN bank_transactions.clean_merchant_name_manual THEN bank_transactions.clean_merchant_name ELSE EXCLUDED.clean_merchant_name END,
 					   merchant_category_code = EXCLUDED.merchant_category_code,
 					   merchant_id = EXCLUDED.merchant_id,
 					   booking_date = COALESCE(EXCLUDED.booking_date, bank_transactions.booking_date)

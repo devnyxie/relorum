@@ -65,6 +65,9 @@ const maxTransactionTitleLength = 120
 type updateTransactionRequest struct {
 	Category *string `json:"category"`
 	Title    *string `json:"title"`
+	// Defaults to true: a series-wide edit is what users want for recurring
+	// payments, so only an explicit false narrows it to this one row.
+	ApplyToSeries *bool `json:"apply_to_series"`
 }
 
 // UpdateTransaction - PATCH /bank/transactions/:id - wrapped in
@@ -117,12 +120,8 @@ func (s *Service) UpdateTransaction(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 
-	// A transaction clustered into a payment_series is edited at the series
-	// level instead of this one row - cascades to every transaction already
-	// in the cluster (s.Payments.UpdateSeriesFields) and, via
-	// AttachTransactionToSeries, to every future one too. Without this, a
-	// recurring payment like rent only ever got relabeled on the one
-	// occurrence the user happened to click.
+	applyToSeries := req.ApplyToSeries == nil || *req.ApplyToSeries
+
 	if seriesID.Valid {
 		var trackedItemID uuid.NullUUID
 		var trackedItemName sql.NullString
@@ -134,10 +133,9 @@ func (s *Service) UpdateTransaction(c *echo.Context) error {
 			return c.JSON(500, "internal server error")
 		}
 
-		// A tracked item's name is the canonical one - the client is
-		// expected to redirect title edits there instead of sending one
-		// here (see TransactionEditModal). This is a defensive guard, not
-		// the primary UX path.
+		// A tracked item's name is the canonical one, whatever the scope - the
+		// client redirects title edits to the item (see TransactionDetailDialog);
+		// this is a defensive guard, not the primary UX path.
 		if trackedItemID.Valid && req.Title != nil {
 			return c.JSON(409, map[string]any{
 				"error":           "tracked_by_item",
@@ -145,7 +143,11 @@ func (s *Service) UpdateTransaction(c *echo.Context) error {
 				"trackedItemName": trackedItemName.String,
 			})
 		}
+	}
 
+	// A series-wide edit relabels every transaction already in the cluster
+	// and, via AttachTransactionToSeries, every future one too.
+	if seriesID.Valid && applyToSeries {
 		if err := s.Payments.UpdateSeriesFields(seriesID.UUID, req.Category, req.Title); err != nil {
 			log.Println("Error updating series fields:", err)
 			return c.JSON(500, "internal server error")
@@ -195,22 +197,72 @@ func (s *Service) UpdateTransaction(c *echo.Context) error {
 	return c.JSON(200, resp)
 }
 
+var reportReasons = map[string]bool{
+	"wrong_merchant": true,
+	"wrong_category": true,
+	"not_a_merchant": true,
+	"other":          true,
+}
+
+const maxReportNoteLength = 500
+
+type reportTransactionRequest struct {
+	Reason            string  `json:"reason"`
+	Note              *string `json:"note"`
+	SuggestedTitle    *string `json:"suggested_title"`
+	SuggestedCategory *string `json:"suggested_category"`
+}
+
+// trimmedOrNil drops blank optional text so it's stored as NULL.
+func trimmedOrNil(v *string) *string {
+	if v == nil {
+		return nil
+	}
+	t := strings.TrimSpace(*v)
+	if t == "" {
+		return nil
+	}
+	return &t
+}
+
 // ReportTransaction - POST /bank/transactions/:id/report - wrapped in
-// requireAuth. One-click flag (no reason field): snapshots the
-// transaction into transaction_reports for manual review, not a support
-// ticket flow. Idempotent via a UNIQUE constraint on transaction_id.
+// requireAuth. Snapshots the transaction as the app showed it into
+// transaction_reports, next to the reporter's reason, note and suggested
+// fix, for reviewing merchant seeding. One report per transaction.
 func (s *Service) ReportTransaction(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 	txID := c.Param("id")
+
+	var req reportTransactionRequest
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(400, "invalid request body")
+	}
+	if !reportReasons[req.Reason] {
+		return c.JSON(400, "unsupported reason")
+	}
+	note := trimmedOrNil(req.Note)
+	if note != nil && len([]rune(*note)) > maxReportNoteLength {
+		return c.JSON(400, "note is too long")
+	}
+	title := trimmedOrNil(req.SuggestedTitle)
+	if title != nil && len(*title) > maxTransactionTitleLength {
+		return c.JSON(400, "title is too long")
+	}
+	category := trimmedOrNil(req.SuggestedCategory)
+	if category != nil && !merchants.AllowedEditCategories[*category] {
+		return c.JSON(400, "unsupported category")
+	}
+
 	_, err := s.DB.Exec(
-		`INSERT INTO transaction_reports (user_id, transaction_id, counterparty_name, description, category, amount, currency)
-		 SELECT $1, t.id, t.counterparty_name, t.description, t.category, t.amount, t.currency
+		`INSERT INTO transaction_reports (user_id, transaction_id, counterparty_name, description, category, amount, currency,
+		   reason, note, suggested_title, suggested_category)
+		 SELECT $1, t.id, t.counterparty_name, t.description, t.category, t.amount, t.currency, $3, $4, $5, $6
 		 FROM bank_transactions t
 		 JOIN bank_accounts ba ON ba.id = t.account_id
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
 		 WHERE t.id = $2 AND bc.user_id = $1
 		 ON CONFLICT (transaction_id) DO NOTHING`,
-		userID, txID,
+		userID, txID, req.Reason, note, title, category,
 	)
 	if err != nil {
 		log.Println("Error reporting transaction:", err)
@@ -240,6 +292,7 @@ type expenseTransaction struct {
 	CleanMerchantNameManual bool       `json:"clean_merchant_name_manual"`
 	Reported                bool       `json:"reported"`
 	SeriesID                *uuid.UUID `json:"series_id"`
+	SeriesSize              int        `json:"series_size"`
 	TrackedItemID           *uuid.UUID `json:"tracked_item_id"`
 	TrackedItemName         *string    `json:"tracked_item_name"`
 }
@@ -570,7 +623,8 @@ const expensesSelectColumns = `t.id, COALESCE(ba.name, ''), t.booking_date, t.am
 	       t.debtor_iban, t.creditor_iban, t.category, t.clean_merchant_name, t.created_at,
 	       t.category_manual, t.clean_merchant_name_manual,
 	       EXISTS(SELECT 1 FROM transaction_reports r WHERE r.transaction_id = t.id),
-	       t.series_id, ti.id, ti.name`
+	       t.series_id, ti.id, ti.name,
+	       (SELECT count(*) FROM bank_transactions st WHERE st.series_id = t.series_id)`
 
 // The item join surfaces, per row, which tracked item (e.g. "Rent") owns
 // this charge, if any - see 00034_items_own_charges.sql.
@@ -605,7 +659,7 @@ func scanExpenseRows(rows *sql.Rows) []scannedExpenseRow {
 			&r.tx.CreditDebit, &r.tx.Counterparty, &r.tx.Description,
 			&status, &transactionID, &balanceAmount, &balanceCurrency, &debtorIBAN, &creditorIBAN,
 			&category, &cleanName, &createdAt, &r.tx.CategoryManual, &r.tx.CleanMerchantNameManual,
-			&r.tx.Reported, &seriesID, &trackedItemID, &trackedItemName,
+			&r.tx.Reported, &seriesID, &trackedItemID, &trackedItemName, &r.tx.SeriesSize,
 			&r.sortKey, &r.tieKey,
 		); err != nil {
 			log.Println("Error scanning expense row:", err)

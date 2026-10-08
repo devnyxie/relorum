@@ -73,14 +73,18 @@ func (s *Service) ListWaitlist(c *echo.Context) error {
 }
 
 type reportedTransaction struct {
-	ID               uuid.UUID `json:"id"`
-	ReporterEmail    string    `json:"reporter_email"`
-	CounterpartyName *string   `json:"counterparty_name"`
-	Description      *string   `json:"description"`
-	Category         *string   `json:"category"`
-	Amount           *string   `json:"amount"`
-	Currency         *string   `json:"currency"`
-	CreatedAt        time.Time `json:"created_at"`
+	ID                uuid.UUID `json:"id"`
+	ReporterEmail     string    `json:"reporter_email"`
+	CounterpartyName  *string   `json:"counterparty_name"`
+	Description       *string   `json:"description"`
+	Category          *string   `json:"category"`
+	Amount            *string   `json:"amount"`
+	Currency          *string   `json:"currency"`
+	Reason            string    `json:"reason"`
+	Note              *string   `json:"note"`
+	SuggestedTitle    *string   `json:"suggested_title"`
+	SuggestedCategory *string   `json:"suggested_category"`
+	CreatedAt         time.Time `json:"created_at"`
 }
 
 // ListReportedTransactions - GET /admin/reported-transactions - wrapped
@@ -88,7 +92,8 @@ type reportedTransaction struct {
 // every user (see server/expenses' ReportTransaction).
 func (s *Service) ListReportedTransactions(c *echo.Context) error {
 	rows, err := s.DB.Query(
-		`SELECT r.id, u.email, r.counterparty_name, r.description, r.category, r.amount, r.currency, r.created_at
+		`SELECT r.id, u.email, r.counterparty_name, r.description, r.category, r.amount, r.currency,
+		        r.reason, r.note, r.suggested_title, r.suggested_category, r.created_at
 		 FROM transaction_reports r
 		 JOIN users u ON u.id = r.user_id
 		 ORDER BY r.created_at DESC`,
@@ -102,25 +107,12 @@ func (s *Service) ListReportedTransactions(c *echo.Context) error {
 	reports := []reportedTransaction{}
 	for rows.Next() {
 		var r reportedTransaction
-		var counterparty, description, category, amount, currency sql.NullString
-		if err := rows.Scan(&r.ID, &r.ReporterEmail, &counterparty, &description, &category, &amount, &currency, &r.CreatedAt); err != nil {
+		if err := rows.Scan(
+			&r.ID, &r.ReporterEmail, &r.CounterpartyName, &r.Description, &r.Category, &r.Amount, &r.Currency,
+			&r.Reason, &r.Note, &r.SuggestedTitle, &r.SuggestedCategory, &r.CreatedAt,
+		); err != nil {
 			log.Println("Error scanning reported transaction:", err)
 			continue
-		}
-		if counterparty.Valid {
-			r.CounterpartyName = &counterparty.String
-		}
-		if description.Valid {
-			r.Description = &description.String
-		}
-		if category.Valid {
-			r.Category = &category.String
-		}
-		if amount.Valid {
-			r.Amount = &amount.String
-		}
-		if currency.Valid {
-			r.Currency = &currency.String
 		}
 		reports = append(reports, r)
 	}

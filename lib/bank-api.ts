@@ -138,10 +138,10 @@ export interface ExpenseTransaction extends BankTransaction {
   clean_merchant_name_manual: boolean;
   reported: boolean;
   // Non-null when this transaction is clustered into a recurring
-  // payment_series (see server UpdateTransaction) - editing category/title
-  // then cascades to every other transaction in the same series instead of
-  // just this row.
+  // payment_series (see server UpdateTransaction) - an edit can then apply to
+  // the whole series (series_size transactions) instead of just this row.
   series_id: string | null;
+  series_size: number;
   // Non-null when that series backs a real tracked item (e.g. "Rent") - the
   // item's name is canonical then, so the edit modal points at the item
   // instead of offering its own title field.
@@ -264,24 +264,48 @@ export interface UpdateTransactionResult {
   clean_merchant_name_manual?: boolean;
 }
 
+export interface TransactionEdit {
+  category?: string;
+  title?: string;
+}
+
 export async function updateTransaction(
   id: string,
-  patch: { category?: string; title?: string },
+  edit: TransactionEdit,
+  applyToSeries: boolean,
 ): Promise<UpdateTransactionResult> {
   const res = await fetch(apiUrl(`/bank/transactions/${encodeURIComponent(id)}`), {
     method: "PATCH",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(patch),
+    body: JSON.stringify({ ...edit, apply_to_series: applyToSeries }),
   });
   if (!res.ok) throw new Error("failed to update transaction");
   return res.json();
 }
 
-export async function reportTransaction(id: string): Promise<{ reported: boolean }> {
+export const REPORT_REASONS = [
+  { value: "wrong_merchant", label: "Wrong name" },
+  { value: "wrong_category", label: "Wrong category" },
+  { value: "not_a_merchant", label: "Not a shop" },
+  { value: "other", label: "Something else" },
+] as const;
+
+export type ReportReason = (typeof REPORT_REASONS)[number]["value"];
+
+export interface TransactionReport {
+  reason: ReportReason;
+  note?: string;
+  suggested_title?: string;
+  suggested_category?: string;
+}
+
+export async function reportTransaction(id: string, report: TransactionReport): Promise<{ reported: boolean }> {
   const res = await fetch(apiUrl(`/bank/transactions/${encodeURIComponent(id)}/report`), {
     method: "POST",
     credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(report),
   });
   if (!res.ok) throw new Error("failed to report transaction");
   return res.json();
