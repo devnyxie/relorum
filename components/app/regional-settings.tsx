@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { SearchableSelect, type SearchableOption } from "@/components/app/searchable-select";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   listCurrencies,
@@ -12,7 +12,7 @@ import {
   type AuthUser,
   type CurrencyOption,
 } from "@/lib/auth-api";
-import { browserTimezone, timezones } from "@/lib/regions";
+import { browserTimezone, timezoneOffset, timezones } from "@/lib/regions";
 import { useConfirm } from "@/lib/use-confirm";
 
 // Currency and time zone. The bank's currency wins once a bank is
@@ -37,17 +37,28 @@ export function RegionalSettings({
       .catch(() => toast.error("Couldn't load currencies"));
   }, []);
 
-  const zones = useMemo(() => {
+  const zoneOptions = useMemo<SearchableOption[]>(() => {
     const all = timezones();
-    return user?.timezone && !all.includes(user.timezone) ? [user.timezone, ...all] : all;
+    const zones = user?.timezone && !all.includes(user.timezone) ? [user.timezone, ...all] : all;
+    return zones.map((zone) => {
+      const parts = zone.split("/").map((p) => p.replace(/_/g, " "));
+      return {
+        value: zone,
+        label: parts.at(-1)!,
+        detail: timezoneOffset(zone),
+        keywords: parts,
+      };
+    });
   }, [user?.timezone]);
 
   // A bank can fix a currency the list doesn't offer; keep it selectable so
   // the control never shows a blank value.
   const currentCurrency = lockedCurrency ?? user?.currency ?? "";
-  const options = currencies.some((c) => c.code === currentCurrency)
-    ? currencies
-    : [...currencies, ...(currentCurrency ? [{ code: currentCurrency, name: currentCurrency }] : [])];
+  const currencyOptions: SearchableOption[] = (
+    currencies.some((c) => c.code === currentCurrency)
+      ? currencies
+      : [...currencies, ...(currentCurrency ? [{ code: currentCurrency, name: currentCurrency }] : [])]
+  ).map((c) => ({ value: c.code, label: c.name, detail: c.code }));
 
   async function save(kind: "currency" | "timezone", run: () => Promise<void>, failure: string) {
     setSaving(kind);
@@ -83,19 +94,14 @@ export function RegionalSettings({
       <CardContent className="grid gap-4 sm:grid-cols-2">
         <Field>
           <FieldLabel htmlFor="settings-currency">Currency</FieldLabel>
-          <NativeSelect
+          <SearchableSelect
             id="settings-currency"
-            className="w-full"
+            options={currencyOptions}
             value={currentCurrency}
-            onChange={(e) => handleCurrencyChange(e.target.value)}
+            onChange={handleCurrencyChange}
             disabled={saving === "currency" || !!lockedCurrency}
-          >
-            {options.map((c) => (
-              <NativeSelectOption key={c.code} value={c.code}>
-                {c.name} ({c.code})
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+            searchPlaceholder="Search currencies"
+          />
           <FieldDescription>
             {lockedCurrency
               ? `Set by your connected bank (${lockedCurrency}).`
@@ -104,19 +110,14 @@ export function RegionalSettings({
         </Field>
         <Field>
           <FieldLabel htmlFor="settings-timezone">Time zone</FieldLabel>
-          <NativeSelect
+          <SearchableSelect
             id="settings-timezone"
-            className="w-full"
-            value={user?.timezone ?? ""}
-            onChange={(e) => save("timezone", () => updateTimezone(e.target.value), "Couldn't update time zone")}
+            options={zoneOptions}
+            value={user?.timezone ?? null}
+            onChange={(zone) => save("timezone", () => updateTimezone(zone), "Couldn't update time zone")}
             disabled={saving === "timezone"}
-          >
-            {zones.map((z) => (
-              <NativeSelectOption key={z} value={z}>
-                {z.replace(/_/g, " ")}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+            searchPlaceholder="Search cities or regions"
+          />
           <FieldDescription>
             {user?.timezone && user.timezone !== browserTimezone()
               ? `This device is on ${browserTimezone().replace(/_/g, " ")}.`

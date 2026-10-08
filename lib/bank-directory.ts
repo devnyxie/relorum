@@ -1,4 +1,5 @@
 import type { ASPSP } from "@/lib/bank-api";
+import { popularBanks } from "@/lib/bank-brands";
 import { BANK_COUNTRIES } from "@/lib/regions";
 
 // Banks curated for the connect-bank panel so it reads as a real bank picker
@@ -12,6 +13,7 @@ export interface FeaturedBank {
   // name Enable Banking returns for this market - not a guessed exact
   // string, since that naming isn't publicly documented and may vary.
   aliases: string[];
+  candidate?: boolean;
 }
 
 // Licensed in Lithuania but serving every EEA market through that one ASPSP,
@@ -48,9 +50,14 @@ const POLAND_BANKS: FeaturedBank[] = [
   { name: "Citi Handlowy", logo: "/banks/citi-handlowy.svg", aliases: ["citi handlowy", "handlowy"] },
 ];
 
+// Elsewhere the leading banks are only candidates: shown when Enable Banking
+// returns a match, skipped otherwise.
+const MAX_CANDIDATES_SHOWN = 5;
+
 export function featuredBanks(country: string): FeaturedBank[] {
   if (country === "PL") return POLAND_BANKS;
-  return REVOLUT_MARKETS.has(country) ? [REVOLUT] : [];
+  const candidates = popularBanks(country).map((bank) => ({ ...bank, candidate: true }));
+  return REVOLUT_MARKETS.has(country) ? [...candidates, REVOLUT] : candidates;
 }
 
 function normalize(s: string): string {
@@ -58,6 +65,12 @@ function normalize(s: string): string {
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase();
+}
+
+// Word-boundary match so a short alias like "ing" can't claim "Banking".
+function matchesAlias(aspspName: string, alias: string): boolean {
+  const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^a-z0-9])${escaped}($|[^a-z0-9])`).test(normalize(aspspName));
 }
 
 export interface BankTile {
@@ -68,25 +81,35 @@ export interface BankTile {
   aspsp: ASPSP | null;
 }
 
-// Featured banks first, each resolved to the matching entry in the ASPSP list
+export interface BankDirectory {
+  featured: BankTile[];
+  others: BankTile[];
+}
+
+// Featured banks are each resolved to the matching entry in the ASPSP list
 // Enable Banking actually returned, so "Connect" targets the exact
 // `name`/`country` it expects. A featured bank it didn't return stays as a
 // disabled tile rather than being pointed at the wrong ASPSP. Every other
-// ASPSP (including Enable Banking's own test ones, e.g. "Mock ASPSP") follows
-// under its real name - never silently dropped, and never disguised as a
-// featured bank.
-export function bankTilesFor(country: string, aspsps: ASPSP[]): BankTile[] {
+// ASPSP (including Enable Banking's own test ones, e.g. "Mock ASPSP") is
+// listed under its real name - never silently dropped, and never disguised
+// as a featured bank.
+export function bankDirectoryFor(country: string, aspsps: ASPSP[]): BankDirectory {
   const unclaimed = new Set(aspsps);
-  const featured = featuredBanks(country).map((bank) => {
+  const featured: BankTile[] = [];
+  let candidatesShown = 0;
+  for (const bank of featuredBanks(country)) {
+    if (bank.candidate && candidatesShown >= MAX_CANDIDATES_SHOWN) continue;
     const match =
-      [...unclaimed].find((a) => bank.aliases.some((alias) => normalize(a.name).includes(alias))) ?? null;
+      [...unclaimed].find((a) => bank.aliases.some((alias) => matchesAlias(a.name, alias))) ?? null;
+    if (bank.candidate && !match) continue;
+    if (bank.candidate) candidatesShown++;
     if (match) unclaimed.delete(match);
-    return { name: bank.name, logo: bank.logo, aspsp: match };
-  });
+    featured.push({ name: bank.name, logo: bank.logo, aspsp: match });
+  }
 
-  const rest = [...unclaimed]
+  const others = [...unclaimed]
     .map((aspsp) => ({ name: aspsp.name, logo: null, aspsp }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  return [...featured, ...rest];
+  return { featured, others };
 }

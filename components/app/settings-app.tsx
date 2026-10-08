@@ -1,8 +1,7 @@
 "use client";
 
 import { PageHeader } from "@/components/app/page-header";
-import { Field, FieldLabel } from "@/components/ui/field";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { BankPicker } from "@/components/app/bank-picker";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
@@ -22,7 +21,6 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { updateCategorizationOptIn } from "@/lib/auth-api";
 import { RegionalSettings } from "@/components/app/regional-settings";
-import { BANK_COUNTRIES, browserRegion, countryName } from "@/lib/regions";
 import { formatPrice } from "@/lib/domain";
 import { PaymentSeriesSuggestions } from "@/components/app/payment-series-suggestions";
 import { TagsSettingsSection } from "@/components/app/tags-settings-section";
@@ -39,18 +37,15 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import { useConfirm } from "@/lib/use-confirm";
 import {
-  connectBank,
   disconnectBank,
   downloadTransactions,
   getBankStatus,
   getBankTransactions,
-  listASPSPs,
   syncBank,
   type BankConnection,
   type BankSyncStatus,
   type BankTransaction,
 } from "@/lib/bank-api";
-import { bankTilesFor, type BankTile } from "@/lib/bank-directory";
 
 // Mirrors a connected bank's shape (an account row + the sync button) so
 // nothing jumps once the real status swaps in.
@@ -126,11 +121,6 @@ export function SettingsApp() {
     }
   }
 
-  const [bankCountry, setBankCountry] = useState<string | null>(null);
-  const [bankTiles, setBankTiles] = useState<BankTile[] | null>(null);
-  const [searching, setSearching] = useState(false);
-  const [connectingName, setConnectingName] = useState<string | null>(null);
-
   const refreshStatus = useCallback(async () => {
     if (!user) return;
     setStatusLoading(true);
@@ -198,36 +188,6 @@ export function SettingsApp() {
     const hours = Math.floor(totalMinutes / 60);
     const minutes = totalMinutes % 60;
     return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
-  }
-
-  // Defaults to the user's country, else the device's region, else Poland.
-  const pickerCountry = useMemo(() => {
-    const supported = (c: string | null | undefined): c is string => !!c && (BANK_COUNTRIES as readonly string[]).includes(c);
-    return bankCountry ?? [user?.country, browserRegion()].find(supported) ?? "PL";
-  }, [bankCountry, user?.country]);
-
-  useEffect(() => {
-    if (!user || connections.length > 0) return;
-    setSearching(true);
-    listASPSPs(pickerCountry)
-      .then((aspsps) => setBankTiles(bankTilesFor(pickerCountry, aspsps)))
-      .catch(() => {
-        toast.error("Couldn't reach the bank directory");
-        setBankTiles([]);
-      })
-      .finally(() => setSearching(false));
-  }, [user, connections.length, pickerCountry]);
-
-  async function handleConnect(tile: BankTile) {
-    if (!user || !tile.aspsp) return;
-    setConnectingName(tile.name);
-    try {
-      const { url } = await connectBank(tile.aspsp.name, tile.aspsp.country);
-      window.location.href = url;
-    } catch {
-      toast.error("Couldn't start bank connection");
-      setConnectingName(null);
-    }
   }
 
   async function handleSync() {
@@ -577,79 +537,7 @@ export function SettingsApp() {
                       </div>
                     </div>
                   ) : (
-                    <div className="flex flex-col gap-3">
-                      <Field>
-                        <FieldLabel htmlFor="bank-country">Bank country</FieldLabel>
-                        <NativeSelect
-                          id="bank-country"
-                          className="w-full sm:w-64"
-                          value={pickerCountry}
-                          onChange={(e) => setBankCountry(e.target.value)}
-                        >
-                          {BANK_COUNTRIES.map((code) => (
-                            <NativeSelectOption key={code} value={code}>
-                              {countryName(code)}
-                            </NativeSelectOption>
-                          ))}
-                        </NativeSelect>
-                      </Field>
-
-                      {searching ? (
-                        <div className="flex items-center gap-2 text-footnote text-muted-foreground">
-                          <Loader2 className="size-3.5 animate-spin" />
-                          Loading banks…
-                        </div>
-                      ) : (
-                        bankTiles !== null &&
-                        (bankTiles.length === 0 ? (
-                          <p className="text-footnote text-muted-foreground">
-                            No banks available.
-                          </p>
-                        ) : (
-                          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                            {bankTiles.map((tile) => (
-                              <li key={tile.name}>
-                                <button
-                                  type="button"
-                                  onClick={() => handleConnect(tile)}
-                                  disabled={
-                                    connectingName !== null || !tile.aspsp
-                                  }
-                                  className="flex w-full flex-col items-center gap-3 rounded-xl bg-card p-4 text-center ring-1 ring-foreground/10 transition-colors hover:bg-raised disabled:cursor-not-allowed disabled:opacity-50"
-                                >
-                                  {/* Bank logos are only ever designed against a white background, so
-                                    this swatch stays white in both app themes - a fixed box also
-                                    absorbs each logo's own aspect ratio, keeping every tile in a
-                                    row reading as the same visual weight instead of whichever
-                                    logo happens to be wider or squarer. */}
-                                  <span className="flex h-14 w-full items-center justify-center rounded-lg border border-black/5 bg-white p-2">
-                                    {tile.logo ? (
-                                      <img
-                                        src={tile.logo}
-                                        alt={tile.name}
-                                        className="max-h-10 max-w-full object-contain"
-                                      />
-                                    ) : (
-                                      <Landmark className="size-6 text-neutral-400" />
-                                    )}
-                                  </span>
-                                  <span className="text-caption font-medium text-foreground">
-                                    {connectingName === tile.name ? (
-                                      <span className="flex items-center gap-1.5">
-                                        <Loader2 className="size-3.5 animate-spin" />
-                                        Connecting…
-                                      </span>
-                                    ) : (
-                                      tile.name
-                                    )}
-                                  </span>
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        ))
-                      )}
-                    </div>
+                    <BankPicker />
                   )}
                 </CardContent>
               </Card>

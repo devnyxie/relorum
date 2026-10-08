@@ -47,3 +47,20 @@ export function guessCurrency(): string | undefined {
 export function timezones(): string[] {
   return Intl.supportedValuesOf("timeZone");
 }
+
+export function countryFlag(code: string): string {
+  return String.fromCodePoint(...[...code.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
+}
+
+// "GMT+2" for a zone right now, so the list reads the way clocks do today.
+export function timezoneOffset(zone: string): string {
+  try {
+    return (
+      new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "shortOffset" })
+        .formatToParts(new Date())
+        .find((p) => p.type === "timeZoneName")?.value ?? ""
+    );
+  } catch {
+    return "";
+  }
+}
