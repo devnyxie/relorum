@@ -1,51 +1,84 @@
 "use client";
 
 import { LoadError } from "./load-error";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
-import { type Item, type Tag, fromISO } from "@/lib/domain";
+import { type Item, type Tag } from "@/lib/domain";
+import {
+  DEFAULT_ITEM_SORT,
+  parseItemSort,
+  serializeItemSort,
+  sortItems,
+  type ItemSort,
+  type ItemSortId,
+} from "@/lib/item-sort";
+import { ItemsTable } from "./items-table";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TagFilterBar } from "./tag-filter-bar";
 import { PageHeader } from "./page-header";
 import { ItemCompactList } from "./item-compact-list";
 import { cn } from "@/lib/utils";
-import {
-  EmptyState,
-  ItemsTable,
-  ItemsViewToggle,
-  SortSelect,
-  type ItemsViewMode,
-} from "./item-list";
+import { EmptyState, ItemsViewToggle, SortSelect, type ItemsViewMode } from "./item-list";
 
-type SortKey = "predicted" | "name" | "type" | "added";
-
-const SORT_OPTIONS: { key: SortKey; label: string }[] = [
-  { key: "predicted", label: "Next predicted date" },
-  { key: "name", label: "Name" },
-  { key: "type", label: "Type" },
-  { key: "added", label: "Recently added" },
+// The list's sort menu offers the common orders; the table can sort by any
+// column, and a table-only order still shows in the menu by name.
+const SORT_OPTIONS: { sort: ItemSort; label: string }[] = [
+  { sort: DEFAULT_ITEM_SORT, label: "Next predicted date" },
+  { sort: { id: "name", desc: false }, label: "Name" },
+  { sort: { id: "type", desc: false }, label: "Type" },
+  { sort: { id: "price", desc: true }, label: "Price" },
+  { sort: { id: "added", desc: true }, label: "Recently added" },
 ];
 
-function sortItems(items: Item[], sort: SortKey): Item[] {
-  const list = items.map((item, index) => ({ item, index }));
-  list.sort((a, b) => {
-    switch (sort) {
-      case "type":
-        return (
-          a.item.type.localeCompare(b.item.type) || a.item.name.localeCompare(b.item.name)
-        );
-      case "added":
-        return b.index - a.index;
-      case "name":
-        return a.item.name.localeCompare(b.item.name);
-      default:
-        return (
-          fromISO(a.item.predictedNext).getTime() - fromISO(b.item.predictedNext).getTime()
-        );
+const SORT_LABELS: Record<ItemSortId, string> = {
+  predicted: "Next predicted date",
+  name: "Name",
+  type: "Type",
+  price: "Price",
+  lastLogged: "Last logged",
+  added: "Added",
+};
+
+function sortMenuOptions(current: ItemSort): { key: string; label: string }[] {
+  const options = SORT_OPTIONS.map((o) => ({ key: serializeItemSort(o.sort), label: o.label }));
+  const key = serializeItemSort(current);
+  if (!options.some((o) => o.key === key)) {
+    options.unshift({ key, label: `${SORT_LABELS[current.id]} (${current.desc ? "descending" : "ascending"})` });
+  }
+  return options;
+}
+
+// View and sort live in the URL, so a reload or a shared link keeps them.
+function useItemsViewParams() {
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const view: ItemsViewMode = searchParams.get("view") === "table" ? "table" : "list";
+  const sort = parseItemSort(searchParams.get("sort"));
+
+  function update(next: { view?: ItemsViewMode; sort?: ItemSort }) {
+    const params = new URLSearchParams(searchParams);
+    if (next.view) {
+      if (next.view === "list") params.delete("view");
+      else params.set("view", next.view);
     }
-  });
-  return list.map((entry) => entry.item);
+    if (next.sort) {
+      const value = serializeItemSort(next.sort);
+      if (value === serializeItemSort(DEFAULT_ITEM_SORT)) params.delete("sort");
+      else params.set("sort", value);
+    }
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  }
+
+  return {
+    view,
+    sort,
+    setView: (view: ItemsViewMode) => update({ view }),
+    setSort: (sort: ItemSort) => update({ sort }),
+  };
 }
 
 // Pure inventory: what's tracked, sortable and browsable as a grid or
@@ -67,6 +100,7 @@ export function ItemsView({
   selectedId,
   onOpenItem,
   onAdd,
+  onDeleteItems,
   hasItems,
 }: {
   items: Item[];
@@ -81,10 +115,10 @@ export function ItemsView({
   selectedId?: string | null;
   onOpenItem: (id: string) => void;
   onAdd: () => void;
+  onDeleteItems: (ids: string[]) => Promise<number | null>;
   hasItems: boolean;
 }) {
-  const [view, setView] = useState<ItemsViewMode>("list");
-  const [sort, setSort] = useState<SortKey>("predicted");
+  const { view, sort, setView, setSort } = useItemsViewParams();
   const sorted = useMemo(() => sortItems(items, sort), [items, sort]);
   const filtered = Boolean(filter);
 
@@ -95,7 +129,11 @@ export function ItemsView({
       <PageHeader title="Tracked" detail={showControls ? sorted.length : undefined}>
         {showControls && (
           <>
-            <SortSelect value={sort} options={SORT_OPTIONS} onChange={setSort} />
+            <SortSelect
+              value={serializeItemSort(sort)}
+              options={sortMenuOptions(sort)}
+              onChange={(key) => setSort(parseItemSort(key))}
+            />
             <ItemsViewToggle view={view} onChange={setView} />
             {/* Add's mobile entry point - no raised tab bar button for it
                 (see bottom-tab-bar.tsx), so it lives in the page header the
@@ -141,7 +179,7 @@ export function ItemsView({
                     items={sorted}
                     currency={currency}
                     selectedId={selectedId}
-                    grouped={sort === "predicted"}
+                    grouped={sort.id === "predicted" && !sort.desc}
                   />
                 </div>
                 {view === "table" && (
@@ -149,8 +187,11 @@ export function ItemsView({
                     <ItemsTable
                       items={sorted}
                       currency={currency}
+                      sort={sort}
+                      onSortChange={setSort}
                       selectedId={selectedId}
-                      onSelectItem={onOpenItem}
+                      onOpenItem={onOpenItem}
+                      onDeleteItems={onDeleteItems}
                     />
                   </div>
                 )}

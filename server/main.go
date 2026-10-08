@@ -283,6 +283,7 @@ func main() {
 	e.DELETE("/items/:id/history/:eventId", app.Auth.RequireAuth(app.deleteItemEvent))
 	e.PATCH("/items/:id", app.Auth.RequireAuth(app.updateItem))
 	e.DELETE("/items/:id", app.Auth.RequireAuth(app.deleteItem))
+	e.POST("/items/bulk-delete", app.Auth.RequireAuth(app.bulkDeleteItems))
 	e.PATCH("/items/:id/icon", app.Auth.RequireAuth(app.setItemIcon))
 	e.PUT("/items/:id/tags", app.Auth.RequireAuth(app.setItemTags))
 

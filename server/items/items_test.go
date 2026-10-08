@@ -256,3 +256,37 @@ func TestStockDeleteEvent_ProtectsPurchaseLedgerNotConsumedCount(t *testing.T) {
 		t.Fatalf("expected the original purchase to be deletable once a spare purchase covers logged usage, got %v", err)
 	}
 }
+
+func TestDeleteMany_OnlyTheCallersItems(t *testing.T) {
+	db := testDB(t)
+	owner := testUser(t, db)
+	other := testUser(t, db)
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	price := 10.0
+	create := func(userID uuid.UUID, name string) uuid.UUID {
+		id, err := items.CadenceCreate(db, userID, "subscription", name, sql.NullString{}, &price, 30, today, today, "auto")
+		if err != nil {
+			t.Fatalf("CadenceCreate: %v", err)
+		}
+		return id
+	}
+	mine1, mine2, kept := create(owner, "One"), create(owner, "Two"), create(owner, "Kept")
+	theirs := create(other, "Theirs")
+
+	deleted, _, err := items.DeleteMany(db, owner, []uuid.UUID{mine1, mine2, theirs, uuid.New()})
+	if err != nil {
+		t.Fatalf("DeleteMany: %v", err)
+	}
+	if len(deleted) != 2 {
+		t.Errorf("deleted %v, want exactly the caller's two items", deleted)
+	}
+	for id, want := range map[uuid.UUID]bool{mine1: false, mine2: false, kept: true, theirs: true} {
+		var exists bool
+		if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM tracked_items WHERE id=$1)`, id).Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		if exists != want {
+			t.Errorf("item %v exists = %v, want %v", id, exists, want)
+		}
+	}
+}

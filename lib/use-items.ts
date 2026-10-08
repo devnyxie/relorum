@@ -12,6 +12,7 @@ import {
   assignItemCharges as apiAssignItemCharges,
   removeItemRule as apiRemoveItemRule,
   createItem as apiCreateItem,
+  bulkDeleteItems as apiBulkDeleteItems,
   deleteItem as apiDeleteItem,
   deleteItemEvent as apiDeleteItemEvent,
   extendItemInterval as apiExtendItemInterval,
@@ -232,6 +233,19 @@ export function useItems() {
     [],
   );
 
+  // Resolves with how many were deleted, or null if the request failed.
+  const removeItems = useCallback(async (ids: string[]): Promise<number | null> => {
+    try {
+      const deleted = new Set(await apiBulkDeleteItems(ids));
+      setItems((prev) => prev.filter((it) => !deleted.has(it.id)));
+      setOpenItemId((open) => (open && deleted.has(open) ? null : open));
+      return deleted.size;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't delete these items");
+      return null;
+    }
+  }, []);
+
   // What an item follows at the bank, and charges put on it by hand.
   const followAtBank = useCallback(async (id: string, source: { seriesId: string } | { merchantId: string }) => {
     try {
@@ -362,6 +376,7 @@ export function useItems() {
     removeHistoryEvent,
     removeHistoryEvents,
     removeItem,
+    removeItems,
     followAtBank,
     unfollowAtBank,
     addCharges,

@@ -2,24 +2,13 @@
 
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Button } from "@/components/ui/button";
-import { useId } from "react";
 import { ChevronDown, List as ListIcon, Maximize2, Repeat } from "lucide-react";
-import { Area, AreaChart } from "recharts";
-import {
-  type Item,
-  type ItemType,
-  TYPE_META,
-  agoLabel,
-  formatPrice,
-  shortDate,
-  trackingLabel,
-} from "@/lib/domain";
+import { type Item, type ItemType, TYPE_META, formatPrice } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { ItemIcon } from "./item-icon";
 import { ItemLink } from "./item-link";
 import { EstimatedBadge } from "./item-detail-shared";
 import { DueChip } from "./due-chip";
-import { TagChip } from "./tag-chip";
 import { formatInterval } from "@/lib/interval";
 
 // Shared item list/table presentation - used identically by the Items tab
@@ -92,50 +81,6 @@ export function SortSelect<K extends string>({
   );
 }
 
-// A quiet, axis-less price trend - GitHub-activity-graph-style filler for
-// the blank space a row otherwise leaves between its text and its due
-// date, not a chart meant to be read precisely. Fewer than two logged
-// prices isn't enough to draw a real trend, so it falls back to a flat
-// line at the item's current price - a brand-new or once-logged item then
-// reads the same as a genuinely stable one, instead of blank space that
-// looks broken next to rows that do have a line. Only a truly priceless
-// item (no history, no stored price) renders nothing.
-function PriceSparkline({ item }: { item: Pick<Item, "history" | "price"> }) {
-  const gradientId = useId();
-  const logged = item.history
-    .filter((e): e is typeof e & { price: number } => e.price != null)
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .slice(-10);
-  const points = logged.length >= 2 ? logged : item.price != null ? [{ price: item.price }, { price: item.price }] : [];
-
-  if (points.length < 2) return null;
-
-  // pointer-events-none + activeDot=false: purely decorative, so hovering
-  // it must not pop recharts' default active-point dot or eat the row's
-  // own click target.
-  return (
-    <div className="pointer-events-none shrink-0">
-      <AreaChart width={72} height={28} data={points} margin={{ top: 3, right: 0, bottom: 3, left: 0 }}>
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="5%" stopColor="var(--muted-foreground)" stopOpacity={0.35} />
-            <stop offset="45%" stopColor="var(--muted-foreground)" stopOpacity={0} />
-          </linearGradient>
-        </defs>
-        <Area
-          type="monotone"
-          dataKey="price"
-          stroke="var(--muted-foreground)"
-          strokeWidth={1.25}
-          fill={`url(#${gradientId})`}
-          isAnimationActive={false}
-          activeDot={false}
-        />
-      </AreaChart>
-    </div>
-  );
-}
-
 // The one row every item list uses (Home's due list, the Tracked list): the
 // chip is the only trailing element, price and cadence sit muted under the
 // name. Dividers start at the text, not the card edge, so icons read as one
@@ -193,105 +138,6 @@ export function TypePill({ type }: { type: ItemType }) {
     >
       {meta.label}
     </span>
-  );
-}
-
-export function ItemsTable({
-  items,
-  currency,
-  selectedId,
-  onSelectItem,
-}: {
-  items: Item[];
-  currency: string;
-  selectedId?: string | null;
-  onSelectItem: (id: string) => void;
-}) {
-  return (
-    <table className="w-full border-collapse">
-      <thead>
-        <tr className="border-b border-border text-left">
-          <Th className="w-[30%]">Name</Th>
-          <Th>Type</Th>
-          <Th>Tags</Th>
-          <Th>Price</Th>
-          <Th>Tracking</Th>
-          <Th>Next predicted</Th>
-          <Th>Last logged</Th>
-          <Th>Trend</Th>
-        </tr>
-      </thead>
-      <tbody>
-        {items.map((item) => {
-          const hasHistory = item.history.length > 0;
-          const selected = item.id === selectedId;
-          return (
-            <tr
-              key={item.id}
-              onClick={() => onSelectItem(item.id)}
-              className={cn(
-                "cursor-pointer border-b border-border transition-colors hover:bg-card",
-                selected && "bg-card ring-1 ring-inset ring-accent/50",
-              )}
-            >
-              <td className="px-6 py-2.5">
-                <div className="flex items-center gap-3">
-                  <ItemIcon item={item} size="sm" />
-                  <span className="truncate text-footnote text-foreground">
-                    {item.name}
-                  </span>
-                </div>
-              </td>
-              <td className="px-3 py-2.5">
-                <TypePill type={item.type} />
-              </td>
-              <td className="px-3 py-2.5">
-                <span className="flex flex-wrap gap-1">
-                  {item.tags.map((tag) => (
-                    <TagChip key={tag.id} tag={tag} />
-                  ))}
-                </span>
-              </td>
-              <td className="px-3 py-2.5 text-caption tabular-nums text-muted-foreground">
-                {formatPrice(item.price, currency)}
-              </td>
-              <td className="max-w-40 truncate px-3 py-2.5 text-caption text-muted-foreground">
-                {trackingLabel(item)}
-              </td>
-              <td className="px-3 py-2.5 text-caption tabular-nums text-muted-foreground">
-                {shortDate(item.predictedNext)}
-                <EstimatedBadge item={item} />
-              </td>
-              <td className="px-3 py-2.5 text-caption text-muted-foreground">
-                {hasHistory ? agoLabel(item.lastLogged) : "No history yet"}
-              </td>
-              <td className="px-3 py-2.5">
-                <PriceSparkline item={item} />
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
-  );
-}
-
-export function Th({
-  children,
-  className,
-}: {
-  children?: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <th
-      className={cn(
-        "px-3 py-2 text-caption2 font-medium uppercase tracking-widest text-faint first:px-6",
-        className,
-      )}
-    >
-      {children}
-    </th>
   );
 }
 

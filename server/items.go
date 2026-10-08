@@ -650,6 +650,48 @@ func (a *App) adjustStockCount(c *echo.Context) error {
 	return c.JSON(200, updated)
 }
 
+// POST /items/bulk-delete - wrapped in requireAuth. Deletes whichever of
+// the given items are the caller's, in one transaction, and returns the ids
+// actually deleted.
+func (a *App) bulkDeleteItems(c *echo.Context) error {
+	var req struct {
+		IDs []uuid.UUID `json:"ids"`
+	}
+	if err := c.Bind(&req); err != nil || len(req.IDs) == 0 {
+		return c.JSON(400, "ids are required")
+	}
+	if len(req.IDs) > maxBulkItems {
+		return c.JSON(400, fmt.Sprintf("at most %d items at a time", maxBulkItems))
+	}
+
+	tx, err := a.DB.Begin()
+	if err != nil {
+		log.Println("Error starting bulk delete:", err)
+		return c.JSON(500, "internal server error")
+	}
+	defer tx.Rollback()
+	deleted, followed, err := items.DeleteMany(tx, userIDFromContext(c), req.IDs)
+	if err != nil {
+		log.Println("Error bulk deleting items:", err)
+		return c.JSON(500, "internal server error")
+	}
+	if err := tx.Commit(); err != nil {
+		log.Println("Error committing bulk delete:", err)
+		return c.JSON(500, "internal server error")
+	}
+	for _, seriesID := range followed {
+		if err := a.Payments.DetachSeriesFromItem(seriesID); err != nil {
+			log.Println("Error reverting payment series after item delete:", err)
+		}
+	}
+	if deleted == nil {
+		deleted = []uuid.UUID{}
+	}
+	return c.JSON(200, map[string]any{"deleted": deleted})
+}
+
+const maxBulkItems = 500
+
 // DELETE /items/:id - wrapped in requireAuth
 func (a *App) deleteItem(c *echo.Context) error {
 	userID := userIDFromContext(c)

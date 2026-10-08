@@ -130,6 +130,15 @@ export async function deleteItem(itemId: string): Promise<void> {
   await request(`/items/${itemId}`, { method: "DELETE" });
 }
 
+// Deletes in one transaction; returns the ids actually deleted.
+export async function bulkDeleteItems(itemIds: string[]): Promise<string[]> {
+  const { deleted } = await request<{ deleted: string[] }>("/items/bulk-delete", {
+    method: "POST",
+    body: JSON.stringify({ ids: itemIds }),
+  });
+  return deleted;
+}
+
 // Sets/replaces/clears an item's icon override - see IconSelection, whose
 // three constructors are the only way to produce a valid `selection`
 // value here. See server/db/migrations/00021_item_icons.sql.
