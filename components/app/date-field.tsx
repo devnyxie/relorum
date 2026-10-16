@@ -3,7 +3,7 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { CalendarDays } from "lucide-react";
 import type { DateRange } from "react-day-picker";
-import { Calendar } from "@/components/ui/calendar";
+import { JumpCalendar } from "@/components/app/jump-calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { fromISO, toISO } from "@/lib/domain";
 import { useFinePointer } from "@/lib/use-fine-pointer";
@@ -61,7 +61,7 @@ export function DateField({
   placeholder?: string;
   clearable?: boolean;
   format?: (iso: string) => ReactNode;
-  // Far-off dates (a goal's): month/year dropdowns spanning this many years.
+  // How many years ahead the calendar can go (a goal's far-off date).
   yearsAhead?: number;
 }) {
   const finePointer = useFinePointer();
@@ -94,13 +94,10 @@ export function DateField({
         <TriggerContent label={label} empty={!value} appearance={appearance} />
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0">
-        <Calendar
+        <JumpCalendar
           mode="single"
-          {...(yearsAhead && {
-            captionLayout: "dropdown" as const,
-            startMonth: min ? fromISO(min) : new Date(),
-            endMonth: new Date(new Date().getFullYear() + yearsAhead, 11),
-          })}
+          startMonth={min ? fromISO(min) : undefined}
+          endMonth={max ? fromISO(max) : yearsAhead ? new Date(new Date().getFullYear() + yearsAhead, 11) : undefined}
           selected={selected}
           defaultMonth={selected}
           disabled={[...(min ? [{ before: fromISO(min) }] : []), ...(max ? [{ after: fromISO(max) }] : [])]}
@@ -191,7 +188,7 @@ function RangeCalendar({
 
   return (
     <div className="flex flex-col gap-1">
-      <Calendar
+      <JumpCalendar
         mode="range"
         selected={selected}
         defaultMonth={committed?.to ?? committed?.from}
