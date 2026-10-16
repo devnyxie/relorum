@@ -488,7 +488,11 @@ type createGoalRequest struct {
 	TargetDate   *string  `json:"targetDate"`
 }
 
-func parseTargetDate(raw *string) (any, error) {
+var errTargetDatePast = errors.New("target date can't be in the past")
+
+// parseTargetDate rejects a date before today unless it's the one the goal
+// already has, so an overdue goal stays editable.
+func parseTargetDate(raw *string, today time.Time, current sql.NullTime) (any, error) {
 	if raw == nil || strings.TrimSpace(*raw) == "" {
 		return nil, nil
 	}
@@ -496,7 +500,17 @@ func parseTargetDate(raw *string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if t.Before(today) && !(current.Valid && current.Time.Equal(t)) {
+		return nil, errTargetDatePast
+	}
 	return t, nil
+}
+
+func targetDateErrorResponse(c *echo.Context, err error) error {
+	if errors.Is(err, errTargetDatePast) {
+		return c.JSON(400, err.Error())
+	}
+	return c.JSON(400, "invalid target date")
 }
 
 // resolveIconFields validates a goal's requested icon override - at most
@@ -563,9 +577,9 @@ func (s *Service) CreateGoal(c *echo.Context) error {
 	if req.TargetDate != nil && strings.TrimSpace(*req.TargetDate) != "" && req.Target == nil {
 		return c.JSON(400, "a target date needs a target amount")
 	}
-	targetDate, err := parseTargetDate(req.TargetDate)
+	targetDate, err := parseTargetDate(req.TargetDate, user.Today(s.DB, userID), sql.NullTime{})
 	if err != nil {
-		return c.JSON(400, "invalid target date")
+		return targetDateErrorResponse(c, err)
 	}
 	iconKeyVal, customIconIDVal, err := s.resolveIconFields(userID, req.IconKey, req.CustomIconID)
 	if err != nil {
@@ -629,9 +643,17 @@ func (s *Service) UpdateGoal(c *echo.Context) error {
 	if req.TargetDate != nil && strings.TrimSpace(*req.TargetDate) != "" && req.Target == nil {
 		return c.JSON(400, "a target date needs a target amount")
 	}
-	targetDate, err := parseTargetDate(req.TargetDate)
+	var currentTargetDate sql.NullTime
+	if err := s.DB.QueryRow(`SELECT target_date FROM goals WHERE id=$1 AND user_id=$2`, goalID, userID).Scan(&currentTargetDate); err != nil {
+		if err == sql.ErrNoRows {
+			return c.JSON(404, "goal not found")
+		}
+		log.Println("Error loading goal:", err)
+		return c.JSON(500, "internal server error")
+	}
+	targetDate, err := parseTargetDate(req.TargetDate, user.Today(s.DB, userID), currentTargetDate)
 	if err != nil {
-		return c.JSON(400, "invalid target date")
+		return targetDateErrorResponse(c, err)
 	}
 	iconKeyVal, customIconIDVal, err := s.resolveIconFields(userID, req.IconKey, req.CustomIconID)
 	if err != nil {

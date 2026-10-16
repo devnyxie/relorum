@@ -46,6 +46,7 @@ export function DateField({
   max,
   placeholder = "Pick a date",
   clearable = false,
+  yearsAhead,
   format = longDate,
   appearance = "field",
   className,
@@ -60,6 +61,8 @@ export function DateField({
   placeholder?: string;
   clearable?: boolean;
   format?: (iso: string) => ReactNode;
+  // Far-off dates (a goal's): month/year dropdowns spanning this many years.
+  yearsAhead?: number;
 }) {
   const finePointer = useFinePointer();
   const [open, setOpen] = useState(false);
@@ -93,6 +96,11 @@ export function DateField({
       <PopoverContent className="w-auto p-0">
         <Calendar
           mode="single"
+          {...(yearsAhead && {
+            captionLayout: "dropdown" as const,
+            startMonth: min ? fromISO(min) : new Date(),
+            endMonth: new Date(new Date().getFullYear() + yearsAhead, 11),
+          })}
           selected={selected}
           defaultMonth={selected}
           disabled={[...(min ? [{ before: fromISO(min) }] : []), ...(max ? [{ after: fromISO(max) }] : [])]}

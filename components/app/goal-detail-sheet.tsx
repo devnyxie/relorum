@@ -14,11 +14,11 @@ import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
 import { MoneyAddon } from "./money-addon";
 import { PropertyRow } from "@/components/ui/property-row";
 import { useConfirm } from "@/lib/use-confirm";
-import { formatPrice } from "@/lib/domain";
+import { formatPrice, toISO } from "@/lib/domain";
 import { DAY_OPTIONS, goalPaceCaption, ordinal } from "@/lib/goal-pace";
 import { goalIconInputFromSelection } from "@/lib/goal-icon-selection";
 import { IconSelection } from "@/lib/icon-selection";
-import type { Goal, GoalContribution, GoalIconInput, NeedsConfirmation } from "@/lib/goals-api";
+import { GOAL_YEARS_AHEAD, type Goal, type GoalContribution, type GoalIconInput, type NeedsConfirmation } from "@/lib/goals-api";
 import { GoalIcon } from "./goal-icon";
 import { GoalProgressBar } from "./goal-progress-bar";
 import { IconPickerModal } from "./icon-picker-modal";
@@ -527,6 +527,8 @@ function GoalDetailBody({
             <PropertyRow label="Target date" icon={CalendarDays}>
               <DateField
                 value={goal.targetDate ?? ""}
+                min={toISO(new Date())}
+                yearsAhead={GOAL_YEARS_AHEAD}
                 placeholder="No date"
                 clearable
                 onChange={(targetDate) => onUpdate(goal.id, buildGoalEditPayload(goal, { targetDate: targetDate || undefined }))}

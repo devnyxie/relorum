@@ -38,6 +38,9 @@ export interface GoalNextContribution {
 // recalculated server-side every fetch from (target - progress) /
 // monthsRemaining, so it adapts to deposits/missed months instead of
 // being fixed once at creation.
+// How far ahead a goal's target date can be picked.
+export const GOAL_YEARS_AHEAD = 30;
+
 export interface Goal {
   id: string;
   name: string;

@@ -11,12 +11,12 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { PropertyRow } from "@/components/ui/property-row";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useAuth, useCurrency } from "@/lib/auth-context";
-import { currencyAffix, formatPrice } from "@/lib/domain";
+import { currencyAffix, formatPrice, fromISO, toISO } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { DAY_OPTIONS, ordinal, type ScheduleMode } from "@/lib/goal-pace";
 import { goalIconInputFromSelection } from "@/lib/goal-icon-selection";
 import { IconSelection } from "@/lib/icon-selection";
-import type { Goal, GoalIconInput } from "@/lib/goals-api";
+import { GOAL_YEARS_AHEAD, type Goal, type GoalIconInput } from "@/lib/goals-api";
 import { GoalIcon } from "./goal-icon";
 import { IconPickerModal } from "./icon-picker-modal";
 import { ItemDetailSheet } from "./item-detail-sheet";
@@ -29,7 +29,7 @@ import { DateField } from "@/components/app/date-field";
 // suggestedMonthlyPace is computed server-side once it does.
 function estimateMonthlyPace(target: number, targetDate: string): number | null {
   const now = new Date();
-  const due = new Date(targetDate);
+  const due = fromISO(targetDate);
   let months = (due.getFullYear() - now.getFullYear()) * 12 + (due.getMonth() - now.getMonth());
   if (due.getDate() < now.getDate()) months -= 1;
   if (months < 1) months = 1;
@@ -227,6 +227,8 @@ export function NewGoalSheet({
                   <PropertyRow label="Target date" icon={CalendarDays}>
                     <DateField
                       id="new-goal-date"
+                      min={toISO(new Date())}
+                      yearsAhead={GOAL_YEARS_AHEAD}
                       ariaLabel="Target date"
                       placeholder="No date"
                       clearable

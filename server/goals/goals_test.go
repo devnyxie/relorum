@@ -115,3 +115,19 @@ func TestNextScheduledDateSkipsHandledMonth(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
+
+func TestParseTargetDate_RejectsPastUnlessUnchanged(t *testing.T) {
+	today := time.Date(2026, 10, 16, 0, 0, 0, 0, time.UTC)
+	past, future := "2026-10-15", "2026-10-16"
+	keptPast := sql.NullTime{Time: time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC), Valid: true}
+
+	if _, err := parseTargetDate(&past, today, sql.NullTime{}); err != errTargetDatePast {
+		t.Errorf("new past date: err = %v, want errTargetDatePast", err)
+	}
+	if _, err := parseTargetDate(&future, today, sql.NullTime{}); err != nil {
+		t.Errorf("today: err = %v, want nil", err)
+	}
+	if _, err := parseTargetDate(&past, today, keptPast); err != nil {
+		t.Errorf("overdue goal keeping its date: err = %v, want nil", err)
+	}
+}
