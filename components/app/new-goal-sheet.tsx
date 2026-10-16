@@ -7,13 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
 import { MoneyAddon } from "./money-addon";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { PropertyRow } from "@/components/ui/property-row";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useAuth, useCurrency } from "@/lib/auth-context";
 import { currencyAffix, formatPrice, fromISO, toISO } from "@/lib/domain";
 import { cn } from "@/lib/utils";
-import { DAY_OPTIONS, ordinal, type ScheduleMode } from "@/lib/goal-pace";
+import type { ScheduleMode } from "@/lib/goal-pace";
 import { goalIconInputFromSelection } from "@/lib/goal-icon-selection";
 import { IconSelection } from "@/lib/icon-selection";
 import { GOAL_YEARS_AHEAD, type Goal, type GoalIconInput } from "@/lib/goals-api";
@@ -23,6 +22,7 @@ import { ItemDetailSheet } from "./item-detail-sheet";
 import { SettingsGroup } from "./settings-group";
 import { SheetToolbar, useScrolled } from "./sheet-toolbar";
 import { DateField } from "@/components/app/date-field";
+import { DayOfMonthField } from "@/components/app/day-of-month-field";
 
 // A quick client-side estimate of the monthly pace a target date implies,
 // only for the form before the goal exists. The authoritative
@@ -105,7 +105,7 @@ export function NewGoalSheet({
   const canSave = trimmedName.length > 0 && targetValid && scheduleValid && !busy;
 
   const targetHint = !hasTarget
-    ? "Optional. Leave it empty to save without a limit."
+    ? "Optional. Add one to set a target date and a monthly pace."
     : suggestedPace === null
       ? "Add a date to see how much to save each month."
       : `That's about ${formatPrice(suggestedPace, currency)} a month.`;
@@ -223,21 +223,20 @@ export function NewGoalSheet({
                 >
                   {targetValid ? targetHint : "Enter an amount of zero or more."}
                 </p>
-                {hasTarget && (
-                  <PropertyRow label="Target date" icon={CalendarDays}>
-                    <DateField
-                      id="new-goal-date"
-                      min={toISO(new Date())}
-                      yearsAhead={GOAL_YEARS_AHEAD}
-                      ariaLabel="Target date"
-                      placeholder="No date"
-                      clearable
-                      value={targetDate}
-                      onChange={setTargetDate}
-                      className="h-9 w-44 text-callout md:text-callout"
-                    />
-                  </PropertyRow>
-                )}
+                <PropertyRow label="Target date" icon={CalendarDays}>
+                  <DateField
+                    id="new-goal-date"
+                    min={toISO(new Date())}
+                    yearsAhead={GOAL_YEARS_AHEAD}
+                    ariaLabel="Target date"
+                    placeholder={hasTarget ? "No date" : "Add an amount first"}
+                    disabled={!hasTarget}
+                    clearable
+                    value={hasTarget ? targetDate : ""}
+                    onChange={setTargetDate}
+                    className="h-9 w-44 text-callout md:text-callout"
+                  />
+                </PropertyRow>
               </section>
 
               <SettingsGroup
@@ -283,20 +282,13 @@ export function NewGoalSheet({
                 )}
                 {scheduleMode !== "off" && (
                   <PropertyRow label="Day" icon={CalendarClock}>
-                    <NativeSelect
+                    <DayOfMonthField
                       id="new-goal-schedule-day"
-                      aria-label="Auto-save day"
+                      ariaLabel="Auto-save day"
                       value={scheduleDay}
-                      onChange={(e) => setScheduleDay(parseInt(e.target.value, 10))}
+                      onChange={setScheduleDay}
                       className="h-9 w-44 text-callout md:text-callout"
-                      data-base-ui-swipe-ignore
-                    >
-                      {DAY_OPTIONS.map((d) => (
-                        <NativeSelectOption key={d} value={d}>
-                          {ordinal(d)} of the month
-                        </NativeSelectOption>
-                      ))}
-                    </NativeSelect>
+                    />
                   </PropertyRow>
                 )}
               </SettingsGroup>

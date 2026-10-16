@@ -15,7 +15,7 @@ import { MoneyAddon } from "./money-addon";
 import { PropertyRow } from "@/components/ui/property-row";
 import { useConfirm } from "@/lib/use-confirm";
 import { formatPrice, toISO } from "@/lib/domain";
-import { DAY_OPTIONS, goalPaceCaption, ordinal } from "@/lib/goal-pace";
+import { goalPaceCaption } from "@/lib/goal-pace";
 import { goalIconInputFromSelection } from "@/lib/goal-icon-selection";
 import { IconSelection } from "@/lib/icon-selection";
 import { GOAL_YEARS_AHEAD, type Goal, type GoalContribution, type GoalIconInput, type NeedsConfirmation } from "@/lib/goals-api";
@@ -28,6 +28,7 @@ import { ItemDetailSheet } from "./item-detail-sheet";
 import { SettingsGroup, SettingsNote } from "./settings-group";
 import { SheetToolbar, useScrolled } from "./sheet-toolbar";
 import { DateField } from "@/components/app/date-field";
+import { DayOfMonthField } from "@/components/app/day-of-month-field";
 
 type GoalEditPayload = { name: string; target?: number; targetDate?: string } & GoalIconInput;
 type SetScheduleInput = { mode: "fixed" | "auto"; amount?: number; dayOfMonth: number; active: boolean };
@@ -473,19 +474,19 @@ function GoalDetailBody({
               </PropertyRow>
             )}
             {scheduleOn && (
-              <PropertyRow label="Day of the month" icon={CalendarClock}>
-                <InlineEditableSelect
-                  value={String(goal.schedule!.dayOfMonth)}
-                  options={DAY_OPTIONS.map((d) => ({ value: String(d), label: ordinal(d) }))}
-                  onSave={(day) =>
+              <PropertyRow label="Day" icon={CalendarClock}>
+                <DayOfMonthField
+                  value={goal.schedule!.dayOfMonth}
+                  onChange={(day) =>
                     onSetSchedule(goal.id, {
                       mode: goal.schedule!.mode,
                       amount: goal.schedule!.mode === "fixed" ? parseFloat(goal.schedule!.amount ?? "0") : undefined,
-                      dayOfMonth: parseInt(day, 10),
+                      dayOfMonth: day,
                       active: true,
                     })
                   }
                   ariaLabel="Auto-save day"
+                  className="h-9 w-44 text-callout md:text-callout"
                 />
               </PropertyRow>
             )}
@@ -523,20 +524,19 @@ function GoalDetailBody({
               ariaLabel="Target amount"
             />
           </PropertyRow>
-          {target != null && (
-            <PropertyRow label="Target date" icon={CalendarDays}>
-              <DateField
-                value={goal.targetDate ?? ""}
-                min={toISO(new Date())}
-                yearsAhead={GOAL_YEARS_AHEAD}
-                placeholder="No date"
-                clearable
-                onChange={(targetDate) => onUpdate(goal.id, buildGoalEditPayload(goal, { targetDate: targetDate || undefined }))}
-                ariaLabel="Target date"
-                className="h-9 w-44 text-callout md:text-callout"
-              />
-            </PropertyRow>
-          )}
+          <PropertyRow label="Target date" icon={CalendarDays}>
+            <DateField
+              value={goal.targetDate ?? ""}
+              min={toISO(new Date())}
+              yearsAhead={GOAL_YEARS_AHEAD}
+              placeholder={target != null ? "No date" : "Add an amount first"}
+              disabled={target == null}
+              clearable
+              onChange={(targetDate) => onUpdate(goal.id, buildGoalEditPayload(goal, { targetDate: targetDate || undefined }))}
+              ariaLabel="Target date"
+              className="h-9 w-44 text-callout md:text-callout"
+            />
+          </PropertyRow>
         </SettingsGroup>
 
         {goal.contributions.length > 0 && <GoalHistory contributions={goal.contributions} currency={currency} />}

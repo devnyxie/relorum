@@ -17,8 +17,9 @@ export function longDate(iso: string): string {
   return fromISO(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
-const fieldTrigger =
-  "flex h-11 w-full min-w-0 items-center gap-2 rounded-lg border border-input px-2.5 text-left text-base outline-none transition-colors hover:bg-input/50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30";
+// Shared by the app's picker fields so a date and a day-of-month read alike.
+export const pickerFieldClass =
+  "flex h-11 w-full min-w-0 items-center gap-2 rounded-lg border border-input px-2.5 text-left text-base outline-none transition-colors hover:bg-input/50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 has-disabled:pointer-events-none has-disabled:opacity-50 md:text-sm dark:bg-input/30";
 
 type TriggerLook = {
   // "field" looks like an input; "bare" leaves all styling to className/style.
@@ -46,6 +47,7 @@ export function DateField({
   max,
   placeholder = "Pick a date",
   clearable = false,
+  disabled = false,
   yearsAhead,
   format = longDate,
   appearance = "field",
@@ -60,6 +62,7 @@ export function DateField({
   max?: string;
   placeholder?: string;
   clearable?: boolean;
+  disabled?: boolean;
   format?: (iso: string) => ReactNode;
   // How many years ahead the calendar can go (a goal's far-off date).
   yearsAhead?: number;
@@ -67,7 +70,7 @@ export function DateField({
   const finePointer = useFinePointer();
   const [open, setOpen] = useState(false);
   const label = value ? format(value) : placeholder;
-  const triggerClass = cn(appearance === "field" && fieldTrigger, className);
+  const triggerClass = cn(appearance === "field" && pickerFieldClass, className);
 
   if (!finePointer) {
     return (
@@ -77,6 +80,7 @@ export function DateField({
           id={id}
           type="date"
           aria-label={ariaLabel}
+          disabled={disabled}
           value={value}
           min={min}
           max={max}
@@ -90,7 +94,7 @@ export function DateField({
   const selected = value ? fromISO(value) : undefined;
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger id={id} aria-label={ariaLabel} className={triggerClass} style={style}>
+      <PopoverTrigger id={id} aria-label={ariaLabel} disabled={disabled} className={triggerClass} style={style}>
         <TriggerContent label={label} empty={!value} appearance={appearance} />
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0">
