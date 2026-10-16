@@ -135,6 +135,16 @@ export function BankConnectionCard() {
 
             <PaymentSeriesSuggestions refreshSignal={bankSyncCount} />
             <RecentBankTransactions refreshSignal={bankSyncCount} />
+
+            <div className="flex flex-col gap-4 border-t border-border pt-4">
+              <div className="flex flex-col gap-0.5">
+                <h3 className="text-footnote font-medium text-foreground">Add another bank</h3>
+                <p className="text-caption text-muted-foreground">
+                  Got accounts somewhere else too? Connect that bank as well, and its transactions sync alongside.
+                </p>
+              </div>
+              <BankPicker />
+            </div>
           </div>
         )}
       </CardContent>

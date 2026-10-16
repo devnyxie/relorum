@@ -2,7 +2,6 @@
 
 import { useId, useState } from "react";
 import { FileText, FileUp, X } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
@@ -32,7 +31,7 @@ function problemWith(file: File): string | null {
   return null;
 }
 
-// UI only for now: picks and checks a file, but nothing is uploaded yet.
+// Coming soon: picks and checks a file, but importing isn't built yet.
 export function StatementImportDialog({
   open,
   onOpenChange,
@@ -58,13 +57,6 @@ export function StatementImportDialog({
       setFile(null);
       setProblem(null);
     }
-  }
-
-  function submit() {
-    toast.info("Statement import is coming soon", {
-      description: "Nothing was uploaded. Connecting your bank is the way to bring transactions in for now.",
-    });
-    close(false);
   }
 
   return (
@@ -146,13 +138,14 @@ export function StatementImportDialog({
             </p>
           )}
 
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => close(false)}>
-              Cancel
-            </Button>
-            <Button disabled={!file} onClick={submit}>
-              Import
-            </Button>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-caption text-muted-foreground">Importing is coming soon. Nothing is uploaded yet.</p>
+            <div className="flex shrink-0 gap-2">
+              <Button variant="ghost" onClick={() => close(false)}>
+                Cancel
+              </Button>
+              <Button disabled>Import</Button>
+            </div>
           </div>
         </DialogBody>
       </DialogContent>

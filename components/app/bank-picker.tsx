@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, FileUp, Landmark, Loader2, Search } from "lucide-react";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -162,6 +163,7 @@ export function BankPickerView({
                 icon={FileUp}
                 title="Import a statement"
                 description="Upload a CSV, OFX or MT940 export from your bank's app or website"
+                badge="Coming soon"
                 disabled={busy}
                 onClick={() => setImportOpen(true)}
               />
@@ -247,12 +249,14 @@ function FallbackRow({
   icon: Icon,
   title,
   description,
+  badge,
   disabled,
   onClick,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   title: string;
   description: string;
+  badge?: string;
   disabled: boolean;
   onClick: () => void;
 }) {
@@ -268,7 +272,10 @@ function FallbackRow({
           <Icon className="size-4" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-footnote font-medium text-foreground">{title}</span>
+          <span className="flex items-center gap-2">
+            <span className="text-footnote font-medium text-foreground">{title}</span>
+            {badge && <Badge variant="secondary">{badge}</Badge>}
+          </span>
           <span className="text-caption text-muted-foreground">{description}</span>
         </span>
         <ChevronRight className="size-4 shrink-0 text-faint" />
