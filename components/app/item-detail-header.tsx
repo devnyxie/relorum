@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronRight, Link2, Maximize2, Trash2 } from "lucide-react";
+import { ChevronRight, Link2, Maximize2, Pin, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { type Item, TYPE_META } from "@/lib/domain";
 import { useConfirm } from "@/lib/use-confirm";
@@ -19,6 +19,7 @@ export function ItemDetailHeader({
   onClose,
   onOpenFull,
   onDelete,
+  onSetPinned,
 }: {
   item: Item;
   variant: "sheet" | "page";
@@ -26,7 +27,9 @@ export function ItemDetailHeader({
   onClose?: () => void;
   onOpenFull?: () => void;
   onDelete: () => void;
+  onSetPinned: (pinned: boolean) => void;
 }) {
+  const pinned = item.pinnedAt !== null;
   const { confirm, dialog: confirmDialog } = useConfirm();
 
   async function copyLink() {
@@ -79,6 +82,24 @@ export function ItemDetailHeader({
               <span className="truncate text-foreground">{item.name}</span>
             </nav>
           )
+        }
+        actions={
+          <IconTooltip
+            label={pinned ? "Unpin from sidebar" : "Pin to sidebar"}
+            side="bottom"
+            render={
+              <Button
+                variant="ghost"
+                size="icon-lg"
+                aria-label={pinned ? "Unpin from sidebar" : "Pin to sidebar"}
+                aria-pressed={pinned}
+                onClick={() => onSetPinned(!pinned)}
+                className={pinned ? "text-foreground" : "text-muted-foreground"}
+              />
+            }
+          >
+            <Pin className={pinned ? "fill-current" : undefined} />
+          </IconTooltip>
         }
         menu={
           <>

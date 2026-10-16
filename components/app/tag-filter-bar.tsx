@@ -1,34 +1,44 @@
 "use client";
 
-import { type Item, type Tag, UNTAGGED, formatWholePrice, tagColorVar, tagSummaries } from "@/lib/domain";
+import { useState } from "react";
+import { Plus } from "lucide-react";
+import { type Item, type Tag, type TagColor, UNTAGGED, formatWholePrice, tagColorVar, tagSummaries } from "@/lib/domain";
 import { cn } from "@/lib/utils";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { TagCreateForm } from "./tag-edit-form";
 
 // The Tracked page's filter: one chip per tag with what its items cost a
 // month, so "Car: 640 zł" is answered right where you filter by it.
 // Totals come from every item, not just the visible ones, so they don't
-// change as you switch between tags.
+// change as you switch between tags. Ends in "New tag", so tags can be made
+// where they're used.
 export function TagFilterBar({
   tags,
   items,
   currency,
   filter,
   onFilter,
+  onCreateTag,
 }: {
   tags: Tag[];
   items: Item[];
   currency: string;
   filter: string | null;
   onFilter: (filter: string | null) => void;
+  onCreateTag: (name: string, color?: TagColor) => Promise<boolean>;
 }) {
   const summaries = tagSummaries(items);
-  const used = tags.filter((t) => summaries.has(t.id));
-  if (used.length === 0) return null;
-
-  const options: { key: string | null; label: string; color?: string }[] = [
-    { key: null, label: "All" },
-    ...used.map((t) => ({ key: t.id, label: t.name, color: tagColorVar(t.color) })),
-    ...(summaries.has(UNTAGGED) ? [{ key: UNTAGGED, label: "Untagged" }] : []),
-  ];
+  const options: { key: string | null; label: string; color?: string }[] =
+    tags.length === 0
+      ? []
+      : [
+          { key: null, label: "All" },
+          // Biggest monthly cost first; unused tags (no total yet) last.
+          ...tags
+            .toSorted((a, b) => (summaries.get(b.id)?.monthly ?? -1) - (summaries.get(a.id)?.monthly ?? -1))
+            .map((t) => ({ key: t.id, label: t.name, color: tagColorVar(t.color) })),
+          ...(summaries.has(UNTAGGED) ? [{ key: UNTAGGED, label: "Untagged" }] : []),
+        ];
 
   return (
     <div
@@ -58,6 +68,28 @@ export function TagFilterBar({
           </button>
         );
       })}
+      <NewTagChip onCreate={onCreateTag} />
     </div>
+  );
+}
+
+function NewTagChip({ onCreate }: { onCreate: (name: string, color?: TagColor) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger className="flex shrink-0 items-center gap-1.5 rounded-full border border-dashed border-border px-3 py-1.5 text-footnote text-muted-foreground outline-none transition-colors hover:bg-card/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        <Plus className="size-3.5" aria-hidden />
+        New tag
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-64">
+        <TagCreateForm
+          onCreate={async (name, color) => {
+            const created = await onCreate(name, color);
+            if (created) setOpen(false);
+            return created;
+          }}
+        />
+      </PopoverContent>
+    </Popover>
   );
 }

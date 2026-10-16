@@ -9,7 +9,7 @@ import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
 import { MoneyAddon } from "./money-addon";
 import { Label } from "@/components/ui/label";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { ItemDetailSheet } from "@/components/app/item-detail-sheet";
+import { DetailSheet } from "@/components/app/detail-sheet";
 import { SheetToolbar, useScrolled } from "@/components/app/sheet-toolbar";
 import { updateFlexibleCushion } from "@/lib/auth-api";
 import type { FlexibleSummary } from "@/lib/bank-api";
@@ -41,7 +41,7 @@ export function FlexibleSheet({
   const fullyHeldBack = readyNow === 0;
 
   return (
-    <ItemDetailSheet open={open} onOpenChange={(open) => !open && onClose()} title="Flexible">
+    <DetailSheet open={open} onOpenChange={(open) => !open && onClose()} title="Flexible">
       <div className="flex min-w-0 flex-1 flex-col overflow-y-auto" onScroll={onScroll}>
         <SheetToolbar
           scrolled={scrolled}
@@ -102,7 +102,7 @@ export function FlexibleSheet({
           <CushionEditor flexible={flexible} currency={currency} onSaved={onCushionSaved} />
         </div>
       </div>
-    </ItemDetailSheet>
+    </DetailSheet>
   );
 }
 

@@ -23,12 +23,16 @@ export interface BankConnection {
   status: string;
   valid_until: string | null;
   accounts: BankAccount[];
+  // This bank's own sync - each bank syncs separately.
+  sync: BankSyncStatus;
 }
 
 export type BankSyncFailure = "rate_limited" | "bank_unreachable" | "internal";
 
 export interface BankSyncRun {
   id: string;
+  // null only on runs from before per-bank sync (they covered every bank).
+  connection_id: string | null;
   status: "running" | "succeeded" | "failed";
   failure: BankSyncFailure | null;
   new_transactions: number;
@@ -103,17 +107,23 @@ export async function disconnectBank(connectionId: string): Promise<void> {
 
 // Starts a sync, or joins the one already running (e.g. the connect
 // callback's first sync).
-export async function startBankSync(): Promise<BankSyncRun> {
-  const res = await fetch(apiUrl("/bank/sync"), {
-    method: "POST",
-    credentials: "include",
-  });
+async function postSync<T>(path: string): Promise<T> {
+  const res = await fetch(apiUrl(path), { method: "POST", credentials: "include" });
   if (!res.ok) {
     // 404/429 bodies carry a user-facing `message` (see server/bank/sync_runs.go).
     const body = await res.json().catch(() => null);
     throw new Error(body?.message || "failed to start bank sync");
   }
   return res.json();
+}
+
+// Starts every bank that may sync now.
+export function startBankSync(): Promise<BankSyncRun[]> {
+  return postSync("/bank/sync");
+}
+
+export function startBankConnectionSync(connectionId: string): Promise<BankSyncRun> {
+  return postSync(`/bank/connections/${encodeURIComponent(connectionId)}/sync`);
 }
 
 export async function getBankSyncRun(id: string): Promise<BankSyncRun> {
@@ -151,6 +161,8 @@ export function downloadTransactions(transactions: BankTransaction[]): void {
 }
 
 export interface ExpenseTransaction extends BankTransaction {
+  account_id: string;
+  bank_name: string;
   category: string | null;
   clean_merchant_name: string | null;
   category_manual: boolean;

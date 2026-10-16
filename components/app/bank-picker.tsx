@@ -206,7 +206,7 @@ function TileGrid({ children }: { children: React.ReactNode }) {
   return <ul className="grid auto-rows-fr grid-cols-2 gap-3 @lg:grid-cols-5">{children}</ul>;
 }
 
-function BankLogo({ tile, size }: { tile: BankTile; size: "tile" | "row" }) {
+export function BankLogo({ logo, size }: { logo: string | null; size: "tile" | "row" }) {
   return (
     // Bank logos are only ever designed against white, so the swatch stays
     // white in both themes; its fixed box absorbs each logo's aspect ratio.
@@ -216,8 +216,8 @@ function BankLogo({ tile, size }: { tile: BankTile; size: "tile" | "row" }) {
         size === "tile" ? "h-14 w-full rounded-lg p-2" : "size-9 rounded-md p-1.5",
       )}
     >
-      {tile.logo ? (
-        <img src={tile.logo} alt="" className="max-h-full max-w-full object-contain" />
+      {logo ? (
+        <img src={logo} alt="" className="max-h-full max-w-full object-contain" />
       ) : (
         <Landmark className={cn("text-neutral-400", size === "tile" ? "size-6" : "size-4")} />
       )}
@@ -244,7 +244,7 @@ function BankTileButton({
       title={tile.name}
       className="flex w-full flex-col items-center gap-2.5 rounded-xl bg-card p-3 text-center ring-1 ring-foreground/10 transition-colors hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
     >
-      <BankLogo tile={tile} size="tile" />
+      <BankLogo logo={tile.logo} size="tile" />
       <span className="flex flex-1 items-center text-caption font-medium leading-tight text-foreground">
         {connecting ? (
           <span className="flex items-center gap-1.5">
@@ -336,7 +336,7 @@ function BankSearchDialog({
                   onSelect={() => onConnect(tile)}
                   className="gap-3 py-2"
                 >
-                  <BankLogo tile={tile} size="row" />
+                  <BankLogo logo={tile.logo} size="row" />
                   <span className="min-w-0 flex-1 truncate">{tile.name}</span>
                   {connectingName === tile.name && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
                 </CommandItem>

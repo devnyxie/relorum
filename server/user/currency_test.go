@@ -36,8 +36,8 @@ func addBankAccount(t *testing.T, db *sql.DB, userID uuid.UUID, currency string)
 		t.Fatalf("inserting connection: %v", err)
 	}
 	if _, err := db.Exec(
-		`INSERT INTO bank_accounts (id, connection_id, account_uid, currency, created_at) VALUES ($1,$2,$3,$4,$5)`,
-		uuid.New(), connID, uuid.NewString(), currency, time.Now().UTC(),
+		`INSERT INTO bank_accounts (id, connection_id, user_id, account_uid, currency, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
+		uuid.New(), connID, userID, uuid.NewString(), currency, time.Now().UTC(),
 	); err != nil {
 		t.Fatalf("inserting account: %v", err)
 	}

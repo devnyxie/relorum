@@ -89,6 +89,11 @@ export interface Item {
   // uploaded icons - see lib/items-api.ts's customIconUrl for how this
   // becomes a renderable <img src>.
   customIconId?: string;
+  // When the owner last opened this item (drawer or page), RFC 3339; null
+  // if never.
+  lastViewedAt: string | null;
+  // Set while pinned to the sidebar, RFC 3339; pins list in this order.
+  pinnedAt: string | null;
 }
 
 export const TYPE_META: Record<
@@ -666,3 +671,4 @@ export function upcoming(items: Item[], n: number): Item[] {
     )
     .slice(0, n);
 }
+

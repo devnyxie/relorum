@@ -183,7 +183,7 @@ export function InlineEditableSelect({
       // pointer event at coordinates that Base UI's Drawer resolves back
       // to elementFromPoint() as *outside* the popup, misreading it as a
       // swipe-to-dismiss start - this opts the control out of that check
-      // entirely (see components/app/item-detail-sheet.tsx).
+      // entirely (see components/app/detail-sheet.tsx).
       data-base-ui-swipe-ignore
       className={cn(
         "inline-block max-w-full appearance-none truncate rounded-lg border border-input bg-input/30 py-1.5 pl-2.5 pr-8 text-left text-foreground transition-colors hover:bg-input/50 focus:outline-none focus-visible:border-accent/60",

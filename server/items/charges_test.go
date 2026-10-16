@@ -33,8 +33,8 @@ func newBankFixture(t *testing.T) *bankFixture {
 	}
 	f.accountID = uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO bank_accounts (id, connection_id, account_uid, created_at) VALUES ($1,$2,$3,now())`,
-		f.accountID, connID, "acct-"+f.accountID.String(),
+		`INSERT INTO bank_accounts (id, connection_id, user_id, account_uid, created_at) VALUES ($1,$2,$3,$4,now())`,
+		f.accountID, connID, f.userID, "acct-"+f.accountID.String(),
 	); err != nil {
 		t.Fatalf("creating bank account: %v", err)
 	}

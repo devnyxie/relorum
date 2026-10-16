@@ -24,6 +24,8 @@ const nextConfig = {
     return [
       { source: "/items", destination: "/tracked", permanent: false },
       { source: "/items/:id", destination: "/tracked/:id", permanent: false },
+      { source: "/admin", destination: "/settings/admin", permanent: false },
+      { source: "/admin/:tab", destination: "/settings/admin/:tab", permanent: false },
     ]
   },
 }

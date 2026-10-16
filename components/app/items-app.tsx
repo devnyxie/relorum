@@ -5,7 +5,7 @@ import { useCurrency } from "@/lib/auth-context";
 import { ItemsView } from "./items-view";
 
 export function ItemsApp() {
-  const { items, tags, visibleItems, loading, loadFailed, reloadItems, filter, setFilter, selectedId, openItem, setAddOpen, removeItems } = useAppState();
+  const { items, tags, createTag, visibleItems, loading, loadFailed, reloadItems, filter, setFilter, selectedId, openItem, setAddOpen, removeItems } = useAppState();
   const currency = useCurrency();
 
   return (
@@ -23,6 +23,7 @@ export function ItemsApp() {
       onOpenItem={openItem}
       onAdd={() => setAddOpen(true)}
       onDeleteItems={removeItems}
+      onCreateTag={async (name, color) => (await createTag(name, color)) !== null}
       hasItems={items.length > 0}
     />
   );

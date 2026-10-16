@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"os"
 	"strings"
@@ -101,6 +102,33 @@ func (s *Service) CreateSession(userID uuid.UUID) (string, error) {
 // by Logout.
 func (s *Service) DeleteSession(token string) error {
 	_, err := s.DB.Exec("DELETE FROM sessions WHERE token_hash=$1", hashToken(token))
+	return err
+}
+
+// SessionAge is how long ago the request's own session was created - a
+// sign-in this recent stands in for re-entering a password.
+func (s *Service) SessionAge(c *echo.Context) (time.Duration, error) {
+	cookie, err := c.Cookie(sessionCookieName)
+	if err != nil || cookie.Value == "" {
+		return 0, errors.New("no session cookie")
+	}
+	var createdAt time.Time
+	if err := s.DB.QueryRow(
+		"SELECT created_at FROM sessions WHERE token_hash=$1", hashToken(cookie.Value),
+	).Scan(&createdAt); err != nil {
+		return 0, err
+	}
+	return time.Since(createdAt), nil
+}
+
+// DeleteOtherSessions signs the user out everywhere but this request's
+// session - after a password change.
+func (s *Service) DeleteOtherSessions(c *echo.Context, userID uuid.UUID) error {
+	keep := ""
+	if cookie, err := c.Cookie(sessionCookieName); err == nil {
+		keep = hashToken(cookie.Value)
+	}
+	_, err := s.DB.Exec("DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2", userID, keep)
 	return err
 }
 

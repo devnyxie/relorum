@@ -89,9 +89,9 @@ func testBankAccountWithIBAN(t *testing.T, db *sql.DB, userID uuid.UUID, iban st
 	}
 	accountID := uuid.New()
 	_, err = db.Exec(
-		`INSERT INTO bank_accounts (id, connection_id, account_uid, iban, currency, created_at)
-		 VALUES ($1,$2,$3,NULLIF($4,''),'PLN',now())`,
-		accountID, connID, uuid.New().String(), iban,
+		`INSERT INTO bank_accounts (id, connection_id, user_id, account_uid, iban, currency, created_at)
+		 VALUES ($1,$2,$3,$4,NULLIF($5,''),'PLN',now())`,
+		accountID, connID, userID, uuid.New().String(), iban,
 	)
 	if err != nil {
 		t.Fatalf("creating test bank account: %v", err)

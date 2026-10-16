@@ -23,6 +23,7 @@ export interface ExpensesFilterState {
   amountMax: string;
   direction: Direction;
   reported?: boolean;
+  accounts: string[]; // bank account ids
 }
 
 // Balance-after is a running total, only coherent in the default
@@ -45,7 +46,13 @@ export const DEFAULT_FILTERS: ExpensesFilterState = {
   amountMax: "",
   direction: undefined,
   reported: undefined,
+  accounts: [],
 };
+
+// Every filter off; the sort and page size stay.
+export function clearFilters(f: ExpensesFilterState): ExpensesFilterState {
+  return { ...DEFAULT_FILTERS, sort: f.sort, dir: f.dir, limit: f.limit };
+}
 
 function isPageSize(n: number): n is PageSize {
   return (PAGE_SIZE_OPTIONS as readonly number[]).includes(n);
@@ -74,6 +81,7 @@ export function parseFiltersFromSearchParams(params: URLSearchParams): ExpensesF
     amountMax: params.get("amount_max") ?? "",
     direction: directionRaw === "credit" || directionRaw === "debit" ? directionRaw : undefined,
     reported: reportedRaw === "true" ? true : reportedRaw === "false" ? false : undefined,
+    accounts: params.getAll("account"),
   };
 }
 
@@ -90,6 +98,7 @@ export function filtersToSearchParams(f: ExpensesFilterState): URLSearchParams {
   if (f.amountMax) params.set("amount_max", f.amountMax);
   if (f.direction) params.set("direction", f.direction);
   if (f.reported !== undefined) params.set("reported", String(f.reported));
+  for (const a of f.accounts) params.append("account", a);
   return params;
 }
 
@@ -109,7 +118,8 @@ export function hasActiveFilters(f: ExpensesFilterState): boolean {
     f.amountMin !== "" ||
     f.amountMax !== "" ||
     f.direction !== undefined ||
-    f.reported !== undefined
+    f.reported !== undefined ||
+    f.accounts.length > 0
   );
 }
 
@@ -152,8 +162,15 @@ export interface FilterChip {
   clear: (f: ExpensesFilterState) => ExpensesFilterState;
 }
 
-export function activeFilterChips(f: ExpensesFilterState): FilterChip[] {
+export function activeFilterChips(f: ExpensesFilterState, accountLabel: (id: string) => string): FilterChip[] {
   const chips: FilterChip[] = [];
+  for (const account of f.accounts) {
+    chips.push({
+      key: `account:${account}`,
+      label: accountLabel(account),
+      clear: (state) => ({ ...state, accounts: state.accounts.filter((a) => a !== account) }),
+    });
+  }
   for (const category of f.categories) {
     chips.push({
       key: `category:${category}`,

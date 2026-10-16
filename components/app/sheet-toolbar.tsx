@@ -14,16 +14,18 @@ export function useScrolled() {
 }
 
 // The sticky top bar every drawer shares: whatever identifies the sheet on the
-// left, a "more actions" menu (destructive actions live here, away from Close,
+// left, optional quick actions, a "more actions" menu (destructive actions live here, away from Close,
 // so a mis-tap can't delete anything) and Close on the right.
 export function SheetToolbar({
   scrolled,
   leading,
+  actions,
   menu,
   onClose,
 }: {
   scrolled: boolean;
   leading: React.ReactNode;
+  actions?: React.ReactNode;
   menu?: React.ReactNode;
   onClose?: () => void;
 }) {
@@ -36,6 +38,7 @@ export function SheetToolbar({
     >
       <div className="flex min-w-0 items-center gap-1">{leading}</div>
       <div className="flex shrink-0 items-center gap-1">
+        {actions}
         {menu && (
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="ghost" size="icon-lg" aria-label="More actions" />}>

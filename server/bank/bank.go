@@ -114,14 +114,14 @@ func (s *Service) BankCallback(c *echo.Context) error {
 	}
 
 	if errParam := c.QueryParam("error"); errParam != "" {
-		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings?bank=denied")
+		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings/bank?bank=denied")
 	}
 
 	code := c.QueryParam("code")
 	stateStr := c.QueryParam("state")
 	state, err := uuid.Parse(stateStr)
 	if code == "" || err != nil {
-		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings?bank=error")
+		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings/bank?bank=error")
 	}
 
 	var userID uuid.UUID
@@ -132,7 +132,7 @@ func (s *Service) BankCallback(c *echo.Context) error {
 	).Scan(&userID, &aspspName, &aspspCountry)
 	if err != nil {
 		log.Println("Error looking up bank auth request:", err)
-		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings?bank=error")
+		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings/bank?bank=error")
 	}
 
 	session, rawSession, err := s.EB.CreateSession(code)
@@ -140,55 +140,13 @@ func (s *Service) BankCallback(c *echo.Context) error {
 	s.Debug.Save("session", rawSession)
 	if err != nil {
 		log.Println("Error creating Enable Banking session:", err)
-		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings?bank=error")
+		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings/bank?bank=error")
 	}
 
-	connID, err := uuid.NewRandom()
-	if err != nil {
-		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings?bank=error")
-	}
-	validUntil := time.Now().AddDate(0, 0, consentDays)
-	_, err = s.DB.Exec(
-		"INSERT INTO bank_connections (id, user_id, aspsp_name, aspsp_country, session_id, status, valid_until, created_at) VALUES ($1, $2, $3, $4, $5, 'active', $6, $7)",
-		connID, userID, aspspName, aspspCountry, session.SessionID, validUntil, time.Now().UTC(),
-	)
+	connID, err := s.storeSession(userID, aspspName, aspspCountry, session, rawSession)
 	if err != nil {
 		log.Println("Error saving bank connection:", err)
-		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings?bank=error")
-	}
-
-	// Enable Banking only ever sends an account's full details inline in
-	// this one-time session response, with no endpoint to re-fetch them
-	// later - captured now for ExportEnableBanking to use.
-	var rawSessionAccounts struct {
-		Accounts []json.RawMessage `json:"accounts"`
-	}
-	_ = json.Unmarshal(rawSession, &rawSessionAccounts)
-
-	for i, acc := range session.Accounts {
-		accID, err := uuid.NewRandom()
-		if err != nil {
-			continue
-		}
-		iban := ""
-		if sv, ok := acc.AccountID.(string); ok {
-			iban = sv
-		} else if m, ok := acc.AccountID.(map[string]any); ok {
-			if v, ok := m["iban"].(string); ok {
-				iban = v
-			}
-		}
-		var info []byte
-		if i < len(rawSessionAccounts.Accounts) {
-			info = []byte(rawSessionAccounts.Accounts[i])
-		}
-		_, err = s.DB.Exec(
-			"INSERT INTO bank_accounts (id, connection_id, account_uid, iban, name, currency, info, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (account_uid) DO NOTHING",
-			accID, connID, acc.UID, iban, acc.Name, acc.Currency, info, time.Now().UTC(),
-		)
-		if err != nil {
-			log.Println("Error saving bank account:", err)
-		}
+		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings/bank?bank=error")
 	}
 
 	_, _ = s.DB.Exec("DELETE FROM bank_auth_requests WHERE state=$1", state)
@@ -198,11 +156,11 @@ func (s *Service) BankCallback(c *echo.Context) error {
 	}
 	// The first sync belongs to the connection, not to whichever page the
 	// browser lands on - it starts here, once, and the page just follows it.
-	if _, _, err := s.startSync(userID); err != nil {
+	if _, _, err := s.startSync(userID, connID); err != nil {
 		log.Println("Error starting first bank sync:", err)
 	}
 
-	return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings?bank=connected")
+	return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings/bank?bank=connected")
 }
 
 type bankAccountStatus struct {
@@ -219,6 +177,13 @@ type bankConnectionStatus struct {
 	Status       string              `json:"status"`
 	ValidUntil   *time.Time          `json:"valid_until"`
 	Accounts     []bankAccountStatus `json:"accounts"`
+	Sync         syncStatus          `json:"sync"`
+}
+
+type syncStatus struct {
+	// nil = a sync can be started right now.
+	NextSyncAt *time.Time `json:"next_sync_at"`
+	Run        *syncRun   `json:"run"`
 }
 
 // GetBankStatus - GET /bank/status - wrapped in requireAuth (see main.go)
@@ -264,20 +229,36 @@ func (s *Service) GetBankStatus(c *echo.Context) error {
 		accRows.Close()
 	}
 
-	_, nextSyncAt, err := s.syncEligibility(userID)
-	if err != nil {
-		log.Println("Error checking bank sync eligibility:", err)
+	// The top-level sync sums the banks up: a sync is possible if any bank
+	// can sync, otherwise the soonest bank's cooldown.
+	var overall syncStatus
+	canSyncAny := false
+	for i := range connections {
+		connID := connections[i].ID
+		_, next, err := s.syncEligibility(userID, connID)
+		if err != nil {
+			log.Println("Error checking bank sync eligibility:", err)
+		}
+		run, err := s.latestSyncRun(userID, &connID)
+		if err != nil {
+			log.Println("Error loading bank sync run:", err)
+		}
+		connections[i].Sync = syncStatus{NextSyncAt: next, Run: run}
+		if next == nil {
+			canSyncAny = true
+		} else if overall.NextSyncAt == nil || next.Before(*overall.NextSyncAt) {
+			overall.NextSyncAt = next
+		}
 	}
-	run, err := s.latestSyncRun(userID)
+	if canSyncAny {
+		overall.NextSyncAt = nil
+	}
+	overall.Run, err = s.latestSyncRun(userID, nil)
 	if err != nil {
 		log.Println("Error loading latest bank sync run:", err)
 	}
-	sync := map[string]any{"next_sync_at": nil, "run": run}
-	if nextSyncAt != nil {
-		sync["next_sync_at"] = nextSyncAt.UTC().Format(time.RFC3339)
-	}
 
-	return c.JSON(200, map[string]any{"connections": connections, "sync": sync})
+	return c.JSON(200, map[string]any{"connections": connections, "sync": overall})
 }
 
 type bankTransaction struct {
@@ -453,4 +434,33 @@ func (s *Service) DisconnectBank(c *echo.Context) error {
 	}
 
 	return c.JSON(200, map[string]string{"status": "disconnected"})
+}
+
+// RevokeAllForUser revokes every Enable Banking consent the user holds -
+// before their account is deleted, which cascades away our own copies.
+// Best-effort per connection, like DisconnectBank.
+func (s *Service) RevokeAllForUser(userID uuid.UUID) error {
+	if s.EB == nil {
+		return nil
+	}
+	rows, err := s.DB.Query("SELECT session_id FROM bank_connections WHERE user_id=$1", userID)
+	if err != nil {
+		return err
+	}
+	var sessionIDs []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		sessionIDs = append(sessionIDs, id)
+	}
+	rows.Close()
+	for _, id := range sessionIDs {
+		if err := s.EB.DeleteSession(id); err != nil {
+			log.Println("Error revoking Enable Banking session:", err)
+		}
+	}
+	return nil
 }

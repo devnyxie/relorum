@@ -1,9 +1,7 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 
-// One repeated row pattern shared by the consumer sidebar's main nav, its
-// Settings footer entry, and the admin sidebar's nav - three real callers,
-// previously three near-identical copies of the same `cn(...)` block.
+// The plain nav row, shared by the consumer and admin sidebars.
 export function SidebarNavLink({
   href,
   label,

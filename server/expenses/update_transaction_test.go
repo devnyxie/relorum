@@ -75,8 +75,8 @@ func updateTxFixture(t *testing.T, db *sql.DB) (userID, accountID uuid.UUID) {
 
 	accountID = uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO bank_accounts (id, connection_id, account_uid, created_at) VALUES ($1,$2,$3,now())`,
-		accountID, connID, "acct-"+accountID.String(),
+		`INSERT INTO bank_accounts (id, connection_id, user_id, account_uid, created_at) VALUES ($1,$2,$3,$4,now())`,
+		accountID, connID, userID, "acct-"+accountID.String(),
 	); err != nil {
 		t.Fatalf("creating test bank account: %v", err)
 	}

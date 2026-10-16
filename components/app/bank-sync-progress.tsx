@@ -4,9 +4,8 @@ import { toast } from "sonner";
 import { getBankSyncRun, type BankSyncFailure, type BankSyncRun } from "@/lib/bank-api";
 import { followRun } from "@/lib/follow-run";
 
-const TOAST_ID = "bank-sync";
 
-const FAILURE_MESSAGES: Record<BankSyncFailure, string> = {
+export const FAILURE_MESSAGES: Record<BankSyncFailure, string> = {
   // A PSD2 rule on the bank's side - retrying right away won't help.
   rate_limited: "Your bank limits how often account data can be requested. Try again tomorrow.",
   bank_unreachable: "Couldn't reach your bank. Try again shortly.",
@@ -22,11 +21,14 @@ function resultMessage(run: BankSyncRun): string {
   return parts.length > 0 ? parts.join(", ") : "Already up to date";
 }
 
-// Keeps one toast on a bank sync until it ends. Resolves with the finished
-// run, or null if it couldn't be followed.
-export async function followBankSync(run: BankSyncRun): Promise<BankSyncRun | null> {
+// Keeps one toast on a bank sync until it ends - one per run, so two banks
+// syncing at once each keep their own. Resolves with the finished run, or
+// null if it couldn't be followed.
+export async function followBankSync(run: BankSyncRun, bankName?: string): Promise<BankSyncRun | null> {
+  const TOAST_ID = `bank-sync-${run.id}`;
+  const prefix = bankName ? `${bankName}: ` : "";
   if (run.status === "running") {
-    toast.loading("Syncing with your bank…", { id: TOAST_ID, duration: Infinity });
+    toast.loading(bankName ? `Syncing ${bankName}…` : "Syncing with your bank…", { id: TOAST_ID, duration: Infinity });
   }
   const finished = await followRun(run, getBankSyncRun);
   if (!finished) {
@@ -34,9 +36,9 @@ export async function followBankSync(run: BankSyncRun): Promise<BankSyncRun | nu
     return null;
   }
   if (finished.status === "failed") {
-    toast.error(FAILURE_MESSAGES[finished.failure ?? "internal"], { id: TOAST_ID, duration: 6000 });
+    toast.error(prefix + FAILURE_MESSAGES[finished.failure ?? "internal"], { id: TOAST_ID, duration: 6000 });
   } else {
-    toast.success(resultMessage(finished), { id: TOAST_ID, duration: 4000 });
+    toast.success(prefix + resultMessage(finished), { id: TOAST_ID, duration: 4000 });
   }
   return finished;
 }

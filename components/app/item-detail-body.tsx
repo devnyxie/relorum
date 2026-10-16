@@ -49,6 +49,7 @@ export function ItemDetailBody({
   onUnfollow,
   onAddCharges,
   onSetIcon,
+  onSetPinned,
 }: {
   item: Item;
   variant: ItemDetailVariant;
@@ -70,6 +71,7 @@ export function ItemDetailBody({
   onUnfollow: (ruleId: string) => void;
   onAddCharges: (transactionIds: string[]) => void;
   onSetIcon: (selection: IconSelection) => void;
+  onSetPinned: (pinned: boolean) => void;
 }) {
   const meta = TYPE_META[item.type];
   const currency = useCurrency();
@@ -87,6 +89,7 @@ export function ItemDetailBody({
         onClose={onClose}
         onOpenFull={onOpenFull}
         onDelete={onDelete}
+        onSetPinned={onSetPinned}
       />
       <div
         className={cn(

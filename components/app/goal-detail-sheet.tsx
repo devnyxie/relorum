@@ -24,7 +24,7 @@ import { GoalProgressBar } from "./goal-progress-bar";
 import { IconPickerModal } from "./icon-picker-modal";
 import { InlineEditableSelect, InlineEditableText } from "./inline-editable";
 import { RowEditButton } from "./item-detail-shared";
-import { ItemDetailSheet } from "./item-detail-sheet";
+import { DetailSheet } from "./detail-sheet";
 import { SettingsGroup, SettingsNote } from "./settings-group";
 import { SheetToolbar, useScrolled } from "./sheet-toolbar";
 import { DateField } from "@/components/app/date-field";
@@ -33,7 +33,7 @@ import { DayOfMonthField } from "@/components/app/day-of-month-field";
 type GoalEditPayload = { name: string; target?: number; targetDate?: string } & GoalIconInput;
 type SetScheduleInput = { mode: "fixed" | "auto"; amount?: number; dayOfMonth: number; active: boolean };
 
-// Same sheet as items' detail (item-detail-sheet.tsx) - a floating side
+// Same sheet as items' detail (detail-sheet.tsx) - a floating side
 // panel on desktop, a bottom sheet with a swipe handle on phone width,
 // picked by the sheet itself. Driven by plain state (use-goals.ts's
 // viewingGoalId) the same way LogEventModal/NewGoalSheet are.
@@ -69,7 +69,7 @@ export function GoalDetailSheet({
   onDelete: (id: string) => Promise<void>;
 }) {
   return (
-    <ItemDetailSheet
+    <DetailSheet
       open={open && goal !== null}
       onOpenChange={(open) => !open && onClose()}
       title={goal?.name ?? "Goal"}
@@ -89,7 +89,7 @@ export function GoalDetailSheet({
           onDelete={onDelete}
         />
       )}
-    </ItemDetailSheet>
+    </DetailSheet>
   );
 }
 

@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 
-// --raised, not --card: several call sites (e.g. settings-app.tsx's bank
+// --raised, not --card: several call sites (e.g. settings bank page's
 // connection card) place this inside a shadcn Card, which is already
 // bg-card - a --card-based fill would blend into that background and go
 // invisible. --raised is the next step up the app's elevation scale, so it

@@ -1,10 +1,14 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { Plus, Command, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { Plus, Command, PanelLeftClose, PanelLeftOpen, PinOff } from "lucide-react";
 import { type Item } from "@/lib/domain";
-import { NAV, type Page } from "@/lib/nav-items";
+import { useTrackedGroup } from "@/lib/tracked-sidebar";
+import { NAV, SETTINGS_LINK, settingsHref, settingsSectionsFor, type Page } from "@/lib/nav-items";
+import { useAuth } from "@/lib/auth-context";
+import { useNavGroupOpen } from "@/lib/use-nav-group-open";
 import { useWhatsNew } from "@/lib/use-whats-new";
 import { cn } from "@/lib/utils";
 import { MiniCalendar } from "./mini-calendar";
@@ -12,7 +16,8 @@ import { IconTooltip } from "@/components/ui/tooltip";
 import { SidebarBrand } from "./sidebar-brand";
 import { SidebarNavLink } from "./sidebar-nav-link";
 import { SidebarFooter, SidebarRailFooter } from "./sidebar-footer";
-import { SidebarActiveItem } from "./sidebar-active-item";
+import { SidebarNavGroup, SidebarTreeDivider, SidebarTreeItem } from "./sidebar-nav-group";
+import { ItemIcon } from "./item-icon";
 
 export type { Page };
 
@@ -40,6 +45,7 @@ export function Sidebar({
   onSelectDay,
   onAdd,
   onOpenPalette,
+  onUnpin,
 }: {
   items: Item[];
   cursor: Date;
@@ -48,6 +54,7 @@ export function Sidebar({
   onSelectDay: (d: Date) => void;
   onAdd: () => void;
   onOpenPalette: () => void;
+  onUnpin: (id: string) => void;
 }) {
   // const showMiniCalendar = currentPage !== "settings" && currentPage !== "expenses";
   const showMiniCalendar = false;
@@ -61,6 +68,11 @@ export function Sidebar({
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   // Here, not in each footer, so a dismissal survives collapsing the sidebar.
   const whatsNew = useWhatsNew();
+
+  const tracked = useTrackedGroup(items, currentPage);
+  const [settingsOpen, setSettingsOpen] = useNavGroupOpen(currentPage, "settings");
+  const { user } = useAuth();
+  const pathname = usePathname();
   function toggleCollapsed() {
     setCollapsed((v) => {
       const next = !v;
@@ -94,7 +106,7 @@ export function Sidebar({
         </IconTooltip>
 
         <nav className="mt-4 flex flex-col gap-1">
-          {NAV.map(({ key, label, icon: Icon, href }) => {
+          {[...NAV, SETTINGS_LINK].map(({ key, label, icon: Icon, href }) => {
             const active = currentPage === key;
             return (
               <IconTooltip
@@ -121,7 +133,7 @@ export function Sidebar({
 
         <div className="flex-1" />
 
-        <SidebarRailFooter settingsActive={currentPage === "settings"} whatsNew={whatsNew}>
+        <SidebarRailFooter whatsNew={whatsNew}>
           <IconTooltip
             label="Add item"
             onClick={onAdd}
@@ -175,23 +187,74 @@ export function Sidebar({
       </div>
 
       {/* Primary nav */}
-      <nav className="flex flex-col gap-0.5 px-3 pb-4">
-        {NAV.map(({ key, label, icon, href }) => {
-          // An open item is the true current page - Tracked itself reads as
-          // active only down to that drill-in, never alongside it.
-          const isDrilledInto = key === "tracked" && activeItem;
-          return (
-            <Fragment key={key}>
-              <SidebarNavLink
-                href={href}
-                label={label}
-                icon={icon}
-                active={currentPage === key && !isDrilledInto}
-              />
-              {isDrilledInto && <SidebarActiveItem item={activeItem} />}
-            </Fragment>
-          );
-        })}
+      <nav className="flex min-h-0 flex-col gap-0.5 overflow-y-auto px-3 pb-4">
+        {NAV.map(({ key, label, icon, href }) =>
+          key === "tracked" ? (
+            <SidebarNavGroup
+              key={key}
+              href={href}
+              label={label}
+              icon={icon}
+              // An open item is the true current page - Tracked itself reads
+              // as active only down to that drill-in, never alongside it.
+              active={currentPage === "tracked" && !activeItem}
+              open={tracked.open}
+              onOpenChange={tracked.setOpen}
+            >
+              {tracked.pinned.map((item) => (
+                <ItemTreeRow
+                  key={item.id}
+                  item={item}
+                  active={activeItem?.id === item.id}
+                  action={
+                    <IconTooltip
+                      label="Unpin"
+                      onClick={() => onUnpin(item.id)}
+                      className="flex size-6 items-center justify-center rounded text-faint transition-colors hover:bg-raised hover:text-foreground"
+                    >
+                      <PinOff className="h-3.5 w-3.5" />
+                    </IconTooltip>
+                  }
+                />
+              ))}
+              {tracked.pinned.length > 0 && tracked.recent.length > 0 && <SidebarTreeDivider />}
+              {tracked.recent.map((item) => (
+                <ItemTreeRow key={item.id} item={item} active={activeItem?.id === item.id} />
+              ))}
+              <SidebarTreeItem href={href} active={false} last>
+                <span className="pl-0.5 text-xs text-faint">Show all</span>
+              </SidebarTreeItem>
+            </SidebarNavGroup>
+          ) : (
+            <SidebarNavLink
+              key={key}
+              href={href}
+              label={label}
+              icon={icon}
+              active={currentPage === key}
+            />
+          ),
+        )}
+        <SidebarNavGroup
+          href={SETTINGS_LINK.href}
+          label={SETTINGS_LINK.label}
+          icon={SETTINGS_LINK.icon}
+          active={false}
+          open={settingsOpen}
+          onOpenChange={setSettingsOpen}
+        >
+          {settingsSectionsFor(!!user?.is_admin).map(({ slug, label, icon: Icon }, i, all) => (
+            <SidebarTreeItem
+              key={slug}
+              href={settingsHref(slug)}
+              active={pathname.startsWith(settingsHref(slug))}
+              last={i === all.length - 1}
+            >
+              <Icon className="size-4 shrink-0" />
+              <span className="truncate">{label}</span>
+            </SidebarTreeItem>
+          ))}
+        </SidebarNavGroup>
       </nav>
 
       <div className="flex-1 overflow-y-auto">
@@ -206,9 +269,18 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* Pinned to the bottom so Settings and the app's version read as
-          app-level, not another destination in the nav. */}
-      <SidebarFooter settingsActive={currentPage === "settings"} whatsNew={whatsNew} />
+      {/* Pinned to the bottom so the app's version reads as app-level, not
+          another destination in the nav. */}
+      <SidebarFooter whatsNew={whatsNew} />
     </aside>
+  );
+}
+
+function ItemTreeRow({ item, active, action }: { item: Item; active: boolean; action?: React.ReactNode }) {
+  return (
+    <SidebarTreeItem href={`/tracked/${item.id}`} active={active} last={false} action={action}>
+      <ItemIcon item={item} size="sm" />
+      <span className="truncate">{item.name}</span>
+    </SidebarTreeItem>
   );
 }

@@ -6,6 +6,7 @@ import { followBankSync } from "@/components/app/bank-sync-progress";
 import { useAuth } from "./auth-context";
 import {
   getBankStatus,
+  startBankConnectionSync,
   startBankSync,
   type BankConnection,
   type BankSyncRun,
@@ -22,10 +23,17 @@ export function useBankStatus({ onSynced }: { onSynced: () => void }) {
   const [bankState, setBankState] = useState<BankState>("loading");
   const [bankConnections, setBankConnections] = useState<BankConnection[]>([]);
   const [bankSync, setBankSync] = useState<BankSyncStatus | null>(null);
-  const [bankSyncing, setBankSyncing] = useState(false);
+  // Banks with a sync in flight; any at all reads as "syncing".
+  const [syncingConnections, setSyncingConnections] = useState<ReadonlySet<string>>(new Set());
+  const bankSyncing = syncingConnections.size > 0;
   // Bumped after each successful sync, for views that refetch on it.
   const [bankSyncCount, setBankSyncCount] = useState(0);
   const followed = useRef(new Set<string>());
+  // Read when a run starts, to name its bank in the toast.
+  const connectionsRef = useRef<BankConnection[]>([]);
+  useEffect(() => {
+    connectionsRef.current = bankConnections;
+  }, [bankConnections]);
 
   const refreshBank = useCallback(async () => {
     if (!user) return;
@@ -43,9 +51,15 @@ export function useBankStatus({ onSynced }: { onSynced: () => void }) {
     async (run: BankSyncRun) => {
       if (followed.current.has(run.id)) return;
       followed.current.add(run.id);
-      setBankSyncing(true);
-      const finished = await followBankSync(run);
-      setBankSyncing(false);
+      const key = run.connection_id ?? run.id;
+      const bankName = connectionsRef.current.find((c) => c.id === run.connection_id)?.aspsp_name;
+      setSyncingConnections((prev) => new Set(prev).add(key));
+      const finished = await followBankSync(run, connectionsRef.current.length > 1 ? bankName : undefined);
+      setSyncingConnections((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
       await refreshBank();
       if (finished?.status === "succeeded") {
         setBankSyncCount((n) => n + 1);
@@ -59,17 +73,50 @@ export function useBankStatus({ onSynced }: { onSynced: () => void }) {
     refreshBank();
   }, [refreshBank]);
 
+  // Follow whatever is running on the server, whoever started it.
   useEffect(() => {
+    for (const conn of bankConnections) {
+      if (conn.sync?.run?.status === "running") follow(conn.sync.run);
+    }
     if (bankSync?.run?.status === "running") follow(bankSync.run);
-  }, [bankSync, follow]);
+  }, [bankConnections, bankSync, follow]);
+
+  const reportStartError = (err: unknown) =>
+    toast.error(err instanceof Error ? err.message : "Sync failed", { id: "bank-sync-start" });
 
   const syncBank = useCallback(async () => {
     try {
-      await follow(await startBankSync());
+      await Promise.all((await startBankSync()).map(follow));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Sync failed", { id: "bank-sync" });
+      reportStartError(err);
     }
   }, [follow]);
 
-  return { bankState, bankConnections, bankSync, bankSyncing, bankSyncCount, refreshBank, syncBank };
+  const syncConnection = useCallback(
+    async (connectionId: string) => {
+      try {
+        await follow(await startBankConnectionSync(connectionId));
+      } catch (err) {
+        reportStartError(err);
+      }
+    },
+    [follow],
+  );
+
+  const isConnectionSyncing = useCallback(
+    (connectionId: string) => syncingConnections.has(connectionId),
+    [syncingConnections],
+  );
+
+  return {
+    bankState,
+    bankConnections,
+    bankSync,
+    bankSyncing,
+    bankSyncCount,
+    refreshBank,
+    syncBank,
+    syncConnection,
+    isConnectionSyncing,
+  };
 }

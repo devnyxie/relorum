@@ -87,6 +87,11 @@ type Item struct {
 	// <img src> itself (GET /custom-icons/:id/image), same pattern as it
 	// already owns URL-building via lib/items-api.ts's apiUrl.
 	CustomIconID *string `json:"customIconId,omitempty"`
+	// LastViewedAt is when the owner last opened this item (RFC 3339), nil
+	// if never - see MarkViewed.
+	LastViewedAt *string `json:"lastViewedAt"`
+	// PinnedAt is set while the item is pinned to the sidebar - see SetPinned.
+	PinnedAt *string `json:"pinnedAt"`
 }
 
 // RawRow is a tracked_items row left-joined against both possible 1:1
@@ -106,6 +111,9 @@ type RawRow struct {
 	StockMaxDays       sql.NullInt64
 	StockLastLogged    sql.NullTime
 	StockPredictedNext sql.NullTime
+
+	LastViewedAt sql.NullTime
+	PinnedAt     sql.NullTime
 }
 
 // hydrateIcon copies a RawRow/Row's icon-override columns onto an Item -
@@ -119,6 +127,14 @@ func hydrateIcon(out *Item, iconKey sql.NullString, customIconID uuid.NullUUID) 
 	}
 }
 
+func rfc3339Ptr(t sql.NullTime) *string {
+	if !t.Valid {
+		return nil
+	}
+	s := t.Time.UTC().Format(time.RFC3339)
+	return &s
+}
+
 // TrackedColumns is the FROM/JOIN clause + column list shared by every
 // query that loads a full tracked_items row - centralized so the two
 // subtype joins are never accidentally added to one read path and
@@ -127,7 +143,7 @@ const TrackedColumns = `
 	SELECT ti.id, ti.name, ti.type, ti.page, ti.price,
 	       ti.cadence_interval_days, ti.cadence_last_logged, ti.cadence_predicted_next,
 	       ti.interval_min_days, ti.interval_max_days, ti.stock_last_logged, ti.stock_predicted_next,
-	       ti.icon_key, ti.custom_icon_id, ti.planning_visibility
+	       ti.icon_key, ti.custom_icon_id, ti.planning_visibility, ti.last_viewed_at, ti.pinned_at
 	FROM tracked_items_full ti`
 
 func ScanRow(scan func(dest ...any) error) (RawRow, error) {
@@ -136,7 +152,7 @@ func ScanRow(scan func(dest ...any) error) (RawRow, error) {
 		&r.ID, &r.Name, &r.Type, &r.Page, &r.Price,
 		&r.CadenceIntervalDays, &r.CadenceLastLogged, &r.CadencePredictedNext,
 		&r.StockMinDays, &r.StockMaxDays, &r.StockLastLogged, &r.StockPredictedNext,
-		&r.IconKey, &r.CustomIconID, &r.PlanningVisibility,
+		&r.IconKey, &r.CustomIconID, &r.PlanningVisibility, &r.LastViewedAt, &r.PinnedAt,
 	)
 	return r, err
 }
@@ -282,6 +298,8 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 			out.Rules = []Rule{}
 		}
 		hydrateIcon(&out, r.IconKey, r.CustomIconID)
+		out.LastViewedAt = rfc3339Ptr(r.LastViewedAt)
+		out.PinnedAt = rfc3339Ptr(r.PinnedAt)
 		// One charge says when, not how often: the rhythm is still a guess.
 		if len(rules) > 0 && chargeCountByItem[r.ID] < 2 {
 			out.PredictionConfidence = "estimated"

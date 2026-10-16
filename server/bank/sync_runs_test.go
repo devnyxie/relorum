@@ -51,7 +51,9 @@ func testUser(t *testing.T, db *sql.DB) uuid.UUID {
 	return userID
 }
 
-func testAccount(t *testing.T, db *sql.DB, userID uuid.UUID, lastSynced *time.Time) {
+// testAccount adds an account under a new connection, returning the
+// connection's id.
+func testAccount(t *testing.T, db *sql.DB, userID uuid.UUID, lastSynced *time.Time) uuid.UUID {
 	t.Helper()
 	connID := uuid.New()
 	if _, err := db.Exec(
@@ -61,20 +63,21 @@ func testAccount(t *testing.T, db *sql.DB, userID uuid.UUID, lastSynced *time.Ti
 		t.Fatalf("creating test connection: %v", err)
 	}
 	if _, err := db.Exec(
-		`INSERT INTO bank_accounts (id, connection_id, account_uid, last_synced_at, created_at) VALUES ($1,$2,$3,$4,now())`,
-		uuid.New(), connID, uuid.NewString(), lastSynced,
+		`INSERT INTO bank_accounts (id, connection_id, user_id, account_uid, last_synced_at, created_at) VALUES ($1,$2,$3,$4,$5,now())`,
+		uuid.New(), connID, userID, uuid.NewString(), lastSynced,
 	); err != nil {
 		t.Fatalf("creating test account: %v", err)
 	}
+	return connID
 }
 
 func TestStartSync_StartsDuringARunningSyncJoinIt(t *testing.T) {
 	db := testDB(t)
 	userID := testUser(t, db)
-	testAccount(t, db, userID, nil)
+	connID := testAccount(t, db, userID, nil)
 	var runningID uuid.UUID
 	if err := db.QueryRow(
-		`INSERT INTO bank_sync_runs (user_id) VALUES ($1) RETURNING id`, userID,
+		`INSERT INTO bank_sync_runs (user_id, connection_id) VALUES ($1, $2) RETURNING id`, userID, connID,
 	).Scan(&runningID); err != nil {
 		t.Fatalf("seeding running run: %v", err)
 	}
@@ -85,7 +88,7 @@ func TestStartSync_StartsDuringARunningSyncJoinIt(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			run, started, err := s.startSync(userID)
+			run, started, err := s.startSync(userID, connID)
 			if err != nil || started || run.ID != runningID {
 				t.Errorf("startSync = (%v, started %v, %v), want the running run %v", run.ID, started, err, runningID)
 			}
@@ -94,37 +97,112 @@ func TestStartSync_StartsDuringARunningSyncJoinIt(t *testing.T) {
 	wg.Wait()
 }
 
-func TestStartSync_CooldownCountsFromTheLastRunUnlessAnAccountIsNew(t *testing.T) {
+func TestStartSync_CooldownIsPerBank(t *testing.T) {
 	db := testDB(t)
 	userID := testUser(t, db)
 	t.Setenv("DISABLE_BANK_SYNC_COOLDOWN", "false")
 	yesterday := time.Now().Add(-48 * time.Hour)
-	testAccount(t, db, userID, &yesterday)
+	synced := testAccount(t, db, userID, &yesterday)
+	other := testAccount(t, db, userID, &yesterday)
 	if _, err := db.Exec(
-		`INSERT INTO bank_sync_runs (user_id, status, started_at, finished_at) VALUES ($1,'succeeded',now() - interval '1 hour',now())`,
-		userID,
+		`INSERT INTO bank_sync_runs (user_id, connection_id, status, started_at, finished_at) VALUES ($1,$2,'succeeded',now() - interval '1 hour',now())`,
+		userID, synced,
 	); err != nil {
 		t.Fatalf("seeding run: %v", err)
 	}
 	s := &Service{DB: db}
 
 	var coolingDown errSyncCoolingDown
-	if _, _, err := s.startSync(userID); !errors.As(err, &coolingDown) {
-		t.Fatalf("startSync an hour after the last run = %v, want the cooldown", err)
+	if _, _, err := s.startSync(userID, synced); !errors.As(err, &coolingDown) {
+		t.Fatalf("startSync of the just-synced bank = %v, want the cooldown", err)
 	}
+	if _, ok, err := s.startSync(userID, other); err != nil || !ok {
+		t.Errorf("startSync of the other bank = (started %v, %v), want a new run", ok, err)
+	}
+}
 
-	testAccount(t, db, userID, nil)
-	if _, ok, err := s.startSync(userID); err != nil || !ok {
+func TestStartSync_LegacyAllBanksRunCountsForEachBank(t *testing.T) {
+	db := testDB(t)
+	userID := testUser(t, db)
+	t.Setenv("DISABLE_BANK_SYNC_COOLDOWN", "false")
+	yesterday := time.Now().Add(-48 * time.Hour)
+	connID := testAccount(t, db, userID, &yesterday)
+	if _, err := db.Exec(
+		`INSERT INTO bank_sync_runs (user_id, status, started_at, finished_at) VALUES ($1,'succeeded',now() - interval '1 hour',now())`,
+		userID,
+	); err != nil {
+		t.Fatalf("seeding legacy run: %v", err)
+	}
+	s := &Service{DB: db}
+
+	var coolingDown errSyncCoolingDown
+	if _, _, err := s.startSync(userID, connID); !errors.As(err, &coolingDown) {
+		t.Fatalf("startSync after a legacy all-banks run = %v, want the cooldown", err)
+	}
+}
+
+func TestStartSync_NewAccountSkipsTheCooldown(t *testing.T) {
+	db := testDB(t)
+	userID := testUser(t, db)
+	t.Setenv("DISABLE_BANK_SYNC_COOLDOWN", "false")
+	connID := testAccount(t, db, userID, nil)
+	if _, err := db.Exec(
+		`INSERT INTO bank_sync_runs (user_id, connection_id, status, started_at, finished_at) VALUES ($1,$2,'succeeded',now() - interval '1 hour',now())`,
+		userID, connID,
+	); err != nil {
+		t.Fatalf("seeding run: %v", err)
+	}
+	s := &Service{DB: db}
+	if _, ok, err := s.startSync(userID, connID); err != nil || !ok {
 		t.Errorf("startSync with a never-synced account = (started %v, %v), want a new run", ok, err)
 	}
 }
 
-func TestStartSync_NoAccounts(t *testing.T) {
+func TestStartSyncAll_StartsEveryEligibleBank(t *testing.T) {
+	db := testDB(t)
+	userID := testUser(t, db)
+	t.Setenv("DISABLE_BANK_SYNC_COOLDOWN", "false")
+	yesterday := time.Now().Add(-48 * time.Hour)
+	a := testAccount(t, db, userID, nil)
+	b := testAccount(t, db, userID, nil)
+	cooling := testAccount(t, db, userID, &yesterday)
+	if _, err := db.Exec(
+		`INSERT INTO bank_sync_runs (user_id, connection_id, status, started_at, finished_at) VALUES ($1,$2,'succeeded',now() - interval '1 hour',now())`,
+		userID, cooling,
+	); err != nil {
+		t.Fatalf("seeding run: %v", err)
+	}
+	s := &Service{DB: db}
+
+	runs, err := s.startSyncAll(userID)
+	if err != nil {
+		t.Fatalf("startSyncAll: %v", err)
+	}
+	if len(runs) != 2 {
+		t.Fatalf("want runs for the 2 eligible banks, got %d", len(runs))
+	}
+	var started []uuid.UUID
+	rows, err := db.Query(`SELECT connection_id FROM bank_sync_runs WHERE user_id=$1 AND connection_id <> $2`, userID, cooling)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		rows.Scan(&id)
+		started = append(started, id)
+	}
+	if len(started) != 2 || !((started[0] == a && started[1] == b) || (started[0] == b && started[1] == a)) {
+		t.Fatalf("want runs on banks %v and %v, got %v", a, b, started)
+	}
+}
+
+func TestStartSyncAll_NoAccounts(t *testing.T) {
 	db := testDB(t)
 	userID := testUser(t, db)
 	s := &Service{DB: db}
 
-	if _, _, err := s.startSync(userID); !errors.Is(err, errNoBankAccounts) {
-		t.Errorf("startSync = %v, want errNoBankAccounts", err)
+	if _, err := s.startSyncAll(userID); !errors.Is(err, errNoBankAccounts) {
+		t.Errorf("startSyncAll = %v, want errNoBankAccounts", err)
 	}
 }

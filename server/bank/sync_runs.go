@@ -1,6 +1,7 @@
 package bank
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"log"
@@ -13,6 +14,7 @@ import (
 
 type syncRun struct {
 	ID              uuid.UUID    `json:"id"`
+	ConnectionID    *uuid.UUID   `json:"connection_id"`
 	Status          string       `json:"status"`
 	Failure         *syncFailure `json:"failure"`
 	NewTransactions int          `json:"new_transactions"`
@@ -21,11 +23,11 @@ type syncRun struct {
 	FinishedAt      *time.Time   `json:"finished_at"`
 }
 
-const syncRunColumns = `id, status, failure, new_transactions, recategorized, started_at, finished_at`
+const syncRunColumns = `id, connection_id, status, failure, new_transactions, recategorized, started_at, finished_at`
 
 func scanSyncRun(row *sql.Row) (syncRun, error) {
 	var r syncRun
-	err := row.Scan(&r.ID, &r.Status, &r.Failure, &r.NewTransactions, &r.Recategorized, &r.StartedAt, &r.FinishedAt)
+	err := row.Scan(&r.ID, &r.ConnectionID, &r.Status, &r.Failure, &r.NewTransactions, &r.Recategorized, &r.StartedAt, &r.FinishedAt)
 	return r, err
 }
 
@@ -35,43 +37,45 @@ type errSyncCoolingDown struct{ next time.Time }
 
 func (e errSyncCoolingDown) Error() string { return "bank sync is cooling down" }
 
-// syncEligibility is what decides whether a new sync may start: whether there
-// is anything to sync, and whether the daily cooldown applies.
-func (s *Service) syncEligibility(userID uuid.UUID) (accounts int, nextSyncAt *time.Time, err error) {
+// syncEligibility decides whether a connection may start a sync: whether it
+// has anything to sync, and whether its daily cooldown applies. A legacy run
+// (no connection - it synced every bank) counts toward every bank's cooldown.
+func (s *Service) syncEligibility(userID, connID uuid.UUID) (accounts int, nextSyncAt *time.Time, err error) {
 	var hasUnsynced bool
 	if err := s.DB.QueryRow(
 		`SELECT count(*), COALESCE(bool_or(ba.last_synced_at IS NULL), false)
 		 FROM bank_accounts ba JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1 AND bc.status = 'active'`,
-		userID,
+		 WHERE bc.id = $1 AND bc.user_id = $2 AND bc.status = 'active'`,
+		connID, userID,
 	).Scan(&accounts, &hasUnsynced); err != nil {
 		return 0, nil, err
 	}
 	var lastStarted sql.NullTime
 	if err := s.DB.QueryRow(
-		`SELECT max(started_at) FROM bank_sync_runs WHERE user_id = $1`, userID,
+		`SELECT max(started_at) FROM bank_sync_runs
+		 WHERE user_id = $1 AND (connection_id = $2 OR connection_id IS NULL)`, userID, connID,
 	).Scan(&lastStarted); err != nil {
 		return 0, nil, err
 	}
 	return accounts, syncCooldownStatus(lastStarted, hasUnsynced), nil
 }
 
-func (s *Service) runningSync(userID uuid.UUID) (syncRun, error) {
+func (s *Service) runningSync(connID uuid.UUID) (syncRun, error) {
 	return scanSyncRun(s.DB.QueryRow(
-		`SELECT `+syncRunColumns+` FROM bank_sync_runs WHERE user_id = $1 AND status = 'running'`, userID,
+		`SELECT `+syncRunColumns+` FROM bank_sync_runs WHERE connection_id = $1 AND status = 'running'`, connID,
 	))
 }
 
-// startSync starts a background sync for the user, or returns the one
+// startSync starts a background sync of one connection, or returns the one
 // already running - so the connect callback and a click never sync twice.
-func (s *Service) startSync(userID uuid.UUID) (run syncRun, started bool, err error) {
-	if run, err := s.runningSync(userID); err == nil {
+func (s *Service) startSync(userID, connID uuid.UUID) (run syncRun, started bool, err error) {
+	if run, err := s.runningSync(connID); err == nil {
 		return run, false, nil
 	} else if err != sql.ErrNoRows {
 		return syncRun{}, false, err
 	}
 
-	accounts, nextSyncAt, err := s.syncEligibility(userID)
+	accounts, nextSyncAt, err := s.syncEligibility(userID, connID)
 	if err != nil {
 		return syncRun{}, false, err
 	}
@@ -83,23 +87,76 @@ func (s *Service) startSync(userID uuid.UUID) (run syncRun, started bool, err er
 	}
 
 	run, err = scanSyncRun(s.DB.QueryRow(
-		`INSERT INTO bank_sync_runs (user_id) VALUES ($1)
-		 ON CONFLICT (user_id) WHERE status = 'running' DO NOTHING
+		`INSERT INTO bank_sync_runs (user_id, connection_id) VALUES ($1, $2)
+		 ON CONFLICT (connection_id) WHERE status = 'running' DO NOTHING
 		 RETURNING `+syncRunColumns,
-		userID,
+		userID, connID,
 	))
 	if err == sql.ErrNoRows {
-		run, err = s.runningSync(userID)
+		run, err = s.runningSync(connID)
 		return run, false, err
 	}
 	if err != nil {
 		return syncRun{}, false, err
 	}
-	go s.runSync(run.ID, userID)
+	go s.runSync(run.ID, userID, connID)
 	return run, true, nil
 }
 
-func (s *Service) runSync(runID, userID uuid.UUID) {
+// startSyncAll starts every connection that may sync now, returning the runs
+// started or already running. With none, the soonest cooldown (or "no
+// accounts") explains why.
+func (s *Service) startSyncAll(userID uuid.UUID) ([]syncRun, error) {
+	connIDs, err := s.activeConnectionIDs(userID)
+	if err != nil {
+		return nil, err
+	}
+	runs := []syncRun{}
+	var soonest *errSyncCoolingDown
+	for _, connID := range connIDs {
+		run, _, err := s.startSync(userID, connID)
+		var coolingDown errSyncCoolingDown
+		switch {
+		case err == nil:
+			runs = append(runs, run)
+		case errors.As(err, &coolingDown):
+			if soonest == nil || coolingDown.next.Before(soonest.next) {
+				soonest = &coolingDown
+			}
+		case errors.Is(err, errNoBankAccounts):
+		default:
+			return nil, err
+		}
+	}
+	if len(runs) == 0 && soonest != nil {
+		return nil, *soonest
+	}
+	if len(runs) == 0 {
+		return nil, errNoBankAccounts
+	}
+	return runs, nil
+}
+
+func (s *Service) activeConnectionIDs(userID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := s.DB.Query(
+		`SELECT id FROM bank_connections WHERE user_id = $1 AND status = 'active' ORDER BY created_at`, userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func (s *Service) runSync(runID, userID, connID uuid.UUID) {
 	finish := func(counts syncCounts, failure syncFailure) {
 		status, failureCol := "succeeded", sql.NullString{}
 		if failure != "" {
@@ -118,13 +175,49 @@ func (s *Service) runSync(runID, userID uuid.UUID) {
 			finish(syncCounts{}, failureInternal)
 		}
 	}()
-	finish(s.syncAccounts(userID))
+
+	// The post-sync work (series reconcile, recategorize) is per user, so a
+	// user's banks sync one at a time; a second waits here, still "running".
+	// A Postgres lock, so this holds across server instances too.
+	unlock, err := s.lockUserSync(userID)
+	if err != nil {
+		log.Println("Error taking bank sync lock:", err)
+		finish(syncCounts{}, failureInternal)
+		return
+	}
+	defer unlock()
+	finish(s.syncAccounts(userID, connID))
 }
 
-func (s *Service) latestSyncRun(userID uuid.UUID) (*syncRun, error) {
-	run, err := scanSyncRun(s.DB.QueryRow(
-		`SELECT `+syncRunColumns+` FROM bank_sync_runs WHERE user_id = $1 ORDER BY started_at DESC LIMIT 1`, userID,
-	))
+func (s *Service) lockUserSync(userID uuid.UUID) (func(), error) {
+	ctx := context.Background()
+	conn, err := s.DB.Conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	const key = `hashtextextended($1::text, 0)`
+	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(`+key+`)`, userID.String()); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return func() {
+		if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_unlock(`+key+`)`, userID.String()); err != nil {
+			log.Println("Error releasing bank sync lock:", err)
+		}
+		conn.Close()
+	}, nil
+}
+
+// latestSyncRun is the user's latest run across banks; with connID, that
+// bank's latest (a legacy all-banks run counts for each).
+func (s *Service) latestSyncRun(userID uuid.UUID, connID *uuid.UUID) (*syncRun, error) {
+	query := `SELECT ` + syncRunColumns + ` FROM bank_sync_runs WHERE user_id = $1`
+	args := []any{userID}
+	if connID != nil {
+		query += ` AND (connection_id = $2 OR connection_id IS NULL)`
+		args = append(args, *connID)
+	}
+	run, err := scanSyncRun(s.DB.QueryRow(query+` ORDER BY started_at DESC LIMIT 1`, args...))
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -134,13 +227,7 @@ func (s *Service) latestSyncRun(userID uuid.UUID) (*syncRun, error) {
 	return &run, nil
 }
 
-// StartSync - POST /bank/sync - wrapped in requireAuth. Starts a background
-// sync, or returns the one already running; poll GET /bank/sync/:id.
-func (s *Service) StartSync(c *echo.Context) error {
-	if s.EB == nil {
-		return c.JSON(503, "bank sync is not configured")
-	}
-	run, started, err := s.startSync(auth.UserIDFromContext(c))
+func syncStartError(c *echo.Context, err error) error {
 	var coolingDown errSyncCoolingDown
 	switch {
 	case errors.Is(err, errNoBankAccounts):
@@ -148,13 +235,42 @@ func (s *Service) StartSync(c *echo.Context) error {
 	case errors.As(err, &coolingDown):
 		return c.JSON(429, map[string]any{
 			"error":        "sync_rate_limited",
-			"message":      "You can sync once a day - try again later.",
+			"message":      "Your bank can be synced once a day - try again later.",
 			"next_sync_at": coolingDown.next.UTC().Format(time.RFC3339),
 		})
-	case err != nil:
-		log.Println("Error starting bank sync:", err)
-		return c.JSON(500, "internal server error")
-	case started:
+	}
+	log.Println("Error starting bank sync:", err)
+	return c.JSON(500, "internal server error")
+}
+
+// StartSync - POST /bank/sync - wrapped in requireAuth. Starts every bank
+// that may sync now; returns their runs - poll each via GET /bank/sync/:id.
+func (s *Service) StartSync(c *echo.Context) error {
+	if s.EB == nil {
+		return c.JSON(503, "bank sync is not configured")
+	}
+	runs, err := s.startSyncAll(auth.UserIDFromContext(c))
+	if err != nil {
+		return syncStartError(c, err)
+	}
+	return c.JSON(202, runs)
+}
+
+// StartConnectionSync - POST /bank/connections/:id/sync - wrapped in
+// requireAuth. Starts that bank's sync, or returns the one running.
+func (s *Service) StartConnectionSync(c *echo.Context) error {
+	if s.EB == nil {
+		return c.JSON(503, "bank sync is not configured")
+	}
+	connID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return c.JSON(400, "invalid connection id")
+	}
+	run, started, err := s.startSync(auth.UserIDFromContext(c), connID)
+	if err != nil {
+		return syncStartError(c, err)
+	}
+	if started {
 		return c.JSON(202, run)
 	}
 	return c.JSON(200, run)

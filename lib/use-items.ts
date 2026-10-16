@@ -23,6 +23,8 @@ import {
   updateItem as apiUpdateItem,
   updateItemEvent as apiUpdateItemEvent,
   getItems,
+  markItemViewed,
+  setItemPinned as apiSetItemPinned,
   type CreateItemDraft,
 } from "./items-api";
 
@@ -35,7 +37,7 @@ export function useItems() {
   const pathname = usePathname();
   const [items, setItems] = useState<Item[]>([]);
   // Starts true, not false - same reasoning as expenses-app.tsx's
-  // summaryLoading/settings-app.tsx's statusLoading: the effect below
+  // summaryLoading: the effect below
   // early-returns without touching this while auth is still resolving (no
   // user yet), so starting at false let Home/Items briefly render their
   // real "nothing here" empty states with a still-empty items array,
@@ -97,6 +99,19 @@ export function useItems() {
     () => items.find((i) => i.id === selectedId) ?? null,
     [items, selectedId],
   );
+  // Opening an item, by drawer or page, is a view. Stamped locally first so
+  // the sidebar's recent list reorders without waiting on the server.
+  useEffect(() => {
+    if (!selectedId) return;
+    const now = new Date().toISOString();
+    setItems((prev) =>
+      prev.map((it) => (it.id === selectedId ? { ...it, lastViewedAt: now } : it)),
+    );
+    markItemViewed(selectedId).catch(() => {
+      // Only ordering is lost; the next load reconciles.
+    });
+  }, [selectedId]);
+
   // The sidebar reflects the URL only; an open drawer is not a location.
   const routeItem = useMemo(() => {
     const id = ITEM_DETAIL_PATTERN.exec(pathname)?.[1];
@@ -316,6 +331,20 @@ export function useItems() {
     }
   }, []);
 
+  // Optimistic: the sidebar moves the item the moment it's (un)pinned.
+  const setPinned = useCallback(async (id: string, pinned: boolean) => {
+    const pinnedAt = pinned ? new Date().toISOString() : null;
+    setItems((prev) =>
+      prev.map((it) => (it.id === id ? { ...it, pinnedAt: pinned ? (it.pinnedAt ?? pinnedAt) : null } : it)),
+    );
+    try {
+      replaceItem(await apiSetItemPinned(id, pinned));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : pinned ? "Couldn't pin" : "Couldn't unpin");
+      refreshItems();
+    }
+  }, [refreshItems]);
+
   // Returns the updated item so the caller can learn about tags the server
   // created along the way.
   const setTags = useCallback(async (id: string, input: { tagIds: string[]; newTags?: string[] }) => {
@@ -384,6 +413,7 @@ export function useItems() {
     addStock,
     adjustStockCount,
     setIcon,
+    setPinned,
     setTags,
     applyTagUpdate,
     applyTagDelete,

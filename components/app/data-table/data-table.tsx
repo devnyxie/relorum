@@ -42,7 +42,6 @@ export function DataTable<T extends object>({
   onSortingChange,
   rowSelection,
   onRowSelectionChange,
-  onRowClick,
   activeRowId,
 }: {
   data: T[];
@@ -52,7 +51,6 @@ export function DataTable<T extends object>({
   onSortingChange: OnChangeFn<SortingState>;
   rowSelection?: RowSelectionState;
   onRowSelectionChange?: OnChangeFn<RowSelectionState>;
-  onRowClick?: (row: T) => void;
   activeRowId?: string | null;
 }) {
   const selectable = rowSelection !== undefined;
@@ -118,9 +116,9 @@ export function DataTable<T extends object>({
           <TableRow
             key={row.id}
             data-state={row.getIsSelected() ? "selected" : undefined}
-            onClick={onRowClick && (() => onRowClick(row.original))}
+            // relative: a cell may stretch its control over the whole row.
             className={cn(
-              onRowClick && "cursor-pointer",
+              "relative",
               row.id === activeRowId && "bg-card ring-1 ring-inset ring-accent/50",
             )}
           >
@@ -153,8 +151,8 @@ function selectionColumn<T extends object>(): DataTableColumn<T> {
       />
     ),
     cell: ({ row }) => (
-      // The row itself opens the item; the checkbox cell must not.
-      <span className="flex" onClick={(e) => e.stopPropagation()}>
+      // Above any control stretched over the row.
+      <span className="relative z-10 flex">
         <Checkbox
           aria-label="Select row"
           checked={row.getIsSelected()}

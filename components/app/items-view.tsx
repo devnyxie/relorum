@@ -4,7 +4,7 @@ import { LoadError } from "./load-error";
 import { useMemo } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
-import { type Item, type Tag } from "@/lib/domain";
+import { type Item, type Tag, type TagColor } from "@/lib/domain";
 import {
   DEFAULT_ITEM_SORT,
   parseItemSort,
@@ -101,6 +101,7 @@ export function ItemsView({
   onOpenItem,
   onAdd,
   onDeleteItems,
+  onCreateTag,
   hasItems,
 }: {
   items: Item[];
@@ -116,6 +117,7 @@ export function ItemsView({
   onOpenItem: (id: string) => void;
   onAdd: () => void;
   onDeleteItems: (ids: string[]) => Promise<number | null>;
+  onCreateTag: (name: string, color?: TagColor) => Promise<boolean>;
   hasItems: boolean;
 }) {
   const { view, sort, setView, setSort } = useItemsViewParams();
@@ -168,7 +170,14 @@ export function ItemsView({
             ) : (
               <>
                 <div className={cn("mb-5", view === "list" ? "mx-auto max-w-2xl" : "max-md:mx-auto max-md:max-w-2xl")}>
-                  <TagFilterBar tags={tags} items={allItems} currency={currency} filter={filter} onFilter={onFilter} />
+                  <TagFilterBar
+                    tags={tags}
+                    items={allItems}
+                    currency={currency}
+                    filter={filter}
+                    onFilter={onFilter}
+                    onCreateTag={onCreateTag}
+                  />
                 </div>
                 {sorted.length === 0 ? (
                   <EmptyState onAdd={onAdd} onClearFilter={() => onFilter(null)} filtered={filtered} />

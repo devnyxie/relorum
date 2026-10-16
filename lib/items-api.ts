@@ -139,6 +139,14 @@ export async function bulkDeleteItems(itemIds: string[]): Promise<string[]> {
   return deleted;
 }
 
+export async function markItemViewed(itemId: string): Promise<void> {
+  await request(`/items/${itemId}/view`, { method: "POST" });
+}
+
+export function setItemPinned(itemId: string, pinned: boolean): Promise<Item> {
+  return request(`/items/${itemId}/pin`, { method: "PUT", body: JSON.stringify({ pinned }) });
+}
+
 // Sets/replaces/clears an item's icon override - see IconSelection, whose
 // three constructors are the only way to produce a valid `selection`
 // value here. See server/db/migrations/00021_item_icons.sql.

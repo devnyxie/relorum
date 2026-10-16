@@ -39,6 +39,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
     setFilter,
     addOpen,
     setAddOpen,
+    setPinned,
     presetSeriesId,
     closeAddItem,
     logModalItemId,
@@ -108,6 +109,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
       }}
       onAdd={() => setAddOpen(true)}
       onOpenPalette={() => palette.setOpen(true)}
+      onUnpin={(id) => setPinned(id, false)}
     />
   );
 

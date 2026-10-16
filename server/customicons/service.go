@@ -1,7 +1,9 @@
 package customicons
 
 import (
+	"context"
 	"database/sql"
+	"log"
 	"net/http"
 	"time"
 
@@ -182,4 +184,36 @@ func (s *Service) Delete(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 	return c.JSON(200, map[string]string{"status": "deleted"})
+}
+
+// IDsForUser lists the user's icons - read before their account is deleted
+// (the rows cascade away) so DeleteObjects can clear storage after.
+func (s *Service) IDsForUser(userID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := s.DB.Query(`SELECT id FROM custom_icons WHERE user_id=$1`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// DeleteObjects removes stored images whose rows are already gone.
+// Best-effort: an orphaned object is harmless, a failed delete isn't fatal.
+func (s *Service) DeleteObjects(ctx context.Context, ids []uuid.UUID) {
+	if s.Store == nil {
+		return
+	}
+	for _, id := range ids {
+		if err := s.Store.Delete(ctx, objectKey(id)); err != nil {
+			log.Println("Error deleting custom icon object:", err)
+		}
+	}
 }

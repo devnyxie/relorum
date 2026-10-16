@@ -220,6 +220,21 @@
   * {
     @apply border-border;
   }
+  /* Tailwind v4 dropped v3's pointer cursor on buttons (native-app arrow);
+     on the web a pointer is what says "this is clickable". */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="menuitem"]:not([aria-disabled="true"]),
+  [role="option"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  select:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  /* Own rule: an unsupported selector would void the whole list above. */
+  label:has(> input:not(:disabled)) {
+    cursor: pointer;
+  }
   body {
     @apply bg-background text-foreground antialiased;
     -webkit-font-smoothing: antialiased;

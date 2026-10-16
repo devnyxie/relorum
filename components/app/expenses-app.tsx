@@ -1,7 +1,6 @@
 "use client";
 
 import { PageHeader } from "./page-header";
-import { RibbonBackdrop } from "./ribbon-backdrop";
 import { GLASS } from "./glass";
 import { LoadError } from "@/components/app/load-error";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -33,7 +32,7 @@ import { SpentThisMonthCard } from "@/components/app/spent-this-month";
 import { BalanceCard } from "@/components/app/balance-card";
 import { GoalsWidget } from "@/components/app/goals-widget";
 import { SortSelect } from "@/components/app/item-list";
-import { TransactionDetailDialog } from "@/components/app/transaction-detail";
+import { TransactionDetailSheet } from "@/components/app/transaction-detail";
 import { recategorizeWithProgress } from "@/components/app/recategorize-progress";
 import { useTransactionActions } from "@/components/app/use-transaction-actions";
 import { displayName, truncateDisplayName } from "@/lib/transaction-display";
@@ -318,8 +317,15 @@ export function ExpensesApp() {
   const { user } = useAuth();
   const currency = useCurrency();
   const [flexibleOpen, setFlexibleOpen] = useState(false);
-  const { goals, openAddGoal, openGoalDetail, summary, summaryLoading, summaryFailed, refreshSummary } =
+  const { goals, openAddGoal, openGoalDetail, summary, summaryLoading, summaryFailed, refreshSummary, bankConnections } =
     useAppState();
+  const accountOptions = useMemo(
+    () =>
+      bankConnections.flatMap((conn) =>
+        conn.accounts.map((acc) => ({ id: acc.id, label: `${conn.aspsp_name} · ${acc.name || acc.iban || "Account"}` })),
+      ),
+    [bankConnections],
+  );
   const flexibleSheet = useRetained(
     summary?.flexible ? { flexible: summary.flexible, currency: summary.currency } : null,
   );
@@ -469,7 +475,6 @@ export function ExpensesApp() {
 
   return (
     <main className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-      <RibbonBackdrop />
       {/* shrink-0 + its own translucent material, pinned above the
           independently-scrolling content below - was previously scrolling
           away with the page (overflow-auto lived on <main> itself, not a
@@ -805,6 +810,7 @@ export function ExpensesApp() {
               </div>
 
               <TransactionsFilterBar
+                accounts={accountOptions}
                 filters={filters}
                 onChange={setFilters}
               />
@@ -1064,7 +1070,7 @@ export function ExpensesApp() {
         )}
         </div>
       </div>
-      <TransactionDetailDialog
+      <TransactionDetailSheet
         open={editingTx !== null}
         tx={shownTx}
         onClose={() => setEditingTxId(null)}

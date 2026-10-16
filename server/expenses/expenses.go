@@ -261,7 +261,9 @@ func (s *Service) ReportTransaction(c *echo.Context) error {
 
 type expenseTransaction struct {
 	ID                      uuid.UUID  `json:"id"`
+	AccountID               uuid.UUID  `json:"account_id"`
 	AccountName             string     `json:"account_name"`
+	BankName                string     `json:"bank_name"`
 	BookingDate             *string    `json:"booking_date"`
 	Amount                  string     `json:"amount"`
 	Currency                string     `json:"currency"`
@@ -452,6 +454,7 @@ type expensesFilters struct {
 	AmountMax  string
 	Direction  string // "" = unset, else "CRDT" or "DBIT"
 	Reported   *bool
+	Accounts   []uuid.UUID
 }
 
 const maxExpensesSearchLength = 200
@@ -467,6 +470,14 @@ func parseExpensesFilters(c *echo.Context) (expensesFilters, error) {
 			return f, fmt.Errorf("unsupported category")
 		}
 		f.Categories = append(f.Categories, cat)
+	}
+
+	for _, raw := range c.QueryParams()["account"] {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return f, fmt.Errorf("invalid account")
+		}
+		f.Accounts = append(f.Accounts, id)
 	}
 
 	if q := strings.TrimSpace(c.QueryParam("q")); q != "" {
@@ -549,6 +560,10 @@ func parseExpensesFilters(c *echo.Context) (expensesFilters, error) {
 // parameterized. Shared by GetExpensesPage and ExportExpenses so the two
 // can never disagree about what a filter means.
 func appendExpensesFilters(where string, args []any, f expensesFilters) (string, []any) {
+	if len(f.Accounts) > 0 {
+		where += fmt.Sprintf(" AND t.account_id = ANY($%d)", len(args)+1)
+		args = append(args, f.Accounts)
+	}
 	if len(f.Categories) > 0 {
 		ors := make([]string, len(f.Categories))
 		for i, cat := range f.Categories {
@@ -605,7 +620,7 @@ type expensesPageResponse struct {
 	NextCursor   *string              `json:"next_cursor"`
 }
 
-const expensesSelectColumns = `t.id, COALESCE(ba.name, ''), t.booking_date, t.amount, t.currency,
+const expensesSelectColumns = `t.id, ba.id, COALESCE(ba.name, ''), bc.aspsp_name, t.booking_date, t.amount, t.currency,
 	       t.credit_debit, COALESCE(t.counterparty_name, ''), COALESCE(t.description, ''),
 	       t.status, t.transaction_id, t.balance_after_amount, t.balance_after_currency,
 	       t.debtor_iban, t.creditor_iban, t.category, t.clean_merchant_name, t.created_at,
@@ -643,7 +658,7 @@ func scanExpenseRows(rows *sql.Rows) []scannedExpenseRow {
 		var seriesID, trackedItemID uuid.NullUUID
 		var trackedItemName sql.NullString
 		if err := rows.Scan(
-			&r.tx.ID, &r.tx.AccountName, &bookingDate, &r.tx.Amount, &r.tx.Currency,
+			&r.tx.ID, &r.tx.AccountID, &r.tx.AccountName, &r.tx.BankName, &bookingDate, &r.tx.Amount, &r.tx.Currency,
 			&r.tx.CreditDebit, &r.tx.Counterparty, &r.tx.Description,
 			&status, &transactionID, &balanceAmount, &balanceCurrency, &debtorIBAN, &creditorIBAN,
 			&category, &cleanName, &createdAt, &r.tx.CategoryManual, &r.tx.CleanMerchantNameManual,

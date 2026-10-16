@@ -18,7 +18,7 @@ import { IconSelection } from "@/lib/icon-selection";
 import { GOAL_YEARS_AHEAD, type Goal, type GoalIconInput } from "@/lib/goals-api";
 import { GoalIcon } from "./goal-icon";
 import { IconPickerModal } from "./icon-picker-modal";
-import { ItemDetailSheet } from "./item-detail-sheet";
+import { DetailSheet } from "./detail-sheet";
 import { SettingsGroup } from "./settings-group";
 import { SheetToolbar, useScrolled } from "./sheet-toolbar";
 import { DateField } from "@/components/app/date-field";
@@ -154,7 +154,7 @@ export function NewGoalSheet({
 
   return (
     <>
-      <ItemDetailSheet open={open} onOpenChange={(o) => !o && onClose()} title="New goal">
+      <DetailSheet open={open} onOpenChange={(o) => !o && onClose()} title="New goal">
         <form
           className="flex min-h-0 min-w-0 flex-1 flex-col"
           onSubmit={(e) => {
@@ -306,7 +306,7 @@ export function NewGoalSheet({
             </Button>
           </div>
         </form>
-      </ItemDetailSheet>
+      </DetailSheet>
       <IconPickerModal
         name={name}
         open={iconPickerOpen}

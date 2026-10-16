@@ -16,18 +16,24 @@ import { ItemIcon } from "./item-icon";
 import { TagChip } from "./tag-chip";
 import { TypePill } from "./item-list";
 
-function itemColumns(currency: string): DataTableColumn<Item>[] {
+function itemColumns(currency: string, onOpenItem: (id: string) => void): DataTableColumn<Item>[] {
   return [
     {
       id: "name",
       header: "Name",
       accessorFn: (item) => item.name,
       meta: { headerClassName: "w-[28%]" },
+      // Stretched over the whole row (the <tr> is relative), so the row is
+      // one real button without giving up table semantics.
       cell: ({ row }) => (
-        <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => onOpenItem(row.original.id)}
+          className="flex max-w-full items-center gap-3 text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring"
+        >
           <ItemIcon item={row.original} size="sm" />
           <span className="truncate text-footnote text-foreground">{row.original.name}</span>
-        </div>
+        </button>
       ),
     },
     {
@@ -124,7 +130,7 @@ export function ItemsTable({
   onOpenItem: (id: string) => void;
   onDeleteItems: (ids: string[]) => Promise<number | null>;
 }) {
-  const columns = useMemo(() => itemColumns(currency), [currency]);
+  const columns = useMemo(() => itemColumns(currency, onOpenItem), [currency, onOpenItem]);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [deleting, setDeleting] = useState(false);
   const { confirm, dialog } = useConfirm();
@@ -175,7 +181,6 @@ export function ItemsTable({
         onSortingChange={handleSortingChange}
         rowSelection={rowSelection}
         onRowSelectionChange={setRowSelection}
-        onRowClick={(item) => onOpenItem(item.id)}
         activeRowId={selectedId}
       />
       {selected.length > 0 && (

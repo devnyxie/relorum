@@ -1,4 +1,4 @@
-import { apiUrl } from "./api-config";
+import { apiRequest, apiUrl } from "./api-config";
 
 // Goals config lives in its own resource now - see lib/goals-api.ts - a
 // user can have several goals, so it's not a field on AuthUser, same as
@@ -153,4 +153,36 @@ export async function updateFlexibleCushion(amount: number | null): Promise<void
     body: JSON.stringify({ amount }),
   });
   if (!res.ok) throw new Error("failed to update cushion");
+}
+
+export interface LinkedLogin {
+  provider: "google" | "github";
+  linked_at: string;
+}
+
+export interface AccountSecurity {
+  has_password: boolean;
+  logins: LinkedLogin[];
+}
+
+export function getAccountSecurity(): Promise<AccountSecurity> {
+  return apiRequest("/users/me/security");
+}
+
+export function updateProfile(input: { first_name: string; last_name: string }): Promise<AuthUser> {
+  return apiRequest("/users/me/profile", { method: "PATCH", body: JSON.stringify(input) });
+}
+
+// Signs out every other session. currentPassword is ignored by the server
+// when the account has no password yet.
+export function changePassword(input: { current_password: string; new_password: string }): Promise<void> {
+  return apiRequest("/users/me/password", { method: "PUT", body: JSON.stringify(input) });
+}
+
+// The server answers "reauth_required" when an account without a password
+// hasn't signed in recently enough to stand in for one.
+export const REAUTH_REQUIRED = "reauth_required";
+
+export function deleteAccount(input: { email: string; password: string }): Promise<void> {
+  return apiRequest("/users/me", { method: "DELETE", body: JSON.stringify(input) });
 }

@@ -48,5 +48,5 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
     const message = await res.json().catch(() => null);
     throw new Error(typeof message === "string" ? message : "request failed");
   }
-  return res.json();
+  return res.status === 204 ? (undefined as T) : res.json();
 }

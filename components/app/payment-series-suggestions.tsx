@@ -3,141 +3,37 @@
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Input } from "@/components/ui/input";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { ChevronDown, Loader2, X } from "lucide-react";
-import { toast } from "sonner";
-import {
-  categorizePaymentSeries,
-  dismissPaymentSeries,
-  getPaymentSeries,
-  restorePaymentSeries,
-  type PaymentSeries,
-} from "@/lib/bank-api";
+import { type PaymentSeries } from "@/lib/bank-api";
+import { usePaymentSeriesSuggestions } from "@/lib/use-payment-series-suggestions";
 import { EDITABLE_CATEGORIES } from "@/lib/expense-categories";
 import { formatPrice, shortDate } from "@/lib/domain";
-import { useAppState } from "@/lib/app-state";
 import { Skeleton } from "@/components/ui/skeleton";
 
-// Phases 2+3 of docs/ideas/pattern-recognizer.md: the proactive "we
-// noticed a recurring payment" feed, with both resolution actions -
-// "Track as item" (creates a tracked_items row pre-linked to the series,
-// see POST /payment-series/:id/track, via the same global AddItemModal
-// every "Add" button opens - see openAddItemFor in lib/use-items.ts, not a
-// second modal instance mounted here) and "Just categorize" (rewrites the
-// Expense-page category/name retroactively, no item created).
+// The original card-per-suggestion view of the recurring-payment feed; the
+// data and actions live in usePaymentSeriesSuggestions.
 export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: number }) {
-  const [suggestions, setSuggestions] = useState<PaymentSeries[]>([]);
-  const [dismissed, setDismissed] = useState<PaymentSeries[]>([]);
+  const { loading, suggestions, dismissed, busyId, dismiss, restore, categorize, track } =
+    usePaymentSeriesSuggestions(refreshSignal);
   const [showDismissed, setShowDismissed] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [busyId, setBusyId] = useState<string | null>(null);
-
   const [categorizingId, setCategorizingId] = useState<string | null>(null);
   const [category, setCategory] = useState("");
   const [cleanName, setCleanName] = useState("");
 
-  const { openAddItemFor, addOpen } = useAppState();
-  // Tracks whether the global modal was opened *from this component* (as
-  // opposed to a plain "Add" button elsewhere) so the feed knows to refetch
-  // and drop the just-tracked card once that modal closes, without needing
-  // its own copy of trackPaymentSeries's success handling - the modal
-  // itself (via lib/use-items.ts's trackSeries) already updates the global
-  // items list.
-  const trackingFromHere = useRef(false);
-  const wasOpen = useRef(false);
-
-  const load = useCallback(() => {
-    setLoading(true);
-    Promise.all([getPaymentSeries("suggested"), getPaymentSeries("dismissed")])
-      .then(([suggested, hidden]) => {
-        setSuggestions(suggested);
-        setDismissed(hidden);
-      })
-      .catch(() => {
-        setSuggestions([]);
-        setDismissed([]);
-      })
-      .finally(() => setLoading(false));
-  }, []);
-
-  // Refetches both on mount and whenever the parent bumps refreshSignal
-  // (right after a sync reports new transactions) - a card promoted
-  // during that sync should show up without a manual page reload.
-  useEffect(() => {
-    load();
-  }, [load, refreshSignal]);
-
-  // The modal closing after a track started from this component's own
-  // "Track as item" button is the signal to refetch - covers both a
-  // successful track (the card should disappear) and a cancel (harmless
-  // extra refetch).
-  useEffect(() => {
-    if (wasOpen.current && !addOpen && trackingFromHere.current) {
-      trackingFromHere.current = false;
-      load();
-    }
-    wasOpen.current = addOpen;
-  }, [addOpen, load]);
-
-  function closeForms() {
-    setCategorizingId(null);
-  }
-
-  async function handleDismiss(id: string) {
-    setBusyId(id);
-    try {
-      await dismissPaymentSeries(id);
-      const hidden = suggestions.find((s) => s.id === id);
-      setSuggestions((prev) => prev.filter((s) => s.id !== id));
-      if (hidden) setDismissed((prev) => [{ ...hidden, status: "dismissed" }, ...prev]);
-    } catch {
-      toast.error("Couldn't dismiss suggestion");
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function handleRestore(id: string) {
-    setBusyId(id);
-    try {
-      await restorePaymentSeries(id);
-      load();
-    } catch {
-      toast.error("Couldn't restore suggestion");
-    } finally {
-      setBusyId(null);
-    }
-  }
-
   function startCategorizing(s: PaymentSeries) {
-    closeForms();
     setCategorizingId(s.id);
     setCategory(EDITABLE_CATEGORIES.includes(s.category as (typeof EDITABLE_CATEGORIES)[number]) ? s.category : "");
     setCleanName(s.displayName);
   }
 
   async function handleSaveCategory(id: string) {
-    if (!category) {
-      toast.error("Pick a category");
-      return;
-    }
-    setBusyId(id);
-    try {
-      await categorizePaymentSeries(id, { category, cleanName: cleanName.trim() || undefined });
-      setSuggestions((prev) => prev.filter((s) => s.id !== id));
-      setCategorizingId(null);
-      toast.success("Applied to every matching transaction");
-    } catch {
-      toast.error("Couldn't save category");
-    } finally {
-      setBusyId(null);
-    }
+    if (await categorize(id, { category, cleanName: cleanName.trim() || undefined })) setCategorizingId(null);
   }
 
   function startTracking(s: PaymentSeries) {
-    closeForms();
-    trackingFromHere.current = true;
-    openAddItemFor(s.id);
+    setCategorizingId(null);
+    track(s.id);
   }
 
   if (loading) return <SuggestionsSkeleton />;
@@ -168,7 +64,7 @@ export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: num
               variant="ghost"
               size="icon-sm"
               aria-label="Not now"
-              onClick={() => handleDismiss(s.id)}
+              onClick={() => dismiss(s.id)}
               disabled={busyId === s.id}
               className="-mr-1 -mt-1 shrink-0 text-muted-foreground"
             >
@@ -242,7 +138,7 @@ export function PaymentSeriesSuggestions({ refreshSignal }: { refreshSignal: num
                     {formatPrice(s.amountMean, s.currency)} · {s.occurrenceCount}×
                   </div>
                 </div>
-                <Button size="sm" variant="outline" onClick={() => handleRestore(s.id)} disabled={busyId === s.id}>
+                <Button size="sm" variant="outline" onClick={() => restore(s.id)} disabled={busyId === s.id}>
                   Restore
                 </Button>
               </div>

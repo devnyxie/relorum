@@ -26,6 +26,7 @@ export type ItemDetailProps = {
   onUnfollow: (ruleId: string) => void;
   onAddCharges: (transactionIds: string[]) => void;
   onSetIcon: (selection: IconSelection) => void;
+  onSetPinned: (pinned: boolean) => void;
 };
 
 export type ItemDetailResult =
@@ -50,6 +51,7 @@ export function useItemDetail(id: string): ItemDetailResult {
     adjustStockCount,
     setLogModalItemId,
     setIcon,
+    setPinned,
   } = useAppState();
 
   const item = items.find((i) => i.id === id);
@@ -73,5 +75,6 @@ export function useItemDetail(id: string): ItemDetailResult {
     onUnfollow: (ruleId) => unfollowAtBank(item.id, ruleId),
     onAddCharges: (transactionIds) => addCharges(item.id, transactionIds),
     onSetIcon: (selection) => setIcon(item.id, selection),
+    onSetPinned: (pinned) => setPinned(item.id, pinned),
   };
 }

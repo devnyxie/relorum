@@ -30,6 +30,11 @@ function matchesAlias(aspspName: string, alias: string): boolean {
   return new RegExp(`(^|[^a-z0-9])${escaped}($|[^a-z0-9])`).test(normalize(aspspName));
 }
 
+// The bundled logo for a connected bank, by its ASPSP name.
+export function bankLogoFor(aspspName: string, country: string): string | null {
+  return rankedBanks(country).find((b) => b.aliases.some((alias) => matchesAlias(aspspName, alias)))?.logo ?? null;
+}
+
 // Only banks Enable Banking actually lists become tiles, each resolved to its
 // exact ASPSP so "Connect" targets the `name`/`country` it expects. The top
 // is the country's ranking cut at ten, with Revolut always kept in it when

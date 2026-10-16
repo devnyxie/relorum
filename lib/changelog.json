@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.6.0",
+    "date": "2026-10-17",
+    "title": "A new Settings, a smarter sidebar and tidier sheets",
+    "highlights": [
+      "Settings split into sections, with account, password and delete-account controls",
+      "Pinned and recently viewed tracked items in the sidebar",
+      "Transactions open in a sheet, with compact Save and Cancel",
+      "Compact inputs on desktop, touch-sized on phones"
+    ]
+  },
+  {
     "version": "0.5.1",
     "date": "2026-10-12",
     "title": "Search, a real table and a calmer bank sync",

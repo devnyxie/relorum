@@ -240,6 +240,8 @@ type SessionAccount struct {
 	// worth pinning down for a field with no consumer.
 	Currency string `json:"currency"`
 	Name     string `json:"name"`
+	// Stable across sessions, unlike UID - what identifies the account.
+	IdentificationHash string `json:"identification_hash"`
 }
 
 type Session struct {

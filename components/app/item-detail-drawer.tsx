@@ -7,7 +7,7 @@ import { useItemDetail } from "@/lib/use-item-detail";
 import { useRetained } from "@/lib/use-retained";
 import { DotMatrixLoader } from "@/components/ui/dot-matrix-loader";
 import { ItemDetailBody } from "./item-detail-body";
-import { ItemDetailSheet } from "./item-detail-sheet";
+import { DetailSheet } from "./detail-sheet";
 
 // The one item drawer, always mounted and driven by app state (openItemId) so
 // opening it never changes the URL. The full page at /tracked/[id] is the deep
@@ -25,29 +25,29 @@ export function ItemDetailDrawer() {
 
   if (view.status === "loading") {
     return (
-      <ItemDetailSheet open={open} onOpenChange={(o) => !o && closeItem()} title="Loading item">
+      <DetailSheet open={open} onOpenChange={(o) => !o && closeItem()} title="Loading item">
         <div className="flex flex-1 items-center justify-center py-16 text-muted-foreground">
           <DotMatrixLoader size={28} />
         </div>
-      </ItemDetailSheet>
+      </DetailSheet>
     );
   }
 
   if (view.status === "not-found") {
     return (
-      <ItemDetailSheet open={open} onOpenChange={(o) => !o && closeItem()} title="Item not found">
+      <DetailSheet open={open} onOpenChange={(o) => !o && closeItem()} title="Item not found">
         <div className="flex flex-1 flex-col items-center justify-center gap-1 py-16 text-center">
           <p className="text-callout text-foreground">Item not found</p>
           <p className="text-caption text-muted-foreground">It may have been deleted.</p>
         </div>
-      </ItemDetailSheet>
+      </DetailSheet>
     );
   }
 
   const { status: _status, onDelete: deleteItem, ...bodyProps } = view;
 
   return (
-    <ItemDetailSheet open={open} onOpenChange={(o) => !o && closeItem()} title={bodyProps.item.name}>
+    <DetailSheet open={open} onOpenChange={(o) => !o && closeItem()} title={bodyProps.item.name}>
       <ItemDetailBody
         {...bodyProps}
         variant="sheet"
@@ -61,6 +61,6 @@ export function ItemDetailDrawer() {
           deleteItem();
         }}
       />
-    </ItemDetailSheet>
+    </DetailSheet>
   );
 }

@@ -245,6 +245,10 @@ func main() {
 	e.POST("/users/me/goals/:id/complete", app.Auth.RequireAuth(app.Goals.CompleteGoal))
 	e.DELETE("/users/me/goals/:id/complete", app.Auth.RequireAuth(app.Goals.ReopenGoal))
 	e.PATCH("/users/me/categorization-opt-in", app.Auth.RequireAuth(app.User.UpdateCategorizationOptIn))
+	e.GET("/users/me/security", app.Auth.RequireAuth(app.User.GetAccountSecurity))
+	e.PATCH("/users/me/profile", app.Auth.RequireAuth(app.User.UpdateProfile))
+	e.PUT("/users/me/password", app.Auth.RequireAuth(app.User.ChangePassword))
+	e.DELETE("/users/me", app.Auth.RequireAuth(app.deleteAccount))
 
 	e.GET("/bank/aspsps", app.Bank.ListBankASPSPs)
 	e.POST("/bank/connect", app.Auth.RequireAuth(app.Bank.ConnectBank))
@@ -252,6 +256,7 @@ func main() {
 	e.GET("/bank/status", app.Auth.RequireAuth(app.Bank.GetBankStatus))
 	e.DELETE("/bank/connections/:id", app.Auth.RequireAuth(app.Bank.DisconnectBank))
 	e.POST("/bank/sync", app.Auth.RequireAuth(app.Bank.StartSync))
+	e.POST("/bank/connections/:id/sync", app.Auth.RequireAuth(app.Bank.StartConnectionSync))
 	e.GET("/bank/sync/:id", app.Auth.RequireAuth(app.Bank.GetSyncRun))
 	e.GET("/bank/transactions", app.Auth.RequireAuth(app.Bank.GetBankTransactions))
 	e.PATCH("/bank/transactions/:id", app.Auth.RequireAuth(app.Expenses.UpdateTransaction))
@@ -286,6 +291,8 @@ func main() {
 	e.DELETE("/items/:id", app.Auth.RequireAuth(app.deleteItem))
 	e.POST("/items/bulk-delete", app.Auth.RequireAuth(app.bulkDeleteItems))
 	e.PATCH("/items/:id/icon", app.Auth.RequireAuth(app.setItemIcon))
+	e.POST("/items/:id/view", app.Auth.RequireAuth(app.markItemViewed))
+	e.PUT("/items/:id/pin", app.Auth.RequireAuth(app.setItemPinned))
 	e.PUT("/items/:id/tags", app.Auth.RequireAuth(app.setItemTags))
 
 	e.GET("/tags", app.Auth.RequireAuth(app.Tags.GetTags))

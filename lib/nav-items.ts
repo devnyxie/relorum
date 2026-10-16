@@ -1,6 +1,12 @@
 import {
   type LucideIcon,
   Home,
+  User,
+  SlidersHorizontal,
+  Landmark,
+  Tags,
+  ImageUp,
+  ShieldCheck,
   Radar,
   CalendarDays,
   Receipt,
@@ -27,3 +33,29 @@ export const SETTINGS_LINK: NavItem = {
   icon: Settings,
   href: "/settings",
 };
+
+export type SettingsSection = {
+  slug: string;
+  label: string;
+  icon: LucideIcon;
+  adminOnly?: boolean;
+};
+
+// Each is its own page under /settings - listed by the sidebar's Settings
+// group and, at phone width, by the /settings index.
+export const SETTINGS_SECTIONS: SettingsSection[] = [
+  { slug: "account", label: "Account", icon: User },
+  { slug: "bank", label: "Bank", icon: Landmark },
+  { slug: "tags", label: "Tags", icon: Tags },
+  { slug: "icons", label: "Icons", icon: ImageUp },
+  { slug: "admin", label: "Admin", icon: ShieldCheck, adminOnly: true },
+  { slug: "preferences", label: "Preferences", icon: SlidersHorizontal },
+];
+
+export function settingsSectionsFor(isAdmin: boolean): SettingsSection[] {
+  return SETTINGS_SECTIONS.filter((s) => !s.adminOnly || isAdmin);
+}
+
+export function settingsHref(slug: string): string {
+  return `${SETTINGS_LINK.href}/${slug}`;
+}

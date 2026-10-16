@@ -64,7 +64,7 @@ export function NoBankEmpty({
         <EmptyDescription>{description}</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button className="h-11" nativeButton={false} render={<Link href="/settings#bank" />}>
+        <Button className="h-11" nativeButton={false} render={<Link href="/settings/bank" />}>
           Connect a bank
         </Button>
       </EmptyContent>

@@ -86,15 +86,15 @@ func transactionExternalID(t Transaction) string {
 }
 
 // syncAccounts fetches recent transactions and balances for every account
-// under the user's active bank connections and stores them. A non-empty
+// under one of the user's active bank connections and stores them. A non-empty
 // failure says why the sync didn't fully succeed; counts cover whatever was
 // stored before it.
-func (s *Service) syncAccounts(userID uuid.UUID) (counts syncCounts, failure syncFailure) {
+func (s *Service) syncAccounts(userID, connID uuid.UUID) (counts syncCounts, failure syncFailure) {
 	rows, err := s.DB.Query(
 		`SELECT ba.id, ba.account_uid, ba.last_synced_at FROM bank_accounts ba
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1 AND bc.status = 'active'`,
-		userID,
+		 WHERE bc.user_id = $1 AND bc.id = $2 AND bc.status = 'active'`,
+		userID, connID,
 	)
 	if err != nil {
 		log.Println("Error querying bank accounts to sync:", err)

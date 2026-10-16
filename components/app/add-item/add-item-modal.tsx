@@ -207,7 +207,7 @@ export function AddItemModal({
               </section>
               {bankState === "none" && (
                 <p className="text-footnote text-muted-foreground">
-                  <Link href="/settings#bank" onClick={onClose} className="text-accent hover:underline">
+                  <Link href="/settings/bank" onClick={onClose} className="text-accent hover:underline">
                     Connect a bank
                   </Link>{" "}
                   to add bills and subscriptions straight from your statements.

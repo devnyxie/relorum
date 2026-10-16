@@ -11,6 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { categoryColor, EDITABLE_CATEGORIES, UNCATEGORIZED_COLOR } from "@/lib/expense-categories";
 import {
   activeFilterChips,
+  clearFilters,
   DATE_PRESETS,
   hasActiveFilters,
   type ExpensesFilterState,
@@ -108,6 +109,49 @@ function CategoryFilter({
                 }}
               />
               {category}
+            </label>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+export interface AccountOption {
+  id: string;
+  label: string;
+}
+
+// Only offered with more than one account - with one, it filters nothing.
+function AccountFilter({
+  accounts,
+  filters,
+  onChange,
+}: {
+  accounts: AccountOption[];
+  filters: ExpensesFilterState;
+  onChange: (next: ExpensesFilterState) => void;
+}) {
+  const active = filters.accounts.length > 0;
+  function toggle(id: string) {
+    const next = filters.accounts.includes(id) ? filters.accounts.filter((a) => a !== id) : [...filters.accounts, id];
+    onChange({ ...filters, accounts: next });
+  }
+  return (
+    <Popover>
+      <PopoverTrigger data-active={active} className={triggerClass}>
+        Account{active ? ` · ${filters.accounts.length}` : ""}
+        <ChevronDown className="size-3" />
+      </PopoverTrigger>
+      <PopoverContent className="w-64">
+        <div className="flex max-h-64 flex-col gap-0.5 overflow-y-auto">
+          {accounts.map((account) => (
+            <label
+              key={account.id}
+              className="flex items-center gap-2 rounded-md px-2 py-1.5 text-footnote text-foreground hover:bg-raised"
+            >
+              <Checkbox checked={filters.accounts.includes(account.id)} onCheckedChange={() => toggle(account.id)} />
+              <span className="truncate">{account.label}</span>
             </label>
           ))}
         </div>
@@ -226,10 +270,12 @@ function AmountFilter({
 }
 
 function FilterControls({
+  accounts,
   filters,
   onChange,
   stacked,
 }: {
+  accounts: AccountOption[];
   filters: ExpensesFilterState;
   onChange: (next: ExpensesFilterState) => void;
   stacked?: boolean;
@@ -238,6 +284,7 @@ function FilterControls({
     <div className={cn("flex items-center gap-2", stacked ? "flex-col items-stretch" : "flex-wrap")}>
       <DebouncedSearchInput value={filters.q} onCommit={(q) => onChange({ ...filters, q })} />
       <CategoryFilter filters={filters} onChange={onChange} />
+      {accounts.length > 1 && <AccountFilter accounts={accounts} filters={filters} onChange={onChange} />}
       <DateRangeFilter filters={filters} onChange={onChange} />
       <AmountFilter filters={filters} onChange={onChange} />
     </div>
@@ -245,20 +292,22 @@ function FilterControls({
 }
 
 export function TransactionsFilterBar({
+  accounts,
   filters,
   onChange,
 }: {
+  accounts: AccountOption[];
   filters: ExpensesFilterState;
   onChange: (next: ExpensesFilterState) => void;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const chips = activeFilterChips(filters);
+  const chips = activeFilterChips(filters, (id) => accounts.find((a) => a.id === id)?.label ?? "Account");
   const active = hasActiveFilters(filters);
 
   return (
     <div className="flex flex-col gap-2 border-b border-border/50 px-1 pb-3 text-footnote">
       <div className="hidden items-center gap-2 sm:flex">
-        <FilterControls filters={filters} onChange={onChange} />
+        <FilterControls accounts={accounts} filters={filters} onChange={onChange} />
       </div>
 
       <div className="sm:hidden">
@@ -288,9 +337,7 @@ export function TransactionsFilterBar({
           ))}
           <button
             type="button"
-            onClick={() =>
-              onChange({ ...filters, categories: [], q: "", dateFrom: "", dateTo: "", amountMin: "", amountMax: "", direction: undefined, reported: undefined })
-            }
+            onClick={() => onChange(clearFilters(filters))}
             className="text-caption2 text-faint underline-offset-2 hover:text-foreground hover:underline"
           >
             Clear all
@@ -307,7 +354,7 @@ export function TransactionsFilterBar({
             </DialogClose>
           </DialogHeader>
           <DialogBody>
-            <FilterControls filters={filters} onChange={onChange} stacked />
+            <FilterControls accounts={accounts} filters={filters} onChange={onChange} stacked />
           </DialogBody>
         </DialogContent>
       </Dialog>
