@@ -91,6 +91,7 @@ export function BankPickerView({
   const [importOpen, setImportOpen] = useState(false);
   const busy = connectingName !== null;
   const place = countryName(country);
+  const fallback = directory && fallbackCopy(directory, place);
 
   return (
     <div className="@container flex flex-col gap-5">
@@ -134,20 +135,8 @@ export function BankPickerView({
 
           <section className="flex flex-col gap-2">
             <div className="flex flex-col gap-0.5">
-              <h3 className="text-footnote font-medium text-foreground">
-                {directory.top.length > 0
-                  ? "Didn't find your bank?"
-                  : directory.other.length > 0
-                    ? `Find your bank in ${place}`
-                    : `We can't connect to banks in ${place} yet`}
-              </h3>
-              <p className="text-caption text-muted-foreground">
-                {directory.top.length > 0
-                  ? "Not every bank fits up there. Search the full list, or bring your transactions in from a file."
-                  : directory.other.length > 0
-                    ? "Search every bank we can connect to, or bring your transactions in from a file."
-                    : "You can still bring your transactions in from a file exported from your bank."}
-              </p>
+              <h3 className="text-footnote font-medium text-foreground">{fallback?.title}</h3>
+              <p className="text-caption text-muted-foreground">{fallback?.body}</p>
             </div>
             <ul className="flex flex-col overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
               {directory.other.length > 0 && (
@@ -184,6 +173,31 @@ export function BankPickerView({
       <StatementImportDialog open={importOpen} onOpenChange={setImportOpen} />
     </div>
   );
+}
+
+function fallbackCopy({ top, other }: BankDirectory, place: string): { title: string; body: string } {
+  if (top.length === 0 && other.length === 0) {
+    return {
+      title: `We can't connect to banks in ${place} yet`,
+      body: "You can still bring your transactions in from a file exported from your bank.",
+    };
+  }
+  if (top.length === 0) {
+    return {
+      title: `Find your bank in ${place}`,
+      body: "Search every bank we can connect to, or bring your transactions in from a file.",
+    };
+  }
+  if (other.length === 0) {
+    return {
+      title: "Didn't find your bank?",
+      body: `Those are all the banks we can connect to in ${place} so far. You can still bring your transactions in from a file.`,
+    };
+  }
+  return {
+    title: "Didn't find your bank?",
+    body: "Not every bank fits up there. Search the full list, or bring your transactions in from a file.",
+  };
 }
 
 // Two columns on narrow cards, five on wide ones, so ten tiles always fill

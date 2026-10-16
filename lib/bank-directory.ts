@@ -34,7 +34,8 @@ function matchesAlias(aspspName: string, alias: string): boolean {
 // exact ASPSP so "Connect" targets the `name`/`country` it expects. The top
 // is the country's ranking cut at ten, with Revolut always kept in it when
 // listed. Every other ASPSP (including test ones like "Mock ASPSP") stays
-// reachable under its real name.
+// reachable under its real name - as a tile too when the whole country fits
+// in the grid, since a search over a handful of banks only hides them.
 export function bankDirectoryFor(country: string, aspsps: ASPSP[]): BankDirectory {
   const unclaimed = new Set(aspsps);
   const listed: BankTile[] = [];
@@ -44,15 +45,19 @@ export function bankDirectoryFor(country: string, aspsps: ASPSP[]): BankDirector
     unclaimed.delete(match);
     listed.push({ name: bank.name, logo: bank.logo, aspsp: match });
   }
+  const unranked = [...unclaimed]
+    .map((aspsp) => ({ name: aspsp.name, logo: null, aspsp }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  if (aspsps.length <= TOP_BANKS_SHOWN) return { top: [...listed, ...unranked], other: [] };
 
   let top = listed.slice(0, TOP_BANKS_SHOWN);
   const revolut = listed.find((t) => t.name === REVOLUT.name);
   if (revolut && !top.includes(revolut)) top = [...top.slice(0, TOP_BANKS_SHOWN - 1), revolut];
 
-  const other = [
-    ...listed.filter((t) => !top.includes(t)),
-    ...[...unclaimed].map((aspsp) => ({ name: aspsp.name, logo: null, aspsp })),
-  ].sort((a, b) => a.name.localeCompare(b.name));
+  const other = [...listed.filter((t) => !top.includes(t)), ...unranked].sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
 
   return { top, other };
 }
