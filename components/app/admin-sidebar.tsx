@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, Flag, Mail, SquarePlus, Tags, Terminal } from "lucide-react";
+import { ArrowLeft, Flag, Landmark, Mail, SquarePlus, Tags, Terminal } from "lucide-react";
 import { SidebarBrand } from "./sidebar-brand";
 import { SidebarNavLink } from "./sidebar-nav-link";
 
@@ -22,6 +22,7 @@ const NAV = [
   },
   { key: "development", label: "Development", icon: Terminal, href: "/admin/development" },
   { key: "add-item", label: "Add item sketches", icon: SquarePlus, href: "/admin/add-item" },
+  { key: "bank-picker", label: "Bank picker preview", icon: Landmark, href: "/admin/bank-picker" },
 ] as const;
 
 // Visually mirrors components/app/sidebar.tsx (same width/border/brand
