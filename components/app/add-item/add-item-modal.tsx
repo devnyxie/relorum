@@ -3,12 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { LayoutGroup, motion } from "motion/react";
+import { toast } from "sonner";
 import { ChevronRight, Landmark, Search, X } from "lucide-react";
 import type { ItemType } from "@/lib/domain";
 import { useAppState } from "@/lib/app-state";
 import { useCurrency } from "@/lib/auth-context";
 import { type BankPick, pickFacts } from "@/lib/bank-picks";
-import { getBankPayees, type BankPayee, type CreateItemDraft } from "@/lib/items-api";
+import { getBankBillPick, getBankPayees, type BankPayee, type CreateItemDraft } from "@/lib/items-api";
 import {
   KIND_COPY,
   KIND_ORDER,
@@ -34,6 +35,7 @@ import { KindReadout } from "./kind-readout";
 import { MonthStrip } from "./month-strip";
 import { MonthlyImpact } from "./monthly-impact";
 import { PriceHistory } from "./price-history";
+import { numericInput } from "@/lib/numeric-input";
 
 const morph = { type: "spring", bounce: 0, duration: 0.45 } as const;
 const reveal = { type: "spring", bounce: 0, duration: 0.4 } as const;
@@ -75,6 +77,7 @@ export function AddItemModal({
   const [draft, setDraft] = useState<ItemDraft>(() => newItemDraft("subscription"));
   const [pick, setPick] = useState<BankPick | null>(null);
   const [searching, setSearching] = useState(false);
+  const [presetLoading, setPresetLoading] = useState(false);
 
   const patch = (next: Partial<ItemDraft>) => setDraft((d) => ({ ...d, ...next }));
 
@@ -85,14 +88,25 @@ export function AddItemModal({
     setPick(null);
     setSearching(false);
     setPayees(null);
+    setPresetLoading(!!initialSeriesId);
     let cancelled = false;
     getBankPayees()
       .then((list) => !cancelled && setPayees(list))
       .catch(() => !cancelled && setPayees([]));
+    if (initialSeriesId) {
+      getBankBillPick(initialSeriesId)
+        .then(({ payee, bill }) => !cancelled && choose({ kind: "bill", payee, bill }))
+        .catch((err) => {
+          if (cancelled) return;
+          toast.error("Can't track this payment", { description: err instanceof Error ? err.message.charAt(0).toUpperCase() + err.message.slice(1) : undefined });
+          onClose();
+        })
+        .finally(() => !cancelled && setPresetLoading(false));
+    }
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, initialSeriesId]);
 
   const choose = (next: BankPick, kind?: ItemType) => {
     setDraft((d) => {
@@ -103,14 +117,6 @@ export function AddItemModal({
     setSearching(false);
     setStage("form");
   };
-
-  useEffect(() => {
-    if (!open || !initialSeriesId || !payees) return;
-    for (const payee of payees) {
-      const bill = payee.bills.find((b) => b.seriesId === initialSeriesId);
-      if (bill) return choose({ kind: "bill", payee, bill });
-    }
-  }, [open, initialSeriesId, payees]);
 
   const pickKind = (kind: ItemType) => {
     if (pick) choose(pick, kind);
@@ -146,7 +152,7 @@ export function AddItemModal({
         <LayoutGroup>
           {stage === "pick" ? (
             <DialogBody className="gap-6">
-              {payees === null ? (
+              {payees === null || presetLoading ? (
                 <div className="flex flex-col gap-2">
                   <Skeleton className="h-3 w-32" />
                   <Skeleton className="h-40 w-full rounded-xl" />
@@ -249,13 +255,9 @@ export function AddItemModal({
                       <MoneyAddon currency={currency} />
                       <InputGroupInput
                         aria-label="Price"
-                        type="number"
-                        inputMode="decimal"
-                        min={0}
-                        step="0.01"
                         placeholder="0.00"
                         value={draft.amount}
-                        onChange={(e) => patch({ amount: e.target.value })}
+                        {...numericInput("decimal", (v) => patch({ amount: v }))}
                       />
                     </InputGroup>
                   )}
@@ -316,7 +318,7 @@ export function AddItemModal({
 
               <Button
                 size="lg"
-                className="h-11 bg-accent text-accent-foreground hover:bg-accent/90 active:scale-[0.98]"
+                className="bg-accent text-accent-foreground pointer-fine:self-end hover:bg-accent/90 active:scale-[0.98]"
                 disabled={!canSave}
                 onClick={save}
               >

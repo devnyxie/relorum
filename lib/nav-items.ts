@@ -37,6 +37,7 @@ export const SETTINGS_LINK: NavItem = {
 export type SettingsSection = {
   slug: string;
   label: string;
+  description: string;
   icon: LucideIcon;
   adminOnly?: boolean;
 };
@@ -44,12 +45,12 @@ export type SettingsSection = {
 // Each is its own page under /settings - listed by the sidebar's Settings
 // group and, at phone width, by the /settings index.
 export const SETTINGS_SECTIONS: SettingsSection[] = [
-  { slug: "account", label: "Account", icon: User },
-  { slug: "bank", label: "Bank", icon: Landmark },
-  { slug: "tags", label: "Tags", icon: Tags },
-  { slug: "icons", label: "Icons", icon: ImageUp },
-  { slug: "admin", label: "Admin", icon: ShieldCheck, adminOnly: true },
-  { slug: "preferences", label: "Preferences", icon: SlidersHorizontal },
+  { slug: "account", label: "Account", description: "Name, sign-in, delete account", icon: User },
+  { slug: "bank", label: "Bank", description: "Connected banks and transactions", icon: Landmark },
+  { slug: "tags", label: "Tags", description: "Your tags and their colors", icon: Tags },
+  { slug: "icons", label: "Icons", description: "Icons you've uploaded", icon: ImageUp },
+  { slug: "admin", label: "Admin", description: "Developer tools and previews", icon: ShieldCheck, adminOnly: true },
+  { slug: "preferences", label: "Preferences", description: "Currency, region, categorization", icon: SlidersHorizontal },
 ];
 
 export function settingsSectionsFor(isAdmin: boolean): SettingsSection[] {

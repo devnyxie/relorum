@@ -1,8 +1,9 @@
 "use client";
 
-import { DurationInput, DurationRangeInput } from "./duration-input";
+import { DurationRangeInput } from "./duration-input";
+import { AutosaveText, FieldSelect } from "./autosave-field";
+import { useSerialSave } from "@/lib/save";
 import { formatInterval, presetForDays } from "@/lib/interval";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
 import { MoneyAddon } from "./money-addon";
 import { Input } from "@/components/ui/input";
@@ -30,6 +31,7 @@ import { Button } from "@/components/ui/button";
 import { PropertyRow } from "@/components/ui/property-row";
 import { StockGauge } from "./stock-gauge";
 import { QuantityGauge } from "./quantity-gauge";
+import { numericInput } from "@/lib/numeric-input";
 
 // Pieces shared between the item detail sheet and the standalone item page
 // (item-detail-body.tsx) - both render the exact same content, so this is
@@ -101,73 +103,50 @@ export function buildEditPayload(
 
 // Consumable gets a real discrete-quantity gauge (QuantityGauge), durable
 // with a real stored range gets the day-based StockGauge, everything else
-// gets the fixed-cadence "Avg interval"/"Predicted" rows. Renders as
-// PropertyRow siblings and makes the Stock/Avg-interval row
-// inline-editable via a hover-reveal pencil, matching
-// item-history-timeline.tsx's convention.
+// gets the fixed-cadence "Repeats"/"Predicted" rows.
 export function ItemStatCards({
   item,
   onEdit,
   onAdjustStockCount,
 }: {
   item: Item;
-  onEdit: (input: EditPayload) => void;
-  onAdjustStockCount: (count: number) => void;
+  onEdit: (input: EditPayload) => Promise<void>;
+  onAdjustStockCount: (count: number) => Promise<void>;
 }) {
   const meta = TYPE_META[item.type];
   const hasHistory = item.history.length > 0;
-  const [editingStock, setEditingStock] = useState(false);
-  const [editingCadence, setEditingCadence] = useState(false);
+  const [calibrating, setCalibrating] = useState(false);
   const canEditCadence = !isBankFed(item) && !isStockType(item);
 
-  if (usesQuantityStock(item)) {
-    return (
-      <>
-        <PropertyRow label="Stock" icon={Gauge}>
-          {editingStock ? (
-            <ItemStockRangeEditor
-              item={item}
-              onSave={(input) => {
-                onEdit(buildEditPayload(item, input));
-                setEditingStock(false);
-              }}
-              onAdjustStockCount={onAdjustStockCount}
-              onCancel={() => setEditingStock(false)}
-            />
-          ) : (
-            <div className="group/row flex items-center gap-2">
-              <QuantityGauge item={item} color={meta.colorVar} />
-              <RowEditButton onClick={() => setEditingStock(true)} />
-            </div>
-          )}
-        </PropertyRow>
-        <PropertyRow label="Last used" icon={History}>{hasHistory ? agoLabel(item.lastLogged) : "No history yet"}</PropertyRow>
-      </>
-    );
-  }
+  useEffect(() => {
+    setCalibrating(false);
+  }, [item.id]);
 
-  if (hasStockRange(item)) {
+  if (usesQuantityStock(item) || hasStockRange(item)) {
     return (
       <>
         <PropertyRow label="Stock" icon={Gauge}>
-          {editingStock ? (
-            <ItemStockRangeEditor
+          {calibrating ? (
+            <ItemStockCalibration
               item={item}
-              onSave={(input) => {
-                onEdit(buildEditPayload(item, input));
-                setEditingStock(false);
-              }}
+              onEdit={onEdit}
               onAdjustStockCount={onAdjustStockCount}
-              onCancel={() => setEditingStock(false)}
+              onDone={() => setCalibrating(false)}
             />
           ) : (
             <div className="group/row flex items-center gap-2">
-              <StockGauge item={item} color={meta.colorVar} />
-              <RowEditButton onClick={() => setEditingStock(true)} />
+              {usesQuantityStock(item) ? (
+                <QuantityGauge item={item} color={meta.colorVar} />
+              ) : (
+                <StockGauge item={item} color={meta.colorVar} />
+              )}
+              <RowEditButton onClick={() => setCalibrating(true)} />
             </div>
           )}
         </PropertyRow>
-        <PropertyRow label="Last logged" icon={History}>{hasHistory ? agoLabel(item.lastLogged) : "No history yet"}</PropertyRow>
+        <PropertyRow label={usesQuantityStock(item) ? "Last used" : "Last logged"} icon={History}>
+          {hasHistory ? agoLabel(item.lastLogged) : "No history yet"}
+        </PropertyRow>
       </>
     );
   }
@@ -175,20 +154,10 @@ export function ItemStatCards({
   return (
     <>
       <PropertyRow label="Repeats" icon={Repeat}>
-        {editingCadence ? (
-          <ItemCadenceEditor
-            item={item}
-            onSave={(intervalDays) => {
-              onEdit(buildEditPayload(item, { intervalDays }));
-              setEditingCadence(false);
-            }}
-            onCancel={() => setEditingCadence(false)}
-          />
+        {canEditCadence ? (
+          <ItemCadenceField item={item} onSave={(intervalDays) => onEdit(buildEditPayload(item, { intervalDays }))} />
         ) : (
-          <div className="group/row flex items-center gap-2">
-            <span>{formatInterval(item.avgIntervalDays)}</span>
-            {canEditCadence && <RowEditButton onClick={() => setEditingCadence(true)} />}
-          </div>
+          <span>{formatInterval(item.avgIntervalDays)}</span>
         )}
       </PropertyRow>
       <PropertyRow label="Last logged" icon={History}>{hasHistory ? agoLabel(item.lastLogged) : "No history yet"}</PropertyRow>
@@ -380,25 +349,17 @@ function AddStockForm({
       <div className="flex items-center gap-2">
         <Input
           autoFocus
-          type="number"
-          min={1}
-          max={maxAddable}
-          inputMode="numeric"
           aria-label="Quantity"
           value={quantity}
-          onChange={(e) => setQuantity(e.target.value)}
+          {...numericInput("integer", setQuantity)}
           placeholder="Qty"
         />
         <InputGroup>
           <MoneyAddon currency={currency} />
           <InputGroupInput
-            type="number"
-            min={0}
-            step="0.01"
-            inputMode="decimal"
             aria-label="Price"
             value={price}
-            onChange={(e) => setPrice(e.target.value)}
+            {...numericInput("decimal", setPrice)}
             placeholder="Price (optional)"
           />
         </InputGroup>
@@ -408,127 +369,108 @@ function AddStockForm({
   );
 }
 
-// Cadence preset + conditional custom-day count for subscription/
-// obligation items (fixed schedule, not a stored range) - same options/
-// validation lib/items-api.ts's cadenceOptionsFor already defines for the
-// add-item flow, so a subscription always offers the same presets whether
-// you're creating or editing one.
-function ItemCadenceEditor({
-  item,
-  onSave,
-  onCancel,
-}: {
-  item: Item;
-  onSave: (intervalDays: number) => void;
-  onCancel: () => void;
-}) {
-  const cadenceOptions = cadenceOptionsFor(item.type);
-  const matchingPreset = presetForDays(item.avgIntervalDays);
-  const [cadence, setCadence] = useState(matchingPreset?.value ?? CUSTOM_INTERVAL_VALUE);
-  const [customDays, setCustomDays] = useState(matchingPreset ? "" : String(item.avgIntervalDays));
-
-  const resolvedIntervalDays =
-    cadence === CUSTOM_INTERVAL_VALUE
-      ? parseInt(customDays, 10)
-      : (cadenceOptions.find((o) => o.value === cadence)?.days ?? null);
-  const valid = resolvedIntervalDays !== null && resolvedIntervalDays > 0;
+// Cadence preset, or a custom day count - same options as the add-item
+// flow (cadenceOptionsFor). A preset saves when picked; Custom reveals the
+// day count, which saves on blur.
+function ItemCadenceField({ item, onSave }: { item: Item; onSave: (intervalDays: number) => Promise<void> }) {
+  const options = cadenceOptionsFor(item.type);
+  const matched = presetForDays(item.avgIntervalDays);
+  const preset = options.find((o) => o.value === matched?.value || o.days === item.avgIntervalDays);
+  const [custom, setCustom] = useState(!preset);
+  const { queue } = useSerialSave(onSave);
 
   return (
-    <div className="flex w-full flex-col gap-1.5 rounded-md bg-raised p-2">
-      <div className="flex flex-col gap-2">
-        <NativeSelect
-          autoFocus
-          aria-label="Cadence"
-          className="w-full"
-          value={cadence}
-          onChange={(e) => setCadence(e.target.value)}
-          // A native select's OS dropdown can read as a swipe-to-dismiss
-          // start inside the drawer; see inline-editable.tsx.
-          data-base-ui-swipe-ignore
-        >
-          {cadenceOptions.map((o) => (
-            <NativeSelectOption key={o.value} value={o.value}>
-              {o.label}
-            </NativeSelectOption>
-          ))}
-          <NativeSelectOption value={CUSTOM_INTERVAL_VALUE}>Custom</NativeSelectOption>
-        </NativeSelect>
-        {cadence === CUSTOM_INTERVAL_VALUE && (
-          <DurationInput label="Custom interval" value={customDays} onChange={setCustomDays} placeholder="Every…" />
-        )}
-      </div>
-      <EditorActions saveDisabled={!valid} onSave={() => onSave(resolvedIntervalDays!)} onCancel={onCancel} />
+    <div className="flex flex-wrap items-center gap-2">
+      <FieldSelect
+        ariaLabel="Cadence"
+        value={custom || !preset ? CUSTOM_INTERVAL_VALUE : preset.value}
+        options={[...options.map(({ value, label }) => ({ value, label })), { value: CUSTOM_INTERVAL_VALUE, label: "Custom" }]}
+        onChange={(next) => {
+          if (next === CUSTOM_INTERVAL_VALUE) return setCustom(true);
+          setCustom(false);
+          const days = options.find((o) => o.value === next)?.days;
+          if (days && days !== item.avgIntervalDays) queue(days);
+        }}
+      />
+      {custom && (
+        <AutosaveText
+          value={String(item.avgIntervalDays)}
+          format={(days) => `Every ${days} days`}
+          numeric="integer"
+          parse={(raw) => {
+            const days = parseInt(raw, 10);
+            return Number.isNaN(days) || days <= 0 ? null : String(days);
+          }}
+          onSave={(days) => onSave(Number(days))}
+          ariaLabel="Custom interval in days"
+        />
+      )}
     </div>
   );
 }
 
-// Consumable/durable's stored min/max day range, bundled with a raw
-// stock-count correction - kept together in one mini-form because
-// item-edit-form.tsx (now removed) already bundled them the same way:
-// both are infrequent calibration corrections on the same "Stock"
-// concept, and splitting them across two separate row affordances would
-// recreate the exact "where do I click" confusion this redesign removes.
-function ItemStockRangeEditor({
+// Calibrating stock: the min/max day range (saved together, once focus
+// leaves it) and a raw stock-count correction, each saved on its own.
+function ItemStockCalibration({
   item,
-  onSave,
+  onEdit,
   onAdjustStockCount,
-  onCancel,
+  onDone,
 }: {
   item: Item;
-  onSave: (input: { intervalMinDays: number; intervalMaxDays: number }) => void;
-  onAdjustStockCount: (count: number) => void;
-  onCancel: () => void;
+  onEdit: (input: EditPayload) => Promise<void>;
+  onAdjustStockCount: (count: number) => Promise<void>;
+  onDone: () => void;
 }) {
-  const [rangeMinDays, setRangeMinDays] = useState(
-    item.intervalMinDays != null ? String(item.intervalMinDays) : String(item.avgIntervalDays),
+  const savedMin = String(item.intervalMinDays ?? item.avgIntervalDays);
+  const savedMax = String(item.intervalMaxDays ?? item.avgIntervalDays);
+  const [range, setRange] = useState({ min: savedMin, max: savedMax });
+  const { queue } = useSerialSave((next: { intervalMinDays: number; intervalMaxDays: number }) =>
+    onEdit(buildEditPayload(item, next)),
   );
-  const [rangeMaxDays, setRangeMaxDays] = useState(
-    item.intervalMaxDays != null ? String(item.intervalMaxDays) : String(item.avgIntervalDays),
-  );
-  const [stockCount, setStockCount] = useState(String(item.stockCount));
 
-  const parsedMinDays = rangeMinDays.trim() === "" ? null : parseInt(rangeMinDays, 10);
-  const parsedMaxDays = rangeMaxDays.trim() === "" ? null : parseInt(rangeMaxDays, 10);
-  const rangeValid =
-    parsedMinDays !== null && parsedMinDays > 0 && parsedMaxDays !== null && parsedMaxDays >= parsedMinDays;
-
-  const parsedStockCount = stockCount.trim() === "" ? null : parseInt(stockCount, 10);
-  const stockCountValid =
-    parsedStockCount !== null && parsedStockCount >= 0 && parsedStockCount <= MAX_STOCK_COUNT;
-
-  function handleSave() {
-    if (parsedStockCount !== null && parsedStockCount !== item.stockCount) {
-      onAdjustStockCount(parsedStockCount);
+  function commitRange() {
+    const min = parseInt(range.min, 10);
+    const max = parseInt(range.max, 10);
+    if (Number.isNaN(min) || Number.isNaN(max) || min <= 0 || max < min) {
+      setRange({ min: savedMin, max: savedMax });
+      return;
     }
-    onSave({ intervalMinDays: parsedMinDays!, intervalMaxDays: parsedMaxDays! });
+    if (range.min !== savedMin || range.max !== savedMax) queue({ intervalMinDays: min, intervalMaxDays: max });
   }
 
   return (
-    <div className="flex w-full flex-col gap-1.5 rounded-md bg-raised p-2">
-      <DurationRangeInput
-        min={rangeMinDays}
-        max={rangeMaxDays}
-        onChange={({ min, max }) => {
-          setRangeMinDays(min);
-          setRangeMaxDays(max);
+    <div className="flex w-full flex-col gap-2 rounded-md bg-raised p-2">
+      <div
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commitRange();
         }}
-        minLabel="Shortest interval"
-        maxLabel="Longest interval"
-      />
-      <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-1.5">
-        <span className="text-caption text-muted-foreground">Current stock</span>
-        <Input
-          type="number"
-          min={0}
-          max={MAX_STOCK_COUNT}
-          inputMode="numeric"
-          aria-label="Current stock"
-          value={stockCount}
-          onChange={(e) => setStockCount(e.target.value)}
-          className="w-20 text-right"
+      >
+        <DurationRangeInput
+          min={range.min}
+          max={range.max}
+          onChange={setRange}
+          minLabel="Shortest interval"
+          maxLabel="Longest interval"
         />
       </div>
-      <EditorActions saveDisabled={!rangeValid || !stockCountValid} onSave={handleSave} onCancel={onCancel} />
+      <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-1.5">
+        <span className="text-caption text-muted-foreground">Current stock</span>
+        <AutosaveText
+          value={String(item.stockCount)}
+          numeric="integer"
+          parse={(raw) => {
+            const count = parseInt(raw, 10);
+            return Number.isNaN(count) || count < 0 || count > MAX_STOCK_COUNT ? null : String(count);
+          }}
+          onSave={(count) => onAdjustStockCount(Number(count))}
+          ariaLabel="Current stock"
+          className="text-right tabular-nums"
+        />
+      </div>
+      <Button variant="outline" size="field" className="self-end pointer-coarse:self-stretch" onClick={onDone}>
+        Done
+      </Button>
     </div>
   );
 }

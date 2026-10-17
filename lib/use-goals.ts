@@ -94,18 +94,9 @@ export function useGoals() {
     [closeGoalForm],
   );
 
-  // Called directly by each inline editor in goal-detail-sheet.tsx now
-  // (name, target+date, icon), not funneled through a form's Save button -
-  // same silent-on-success, toast-on-failure shape as use-items.ts's own
-  // updateItem, since a routine inline edit's feedback is the value
-  // updating in place, not a toast on top of it (apple-design: reserve
-  // toasts for moments that need one).
+  // Edits throw; the caller reports them through lib/save.ts.
   const updateGoal = useCallback(async (id: string, input: Parameters<typeof apiUpdateGoal>[1]) => {
-    try {
-      replaceGoal(await apiUpdateGoal(id, input));
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't update goal");
-    }
+    replaceGoal(await apiUpdateGoal(id, input));
   }, []);
 
   const deleteGoal = useCallback(async (id: string) => {
@@ -140,7 +131,6 @@ export function useGoals() {
       const result = await apiAdjustGoalProgress(id, progress, force);
       if ("needsConfirmation" in result) return result;
       replaceGoal(result);
-      toast.success("Goal corrected");
       return result;
     },
     [],
@@ -156,11 +146,7 @@ export function useGoals() {
   );
 
   const pauseGoalSchedule = useCallback(async (id: string) => {
-    try {
-      replaceGoal(await apiPauseGoalSchedule(id));
-    } catch {
-      toast.error("Couldn't pause auto-save");
-    }
+    replaceGoal(await apiPauseGoalSchedule(id));
   }, []);
 
   const completeGoal = useCallback(async (id: string) => {

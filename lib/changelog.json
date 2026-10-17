@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.6.1",
+    "date": "2026-10-17",
+    "title": "Changes save themselves, and you can always get back in",
+    "highlights": [
+      "Edits save as you go, with a quiet \"Saved\" confirmation",
+      "Connect Google or GitHub to your account from Settings",
+      "Forgot your password? Reset it with a code sent to your email",
+      "Track as item always opens the bill it was suggested for"
+    ]
+  },
+  {
     "version": "0.6.0",
     "date": "2026-10-17",
     "title": "A new Settings, a smarter sidebar and tidier sheets",

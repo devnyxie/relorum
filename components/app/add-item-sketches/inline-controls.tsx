@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { kindTint } from "./sketch-fields";
+import { numericInput } from "@/lib/numeric-input";
 
 // Values you can tap right where they're read: a quiet tint at rest, a stronger one on hover.
 const tokenClass =
@@ -83,17 +84,14 @@ export function InlineNumber({
 }) {
   return (
     <Input
-      type="number"
-      inputMode="numeric"
       aria-label={ariaLabel}
       data-large-field
-      min={min}
       value={value}
-      onChange={(e) => onChange(Math.max(min, Number(e.target.value) || min))}
+      {...numericInput("integer", (v) => onChange(Math.max(min, Number(v) || min)))}
       style={{ ...tokenStyle(kind), width: `${String(value).length + 1.6}ch` }}
       className={cn(
         tokenClass,
-        "h-auto justify-center border-0 text-center text-title3 font-medium tabular-nums [appearance:textfield] md:text-title3 dark:bg-(--tint) dark:hover:bg-(--tint-hover) [&::-webkit-inner-spin-button]:appearance-none",
+        "h-auto justify-center border-0 text-center text-title3 font-medium tabular-nums md:text-title3 dark:bg-(--tint) dark:hover:bg-(--tint-hover)",
       )}
     />
   );

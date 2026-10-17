@@ -13,19 +13,20 @@ export type ItemDetailProps = {
   onLog: () => void;
   onExtend: () => void;
   onAddStock: (quantity?: number, price?: number) => void;
-  onAdjustStockCount: (count: number) => void;
-  onEdit: (input: EditPayload) => void;
+  // Edits reject on failure; callers report them through lib/save.ts.
+  onAdjustStockCount: (count: number) => Promise<void>;
+  onEdit: (input: EditPayload) => Promise<void>;
   onEditHistoryEvent: (
     eventId: string,
     input: { occurredAt: string; price?: number; notes?: string },
-  ) => void;
+  ) => Promise<void>;
   onRemoveHistoryEvent: (eventId: string) => void;
   onRemoveHistoryEvents: (eventIds: string[]) => void;
   onDelete: () => void;
   onFollow: (source: { seriesId: string } | { merchantId: string }) => void;
   onUnfollow: (ruleId: string) => void;
   onAddCharges: (transactionIds: string[]) => void;
-  onSetIcon: (selection: IconSelection) => void;
+  onSetIcon: (selection: IconSelection) => Promise<void>;
   onSetPinned: (pinned: boolean) => void;
 };
 

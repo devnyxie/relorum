@@ -48,15 +48,10 @@ export function useTags({ onUpdated, onDeleted }: { onUpdated: (tag: Tag) => voi
 
   const updateTag = useCallback(
     async (id: string, patch: { name?: string; color?: TagColor }) => {
-      try {
-        const tag = await apiUpdateTag(id, patch);
-        setTags((prev) => prev.map((t) => (t.id === id ? tag : t)).sort(byName));
-        onUpdated(tag);
-        return tag;
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Couldn't update the tag");
-        return null;
-      }
+      const tag = await apiUpdateTag(id, patch);
+      setTags((prev) => prev.map((t) => (t.id === id ? tag : t)).sort(byName));
+      onUpdated(tag);
+      return tag;
     },
     [onUpdated],
   );

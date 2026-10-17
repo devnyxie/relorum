@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const ALWAYS_ALLOWED = ["/marketing", "/signin", "/signup"];
+const ALWAYS_ALLOWED = ["/marketing", "/signin", "/signup", "/forgot-password"];
 const ALWAYS_ALLOWED_PREFIXES = ["/legal"];
 
 // Marketing is the default for anyone without a session - not gated by an

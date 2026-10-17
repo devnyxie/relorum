@@ -2,6 +2,7 @@ package payments_test
 
 import (
 	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
@@ -27,7 +28,7 @@ func payeeMerchant(t *testing.T, db *sql.DB, name string) uuid.NullUUID {
 
 // payeeSeries is one amount band with its charges, given newest-last as
 // (days ago, amount) pairs.
-func payeeSeries(t *testing.T, db *sql.DB, userID, accountID uuid.UUID, merchant uuid.NullUUID, fingerprint string, charges ...[2]float64) {
+func payeeSeries(t *testing.T, db *sql.DB, userID, accountID uuid.UUID, merchant uuid.NullUUID, fingerprint string, charges ...[2]float64) uuid.UUID {
 	t.Helper()
 	seriesID := uuid.New()
 	if _, err := db.Exec(
@@ -47,6 +48,7 @@ func payeeSeries(t *testing.T, db *sql.DB, userID, accountID uuid.UUID, merchant
 			t.Fatalf("creating transaction: %v", err)
 		}
 	}
+	return seriesID
 }
 
 // The real shapes from a real account: a supermarket's charges land in
@@ -120,5 +122,59 @@ func TestBankPayees_SkipsFollowedBill(t *testing.T) {
 	}
 	if len(payees) != 0 {
 		t.Errorf("got %d payees, want none", len(payees))
+	}
+}
+
+// "Track as item" opens on the series itself: a bill seen twice, an
+// autopay that wobbles by a few grosze, and a shop's two-charge bill the
+// payee list leaves out all come back as that bill.
+func TestBankBillPick_OpensOnTheSeries(t *testing.T) {
+	db := testDB(t)
+	userID, accountID := testBankAccount(t, db)
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+
+	netflix := payeeSeries(t, db, userID, accountID, payeeMerchant(t, db, "Test Netflix"), "TEST NETFLIX", [2]float64{31, 55}, [2]float64{1, 55})
+	autopay := payeeSeries(t, db, userID, accountID, uuid.NullUUID{}, "TEST AUTOPAY", [2]float64{26, 138.48}, [2]float64{1, 138.09})
+	shop := payeeMerchant(t, db, "Test Shop")
+	payeeSeries(t, db, userID, accountID, shop, "TEST SHOP", [2]float64{40, 25.99}, [2]float64{20, 61.20})
+	shopBill := payeeSeries(t, db, userID, accountID, shop, "TEST SHOP", [2]float64{35, 19.99}, [2]float64{5, 19.99})
+
+	for name, id := range map[string]uuid.UUID{"netflix": netflix, "autopay": autopay, "shop bill": shopBill} {
+		pick, err := payments.BankBillPick(db, userID, id, today)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if pick.Bill.SeriesID != id || len(pick.Bill.Charges) != 2 {
+			t.Errorf("%s: got bill %v with %d charges, want its own with 2", name, pick.Bill.SeriesID, len(pick.Bill.Charges))
+		}
+	}
+}
+
+func TestBankBillPick_RefusesWhatCantBeTracked(t *testing.T) {
+	db := testDB(t)
+	userID, accountID := testBankAccount(t, db)
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+
+	optician := payeeSeries(t, db, userID, accountID, uuid.NullUUID{}, "TEST OPTYK", [2]float64{51, 600}, [2]float64{48, 524.07})
+	if _, err := payments.BankBillPick(db, userID, optician, today); !errors.Is(err, payments.ErrNotABill) {
+		t.Errorf("optician: got %v, want ErrNotABill", err)
+	}
+
+	rent := payeeSeries(t, db, userID, accountID, uuid.NullUUID{}, "TEST RENT", [2]float64{61, 1850}, [2]float64{31, 1850}, [2]float64{1, 1850})
+	itemID := uuid.New()
+	if _, err := db.Exec(`INSERT INTO tracked_items (id, user_id, name, type) VALUES ($1,$2,'Rent','obligation')`, itemID, userID); err != nil {
+		t.Fatalf("creating item: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO item_rules (item_id, user_id, kind, series_id) VALUES ($1,$2,'series',$3)`, itemID, userID, rent); err != nil {
+		t.Fatalf("following the bill: %v", err)
+	}
+	if _, err := payments.BankBillPick(db, userID, rent, today); !errors.Is(err, payments.ErrBillTracked) {
+		t.Errorf("rent: got %v, want ErrBillTracked", err)
+	}
+
+	otherUser, _ := testBankAccount(t, db)
+	if _, err := payments.BankBillPick(db, otherUser, rent, today); !errors.Is(err, payments.ErrSeriesNotFound) {
+		t.Errorf("someone else's series: got %v, want ErrSeriesNotFound", err)
 	}
 }

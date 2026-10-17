@@ -102,6 +102,9 @@
   --safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --safe-area-left: env(safe-area-inset-left, 0px);
 
+  /* Toasts and the unsaved-changes bar float clear of the phone tab bar. */
+  --floating-bottom: calc(4.5rem + var(--safe-area-bottom));
+
   --background: #0e0e0f;
   --foreground: #f0f0f0;
   --surface: #141416;
@@ -527,13 +530,9 @@
   }
 }
 
-/* Number fields never show the stepper arrows; amounts are typed. */
-input[type="number"] {
-  appearance: textfield;
-  -moz-appearance: textfield;
-}
-input[type="number"]::-webkit-inner-spin-button,
-input[type="number"]::-webkit-outer-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
+
+@media (min-width: 768px) {
+  :root {
+    --floating-bottom: 1.5rem;
+  }
 }

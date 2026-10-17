@@ -8,8 +8,9 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { login } from "@/lib/auth-api";
+import { login, needsVerification, resendVerification, verifyEmail } from "@/lib/auth-api";
 import { OAuthButtons } from "@/components/auth/oauth-buttons";
+import { CodeStep } from "@/components/auth/code-step";
 
 const oauthErrorMessages: Record<string, string> = {
   oauth_no_account: "No account found for that email - sign up first.",
@@ -32,6 +33,8 @@ function SignInForm() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  // Set when the account still has to prove its email.
+  const [verifying, setVerifying] = useState<string | null>(null);
 
   useEffect(() => {
     const error = searchParams.get("error");
@@ -43,8 +46,9 @@ function SignInForm() {
     setLoading(true);
     setFormError(null);
     try {
-      await login({ email, password });
-      router.push("/");
+      const result = await login({ email, password });
+      if (needsVerification(result)) setVerifying(result.email);
+      else router.push("/");
     } catch {
       setFormError("Invalid email or password");
     } finally {
@@ -56,9 +60,22 @@ function SignInForm() {
     <main className="flex min-h-dvh items-center justify-center bg-background p-6">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle>Sign in</CardTitle>
+          <CardTitle>{verifying ? "Check your email" : "Sign in"}</CardTitle>
         </CardHeader>
         <CardContent>
+          {verifying ? (
+            <CodeStep
+              email={verifying}
+              submitLabel="Verify and sign in"
+              onSubmit={async (code) => {
+                await verifyEmail({ email: verifying, code });
+                router.push("/");
+              }}
+              onResend={() => resendVerification(verifying)}
+              onBack={() => setVerifying(null)}
+            />
+          ) : (
+          <>
           {formError && (
             <Alert variant="destructive" className="mb-3">
               <OctagonX />
@@ -90,6 +107,12 @@ function SignInForm() {
               }}
               autoComplete="current-password"
             />
+            <Link
+              href={email ? `/forgot-password?email=${encodeURIComponent(email)}` : "/forgot-password"}
+              className="-mt-1 self-end text-caption text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            >
+              Forgot password?
+            </Link>
             <Button type="submit" disabled={loading} className="mt-1 justify-center">
               {loading && <Loader2 className="size-3.5 animate-spin" />}
               Sign in
@@ -102,6 +125,8 @@ function SignInForm() {
               Sign up
             </Link>
           </p>
+          </>
+          )}
         </CardContent>
       </Card>
     </main>

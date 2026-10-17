@@ -236,6 +236,12 @@ export function getBankPayees(): Promise<BankPayee[]> {
   return request("/items/bank-payees");
 }
 
+// One payment series as a bill to start an item from - rejects with the
+// reason when it can't be tracked.
+export function getBankBillPick(seriesId: string): Promise<{ payee: BankPayee; bill: BankBill }> {
+  return request(`/items/bank-payees/bills/${seriesId}`);
+}
+
 // What an item starts from, or takes on, at the bank: a bill, every charge
 // from a shop, or specific charges.
 export type BankSource = { seriesId: string } | { merchantId: string } | { transactionIds: string[] };

@@ -44,7 +44,7 @@ export function NoBankEmpty({
         </EmptyHeader>
         {canSync && (
           <EmptyContent>
-            <Button className="h-11" variant="outline" onClick={syncBank}>
+            <Button size="lg" variant="outline" onClick={syncBank}>
               <RefreshCw />
               Sync now
             </Button>
@@ -64,7 +64,7 @@ export function NoBankEmpty({
         <EmptyDescription>{description}</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button className="h-11" nativeButton={false} render={<Link href="/settings/bank" />}>
+        <Button size="lg" nativeButton={false} render={<Link href="/settings/bank" />}>
           Connect a bank
         </Button>
       </EmptyContent>

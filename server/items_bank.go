@@ -6,6 +6,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 
 	"github.com/devnyxie/relorum/items"
@@ -26,6 +27,26 @@ func (a *App) getBankPayees(c *echo.Context) error {
 		payees = []payments.Payee{}
 	}
 	return c.JSON(200, payees)
+}
+
+// GET /items/bank-payees/bills/:seriesId - wrapped in requireAuth.
+func (a *App) getBankBillPick(c *echo.Context) error {
+	userID := userIDFromContext(c)
+	seriesID, err := uuid.Parse(c.Param("seriesId"))
+	if err != nil {
+		return c.JSON(400, "invalid payment series id")
+	}
+	pick, err := payments.BankBillPick(a.DB, userID, seriesID, a.userToday(userID))
+	switch {
+	case errors.Is(err, payments.ErrSeriesNotFound):
+		return c.JSON(404, err.Error())
+	case errors.Is(err, payments.ErrBillTracked), errors.Is(err, payments.ErrShopFollowed), errors.Is(err, payments.ErrNotABill):
+		return c.JSON(409, err.Error())
+	case err != nil:
+		log.Println("Error loading bank bill:", err)
+		return c.JSON(500, "internal server error")
+	}
+	return c.JSON(200, pick)
 }
 
 type addItemRuleRequest struct {

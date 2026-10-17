@@ -1,8 +1,6 @@
 "use client";
 
 import { AnimatedNumber } from "./animated-number";
-import { Input } from "@/components/ui/input";
-import { EditorActions } from "./editor-actions";
 import { useState } from "react";
 import { Banknote, CalendarClock, CalendarDays, Check, ChevronDown, Loader2, Repeat, Target, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
@@ -14,6 +12,7 @@ import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
 import { MoneyAddon } from "./money-addon";
 import { PropertyRow } from "@/components/ui/property-row";
 import { useConfirm } from "@/lib/use-confirm";
+import { SaveCancelled, saveWithFeedback } from "@/lib/save";
 import { formatPrice, toISO } from "@/lib/domain";
 import { goalPaceCaption } from "@/lib/goal-pace";
 import { goalIconInputFromSelection } from "@/lib/goal-icon-selection";
@@ -22,13 +21,13 @@ import { GOAL_YEARS_AHEAD, type Goal, type GoalContribution, type GoalIconInput,
 import { GoalIcon } from "./goal-icon";
 import { GoalProgressBar } from "./goal-progress-bar";
 import { IconPickerModal } from "./icon-picker-modal";
-import { InlineEditableSelect, InlineEditableText } from "./inline-editable";
-import { RowEditButton } from "./item-detail-shared";
+import { AutosaveSelect, AutosaveText } from "./autosave-field";
 import { DetailSheet } from "./detail-sheet";
 import { SettingsGroup, SettingsNote } from "./settings-group";
 import { SheetToolbar, useScrolled } from "./sheet-toolbar";
 import { DateField } from "@/components/app/date-field";
 import { DayOfMonthField } from "@/components/app/day-of-month-field";
+import { numericInput } from "@/lib/numeric-input";
 
 type GoalEditPayload = { name: string; target?: number; targetDate?: string } & GoalIconInput;
 type SetScheduleInput = { mode: "fixed" | "auto"; amount?: number; dayOfMonth: number; active: boolean };
@@ -148,17 +147,13 @@ function DepositField({
         <InputGroup className="min-w-0 flex-1">
           <MoneyAddon currency={currency} />
           <InputGroupInput
-            type="number"
-            inputMode="decimal"
-            min={0}
-            step="0.01"
             aria-label="Deposit amount"
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            {...numericInput("decimal", setAmount)}
             placeholder="Amount"
           />
         </InputGroup>
-        <Button type="submit" size="lg" disabled={busy || !valid} className="h-11 px-5">
+        <Button type="submit" size="field" disabled={busy || !valid}>
           {busy && <Loader2 className="size-3.5 animate-spin" />}
           Deposit
         </Button>
@@ -173,41 +168,6 @@ function DepositField({
         </button>
       )}
     </form>
-  );
-}
-
-// Directly corrects the total, the way item-detail-shared.tsx's
-// ItemStockRangeEditor directly corrects a stock count - a data-integrity
-// fix, distinct from DepositField's "add a real deposit" above it.
-function GoalProgressEditor({
-  goal,
-  busy,
-  onSave,
-  onCancel,
-}: {
-  goal: Goal;
-  busy: boolean;
-  onSave: (value: number) => void;
-  onCancel: () => void;
-}) {
-  const [value, setValue] = useState(goal.progress);
-  const parsed = parseFloat(value);
-  const valid = !Number.isNaN(parsed) && parsed >= 0;
-
-  return (
-    <div className="flex w-full flex-col gap-1.5 rounded-md bg-raised p-2">
-      <Input
-        autoFocus
-        type="number"
-        min={0}
-        step="0.01"
-        inputMode="decimal"
-        aria-label="Saved so far"
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-      />
-      <EditorActions saveDisabled={!valid} busy={busy} onSave={() => onSave(parsed)} onCancel={onCancel} />
-    </div>
   );
 }
 
@@ -239,8 +199,6 @@ function GoalDetailBody({
   const { confirm, dialog: confirmDialog } = useConfirm();
   const { scrolled, onScroll } = useScrolled();
   const [depositBusy, setDepositBusy] = useState(false);
-  const [progressBusy, setProgressBusy] = useState(false);
-  const [editingProgress, setEditingProgress] = useState(false);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const progress = parseFloat(goal.progress);
   const target = goal.target != null ? parseFloat(goal.target) : null;
@@ -274,30 +232,21 @@ function GoalDetailBody({
   // Same over-balance warning as a deposit, only on an upward correction
   // (a downward one only ever frees up balance) - see
   // server/goals/goals.go's AdjustGoalProgress.
-  async function handleAdjustProgress(newProgress: number) {
-    setProgressBusy(true);
-    try {
-      const result = await onAdjustProgress(goal.id, newProgress);
-      if ("needsConfirmation" in result) {
-        const proceed = await confirm({
-          title: "Reserve more than your balance?",
-          description: `Your goals would hold ${formatPrice(parseFloat(result.resultingReserve), currency)} against a ${formatPrice(parseFloat(result.currentBalance), currency)} balance, which is more than you have. No money moves either way.`,
-          confirmLabel: "Correct anyway",
-          destructive: true,
-        });
-        if (!proceed) return;
-        await onAdjustProgress(goal.id, newProgress, true);
-      }
-      setEditingProgress(false);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't correct progress");
-    } finally {
-      setProgressBusy(false);
-    }
+  async function adjustProgress(newProgress: number) {
+    const result = await onAdjustProgress(goal.id, newProgress);
+    if (!("needsConfirmation" in result)) return;
+    const proceed = await confirm({
+      title: "Reserve more than your balance?",
+      description: `Your goals would hold ${formatPrice(parseFloat(result.resultingReserve), currency)} against a ${formatPrice(parseFloat(result.currentBalance), currency)} balance, which is more than you have. No money moves either way.`,
+      confirmLabel: "Correct anyway",
+      destructive: true,
+    });
+    if (!proceed) throw new SaveCancelled();
+    await onAdjustProgress(goal.id, newProgress, true);
   }
 
   function handleIconSelect(selection: IconSelection) {
-    onUpdate(goal.id, buildGoalEditPayload(goal, goalIconInputFromSelection(selection)));
+    saveWithFeedback(() => onUpdate(goal.id, buildGoalEditPayload(goal, goalIconInputFromSelection(selection))));
     setIconPickerOpen(false);
   }
 
@@ -316,17 +265,13 @@ function GoalDetailBody({
 
   const scheduleOn = goal.schedule?.active === true;
 
-  function handleScheduleMode(value: string) {
-    if (value === "off") {
-      onPauseSchedule(goal.id);
-      return;
-    }
+  function setScheduleMode(value: string): Promise<unknown> {
+    if (value === "off") return onPauseSchedule(goal.id);
     if (value === "auto") {
-      onSetSchedule(goal.id, { mode: "auto", dayOfMonth: goal.schedule?.dayOfMonth ?? 1, active: true });
-      return;
+      return onSetSchedule(goal.id, { mode: "auto", dayOfMonth: goal.schedule?.dayOfMonth ?? 1, active: true });
     }
     const amount = goal.schedule?.amount ?? goal.suggestedMonthlyPace;
-    onSetSchedule(goal.id, {
+    return onSetSchedule(goal.id, {
       mode: "fixed",
       amount: amount ? parseFloat(amount) : 1,
       dayOfMonth: goal.schedule?.dayOfMonth ?? 1,
@@ -383,7 +328,7 @@ function GoalDetailBody({
               />
             </button>
             <div className="flex min-w-0 flex-col gap-0.5">
-              <InlineEditableText
+              <AutosaveText
                 value={goal.name}
                 onSave={(name) => onUpdate(goal.id, buildGoalEditPayload(goal, { name }))}
                 ariaLabel="Goal name"
@@ -396,24 +341,24 @@ function GoalDetailBody({
         </div>
 
         <div className="flex flex-col gap-2.5">
-          {editingProgress ? (
-            <GoalProgressEditor
-              goal={goal}
-              busy={progressBusy}
-              onSave={handleAdjustProgress}
-              onCancel={() => setEditingProgress(false)}
+          <div className="flex items-baseline justify-between gap-3">
+            <AutosaveText
+              value={goal.progress}
+              format={(value) => <AnimatedNumber value={parseFloat(value)} currency={currency} delay={0.15} />}
+              numeric="decimal"
+              parse={(raw) => {
+                const parsed = Number(raw.trim());
+                return raw.trim() === "" || Number.isNaN(parsed) || parsed < 0 ? null : raw.trim();
+              }}
+              onSave={(value) => adjustProgress(Number(value))}
+              ariaLabel="Saved so far"
+              appearance="plain"
+              className="text-title1 font-semibold tabular-nums tracking-tight text-foreground"
             />
-          ) : (
-            <div className="group/row flex items-baseline justify-between gap-3">
-              <span className="flex items-center gap-1.5 text-title1 font-semibold tabular-nums tracking-tight text-foreground">
-                <AnimatedNumber value={progress} currency={currency} delay={0.15} />
-                <RowEditButton onClick={() => setEditingProgress(true)} />
-              </span>
-              {target != null && (
-                <span className="text-footnote tabular-nums text-muted-foreground">of {formatPrice(target, currency)}</span>
-              )}
-            </div>
-          )}
+            {target != null && (
+              <span className="text-footnote tabular-nums text-muted-foreground">of {formatPrice(target, currency)}</span>
+            )}
+          </div>
           {target != null && !goal.completed && (
             <GoalProgressBar progress={progress} target={target} className="h-2 w-full" />
           )}
@@ -432,23 +377,23 @@ function GoalDetailBody({
         {!goal.completed && (
           <SettingsGroup>
             <PropertyRow label="Auto-save" icon={Repeat}>
-              <InlineEditableSelect
+              <AutosaveSelect
                 value={scheduleOn ? goal.schedule!.mode : "off"}
                 options={[
                   { value: "off", label: "Off" },
                   { value: "fixed", label: "Fixed" },
                   ...((target != null && goal.targetDate) || (scheduleOn && goal.schedule!.mode === "auto") ? [{ value: "auto", label: "Automatic" }] : []),
                 ]}
-                onSave={handleScheduleMode}
+                onSave={setScheduleMode}
                 ariaLabel="Auto-save"
               />
             </PropertyRow>
             {scheduleOn && goal.schedule!.mode === "fixed" && (
               <PropertyRow label="Amount" icon={Banknote}>
-                <InlineEditableText
+                <AutosaveText
                   value={goal.schedule!.amount ?? ""}
-                  displayValue={goal.schedule!.amount ? formatPrice(parseFloat(goal.schedule!.amount), currency) : undefined}
-                  type="number"
+                  format={(amount) => formatPrice(parseFloat(amount), currency)}
+                  numeric="decimal"
                   parse={(raw) => {
                     const trimmed = raw.trim();
                     const parsed = Number(trimmed);
@@ -478,12 +423,14 @@ function GoalDetailBody({
                 <DayOfMonthField
                   value={goal.schedule!.dayOfMonth}
                   onChange={(day) =>
-                    onSetSchedule(goal.id, {
-                      mode: goal.schedule!.mode,
-                      amount: goal.schedule!.mode === "fixed" ? parseFloat(goal.schedule!.amount ?? "0") : undefined,
-                      dayOfMonth: day,
-                      active: true,
-                    })
+                    saveWithFeedback(() =>
+                      onSetSchedule(goal.id, {
+                        mode: goal.schedule!.mode,
+                        amount: goal.schedule!.mode === "fixed" ? parseFloat(goal.schedule!.amount ?? "0") : undefined,
+                        dayOfMonth: day,
+                        active: true,
+                      }),
+                    )
                   }
                   ariaLabel="Auto-save day"
                   className="h-9 w-44 text-callout md:text-callout"
@@ -499,10 +446,10 @@ function GoalDetailBody({
 
         <SettingsGroup>
           <PropertyRow label="Target" icon={Target}>
-            <InlineEditableText
+            <AutosaveText
               value={goal.target ?? ""}
-              displayValue={target != null ? formatPrice(target, currency) : undefined}
-              type="number"
+              format={(value) => formatPrice(parseFloat(value), currency)}
+              numeric="decimal"
               emptyLabel="No target"
               parse={(raw) => {
                 const trimmed = raw.trim();
@@ -512,7 +459,7 @@ function GoalDetailBody({
               }}
               onSave={(value) => {
                 const newTarget = value === "" ? undefined : Number(value);
-                onUpdate(
+                return onUpdate(
                   goal.id,
                   buildGoalEditPayload(goal, {
                     target: newTarget,
@@ -532,7 +479,9 @@ function GoalDetailBody({
               placeholder={target != null ? "No date" : "Add an amount first"}
               disabled={target == null}
               clearable
-              onChange={(targetDate) => onUpdate(goal.id, buildGoalEditPayload(goal, { targetDate: targetDate || undefined }))}
+              onChange={(targetDate) =>
+                saveWithFeedback(() => onUpdate(goal.id, buildGoalEditPayload(goal, { targetDate: targetDate || undefined })))
+              }
               ariaLabel="Target date"
               className="h-9 w-44 text-callout md:text-callout"
             />

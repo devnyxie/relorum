@@ -2,6 +2,7 @@ package payments
 
 import (
 	"database/sql"
+	"errors"
 	"math"
 	"sort"
 	"time"
@@ -20,14 +21,7 @@ import (
 // steady rhythm, everything else is shown as its charges, grouped only when
 // they match to the cent.
 
-const (
-	minBillCharges   = 2
-	minBillGapDays   = 7
-	maxBillGapSpread = 0.2  // coefficient of variation of the gaps
-	samePrice        = 0.02 // charges this close count as the same price
-	maxPriceChanges  = 1    // a bill may go up (or down) once
-	maxAmounts       = 60
-)
+const maxAmounts = 60
 
 type Payee struct {
 	Key  string `json:"key"`
@@ -92,64 +86,10 @@ type payeeGroup struct {
 // BankPayees lists the payees a user can add an item from, likeliest first:
 // payees with bills, then shops by spend, then rare buys.
 func BankPayees(db *sql.DB, userID uuid.UUID, today time.Time) ([]Payee, error) {
-	var currency string
-	if err := db.QueryRow(`SELECT currency FROM users WHERE id=$1`, userID).Scan(&currency); err != nil {
-		return nil, err
-	}
-	rows, err := db.Query(
-		`SELECT t.id, t.booking_date, abs(t.amount), ps.id, ps.fingerprint, ps.merchant_id, m.clean_name,
-		        ps.resolved_name, COALESCE(ps.resolved_category, ''),
-		        EXISTS(SELECT 1 FROM item_events e WHERE e.transaction_id = t.id),
-		        EXISTS(SELECT 1 FROM item_rules r WHERE r.series_id = ps.id),
-		        EXISTS(SELECT 1 FROM item_rules r WHERE r.user_id = $1 AND r.merchant_id = ps.merchant_id)
-		 FROM bank_transactions t
-		 JOIN bank_accounts ba ON ba.id = t.account_id
-		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 JOIN payment_series_resolved ps ON ps.id = t.series_id
-		 LEFT JOIN merchants m ON m.id = ps.merchant_id
-		 WHERE bc.user_id = $1 AND t.credit_debit = 'DBIT' AND t.booking_date IS NOT NULL
-		   AND (ba.currency IS NULL OR ba.currency = $2)
-		   AND COALESCE(ps.resolved_category, '') <> 'Income'
-		 ORDER BY t.booking_date DESC, t.id`,
-		userID, currency,
-	)
+	currency, groups, order, err := payeeGroups(db, userID, uuid.NullUUID{})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	groups := map[string]*payeeGroup{}
-	var order []string
-	for rows.Next() {
-		var c payeeCharge
-		var fingerprint string
-		var merchantID uuid.NullUUID
-		var merchantName sql.NullString
-		var shopFollowed bool
-		if err := rows.Scan(&c.txID, &c.date, &c.amount, &c.seriesID, &fingerprint, &merchantID, &merchantName,
-			&c.seriesNm, &c.category, &c.assigned, &c.billTaken, &shopFollowed); err != nil {
-			return nil, err
-		}
-		key := "fp:" + fingerprint
-		if merchantID.Valid {
-			key = "merchant:" + merchantID.UUID.String()
-		}
-		g, ok := groups[key]
-		if !ok {
-			name := c.seriesNm
-			if merchantName.Valid {
-				name = merchantName.String
-			}
-			g = &payeeGroup{key: key, name: name, merchantID: merchantID, shopFollowed: shopFollowed}
-			groups[key] = g
-			order = append(order, key)
-		}
-		g.charges = append(g.charges, c)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
 	since := spend.WindowStart(today)
 	var payees []Payee
 	for _, key := range order {
@@ -168,6 +108,120 @@ func BankPayees(db *sql.DB, userID uuid.UUID, today time.Time) ([]Payee, error) 
 		return payees[i].LastSeen > payees[j].LastSeen
 	})
 	return payees, nil
+}
+
+// payeeGroups loads the user's debit charges grouped by payee, newest
+// first; with onlySeries set, just the payee that series belongs to.
+func payeeGroups(db *sql.DB, userID uuid.UUID, onlySeries uuid.NullUUID) (string, map[string]*payeeGroup, []string, error) {
+	var currency string
+	if err := db.QueryRow(`SELECT currency FROM users WHERE id=$1`, userID).Scan(&currency); err != nil {
+		return "", nil, nil, err
+	}
+	rows, err := db.Query(
+		`SELECT t.id, t.booking_date, abs(t.amount), ps.id, ps.fingerprint, ps.merchant_id, m.clean_name,
+		        ps.resolved_name, COALESCE(ps.resolved_category, ''),
+		        EXISTS(SELECT 1 FROM item_events e WHERE e.transaction_id = t.id),
+		        EXISTS(SELECT 1 FROM item_rules r WHERE r.series_id = ps.id),
+		        EXISTS(SELECT 1 FROM item_rules r WHERE r.user_id = $1 AND r.merchant_id = ps.merchant_id)
+		 FROM bank_transactions t
+		 JOIN bank_accounts ba ON ba.id = t.account_id
+		 JOIN bank_connections bc ON bc.id = ba.connection_id
+		 JOIN payment_series_resolved ps ON ps.id = t.series_id
+		 LEFT JOIN merchants m ON m.id = ps.merchant_id
+		 WHERE bc.user_id = $1 AND t.credit_debit = 'DBIT' AND t.booking_date IS NOT NULL
+		   AND (ba.currency IS NULL OR ba.currency = $2)
+		   AND COALESCE(ps.resolved_category, '') <> 'Income'
+		   AND ($3::uuid IS NULL OR EXISTS (
+		         SELECT 1 FROM payment_series target WHERE target.id = $3 AND target.user_id = $1
+		           AND (target.merchant_id = ps.merchant_id
+		                OR (target.merchant_id IS NULL AND ps.merchant_id IS NULL AND target.fingerprint = ps.fingerprint))))
+		 ORDER BY t.booking_date DESC, t.id`,
+		userID, currency, onlySeries,
+	)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	defer rows.Close()
+
+	groups := map[string]*payeeGroup{}
+	var order []string
+	for rows.Next() {
+		var c payeeCharge
+		var fingerprint string
+		var merchantID uuid.NullUUID
+		var merchantName sql.NullString
+		var shopFollowed bool
+		if err := rows.Scan(&c.txID, &c.date, &c.amount, &c.seriesID, &fingerprint, &merchantID, &merchantName,
+			&c.seriesNm, &c.category, &c.assigned, &c.billTaken, &shopFollowed); err != nil {
+			return "", nil, nil, err
+		}
+		key := "fp:" + fingerprint
+		if merchantID.Valid {
+			key = "merchant:" + merchantID.UUID.String()
+		}
+		g, ok := groups[key]
+		if !ok {
+			name := c.seriesNm
+			if merchantName.Valid {
+				name = merchantName.String
+			}
+			g = &payeeGroup{key: key, name: name, merchantID: merchantID, shopFollowed: shopFollowed}
+			groups[key] = g
+			order = append(order, key)
+		}
+		g.charges = append(g.charges, c)
+	}
+	return currency, groups, order, rows.Err()
+}
+
+var (
+	ErrSeriesNotFound = errors.New("payment not found")
+	ErrBillTracked    = errors.New("an item already follows this bill")
+	ErrShopFollowed   = errors.New("an item already follows everything from this payee")
+	ErrNotABill       = errors.New("these charges don't repeat like a bill")
+)
+
+type BillPick struct {
+	Payee Payee `json:"payee"`
+	Bill  Bill  `json:"bill"`
+}
+
+// BankBillPick is one series as a bill to start an item from, with its
+// payee - what the recurring-payment feed's "Track as item" opens on. The
+// bill comes straight from the series, so a shop's two-charge bill the
+// payee list leaves out (see buildPayee) still opens.
+func BankBillPick(db *sql.DB, userID, seriesID uuid.UUID, today time.Time) (BillPick, error) {
+	currency, groups, order, err := payeeGroups(db, userID, uuid.NullUUID{UUID: seriesID, Valid: true})
+	if err != nil {
+		return BillPick{}, err
+	}
+	if len(order) == 0 {
+		return BillPick{}, ErrSeriesNotFound
+	}
+	g := groups[order[0]]
+	var members []payeeCharge
+	for _, c := range g.charges {
+		if c.seriesID == seriesID {
+			members = append(members, c)
+		}
+	}
+	switch {
+	case len(members) == 0:
+		return BillPick{}, ErrSeriesNotFound
+	case members[0].billTaken:
+		return BillPick{}, ErrBillTracked
+	case g.shopFollowed:
+		return BillPick{}, ErrShopFollowed
+	}
+	gap, ok := classifyRecurrence(points(members))
+	if !ok {
+		return BillPick{}, ErrNotABill
+	}
+	payee, ok := buildPayee(g, currency, spend.WindowStart(today))
+	if !ok {
+		return BillPick{}, ErrNotABill
+	}
+	return BillPick{Payee: payee, Bill: newBill(seriesID, members, gap)}, nil
 }
 
 func buildPayee(g *payeeGroup, currency string, since time.Time) (Payee, bool) {
@@ -201,14 +255,15 @@ func buildPayee(g *payeeGroup, currency string, since time.Time) (Payee, bool) {
 	var other []payeeCharge
 	steady := map[uuid.UUID]float64{}
 	for _, id := range seriesOrder {
-		if gap, ok := steadyRhythm(bySeries[id]); ok {
+		if gap, ok := classifyRecurrence(points(bySeries[id])); ok {
 			steady[id] = gap
 		} else {
 			other = append(other, bySeries[id]...)
 		}
 	}
-	// Among a shop's varying charges, the same order twice is a repeat, not
-	// a bill: a bill there needs a third charge.
+	// On top of the shared rule: among a shop's varying charges, the same
+	// order twice is a repeat, not a bill, so a bill there needs a third
+	// charge.
 	if len(other) > 0 {
 		for id := range steady {
 			if len(bySeries[id]) < 3 {
@@ -223,16 +278,7 @@ func buildPayee(g *payeeGroup, currency string, since time.Time) (Payee, bool) {
 		if !ok || members[0].billTaken {
 			continue
 		}
-		p.Bills = append(p.Bills, Bill{
-			SeriesID:        id,
-			Name:            members[0].seriesNm,
-			Amount:          members[0].amount,
-			AvgIntervalDays: gap,
-			ChargeCount:     len(members),
-			LastSeen:        members[0].date.Format("2006-01-02"),
-			SuggestedType:   SuggestItemType(members[0].category, &gap, false),
-			Charges:         chartCharges(members),
-		})
+		p.Bills = append(p.Bills, newBill(id, members, gap))
 	}
 	sort.Slice(other, func(i, j int) bool { return other[i].date.After(other[j].date) })
 
@@ -278,41 +324,26 @@ func buildPayee(g *payeeGroup, currency string, since time.Time) (Payee, bool) {
 	return p, true
 }
 
-// steadyRhythm reports a band's average gap and whether it charges like a
-// bill: the same price (it may change once), at least a week apart, on a
-// steady beat. Shopping trips that happen to land two weeks apart fail on
-// price; two identical charges a month apart already pass.
-func steadyRhythm(members []payeeCharge) (float64, bool) {
-	if len(members) < minBillCharges {
-		return 0, false
+func newBill(id uuid.UUID, newestFirst []payeeCharge, gap float64) Bill {
+	latest := newestFirst[0]
+	return Bill{
+		SeriesID:        id,
+		Name:            latest.seriesNm,
+		Amount:          latest.amount,
+		AvgIntervalDays: gap,
+		ChargeCount:     len(newestFirst),
+		LastSeen:        latest.date.Format("2006-01-02"),
+		SuggestedType:   SuggestItemType(latest.category, &gap, false),
+		Charges:         chartCharges(newestFirst),
 	}
-	changes := 0
-	for i := 0; i < len(members)-1; i++ {
-		if math.Abs(members[i].amount-members[i+1].amount) > samePrice*members[i+1].amount {
-			changes++
-		}
+}
+
+func points(charges []payeeCharge) []chargePoint {
+	out := make([]chargePoint, len(charges))
+	for i, c := range charges {
+		out[i] = chargePoint{c.date, c.amount}
 	}
-	// Two charges are only a bill when they're the same to the cent.
-	if changes > maxPriceChanges || (len(members) == 2 && cents(members[0].amount) != cents(members[1].amount)) {
-		return 0, false
-	}
-	gaps := make([]float64, 0, len(members)-1)
-	var sum float64
-	for i := 0; i < len(members)-1; i++ {
-		g := members[i].date.Sub(members[i+1].date).Hours() / 24
-		gaps = append(gaps, g)
-		sum += g
-	}
-	mean := sum / float64(len(gaps))
-	if mean < minBillGapDays {
-		return mean, false
-	}
-	var variance float64
-	for _, g := range gaps {
-		variance += (g - mean) * (g - mean)
-	}
-	spread := math.Sqrt(variance/float64(len(gaps))) / mean
-	return mean, spread <= maxBillGapSpread
+	return out
 }
 
 func cents(amount float64) int64 { return int64(math.Round(amount * 100)) }

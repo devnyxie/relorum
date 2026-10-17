@@ -22,6 +22,7 @@ import (
 	"github.com/devnyxie/relorum/expenses"
 	"github.com/devnyxie/relorum/fsq"
 	"github.com/devnyxie/relorum/goals"
+	"github.com/devnyxie/relorum/mail"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/devnyxie/relorum/oauth"
 	"github.com/devnyxie/relorum/objectstore"
@@ -119,7 +120,7 @@ func (a *App) init() error {
 	if err != nil {
 		log.Printf("GitHub sign-in disabled: %v", err)
 	}
-	a.User = user.NewService(db, a.Auth, a.OAuth, google, github)
+	a.User = user.NewService(db, a.Auth, a.OAuth, google, github, mail.FromEnv())
 	a.Admin = admin.NewService(db)
 	a.Debug = debug.NewService(db)
 	a.Waitlist = waitlist.NewService(db)
@@ -223,6 +224,11 @@ func main() {
 	e.POST("/auth/signup", app.User.Signup)
 	e.POST("/auth/login", app.User.Login)
 	e.POST("/auth/logout", app.User.Logout)
+	e.POST("/auth/verify-email", app.User.VerifyEmail)
+	e.POST("/auth/verify-email/resend", app.User.ResendVerification)
+	e.POST("/auth/password/forgot", app.User.ForgotPassword)
+	e.POST("/auth/password/reset", app.User.ResetPassword)
+	e.POST("/auth/reauth", app.Auth.RequireAuth(app.User.Reauthenticate))
 	e.GET("/auth/me", app.Auth.RequireAuth(app.User.Me))
 	e.GET("/auth/google/start", app.User.GoogleStart)
 	e.GET("/auth/google/callback", app.User.GoogleCallback)
@@ -248,6 +254,7 @@ func main() {
 	e.GET("/users/me/security", app.Auth.RequireAuth(app.User.GetAccountSecurity))
 	e.PATCH("/users/me/profile", app.Auth.RequireAuth(app.User.UpdateProfile))
 	e.PUT("/users/me/password", app.Auth.RequireAuth(app.User.ChangePassword))
+	e.DELETE("/users/me/logins/:provider", app.Auth.RequireAuth(app.User.UnlinkLogin))
 	e.DELETE("/users/me", app.Auth.RequireAuth(app.deleteAccount))
 
 	e.GET("/bank/aspsps", app.Bank.ListBankASPSPs)
@@ -271,6 +278,7 @@ func main() {
 	// See docs/ideas/pattern-recognizer.md - server/payments (clustering
 	// engine + these handlers).
 	e.GET("/payment-series", app.Auth.RequireAuth(app.Payments.GetPaymentSeries))
+	e.POST("/payment-series/dismiss", app.Auth.RequireAuth(app.Payments.DismissPaymentSeriesBatch))
 	e.POST("/payment-series/:id/dismiss", app.Auth.RequireAuth(app.Payments.DismissPaymentSeries))
 	e.POST("/payment-series/:id/restore", app.Auth.RequireAuth(app.Payments.RestorePaymentSeries))
 	e.POST("/payment-series/:id/categorize", app.Auth.RequireAuth(app.Payments.CategorizePaymentSeries))
@@ -278,6 +286,7 @@ func main() {
 	e.GET("/items", app.Auth.RequireAuth(app.getItems))
 	e.POST("/items", app.Auth.RequireAuth(app.createItem))
 	e.GET("/items/bank-payees", app.Auth.RequireAuth(app.getBankPayees))
+	e.GET("/items/bank-payees/bills/:seriesId", app.Auth.RequireAuth(app.getBankBillPick))
 	e.POST("/items/:id/rules", app.Auth.RequireAuth(app.addItemRule))
 	e.DELETE("/items/:id/rules/:ruleId", app.Auth.RequireAuth(app.removeItemRule))
 	e.POST("/items/:id/charges", app.Auth.RequireAuth(app.assignItemCharges))

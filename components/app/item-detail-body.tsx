@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { Banknote, CalendarCheck, Landmark, Shapes, Tags } from "lucide-react";
 import { type Item, TYPE_META, dueStatus, formatPrice, isBankFed, relativeLabel, shortDate } from "@/lib/domain";
-import type { IconSelection } from "@/lib/icon-selection";
+import type { ItemDetailProps } from "@/lib/use-item-detail";
+import { saveWithFeedback } from "@/lib/save";
 import { useCurrency } from "@/lib/auth-context";
 import { cn } from "@/lib/utils";
 import { InfoTooltip } from "@/components/ui/tooltip";
@@ -15,7 +16,7 @@ import { ItemDetailHeader } from "./item-detail-header";
 import { useScrolled } from "./sheet-toolbar";
 import { ItemHistoryTimeline } from "./item-history-timeline";
 import { ItemPageEditor } from "./item-page-editor";
-import { InlineEditableText, InlineEditableSelect } from "./inline-editable";
+import { AutosaveText, AutosaveSelect } from "./autosave-field";
 import { ItemTagsField } from "./item-tags-field";
 import { SettingsGroup } from "./settings-group";
 import {
@@ -23,7 +24,6 @@ import {
   ItemStatCards,
   ItemStockOverrunPrompt,
   buildEditPayload,
-  type EditPayload,
 } from "./item-detail-shared";
 
 export type ItemDetailVariant = "sheet" | "page";
@@ -50,28 +50,10 @@ export function ItemDetailBody({
   onAddCharges,
   onSetIcon,
   onSetPinned,
-}: {
-  item: Item;
+}: ItemDetailProps & {
   variant: ItemDetailVariant;
   onClose?: () => void;
   onOpenFull?: () => void;
-  onLog: () => void;
-  onExtend: () => void;
-  onAddStock: (quantity?: number, price?: number) => void;
-  onAdjustStockCount: (count: number) => void;
-  onEdit: (input: EditPayload) => void;
-  onEditHistoryEvent: (
-    eventId: string,
-    input: { occurredAt: string; price?: number; notes?: string },
-  ) => void;
-  onRemoveHistoryEvent: (eventId: string) => void;
-  onRemoveHistoryEvents: (eventIds: string[]) => void;
-  onDelete: () => void;
-  onFollow: (source: { seriesId: string } | { merchantId: string }) => void;
-  onUnfollow: (ruleId: string) => void;
-  onAddCharges: (transactionIds: string[]) => void;
-  onSetIcon: (selection: IconSelection) => void;
-  onSetPinned: (pinned: boolean) => void;
 }) {
   const meta = TYPE_META[item.type];
   const currency = useCurrency();
@@ -107,7 +89,7 @@ export function ItemDetailBody({
             >
               <ItemIcon item={item} size={isSheet ? "lg" : "xl"} />
             </button>
-            <InlineEditableText
+            <AutosaveText
               value={item.name}
               onSave={(name) => onEdit(buildEditPayload(item, { name }))}
               ariaLabel="Item name"
@@ -147,10 +129,10 @@ export function ItemDetailBody({
           </PropertyRow>
           {!isBankFed(item) && (
             <PropertyRow label="Price" icon={Banknote}>
-              <InlineEditableText
+              <AutosaveText
                 value={item.price != null ? String(item.price) : ""}
-                displayValue={item.price != null ? formatPrice(item.price, currency) : undefined}
-                type="number"
+                format={(price) => formatPrice(Number(price), currency)}
+                numeric="decimal"
                 parse={(raw) => {
                   const trimmed = raw.trim();
                   if (trimmed === "") return priceRequired ? null : "";
@@ -166,7 +148,7 @@ export function ItemDetailBody({
           )}
           <PropertyRow label="Planning" icon={CalendarCheck}>
             <span className="flex items-center gap-1.5">
-              <InlineEditableSelect
+              <AutosaveSelect
                 value={item.planningVisibility}
                 options={[
                   { value: "auto", label: "Auto" },
@@ -203,7 +185,7 @@ export function ItemDetailBody({
         open={iconPickerOpen}
         onClose={() => setIconPickerOpen(false)}
         onSelect={(selection) => {
-          onSetIcon(selection);
+          saveWithFeedback(() => onSetIcon(selection));
           setIconPickerOpen(false);
         }}
         currentIconKey={item.iconKey}

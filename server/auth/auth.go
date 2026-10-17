@@ -108,17 +108,31 @@ func (s *Service) DeleteSession(token string) error {
 // SessionAge is how long ago the request's own session was created - a
 // sign-in this recent stands in for re-entering a password.
 func (s *Service) SessionAge(c *echo.Context) (time.Duration, error) {
+	_, age, err := s.CurrentSession(c)
+	return age, err
+}
+
+// CurrentSession resolves the request's session outside RequireAuth (a
+// top-level navigation like an OAuth start): its user and how old it is.
+func (s *Service) CurrentSession(c *echo.Context) (uuid.UUID, time.Duration, error) {
 	cookie, err := c.Cookie(sessionCookieName)
 	if err != nil || cookie.Value == "" {
-		return 0, errors.New("no session cookie")
+		return uuid.UUID{}, 0, errors.New("no session cookie")
 	}
+	var userID uuid.UUID
 	var createdAt time.Time
 	if err := s.DB.QueryRow(
-		"SELECT created_at FROM sessions WHERE token_hash=$1", hashToken(cookie.Value),
-	).Scan(&createdAt); err != nil {
-		return 0, err
+		"SELECT user_id, created_at FROM sessions WHERE token_hash=$1 AND expires_at > now()", hashToken(cookie.Value),
+	).Scan(&userID, &createdAt); err != nil {
+		return uuid.UUID{}, 0, err
 	}
-	return time.Since(createdAt), nil
+	return userID, time.Since(createdAt), nil
+}
+
+// DeleteAllSessions signs the user out everywhere - after a password reset.
+func (s *Service) DeleteAllSessions(userID uuid.UUID) error {
+	_, err := s.DB.Exec("DELETE FROM sessions WHERE user_id=$1", userID)
+	return err
 }
 
 // DeleteOtherSessions signs the user out everywhere but this request's

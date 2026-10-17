@@ -27,23 +27,27 @@ const minPasswordLength = 8
 // server/user/oauth.go).
 var ErrEmailTaken = errors.New("email already registered")
 
-// createUser is the row-insert shared by password signup and Google
+// createUser is the row-insert shared by password signup and OAuth
 // signup: generate an id, derive a username from the email with
 // collision-retry, insert. passwordHash is NULL for an OAuth-only
 // account - Login already treats a NULL hash as "can't password login"
-// via the sql.NullString check below.
-func createUser(db *sql.DB, firstName, lastName, email string, passwordHash sql.NullString) (uuid.UUID, string, error) {
+// via the sql.NullString check below. emailVerified is true when a
+// provider vouched for the address; a password signup proves it by code.
+func createUser(db *sql.DB, firstName, lastName, email string, passwordHash sql.NullString, emailVerified bool) (uuid.UUID, string, error) {
 	id, err := uuid.NewRandom()
 	if err != nil {
 		return uuid.UUID{}, "", err
 	}
 
+	now := time.Now().UTC()
+	verifiedAt := sql.NullTime{Time: now, Valid: emailVerified}
 	base := deriveUsername(email)
 	username := base
 	for attempt := 0; ; attempt++ {
 		_, err = db.Exec(
-			"INSERT INTO users (id, username, email, first_name, last_name, password_hash, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-			id, username, email, firstName, lastName, passwordHash, time.Now().UTC(),
+			`INSERT INTO users (id, username, email, first_name, last_name, password_hash, email_verified_at, created_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			id, username, email, firstName, lastName, passwordHash, verifiedAt, now,
 		)
 		if err == nil {
 			return id, username, nil
@@ -141,33 +145,37 @@ func (s *Service) Signup(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 
-	id, _, err := createUser(s.DB, req.FirstName, req.LastName, email, sql.NullString{String: string(hash), Valid: true})
+	id, _, err := createUser(s.DB, req.FirstName, req.LastName, email, sql.NullString{String: string(hash), Valid: true}, false)
 	if errors.Is(err, ErrEmailTaken) {
-		return c.JSON(409, "email already registered")
+		// Nobody has proven an unverified signup's address, so signing up
+		// again just replaces its details; the code still goes to the inbox.
+		err = s.DB.QueryRow(
+			`UPDATE users SET first_name=$1, last_name=$2, password_hash=$3
+			 WHERE email=$4 AND email_verified_at IS NULL RETURNING id`,
+			req.FirstName, req.LastName, string(hash), email,
+		).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return c.JSON(409, "email already registered")
+		}
 	}
 	if err != nil {
 		log.Println("Error creating user:", err)
 		return c.JSON(500, "internal server error")
 	}
-
-	token, err := s.Auth.CreateSession(id)
-	if err != nil {
-		log.Println("Error creating session:", err)
-		return c.JSON(500, "internal server error")
-	}
-	c.SetCookie(auth.SessionCookie(token, int(auth.SessionDuration.Seconds())))
-
 	if err := s.applyRegionalDefaults(id, req.Currency, req.Timezone); err != nil {
 		log.Println("Error applying signup currency/time zone:", err)
 	}
 
-	var u User
-	if err := s.DB.QueryRow("SELECT "+userColumns+" FROM users WHERE id=$1", id).Scan(u.scanTargets()...); err != nil {
-		log.Println("Error loading new user:", err)
-		return c.JSON(500, "internal server error")
+	// No session until the address is proven (POST /auth/verify-email).
+	if err := s.issueCode(c.Request().Context(), id, email, purposeVerifyEmail); err != nil {
+		log.Println("Error sending verification code:", err)
 	}
-	u.IsAdmin = auth.IsAdminEmail(email)
-	return c.JSON(200, u)
+	return c.JSON(202, verificationRequired(email))
+}
+
+// The response for a password account that still has to enter its code.
+func verificationRequired(email string) map[string]string {
+	return map[string]string{"status": "verification_required", "email": email}
 }
 
 type loginRequest struct {
@@ -188,10 +196,11 @@ func (s *Service) Login(c *echo.Context) error {
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	var u User
 	var hash sql.NullString
+	var verified bool
 	err := s.DB.QueryRow(
-		"SELECT "+userColumns+", password_hash FROM users WHERE email=$1",
+		"SELECT "+userColumns+", password_hash, email_verified_at IS NOT NULL FROM users WHERE email=$1",
 		email,
-	).Scan(append(u.scanTargets(), &hash)...)
+	).Scan(append(u.scanTargets(), &hash, &verified)...)
 	if err == sql.ErrNoRows || !hash.Valid {
 		return c.JSON(401, "invalid email or password")
 	}
@@ -202,15 +211,24 @@ func (s *Service) Login(c *echo.Context) error {
 	if bcrypt.CompareHashAndPassword([]byte(hash.String), []byte(req.Password)) != nil {
 		return c.JSON(401, "invalid email or password")
 	}
-	u.IsAdmin = auth.IsAdminEmail(u.Email)
+	if !verified {
+		if err := s.issueCode(c.Request().Context(), u.ID, u.Email, purposeVerifyEmail); err != nil && !errors.Is(err, errCodeTooSoon) {
+			log.Println("Error sending verification code:", err)
+		}
+		return c.JSON(202, verificationRequired(u.Email))
+	}
+	return s.startSession(c, u)
+}
 
+// startSession signs the user in on this response and returns them.
+func (s *Service) startSession(c *echo.Context, u User) error {
 	token, err := s.Auth.CreateSession(u.ID)
 	if err != nil {
 		log.Println("Error creating session:", err)
 		return c.JSON(500, "internal server error")
 	}
 	c.SetCookie(auth.SessionCookie(token, int(auth.SessionDuration.Seconds())))
-
+	u.IsAdmin = auth.IsAdminEmail(u.Email)
 	return c.JSON(200, u)
 }
 

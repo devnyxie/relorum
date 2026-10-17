@@ -15,8 +15,8 @@ export function SettingsPage({ title, children }: { title: string; children: Rea
       <PageHeader
         title={
           isDesktop === false ? (
-            <Link href={SETTINGS_LINK.href} className="-ml-1 flex items-center gap-0.5">
-              <ChevronLeft className="size-5 text-accent" aria-hidden />
+            <Link href={SETTINGS_LINK.href} className="-ml-1.5 flex items-center gap-0.5">
+              <ChevronLeft className="size-5.5 text-foreground" strokeWidth={2.5} aria-hidden />
               {title}
             </Link>
           ) : (

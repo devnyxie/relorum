@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { Loader2, X } from "lucide-react";
 import { toast } from "sonner";
-import { changePassword } from "@/lib/auth-api";
+import { REAUTH_REQUIRED, changePassword, type OAuthProvider } from "@/lib/auth-api";
+import { ProviderReauthButtons } from "./reauth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,11 +14,13 @@ const MIN_LENGTH = 8;
 export function ChangePasswordDialog({
   open,
   hasPassword,
+  providers,
   onOpenChange,
   onDone,
 }: {
   open: boolean;
   hasPassword: boolean;
+  providers: OAuthProvider[];
   onOpenChange: (open: boolean) => void;
   onDone: () => void;
 }) {
@@ -33,6 +36,7 @@ export function ChangePasswordDialog({
         {open && (
           <PasswordForm
             hasPassword={hasPassword}
+            providers={providers}
             onDone={() => {
               onDone();
               onOpenChange(false);
@@ -44,12 +48,22 @@ export function ChangePasswordDialog({
   );
 }
 
-function PasswordForm({ hasPassword, onDone }: { hasPassword: boolean; onDone: () => void }) {
+function PasswordForm({
+  hasPassword,
+  providers,
+  onDone,
+}: {
+  hasPassword: boolean;
+  providers: OAuthProvider[];
+  onDone: () => void;
+}) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A first password is a new way in, so it needs a recent sign-in.
+  const [needsReauth, setNeedsReauth] = useState(false);
 
   const mismatch = confirm !== "" && confirm !== next;
   const valid = next.length >= MIN_LENGTH && confirm === next && (!hasPassword || current !== "");
@@ -64,7 +78,9 @@ function PasswordForm({ hasPassword, onDone }: { hasPassword: boolean; onDone: (
       toast.success(hasPassword ? "Password changed" : "Password set");
       onDone();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't save your password");
+      const message = err instanceof Error ? err.message : "Couldn't save your password";
+      if (message === REAUTH_REQUIRED) setNeedsReauth(true);
+      else setError(message);
       setSaving(false);
     }
   }
@@ -101,6 +117,12 @@ function PasswordForm({ hasPassword, onDone }: { hasPassword: boolean; onDone: (
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
         />
+        {needsReauth && (
+          <div role="alert" className="flex flex-col gap-2 rounded-lg border border-border p-3 text-caption text-muted-foreground">
+            <p>For your safety, sign in again first. You'll come right back here.</p>
+            <ProviderReauthButtons providers={providers} />
+          </div>
+        )}
         {(mismatch || error) && (
           <p role="alert" className="text-caption text-destructive">
             {mismatch ? "The passwords don't match" : error}

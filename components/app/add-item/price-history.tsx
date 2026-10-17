@@ -9,7 +9,7 @@ import { kindColorVar, kindTint } from "@/lib/item-kinds";
 // Charges within 1% of each other count as the same price: bank amounts for
 // "the same" bill wobble a little with rounding or currency conversion.
 const SAME_PRICE = 0.01;
-const MIN_CHARGES = 3;
+const MIN_CHARGES = 2;
 const DAY = 86_400_000;
 const grow = { duration: 0.6, ease: [0.22, 1, 0.36, 1] } as const;
 

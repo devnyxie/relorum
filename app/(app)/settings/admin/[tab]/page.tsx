@@ -8,7 +8,7 @@ import { AdminReportedTransactions } from "@/components/app/admin/reported-trans
 import { AdminDevelopment } from "@/components/app/admin/development";
 import { AdminAddItemSketches } from "@/components/app/admin/add-item-sketches";
 import { AdminBankPickerPreview } from "@/components/app/admin/bank-picker-preview";
-import { BankSectionV2 } from "@/components/app/settings/bank-section-v2";
+import { BankSection } from "@/components/app/settings/bank/bank-section";
 
 const TAB_CONTENT: Record<AdminTabSlug, React.ComponentType> = {
   waitlist: AdminWaitlist,
@@ -20,7 +20,7 @@ const TAB_CONTENT: Record<AdminTabSlug, React.ComponentType> = {
   // Same width as Settings, so the preview reads as the real page will.
   "bank-v2": () => (
     <div className="mx-auto w-full max-w-2xl p-6">
-      <BankSectionV2 />
+      <BankSection />
     </div>
   ),
 };

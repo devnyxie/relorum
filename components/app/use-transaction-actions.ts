@@ -3,6 +3,7 @@
 import { useCallback, type Dispatch, type SetStateAction } from "react";
 import { toast } from "sonner";
 import { reportTransaction, updateTransaction, type ExpenseTransaction, type TransactionEdit } from "@/lib/bank-api";
+import { saveWithFeedback } from "@/lib/save";
 import type { TransactionSubmission } from "./transaction-detail";
 
 function editedFields(edit: TransactionEdit): Partial<ExpenseTransaction> {
@@ -39,11 +40,11 @@ export function useTransactionActions(
       if (!edit) return;
       const before = new Map(transactions.filter(affected).map((t) => [t.id, t]));
       setTransactions((prev) => prev.map((t) => (before.has(t.id) ? { ...t, ...editedFields(edit) } : t)));
-      try {
+      const saved = await saveWithFeedback(async () => {
         await updateTransaction(tx.id, edit, applyToSeries);
         onEdited();
-      } catch {
-        toast.error("Couldn't save your changes");
+      });
+      if (!saved) {
         setTransactions((prev) =>
           prev.map((t) => {
             const original = before.get(t.id);

@@ -183,12 +183,7 @@ export function useItems() {
         planningVisibility?: PlanningVisibility;
       },
     ) => {
-      try {
-        const updated = await apiUpdateItem(id, input);
-        replaceItem(updated);
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Couldn't update item");
-      }
+      replaceItem(await apiUpdateItem(id, input));
     },
     [],
   );
@@ -199,12 +194,7 @@ export function useItems() {
       eventId: string,
       input: { occurredAt: string; price?: number; notes?: string },
     ) => {
-      try {
-        const updated = await apiUpdateItemEvent(id, eventId, input);
-        replaceItem(updated);
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Couldn't update history entry");
-      }
+      replaceItem(await apiUpdateItemEvent(id, eventId, input));
     },
     [],
   );
@@ -311,24 +301,13 @@ export function useItems() {
     }
   }, []);
 
+  // Edits throw; the caller reports them through lib/save.ts.
   const adjustStockCount = useCallback(async (id: string, count: number) => {
-    try {
-      const updated = await apiAdjustStockCount(id, count);
-      replaceItem(updated);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't update stock count");
-    }
+    replaceItem(await apiAdjustStockCount(id, count));
   }, []);
 
-  // Commits immediately on selection, same as every other inline edit on
-  // the item detail page (see item-detail-view.tsx / inline-editable.tsx).
   const setIcon = useCallback(async (id: string, selection: IconSelection) => {
-    try {
-      const updated = await apiSetItemIcon(id, selection);
-      replaceItem(updated);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't update icon");
-    }
+    replaceItem(await apiSetItemIcon(id, selection));
   }, []);
 
   // Optimistic: the sidebar moves the item the moment it's (un)pinned.
@@ -348,14 +327,9 @@ export function useItems() {
   // Returns the updated item so the caller can learn about tags the server
   // created along the way.
   const setTags = useCallback(async (id: string, input: { tagIds: string[]; newTags?: string[] }) => {
-    try {
-      const updated = await apiSetItemTags(id, input);
-      replaceItem(updated);
-      return updated;
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't update tags");
-      return null;
-    }
+    const updated = await apiSetItemTags(id, input);
+    replaceItem(updated);
+    return updated;
   }, []);
 
   // A tag renamed or recoloured elsewhere: every item carrying it follows.

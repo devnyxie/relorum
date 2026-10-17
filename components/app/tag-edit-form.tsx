@@ -6,6 +6,7 @@ import { TAG_COLORS, type Tag, type TagColor, tagColorVar } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { saveWithFeedback } from "@/lib/save";
 
 // Rename, recolour or delete one tag. The colour applies the moment it's
 // tapped; the name on Enter or when the field loses focus.
@@ -15,15 +16,15 @@ export function TagEditForm({
   onDelete,
 }: {
   tag: Tag;
-  onChange: (patch: { name?: string; color?: TagColor }) => void;
+  onChange: (patch: { name?: string; color?: TagColor }) => Promise<unknown>;
   onDelete: () => void;
 }) {
   const [name, setName] = useState(tag.name);
 
-  const commitName = () => {
+  const commitName = async () => {
     const next = name.trim();
-    if (next && next !== tag.name) onChange({ name: next });
-    else setName(tag.name);
+    if (!next || next === tag.name) return setName(tag.name);
+    if (!(await saveWithFeedback(() => onChange({ name: next })))) setName(tag.name);
   };
 
   return (
@@ -41,7 +42,7 @@ export function TagEditForm({
           }
         }}
       />
-      <TagColorPicker value={tag.color} onChange={(color) => onChange({ color })} />
+      <TagColorPicker value={tag.color} onChange={(color) => saveWithFeedback(() => onChange({ color }))} />
       <Button variant="ghost" size="sm" className="self-start text-destructive hover:text-destructive" onClick={onDelete}>
         <Trash2 className="size-3.5" />
         Delete tag

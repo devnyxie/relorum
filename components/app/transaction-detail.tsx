@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { Check, ChevronDown, Flag, Info, Link2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -12,6 +11,7 @@ import { Field } from "@/components/app/item-form-field";
 import { ItemLink } from "@/components/app/item-link";
 import { DetailSheet } from "@/components/app/detail-sheet";
 import { SheetToolbar, useScrolled } from "@/components/app/sheet-toolbar";
+import { SaveBar } from "@/components/app/save-bar";
 import {
   REPORT_REASONS,
   type ExpenseTransaction,
@@ -153,8 +153,17 @@ function TransactionDetailForm({
     onClose();
   }
 
+  function reset() {
+    setTitle(originalTitle);
+    setCategory(tx.category ?? "");
+    setApplyToSeries(true);
+    setReporting(false);
+    setPickedReason(null);
+    setNote("");
+  }
+
   const { scrolled, onScroll } = useScrolled();
-  const submitLabel = reporting ? (edit ? "Save & send report" : "Send report") : "Save";
+  const submitLabel = reporting ? (edit ? "Save & report" : "Send report") : "Save";
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -271,16 +280,8 @@ function TransactionDetailForm({
         </div>
       </div>
 
-      <div
-        className="flex shrink-0 justify-end gap-2 border-t border-border bg-surface px-5 pt-3 md:px-8"
-        style={{ paddingBottom: "max(0.75rem, var(--safe-area-bottom))" }}
-      >
-        <Button variant="outline" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button onClick={submit} disabled={!edit && !reporting}>
-          {submitLabel}
-        </Button>
+      <div className="shrink-0 px-3 md:px-6" style={{ paddingBottom: "max(0.75rem, var(--safe-area-bottom))" }}>
+        <SaveBar dirty={Boolean(edit) || reporting} saveLabel={submitLabel} onSave={submit} onReset={reset} />
       </div>
     </div>
   );

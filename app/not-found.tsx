@@ -15,7 +15,7 @@ export default function NotFound() {
           <EmptyDescription>That address doesn&apos;t lead anywhere. It may have moved or never existed.</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
-          <Link href="/" className={buttonVariants({ className: "h-11" })}>
+          <Link href="/" className={buttonVariants({ size: "lg" })}>
             Go home
           </Link>
         </EmptyContent>

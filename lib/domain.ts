@@ -150,12 +150,8 @@ export const tagColorVar = (color: TagColor) => `var(--tag-${color})`;
 // Offered while someone has no tags of their own; a tag only exists once used.
 export const SUGGESTED_TAGS = ["Household", "Health", "Digital", "Home", "Finance", "Transport", "Car", "Shared", "Business"];
 
-// The tag filter's value for items without any tag.
-export const UNTAGGED = "untagged";
-
 export function matchesTagFilter(item: Pick<Item, "tags">, filter: string | null): boolean {
   if (!filter) return true;
-  if (filter === UNTAGGED) return item.tags.length === 0;
   return item.tags.some((t) => t.id === filter);
 }
 
@@ -164,9 +160,9 @@ export interface TagSummary {
   monthly: number;
 }
 
-// How many items carry each tag (plus UNTAGGED and the overall total under
-// null) and what they cost a month. An item with two tags counts toward
-// both, so the per-tag totals can add up to more than the overall one.
+// How many items carry each tag (plus the overall total under null) and
+// what they cost a month. An item with two tags counts toward both, so the
+// per-tag totals can add up to more than the overall one.
 export function tagSummaries(items: Item[]): Map<string | null, TagSummary> {
   const out = new Map<string | null, TagSummary>();
   const add = (key: string | null, monthly: number) => {
@@ -176,7 +172,6 @@ export function tagSummaries(items: Item[]): Map<string | null, TagSummary> {
   for (const item of items) {
     const monthly = monthlyEquivalent(item);
     add(null, monthly);
-    if (item.tags.length === 0) add(UNTAGGED, monthly);
     for (const tag of item.tags) add(tag.id, monthly);
   }
   return out;

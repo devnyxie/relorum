@@ -24,7 +24,7 @@ export function LoadError({
         <EmptyDescription>Check your connection and try again. Nothing was lost.</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button className="h-11" onClick={onRetry}>
+        <Button size="lg" onClick={onRetry}>
           Try again
         </Button>
       </EmptyContent>

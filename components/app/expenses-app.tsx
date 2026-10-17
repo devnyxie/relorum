@@ -828,7 +828,7 @@ export function ExpensesApp() {
                     <EmptyContent>
                       <Button
                         variant="outline"
-                        className="h-11"
+                        size="lg"
                         onClick={() =>
                           setFilters({
                             ...filters,

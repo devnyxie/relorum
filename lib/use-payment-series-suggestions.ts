@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import {
   categorizePaymentSeries,
   dismissPaymentSeries,
+  dismissPaymentSeriesBatch,
   getPaymentSeries,
   restorePaymentSeries,
   type PaymentSeries,
@@ -67,6 +68,18 @@ export function usePaymentSeriesSuggestions(refreshSignal: number) {
     }
   }
 
+  async function dismissAll() {
+    const shown = suggestions;
+    setSuggestions([]);
+    setDismissed((prev) => [...shown.map((s) => ({ ...s, status: "dismissed" })), ...prev]);
+    try {
+      await dismissPaymentSeriesBatch(shown.map((s) => s.id));
+    } catch {
+      toast.error("Couldn't dismiss suggestions");
+      load();
+    }
+  }
+
   async function restore(id: string) {
     setBusyId(id);
     try {
@@ -104,5 +117,5 @@ export function usePaymentSeriesSuggestions(refreshSignal: number) {
     openAddItemFor(id);
   }
 
-  return { loading, suggestions, dismissed, busyId, dismiss, restore, categorize, track };
+  return { loading, suggestions, dismissed, busyId, dismiss, dismissAll, restore, categorize, track };
 }

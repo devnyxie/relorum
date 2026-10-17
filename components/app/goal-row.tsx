@@ -33,7 +33,7 @@ export function GoalRow({
       <button
         type="button"
         onClick={() => onOpen(goal.id)}
-        className="flex w-full items-center gap-3 rounded-xl px-2 py-3 text-left outline-none transition-colors active:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="flex w-full items-start gap-3 rounded-xl px-2 py-3 text-left outline-none transition-colors active:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         <GoalIcon
           iconKey={goal.iconKey}

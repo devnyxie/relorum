@@ -46,7 +46,7 @@ export default function RootLayout({
     >
       <body className="bg-background font-sans antialiased">
         {children}
-        <Toaster theme="dark" />
+        <Toaster theme="dark" position="bottom-center" offset={{ bottom: "var(--floating-bottom)" }} mobileOffset={{ bottom: "var(--floating-bottom)" }} />
         {/* {process.env.NODE_ENV === "production" && <Analytics />} */}
       </body>
     </html>

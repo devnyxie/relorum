@@ -37,6 +37,17 @@ async function postJSON<T>(path: string, body: unknown): Promise<T> {
   return res.json();
 }
 
+// A password account that has to enter the code we just emailed before it
+// gets a session.
+export interface VerificationRequired {
+  status: "verification_required";
+  email: string;
+}
+
+export function needsVerification(result: AuthUser | VerificationRequired): result is VerificationRequired {
+  return "status" in result && result.status === "verification_required";
+}
+
 export function signup(input: {
   firstName: string;
   lastName: string;
@@ -45,7 +56,7 @@ export function signup(input: {
   inviteCode: string;
   currency?: string;
   timezone?: string;
-}): Promise<AuthUser> {
+}): Promise<AuthUser | VerificationRequired> {
   return postJSON("/auth/signup", {
     first_name: input.firstName,
     last_name: input.lastName,
@@ -57,27 +68,44 @@ export function signup(input: {
   });
 }
 
-export function login(input: { email: string; password: string }): Promise<AuthUser> {
+export function login(input: { email: string; password: string }): Promise<AuthUser | VerificationRequired> {
   return postJSON("/auth/login", input);
 }
 
-// googleAuthURL/githubAuthURL are plain top-level navigation targets
-// (window.location, or a bare <a href>), never fetched - GET /auth/
-// {provider}/start redirects the browser straight into the provider's
-// consent screen and the whole flow ends in a server-side redirect back
-// to this app, so there's no JSON response here to await.
-function oauthStartURL(provider: "google" | "github", flow: "signup" | "signin", inviteCode?: string): string {
+export async function verifyEmail(input: { email: string; code: string }): Promise<AuthUser> {
+  return postJSON("/auth/verify-email", input);
+}
+
+// Codes are only ever "sent": the server never says whether the email has
+// an account.
+export function resendVerification(email: string): Promise<void> {
+  return apiRequest("/auth/verify-email/resend", { method: "POST", body: JSON.stringify({ email }) });
+}
+
+export function forgotPassword(email: string): Promise<void> {
+  return apiRequest("/auth/password/forgot", { method: "POST", body: JSON.stringify({ email }) });
+}
+
+export function resetPassword(input: { email: string; code: string; password: string }): Promise<AuthUser> {
+  return postJSON("/auth/password/reset", input);
+}
+
+export type OAuthProvider = "google" | "github";
+
+// Plain top-level navigation targets (window.location), never fetched -
+// GET /auth/{provider}/start redirects into the provider's consent screen
+// and the flow ends in a server-side redirect back to this app. "link"
+// connects the provider to the signed-in account; returnTo is the page to
+// land on afterwards.
+export function oauthStartURL(
+  provider: OAuthProvider,
+  flow: "signup" | "signin" | "link",
+  options: { inviteCode?: string; returnTo?: string } = {},
+): string {
   const params = new URLSearchParams({ flow });
-  if (inviteCode) params.set("invite_code", inviteCode);
+  if (options.inviteCode) params.set("invite_code", options.inviteCode);
+  if (options.returnTo) params.set("return_to", options.returnTo);
   return apiUrl(`/auth/${provider}/start?${params.toString()}`);
-}
-
-export function googleAuthURL(flow: "signup" | "signin", inviteCode?: string): string {
-  return oauthStartURL("google", flow, inviteCode);
-}
-
-export function githubAuthURL(flow: "signup" | "signin", inviteCode?: string): string {
-  return oauthStartURL("github", flow, inviteCode);
 }
 
 export async function logout(): Promise<void> {
@@ -156,7 +184,7 @@ export async function updateFlexibleCushion(amount: number | null): Promise<void
 }
 
 export interface LinkedLogin {
-  provider: "google" | "github";
+  provider: OAuthProvider;
   linked_at: string;
 }
 
@@ -179,9 +207,21 @@ export function changePassword(input: { current_password: string; new_password: 
   return apiRequest("/users/me/password", { method: "PUT", body: JSON.stringify(input) });
 }
 
-// The server answers "reauth_required" when an account without a password
-// hasn't signed in recently enough to stand in for one.
+// The server answers "reauth_required" when the session isn't recent enough
+// for the action (see reauthenticate).
 export const REAUTH_REQUIRED = "reauth_required";
+
+// Confirms the password and swaps in a fresh session.
+export function reauthenticate(password: string): Promise<void> {
+  return apiRequest("/auth/reauth", { method: "POST", body: JSON.stringify({ password }) });
+}
+
+// "last_sign_in_method" when it's the only way left into the account.
+export const LAST_SIGN_IN_METHOD = "last_sign_in_method";
+
+export function unlinkLogin(provider: OAuthProvider): Promise<void> {
+  return apiRequest(`/users/me/logins/${provider}`, { method: "DELETE" });
+}
 
 export function deleteAccount(input: { email: string; password: string }): Promise<void> {
   return apiRequest("/users/me", { method: "DELETE", body: JSON.stringify(input) });

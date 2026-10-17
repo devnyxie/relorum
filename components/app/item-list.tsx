@@ -62,13 +62,18 @@ export function SortSelect<K extends string>({
   onChange: (key: K) => void;
   ariaLabel?: string;
 }) {
+  const current = options.find((o) => o.key === value)?.label;
+  // The pill is drawn by the wrapper; the native select lies invisibly over
+  // it, reaching past it on touch for a 44px target without a bigger pill.
   return (
-    <div className="relative min-w-0">
+    <div className="relative flex min-w-0 items-center gap-1 rounded-full border border-border py-1 pl-3 pr-2 text-caption text-muted-foreground transition-colors hover:text-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring/50">
+      <span className="truncate">{current}</span>
+      <ChevronDown className="size-3.5 shrink-0 text-faint" aria-hidden />
       <select
         aria-label={ariaLabel}
         value={value}
         onChange={(e) => onChange(e.target.value as K)}
-        className="max-w-full appearance-none truncate rounded-full border border-border bg-transparent py-1 pl-3 pr-7 max-md:py-2.5 text-caption text-muted-foreground transition-colors hover:text-foreground focus:outline-none"
+        className="absolute inset-0 cursor-pointer appearance-none opacity-0 pointer-coarse:-inset-y-2 focus:outline-none"
       >
         {options.map((o) => (
           <option key={o.key} value={o.key} className="bg-surface text-foreground">
@@ -76,7 +81,6 @@ export function SortSelect<K extends string>({
           </option>
         ))}
       </select>
-      <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
     </div>
   );
 }
@@ -163,12 +167,12 @@ export function EmptyState({
       <EmptyContent>
         {filtered ? (
           onClearFilter && (
-            <Button variant="outline" className="h-11" onClick={onClearFilter}>
+            <Button variant="outline" size="lg" onClick={onClearFilter}>
               Clear filter
             </Button>
           )
         ) : (
-          <Button className="h-11" onClick={onAdd}>
+          <Button size="lg" onClick={onAdd}>
             Add item
           </Button>
         )}

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Plus } from "lucide-react";
-import { type Item, type Tag, type TagColor, UNTAGGED, formatWholePrice, tagColorVar, tagSummaries } from "@/lib/domain";
+import { type Item, type Tag, type TagColor, formatWholePrice, tagColorVar, tagSummaries } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TagCreateForm } from "./tag-edit-form";
@@ -37,7 +37,6 @@ export function TagFilterBar({
           ...tags
             .toSorted((a, b) => (summaries.get(b.id)?.monthly ?? -1) - (summaries.get(a.id)?.monthly ?? -1))
             .map((t) => ({ key: t.id, label: t.name, color: tagColorVar(t.color) })),
-          ...(summaries.has(UNTAGGED) ? [{ key: UNTAGGED, label: "Untagged" }] : []),
         ];
 
   return (

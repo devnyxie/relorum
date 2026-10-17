@@ -57,7 +57,9 @@ import {
   Banknote,
   type LucideIcon,
 } from "lucide-react";
+import brandCommonWords from "./generated/brand-common-words.json";
 import { type Item, type ItemType } from "./domain";
+import { createNameMatcher, words, type Strictness } from "./name-match";
 
 /**
  * Brand logos render from real vendored SVG files (public/icons/<slug>/,
@@ -89,23 +91,33 @@ const LEGACY_KEY_ALIASES: Record<string, string> = {
   "brand:protonvpn": "brand:proton-vpn",
 };
 
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
+const EVERYDAY_WORDS = new Set(brandCommonWords.everyday);
+const UNCOMMON_WORDS = new Set(brandCommonWords.uncommon);
 
 /**
- * Word-boundary regex per keyword, not substring `includes()` - the old
- * 81-entry BRAND_ICONS list was hand-curated specifically to avoid false
- * positives (deliberately narrow keywords); this pool is 4,935 uncurated
- * titles/aliases, many short/generic, so a plain substring match would
- * make lots of ordinary item names accidentally resolve to some unrelated
- * brand. Keywords under 3 characters are dropped entirely for the same
- * reason (single/double-letter aliases are pure noise for this purpose).
+ * How much of a merchant's name a brand name has to be before we trust it.
+ * Several words ("Pizza Hut") or an invented one ("Rossmann") is the brand
+ * wherever it appears. An uncommon word ("Discord") or a short code ("DPD")
+ * has to open the name. An everyday word has to be the whole name: "Orange
+ * Polska S.A." is Orange, but "Kuchnia Marche Express" is not Express - a
+ * generic icon beats the wrong logo. A single letter ("C", "X") never is.
  */
-const BRAND_KEYWORD_INDEX: { re: RegExp; hint: BrandRenderHint }[] = BRAND_HINTS.flatMap((hint) => {
-  const keywords = [hint.title, ...hint.aliases].map((k) => k.toLowerCase()).filter((k) => k.length >= 3);
-  return keywords.map((k) => ({ re: new RegExp(`\\b${escapeRegExp(k)}\\b`, "i"), hint }));
-});
+function brandStrictness(text: string): Strictness | null {
+  const w = words(text);
+  if (w.length !== 1) return "anywhere";
+  if (w[0].length < 2) return null;
+  if (EVERYDAY_WORDS.has(w[0])) return "whole";
+  return UNCOMMON_WORDS.has(w[0]) || w[0].length <= 3 ? "leading" : "anywhere";
+}
+
+const BRAND_MATCHER = createNameMatcher(
+  BRAND_HINTS.flatMap((hint) =>
+    [hint.title, ...hint.aliases].flatMap((text) => {
+      const strictness = brandStrictness(text);
+      return strictness ? [{ text, strictness, value: hint }] : [];
+    }),
+  ),
+);
 
 /**
  * Generic (non-brand) icons. `keywords` is narrow and purpose-specific -
@@ -157,7 +169,7 @@ const GENERIC_ICONS: GenericIconEntry[] = [
 
   // Home & tech
   { key: "generic:air-filter", keywords: ["air filter", "ac filter", "hvac"], icon: Wind },
-  { key: "generic:electric", keywords: ["electric", "power", "utility"], icon: Lightbulb, tags: ["electricity", "energy"] },
+  { key: "generic:electric", keywords: ["electric", "electricity", "power", "utility"], icon: Lightbulb, tags: ["electricity", "energy"] },
   { key: "generic:battery", keywords: ["battery", "batteries"], icon: Battery },
   { key: "generic:phone", keywords: ["phone", "mobile"], icon: Smartphone, tags: ["smartphone"] },
   { key: "generic:laptop", keywords: ["laptop", "computer"], icon: Laptop, tags: ["pc", "desktop"] },
@@ -188,6 +200,16 @@ const GENERIC_ICONS: GenericIconEntry[] = [
   { key: "generic:flight", keywords: ["flight", "airline"], icon: Plane, tags: ["travel"] },
   { key: "generic:luggage", keywords: ["luggage", "suitcase"], icon: Luggage, tags: ["travel"] },
 ];
+
+// Curated by hand, so a keyword counts wherever it appears in the name.
+const GENERIC_MATCHER = createNameMatcher(
+  GENERIC_ICONS.flatMap((entry) => entry.keywords.map((text) => ({ text, strictness: "anywhere" as const, value: entry }))),
+);
+const GENERIC_SUGGESTER = createNameMatcher(
+  GENERIC_ICONS.flatMap((entry) =>
+    [...entry.keywords, ...(entry.tags ?? [])].map((text) => ({ text, strictness: "anywhere" as const, value: entry })),
+  ),
+);
 
 export const TYPE_ICON_FALLBACK: Record<ItemType, LucideIcon> = {
   consumable: ShoppingBag,
@@ -237,17 +259,6 @@ function decodeEmojiIconKey(key: string): string | undefined {
  * - that's a different, narrower job than "browse everything." */
 const LUCIDE_NAME_SET = new Set(LUCIDE_ICON_NAMES);
 
-function findEntryByKeyword<T extends { keywords: string[] }>(
-  name: string,
-  entries: T[],
-): T | null {
-  const lower = name.toLowerCase();
-  for (const entry of entries) {
-    if (entry.keywords.some((k) => lower.includes(k))) return entry;
-  }
-  return null;
-}
-
 function toBrandSvg(hint: BrandRenderHint): ResolvedIcon {
   return { kind: "brand-svg", src: `/icons/${hint.slug}/${hint.file}` };
 }
@@ -260,10 +271,10 @@ function toBrandSvg(hint: BrandRenderHint): ResolvedIcon {
 export function resolveItemIcon(
   item: Pick<Item, "name" | "type">,
 ): ResolvedIcon {
-  const match = BRAND_KEYWORD_INDEX.find(({ re }) => re.test(item.name));
-  if (match) return toBrandSvg(match.hint);
+  const brand = BRAND_MATCHER.best(item.name);
+  if (brand) return toBrandSvg(brand);
 
-  const generic = findEntryByKeyword(item.name, GENERIC_ICONS);
+  const generic = GENERIC_MATCHER.best(item.name);
   if (generic) return { kind: "generic", Icon: generic.icon };
 
   return { kind: "generic", Icon: TYPE_ICON_FALLBACK[item.type] };
@@ -275,9 +286,8 @@ export function resolveItemIcon(
  * automatic icon always comes first.
  */
 export function suggestedIconsFor(name: string): IconCatalogItem[] {
-  const lower = name.toLowerCase();
-  const brands = [...new Set(BRAND_KEYWORD_INDEX.filter(({ re }) => re.test(name)).map(({ hint }) => hint))];
-  const generics = GENERIC_ICONS.filter((g) => [...g.keywords, ...(g.tags ?? [])].some((k) => lower.includes(k)));
+  const brands = BRAND_MATCHER.all(name);
+  const generics = GENERIC_SUGGESTER.all(name);
   return [
     ...brands.map((hint) => ({ key: hint.key, label: hint.title, resolved: toBrandSvg(hint), keywords: hint.aliases })),
     ...generics.map((g) => ({ key: g.key, label: lucideLabel(g.keywords[0].replace(/ /g, "-")), resolved: { kind: "generic", Icon: g.icon } as ResolvedIcon, keywords: g.keywords })),

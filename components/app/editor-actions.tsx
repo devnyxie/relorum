@@ -1,9 +1,9 @@
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-// The Save / Cancel pair at the foot of every inline editor (item stock
-// range, cadence, add stock, history edit, goal progress). One place for the
-// touch-sized buttons instead of a hand-rolled recipe per editor.
+// Cancel / confirm for an inline form that performs an action (add stock).
+// Edits of existing values autosave instead (lib/save.ts). Compact and
+// trailing with a mouse, full-width halves on touch.
 export function EditorActions({
   saveLabel = "Save",
   saveDisabled,
@@ -18,13 +18,13 @@ export function EditorActions({
   onCancel: () => void;
 }) {
   return (
-    <div className="flex gap-2">
-      <Button className="h-11 flex-1" disabled={saveDisabled || busy} onClick={onSave}>
+    <div className="flex justify-end gap-2">
+      <Button variant="outline" size="field" className="pointer-coarse:flex-1" onClick={onCancel}>
+        Cancel
+      </Button>
+      <Button size="field" className="pointer-coarse:flex-1" disabled={saveDisabled || busy} onClick={onSave}>
         {busy && <Loader2 className="animate-spin" />}
         {saveLabel}
-      </Button>
-      <Button variant="outline" className="h-11 flex-1" onClick={onCancel}>
-        Cancel
       </Button>
     </div>
   );

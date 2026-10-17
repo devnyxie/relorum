@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { useCurrency } from "@/lib/auth-context";
 import { currencyAffix } from "@/lib/domain";
 import { DateRangeField } from "@/components/app/date-field";
+import { numericInput } from "@/lib/numeric-input";
 
 const FILTER_CATEGORIES = [...EDITABLE_CATEGORIES, "Uncategorized"];
 
@@ -237,21 +238,17 @@ function AmountFilter({
       <PopoverContent className="w-64">
         <div className="flex items-center gap-2">
           <Input
-            type="number"
-            inputMode="decimal"
             aria-label="Minimum amount"
             placeholder="Min"
             value={filters.amountMin}
-            onChange={(e) => onChange({ ...filters, amountMin: e.target.value })}
+            {...numericInput("decimal", (v) => onChange({ ...filters, amountMin: v }))}
           />
           <span className="text-muted-foreground">–</span>
           <Input
-            type="number"
-            inputMode="decimal"
             aria-label="Maximum amount"
             placeholder="Max"
             value={filters.amountMax}
-            onChange={(e) => onChange({ ...filters, amountMax: e.target.value })}
+            {...numericInput("decimal", (v) => onChange({ ...filters, amountMax: v }))}
           />
         </div>
         <div className="mt-2">

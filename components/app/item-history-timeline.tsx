@@ -1,9 +1,8 @@
 "use client";
 
-import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
-import { MoneyAddon } from "./money-addon";
-import { Input } from "@/components/ui/input";
-import { EditorActions } from "./editor-actions";
+import { Button } from "@/components/ui/button";
+import { AutosaveText } from "./autosave-field";
+import { useSerialSave } from "@/lib/save";
 import { useState } from "react";
 import { ArrowDown, Check, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import {
@@ -32,7 +31,7 @@ export function ItemHistoryTimeline({
   onEditHistoryEvent: (
     eventId: string,
     input: { occurredAt: string; price?: number; notes?: string },
-  ) => void;
+  ) => Promise<void>;
   onRemoveHistoryEvent: (eventId: string) => void;
   onRemoveHistoryEvents: (eventIds: string[]) => void;
 }) {
@@ -87,11 +86,8 @@ export function ItemHistoryTimeline({
               <HistoryEventEditForm
                 event={e}
                 currency={currency}
-                onCancel={() => setEditingEventId(null)}
-                onSave={(input) => {
-                  onEditHistoryEvent(e.id, input);
-                  setEditingEventId(null);
-                }}
+                onDone={() => setEditingEventId(null)}
+                onSave={(input) => onEditHistoryEvent(e.id, input)}
               />
             ) : (
               <>
@@ -233,56 +229,59 @@ export function ItemHistoryTimeline({
   );
 }
 
+// Each field of the entry saves on its own; Done just closes the editor.
 function HistoryEventEditForm({
   event,
   currency,
   onSave,
-  onCancel,
+  onDone,
 }: {
   event: HistoryEvent;
   currency: string;
-  onSave: (input: { occurredAt: string; price?: number; notes?: string }) => void;
-  onCancel: () => void;
+  onSave: (input: { occurredAt: string; price?: number; notes?: string }) => Promise<void>;
+  onDone: () => void;
 }) {
-  const [date, setDate] = useState(event.date);
-  const [price, setPrice] = useState(event.price != null ? String(event.price) : "");
-  const [notes, setNotes] = useState(event.notes ?? "");
-
-  const parsedPrice = price.trim() === "" ? null : Number(price);
-  const priceValid =
-    price.trim() === "" || (parsedPrice !== null && !Number.isNaN(parsedPrice) && parsedPrice >= 0);
+  const { queue } = useSerialSave(onSave);
+  const save = (override: Partial<{ occurredAt: string; price: number | undefined; notes: string | undefined }>) =>
+    queue({ occurredAt: event.date, price: event.price ?? undefined, notes: event.notes || undefined, ...override });
 
   return (
     <div className="flex flex-1 flex-col gap-2 py-1">
-      <div className="flex gap-2">
-        <DateField ariaLabel="Date" value={date} onChange={setDate} className="min-w-0" />
-        <InputGroup className="w-36 shrink-0">
-          <MoneyAddon currency={currency} />
-          <InputGroupInput
-            type="number"
-            min={0}
-            step="0.01"
-            inputMode="decimal"
-            aria-label="Price"
-            value={price}
-            onChange={(e) => setPrice(e.target.value)}
-            placeholder="0.00"
-          />
-        </InputGroup>
+      <div className="flex flex-wrap items-center gap-2">
+        <DateField
+          ariaLabel="Date"
+          value={event.date}
+          onChange={(occurredAt) => {
+            if (occurredAt && occurredAt !== event.date) save({ occurredAt });
+          }}
+          className="min-w-0"
+        />
+        <AutosaveText
+          value={event.price != null ? String(event.price) : ""}
+          format={(price) => formatPrice(Number(price), currency)}
+          emptyLabel="Add a price"
+          numeric="decimal"
+          parse={(raw) => {
+            const trimmed = raw.trim();
+            if (trimmed === "") return "";
+            const parsed = Number(trimmed);
+            return Number.isNaN(parsed) || parsed < 0 ? null : trimmed;
+          }}
+          onSave={(price) => save({ price: price === "" ? undefined : Number(price) })}
+          ariaLabel="Price"
+        />
       </div>
-      <Input
-        aria-label="Notes"
-        value={notes}
-        onChange={(e) => setNotes(e.target.value)}
-        placeholder="Notes (optional)"
+      <AutosaveText
+        value={event.notes ?? ""}
+        emptyLabel="Add a note"
+        parse={(raw) => raw.trim()}
+        onSave={(notes) => save({ notes: notes || undefined })}
+        ariaLabel="Notes"
+        multiline
       />
-      <EditorActions saveDisabled={date.length === 0 || !priceValid} onSave={() =>
-            onSave({
-              occurredAt: date,
-              price: parsedPrice ?? undefined,
-              notes: notes.trim() || undefined,
-            })
-          } onCancel={onCancel} />
+      <Button variant="outline" size="field" className="self-end pointer-coarse:self-stretch" onClick={onDone}>
+        Done
+      </Button>
     </div>
   );
 }

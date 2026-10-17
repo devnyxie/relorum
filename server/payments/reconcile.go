@@ -169,12 +169,17 @@ func aggregateGroup(groupMembers []reconcileMember) reconcileAggregate {
 // a split just created. Any stronger existing status (suggested, tracked,
 // categorized, dismissed) is the caller's to preserve instead of calling
 // this.
-func recomputeStatus(agg reconcileAggregate, rep reconcileMember) string {
+func recomputeStatus(members []reconcileMember) string {
+	rep := members[len(members)-1]
 	category := merchants.Uncategorized
 	if rep.category.Valid {
 		category = rep.category.String
 	}
-	if promotionEligible(agg.occurrenceCount, agg.avgIntervalDays.Valid, agg.avgIntervalDays.Float64, merchants.RecurringEligible(category, rep.generic)) {
+	charges := make([]chargePoint, len(members))
+	for i, m := range members {
+		charges[i] = chargePoint{m.bookingDate, math.Abs(m.amount)}
+	}
+	if promotionEligible(charges, merchants.RecurringEligible(category, rep.generic)) {
 		return "suggested"
 	}
 	return "pending"
@@ -387,7 +392,7 @@ func (s *Service) ReconcileSeries(userID uuid.UUID) error {
 			if err != nil {
 				return err
 			}
-			status := recomputeStatus(agg, rep)
+			status := recomputeStatus(u.members)
 			if _, err := tx.Exec(
 				`INSERT INTO payment_series
 				 (id, user_id, fingerprint, direction, currency, amount_mean, amount_stddev,
@@ -407,7 +412,7 @@ func (s *Service) ReconcileSeries(userID uuid.UUID) error {
 			// decision (tracked/categorized/dismissed) is preserved as-is.
 			newStatus := seriesInfo[canonicalID].status
 			if newStatus == "pending" || newStatus == "suggested" {
-				newStatus = recomputeStatus(agg, rep)
+				newStatus = recomputeStatus(u.members)
 			}
 			if _, err := tx.Exec(
 				`UPDATE payment_series SET fingerprint=$1, amount_mean=$2, amount_stddev=$3, occurrence_count=$4,

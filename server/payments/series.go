@@ -48,12 +48,6 @@ func NewService(db *sql.DB) *Service {
 // tuned against real usage yet.
 const amountToleranceRatio = 0.15
 
-// minRecurringIntervalDays is the floor a 2-occurrence series must clear
-// (avg gap between first/last hit) before it's confident enough to
-// interrupt the user - otherwise a fixed-price vending machine hit twice
-// in a week looks identical to a real recurring bill.
-const minRecurringIntervalDays = 20.0
-
 // seriesConfidence combines occurrence count, interval, amount stability,
 // and a corroborating IBAN into a single 0..1 display score - used only
 // for ranking, never for gating (see promotionEligible for that).
@@ -61,7 +55,7 @@ func seriesConfidence(occurrenceCount int, avgIntervalDays float64, amountCV flo
 	occurrenceSignal := min(1, float64(occurrenceCount-1)/3.0)
 
 	intervalSignal := 0.0
-	if occurrenceCount >= 2 && avgIntervalDays >= minRecurringIntervalDays {
+	if occurrenceCount >= 2 && avgIntervalDays >= minTwoChargeGapDays {
 		intervalSignal = min(1, avgIntervalDays/30.0)
 	}
 
@@ -74,27 +68,6 @@ func seriesConfidence(occurrenceCount int, avgIntervalDays float64, amountCV flo
 
 	confidence := 0.5*occurrenceSignal + 0.3*intervalSignal + 0.1*amountStability + 0.1*ibanBonus
 	return max(0, min(1, confidence))
-}
-
-// promotionEligible decides whether a series may leave 'pending' and
-// become a real suggestion. Two gates, both required: categoryEligible
-// (the series is genuinely Uncategorized, or only resolved to a known
-// aggregator/opaque-rail placeholder - a series already resolved to a
-// specific correct merchant never promotes, there's nothing left to ask),
-// and recurrence (3+ occurrences on their own are enough; at exactly 2,
-// the interval floor has to substitute for the confidence a third hit
-// would supply).
-func promotionEligible(occurrenceCount int, avgIntervalDaysValid bool, avgIntervalDays float64, categoryEligible bool) bool {
-	if !categoryEligible {
-		return false
-	}
-	if occurrenceCount >= 3 {
-		return true
-	}
-	if occurrenceCount == 2 {
-		return avgIntervalDaysValid && avgIntervalDays >= minRecurringIntervalDays
-	}
-	return false
 }
 
 // AttachTransactionToSeries is the sync-time clustering step: given a
@@ -270,8 +243,14 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 	confidence := seriesConfidence(newN, avgIntervalDays.Float64, amountCV, ibanAgrees)
 
 	status := match.status
-	if status == "pending" && promotionEligible(newN, avgIntervalDays.Valid, avgIntervalDays.Float64, categoryEligible) {
-		status = "suggested"
+	if status == "pending" && categoryEligible {
+		charges, err := seriesCharges(tx, match.id)
+		if err != nil {
+			return err
+		}
+		if promotionEligible(append(charges, chargePoint{bookingDate, amount}), true) {
+			status = "suggested"
+		}
 	}
 
 	if _, err := tx.Exec(
@@ -371,17 +350,12 @@ func (s *Service) UpdateSeriesFields(seriesID uuid.UUID, category, cleanName *st
 // here would remove the series from linkable-payments entirely,
 // permanently blocking a re-link after an accidental delete. Mirrors
 // AttachTransactionToSeries's own promotion logic: keeps 'categorized' if
-// the series already has its own resolved category, otherwise re-runs the
-// occurrence/interval/categoryEligible check against one representative
-// member transaction.
+// the series already has its own resolved category, otherwise re-runs
+// promotionEligible over its charges, with one representative member
+// transaction's category.
 func (s *Service) DetachSeriesFromItem(seriesID uuid.UUID) error {
 	var category sql.NullString
-	var occurrenceCount int
-	var avgIntervalDays sql.NullFloat64
-	if err := s.DB.QueryRow(
-		`SELECT category, occurrence_count, avg_interval_days FROM payment_series WHERE id=$1`,
-		seriesID,
-	).Scan(&category, &occurrenceCount, &avgIntervalDays); err != nil {
+	if err := s.DB.QueryRow(`SELECT category FROM payment_series WHERE id=$1`, seriesID).Scan(&category); err != nil {
 		return err
 	}
 
@@ -400,8 +374,11 @@ func (s *Service) DetachSeriesFromItem(seriesID uuid.UUID) error {
 			 WHERE series_id = $1 ORDER BY booking_date DESC NULLS LAST LIMIT 1`,
 			seriesID,
 		).Scan(&repCategory, &repGeneric)
-		categoryEligible := merchants.RecurringEligible(repCategory, repGeneric)
-		if promotionEligible(occurrenceCount, avgIntervalDays.Valid, avgIntervalDays.Float64, categoryEligible) {
+		charges, err := seriesCharges(s.DB, seriesID)
+		if err != nil {
+			return err
+		}
+		if promotionEligible(charges, merchants.RecurringEligible(repCategory, repGeneric)) {
 			newStatus = "suggested"
 		}
 	}

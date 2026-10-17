@@ -3,8 +3,6 @@
 import { AnimatedNumber } from "./animated-number";
 import { useState } from "react";
 import { motion } from "motion/react";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
 import { MoneyAddon } from "./money-addon";
 import { Label } from "@/components/ui/label";
@@ -14,6 +12,8 @@ import { SheetToolbar, useScrolled } from "@/components/app/sheet-toolbar";
 import { updateFlexibleCushion } from "@/lib/auth-api";
 import type { FlexibleSummary } from "@/lib/bank-api";
 import { formatPrice } from "@/lib/domain";
+import { saveWithFeedback } from "@/lib/save";
+import { AutosaveInput } from "./autosave-field";
 
 type CushionMode = "auto" | "custom";
 
@@ -146,6 +146,8 @@ function LegendRow({ color, label, value }: { color: string; label: string; valu
   );
 }
 
+// Automatic saves when picked; Custom reveals the amount, which saves on
+// blur.
 function CushionEditor({
   flexible,
   currency,
@@ -156,27 +158,16 @@ function CushionEditor({
   onSaved: () => Promise<void> | void;
 }) {
   const savedMode: CushionMode = flexible.cushion_is_auto ? "auto" : "custom";
-  const savedValue = flexible.cushion_is_auto ? "" : String(parseFloat(flexible.cushion));
   const [mode, setMode] = useState<CushionMode>(savedMode);
-  const [value, setValue] = useState(savedValue);
-  const [saving, setSaving] = useState(false);
 
-  const amount = value.trim() === "" ? NaN : Number(value);
-  const customValid = Number.isFinite(amount) && amount >= 0;
-  const changed = mode !== savedMode || (mode === "custom" && value !== savedValue);
-  const canSave = changed && (mode === "auto" || customValid) && !saving;
+  async function save(amount: number | null) {
+    await updateFlexibleCushion(amount);
+    await onSaved();
+  }
 
-  async function save() {
-    setSaving(true);
-    try {
-      await updateFlexibleCushion(mode === "auto" ? null : amount);
-      await onSaved();
-      toast.success("Cushion saved");
-    } catch {
-      toast.error("Couldn't save the cushion");
-    } finally {
-      setSaving(false);
-    }
+  async function changeMode(next: CushionMode) {
+    setMode(next);
+    if (next === "auto" && savedMode !== "auto" && !(await saveWithFeedback(() => save(null)))) setMode(savedMode);
   }
 
   return (
@@ -190,7 +181,7 @@ function CushionEditor({
 
       <SegmentedControl
         value={mode}
-        onChange={setMode}
+        onChange={changeMode}
         ariaLabel="Safety cushion"
         options={[
           { value: "auto", label: "Automatic" },
@@ -213,26 +204,21 @@ function CushionEditor({
           </Label>
           <InputGroup>
             <MoneyAddon currency={currency} />
-            <InputGroupInput
+            <AutosaveInput
+              as={InputGroupInput}
               id="cushion-amount"
-              type="number"
-              inputMode="decimal"
-              min={0}
-              step="1"
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
+              value={savedMode === "custom" ? String(parseFloat(flexible.cushion)) : ""}
+              numeric="decimal"
               placeholder="0"
+              parse={(raw) => {
+                const amount = Number(raw.trim());
+                return raw.trim() === "" || !Number.isFinite(amount) || amount < 0 ? null : String(amount);
+              }}
+              onSave={(amount) => save(Number(amount))}
             />
           </InputGroup>
-          {value.trim() !== "" && !customValid && (
-            <span className="text-caption text-destructive">Enter zero or more</span>
-          )}
         </div>
       )}
-
-      <Button size="lg" onClick={save} disabled={!canSave} className="h-11">
-        {saving ? "Saving..." : "Save cushion"}
-      </Button>
     </section>
   );
 }

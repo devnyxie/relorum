@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/devnyxie/relorum/auth"
+	"github.com/devnyxie/relorum/mail"
 	"github.com/devnyxie/relorum/oauth"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
@@ -27,10 +28,12 @@ type Service struct {
 	// oauth.go) 503 in that case, same pattern as server/bank's EB client.
 	Google *oauth.GoogleClient
 	GitHub *oauth.GitHubClient
+	// Delivers verification and recovery codes (server/user/email_codes.go).
+	Mail mail.Mailer
 }
 
-func NewService(db *sql.DB, authService *auth.Service, oauthService *oauth.Service, google *oauth.GoogleClient, github *oauth.GitHubClient) *Service {
-	return &Service{DB: db, Auth: authService, OAuth: oauthService, Google: google, GitHub: github}
+func NewService(db *sql.DB, authService *auth.Service, oauthService *oauth.Service, google *oauth.GoogleClient, github *oauth.GitHubClient, mailer mail.Mailer) *Service {
+	return &Service{DB: db, Auth: authService, OAuth: oauthService, Google: google, GitHub: github, Mail: mailer}
 }
 
 // AllowedCountries gates PATCH /users/me/country - the countries Settings'

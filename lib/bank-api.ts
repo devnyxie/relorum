@@ -399,6 +399,17 @@ export async function dismissPaymentSeries(id: string): Promise<void> {
   if (!res.ok) throw new Error("failed to dismiss suggestion");
 }
 
+// Dismisses exactly these suggestions (the ones on screen).
+export async function dismissPaymentSeriesBatch(ids: string[]): Promise<void> {
+  const res = await fetch(apiUrl("/payment-series/dismiss"), {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids }),
+  });
+  if (!res.ok) throw new Error("failed to dismiss suggestions");
+}
+
 export async function restorePaymentSeries(id: string): Promise<void> {
   const res = await fetch(apiUrl(`/payment-series/${encodeURIComponent(id)}/restore`), {
     method: "POST",

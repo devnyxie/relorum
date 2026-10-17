@@ -9,8 +9,9 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { signup } from "@/lib/auth-api";
+import { needsVerification, resendVerification, signup, verifyEmail } from "@/lib/auth-api";
 import { OAuthButtons } from "@/components/auth/oauth-buttons";
+import { CodeStep } from "@/components/auth/code-step";
 
 const oauthErrorMessages: Record<string, string> = {
   oauth_invite_required: "Enter your invite code below, then try again.",
@@ -37,6 +38,7 @@ function SignUpForm() {
   const [inviteCode, setInviteCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [verifying, setVerifying] = useState<string | null>(null);
 
   useEffect(() => {
     const error = searchParams.get("error");
@@ -48,7 +50,7 @@ function SignUpForm() {
     setLoading(true);
     setFormError(null);
     try {
-      await signup({
+      const result = await signup({
         firstName,
         lastName,
         email,
@@ -57,7 +59,8 @@ function SignUpForm() {
         currency: guessCurrency(),
         timezone: browserTimezone(),
       });
-      router.push("/");
+      if (needsVerification(result)) setVerifying(result.email);
+      else router.push("/");
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Sign up failed");
     } finally {
@@ -69,9 +72,22 @@ function SignUpForm() {
     <main className="flex min-h-dvh items-center justify-center bg-background p-6">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle>Sign up</CardTitle>
+          <CardTitle>{verifying ? "Check your email" : "Sign up"}</CardTitle>
         </CardHeader>
         <CardContent>
+          {verifying ? (
+            <CodeStep
+              email={verifying}
+              submitLabel="Verify and continue"
+              onSubmit={async (code) => {
+                await verifyEmail({ email: verifying, code });
+                router.push("/");
+              }}
+              onResend={() => resendVerification(verifying)}
+              onBack={() => setVerifying(null)}
+            />
+          ) : (
+          <>
           {formError && (
             <Alert variant="destructive" className="mb-3">
               <OctagonX />
@@ -157,6 +173,8 @@ function SignUpForm() {
             </Link>
             .
           </p>
+          </>
+          )}
         </CardContent>
       </Card>
     </main>

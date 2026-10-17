@@ -32,8 +32,12 @@ func NewService(db *sql.DB) *Service {
 // the provider and back.
 type LoginRequest struct {
 	Provider   string
-	Flow       string // "signup" or "signin" - see ConsumeLoginRequest
+	Flow       string // "signup", "signin" or "link" - see ConsumeLoginRequest
 	InviteCode string
+	// The signed-in user adding this provider (flow "link" only).
+	UserID uuid.NullUUID
+	// A frontend path to land on instead of the home page.
+	ReturnTo string
 }
 
 func (s *Service) CreateLoginRequest(req LoginRequest) (uuid.UUID, error) {
@@ -42,8 +46,9 @@ func (s *Service) CreateLoginRequest(req LoginRequest) (uuid.UUID, error) {
 		return uuid.UUID{}, err
 	}
 	_, err = s.DB.Exec(
-		"INSERT INTO oauth_login_requests (state, provider, flow, invite_code, created_at) VALUES ($1, $2, $3, $4, $5)",
-		state, req.Provider, req.Flow, nullIfEmpty(req.InviteCode), time.Now().UTC(),
+		`INSERT INTO oauth_login_requests (state, provider, flow, invite_code, user_id, return_to, created_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		state, req.Provider, req.Flow, nullIfEmpty(req.InviteCode), req.UserID, nullIfEmpty(req.ReturnTo), time.Now().UTC(),
 	)
 	if err != nil {
 		return uuid.UUID{}, err
@@ -56,16 +61,17 @@ func (s *Service) CreateLoginRequest(req LoginRequest) (uuid.UUID, error) {
 // the caller should treat identically (never leak which).
 func (s *Service) ConsumeLoginRequest(state uuid.UUID) (LoginRequest, error) {
 	var req LoginRequest
-	var inviteCode sql.NullString
+	var inviteCode, returnTo sql.NullString
 	var createdAt time.Time
 	err := s.DB.QueryRow(
-		"SELECT provider, flow, invite_code, created_at FROM oauth_login_requests WHERE state=$1",
+		"SELECT provider, flow, invite_code, user_id, return_to, created_at FROM oauth_login_requests WHERE state=$1",
 		state,
-	).Scan(&req.Provider, &req.Flow, &inviteCode, &createdAt)
+	).Scan(&req.Provider, &req.Flow, &inviteCode, &req.UserID, &returnTo, &createdAt)
 	if err != nil {
 		return LoginRequest{}, fmt.Errorf("unknown oauth state: %w", err)
 	}
 	req.InviteCode = inviteCode.String
+	req.ReturnTo = returnTo.String
 
 	_, _ = s.DB.Exec("DELETE FROM oauth_login_requests WHERE state=$1", state)
 
@@ -91,9 +97,9 @@ func (s *Service) FindLinkedUser(provider, subject string) (uuid.UUID, bool, err
 	return userID, true, nil
 }
 
-// LinkAccount attaches a provider identity to an existing user - either a
-// freshly created one, or an existing password account being linked on
-// first Google/GitHub sign-in with a matching email.
+// LinkAccount attaches a provider identity to an existing user - a freshly
+// created one, an existing account signing in with a matching verified
+// email, or the signed-in user connecting it from Settings.
 func (s *Service) LinkAccount(userID uuid.UUID, provider, subject string) error {
 	id, err := uuid.NewRandom()
 	if err != nil {
@@ -104,6 +110,16 @@ func (s *Service) LinkAccount(userID uuid.UUID, provider, subject string) error 
 		id, userID, provider, subject, time.Now().UTC(),
 	)
 	return err
+}
+
+// UnlinkAccount removes a user's identity at one provider.
+func (s *Service) UnlinkAccount(userID uuid.UUID, provider string) (bool, error) {
+	res, err := s.DB.Exec("DELETE FROM oauth_accounts WHERE user_id=$1 AND provider=$2", userID, provider)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 func nullIfEmpty(s string) sql.NullString {

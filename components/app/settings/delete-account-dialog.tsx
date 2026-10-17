@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
-import { REAUTH_REQUIRED, deleteAccount, githubAuthURL, googleAuthURL, type LinkedLogin } from "@/lib/auth-api";
+import { REAUTH_REQUIRED, deleteAccount, type LinkedLogin } from "@/lib/auth-api";
+import { ProviderReauthButtons } from "./reauth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -45,9 +46,6 @@ export function DeleteAccountDialog({
     </Dialog>
   );
 }
-
-const REAUTH_URL = { google: googleAuthURL, github: githubAuthURL } as const;
-const PROVIDER_LABEL = { google: "Google", github: "GitHub" } as const;
 
 function DeleteForm({
   email,
@@ -129,21 +127,9 @@ function DeleteForm({
         {needsReauth && (
           <div role="alert" className="flex flex-col gap-2 rounded-lg border border-border p-3 text-caption text-muted-foreground">
             <p>
-              For your safety, sign in again first, then come back here within 10 minutes to finish deleting.
+              For your safety, sign in again first. You'll come right back here; finish within 10 minutes.
             </p>
-            <div className="flex gap-2">
-              {providers.map((p) => (
-                <Button
-                  key={p}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => window.location.assign(REAUTH_URL[p]("signin"))}
-                >
-                  Sign in with {PROVIDER_LABEL[p]}
-                </Button>
-              ))}
-            </div>
+            <ProviderReauthButtons providers={providers} />
           </div>
         )}
         {error && (

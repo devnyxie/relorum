@@ -1,6 +1,6 @@
 {
   "name": "relorum",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "packageManager": "pnpm@11.9.0",
   "scripts": {
@@ -9,7 +9,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "check:ui": "node scripts/check-ui-rules.mjs"
+    "check:ui": "node scripts/check-ui-rules.mjs",
+    "test": "vitest run"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",
@@ -66,6 +67,9 @@
     "postcss": "^8.5",
     "shadcn": "^4.21.0",
     "tailwindcss": "^4.2.0",
-    "typescript": "5.7.3"
+    "typescript": "5.7.3",
+    "vite": "^7.3.7",
+    "vitest": "5.0.3",
+    "wordlist-english": "1.2.1"
   }
 }

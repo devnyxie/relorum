@@ -25,10 +25,10 @@ export default function Error({ error, reset }: { error: Error & { digest?: stri
         </EmptyHeader>
         <EmptyContent>
           <div className="flex gap-2">
-            <Button className="h-11" onClick={reset}>
+            <Button size="lg" onClick={reset}>
               Try again
             </Button>
-            <Link href="/" className={buttonVariants({ variant: "outline", className: "h-11" })}>
+            <Link href="/" className={buttonVariants({ variant: "outline", size: "lg" })}>
               Go home
             </Link>
           </div>

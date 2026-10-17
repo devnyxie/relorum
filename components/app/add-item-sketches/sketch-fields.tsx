@@ -9,6 +9,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Field } from "../item-form-field";
 import { MoneyAddon } from "../money-addon";
 import { KIND_COPY, SKETCH_CURRENCY, type SketchDraft } from "./sketch-domain";
+import { numericInput } from "@/lib/numeric-input";
 
 export function kindTint(kind: ItemType, percent: number): string {
   return `color-mix(in oklab, var(--type-${kind}) ${percent}%, transparent)`;
@@ -32,12 +33,8 @@ export function AmountInput({ id, value, onChange }: { id?: string; value: strin
       <MoneyAddon currency={SKETCH_CURRENCY} />
       <InputGroupInput
         id={id}
-        type="number"
-        inputMode="decimal"
-        min={0}
-        step="0.01"
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        {...numericInput("decimal", onChange)}
       />
     </InputGroup>
   );
@@ -66,19 +63,15 @@ export function RangeInputs({ idPrefix, draft, onChange }: { idPrefix: string; d
       <Input
         id={`${idPrefix}-min`}
         aria-label="Shortest, in days"
-        type="number"
-        min={1}
         value={draft.rangeMin}
-        onChange={(e) => onChange({ rangeMin: Number(e.target.value) })}
+        {...numericInput("integer", (v) => onChange({ rangeMin: Number(v) }))}
       />
       <span className="text-footnote text-muted-foreground">to</span>
       <Input
         id={`${idPrefix}-max`}
         aria-label="Longest, in days"
-        type="number"
-        min={1}
         value={draft.rangeMax}
-        onChange={(e) => onChange({ rangeMax: Number(e.target.value) })}
+        {...numericInput("integer", (v) => onChange({ rangeMax: Number(v) }))}
       />
       <span className="text-footnote text-muted-foreground">days</span>
     </div>

@@ -13,6 +13,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/devnyxie/relorum/auth"
 	"github.com/devnyxie/relorum/oauth"
 	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -44,7 +45,7 @@ func testDB(t *testing.T) *sql.DB {
 
 func testPasswordUser(t *testing.T, db *sql.DB, email string) uuid.UUID {
 	t.Helper()
-	id, _, err := createUser(db, "Test", "User", email, sql.NullString{String: "x", Valid: true})
+	id, _, err := createUser(db, "Test", "User", email, sql.NullString{String: "x", Valid: true}, true)
 	if err != nil {
 		t.Fatalf("createUser: %v", err)
 	}
@@ -70,7 +71,7 @@ func TestResolveOAuthUser_SignInWithNoExistingAccount_ReturnsNoAccount(t *testin
 	oauthSvc := oauth.NewService(db)
 	email := uniqueEmail(t)
 
-	userID, outcome, err := resolveOAuthUser(db, oauthSvc, "github", "gh-"+email, email, "Test", "User", "signin", "")
+	userID, outcome, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", "gh-"+email, email, "Test", "User", "signin", "")
 	if err != nil {
 		t.Fatalf("resolveOAuthUser: %v", err)
 	}
@@ -96,7 +97,7 @@ func TestResolveOAuthUser_SignUpWithWrongInviteCode_ReturnsInviteRequired(t *tes
 	oauthSvc := oauth.NewService(db)
 	email := uniqueEmail(t)
 
-	_, outcome, err := resolveOAuthUser(db, oauthSvc, "github", "gh-"+email, email, "Test", "User", "signup", "wrong-code")
+	_, outcome, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", "gh-"+email, email, "Test", "User", "signup", "wrong-code")
 	if err != nil {
 		t.Fatalf("resolveOAuthUser: %v", err)
 	}
@@ -112,7 +113,7 @@ func TestResolveOAuthUser_SignUpWithValidInvite_CreatesAndLinksAccount(t *testin
 	email := uniqueEmail(t)
 	subject := "gh-" + email
 
-	userID, outcome, err := resolveOAuthUser(db, oauthSvc, "github", subject, email, "Ada", "Lovelace", "signup", "correct-code")
+	userID, outcome, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", subject, email, "Ada", "Lovelace", "signup", "correct-code")
 	if err != nil {
 		t.Fatalf("resolveOAuthUser: %v", err)
 	}
@@ -146,7 +147,7 @@ func TestResolveOAuthUser_MatchingVerifiedEmail_LinksExistingPasswordAccount(t *
 	existingID := testPasswordUser(t, db, email)
 	subject := "gh-" + email
 
-	userID, outcome, err := resolveOAuthUser(db, oauthSvc, "github", subject, email, "Test", "User", "signin", "")
+	userID, outcome, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", subject, email, "Test", "User", "signin", "")
 	if err != nil {
 		t.Fatalf("resolveOAuthUser: %v", err)
 	}
@@ -177,7 +178,7 @@ func TestResolveOAuthUser_AlreadyLinkedIdentity_ReturnsSameUserWithoutRelinking(
 		t.Fatalf("LinkAccount: %v", err)
 	}
 
-	userID, outcome, err := resolveOAuthUser(db, oauthSvc, "github", subject, email, "Test", "User", "signin", "")
+	userID, outcome, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", subject, email, "Test", "User", "signin", "")
 	if err != nil {
 		t.Fatalf("resolveOAuthUser: %v", err)
 	}
@@ -195,11 +196,11 @@ func TestResolveOAuthUser_DifferentProviderSameEmail_LinksSameAccount(t *testing
 	email := uniqueEmail(t)
 	existingID := testPasswordUser(t, db, email)
 
-	googleID, _, err := resolveOAuthUser(db, oauthSvc, "google", "g-"+email, email, "Test", "User", "signin", "")
+	googleID, _, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "google", "g-"+email, email, "Test", "User", "signin", "")
 	if err != nil {
 		t.Fatalf("resolveOAuthUser (google): %v", err)
 	}
-	githubID, _, err := resolveOAuthUser(db, oauthSvc, "github", "gh-"+email, email, "Test", "User", "signin", "")
+	githubID, _, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", "gh-"+email, email, "Test", "User", "signin", "")
 	if err != nil {
 		t.Fatalf("resolveOAuthUser (github): %v", err)
 	}

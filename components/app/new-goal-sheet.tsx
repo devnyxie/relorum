@@ -23,6 +23,7 @@ import { SettingsGroup } from "./settings-group";
 import { SheetToolbar, useScrolled } from "./sheet-toolbar";
 import { DateField } from "@/components/app/date-field";
 import { DayOfMonthField } from "@/components/app/day-of-month-field";
+import { numericInput } from "@/lib/numeric-input";
 
 // A quick client-side estimate of the monthly pace a target date implies,
 // only for the form before the goal exists. The authoritative
@@ -200,13 +201,9 @@ export function NewGoalSheet({
                     {symbol.position === "start" && <span className="text-muted-foreground">{symbol.symbol}</span>}
                     <Input
                       id="new-goal-target"
-                      type="number"
-                      inputMode="decimal"
-                      min={0}
-                      step="0.01"
                       aria-label="Target amount"
                       value={target}
-                      onChange={(e) => setTarget(e.target.value)}
+                      {...numericInput("decimal", setTarget)}
                       placeholder="0"
                       data-large-field
                       style={{ width: `${Math.max(target.length, 1) + 1}ch` }}
@@ -263,13 +260,9 @@ export function NewGoalSheet({
                       <MoneyAddon currency={currency} />
                       <InputGroupInput
                         id="new-goal-schedule-amount"
-                        type="number"
-                        inputMode="decimal"
-                        min={0}
-                        step="0.01"
                         aria-label="Auto-save amount"
                         value={scheduleAmount}
-                        onChange={(e) => setScheduleAmount(e.target.value)}
+                        {...numericInput("decimal", setScheduleAmount)}
                         placeholder="0"
                       />
                     </InputGroup>
@@ -299,8 +292,8 @@ export function NewGoalSheet({
             </div>
           </div>
 
-          <div className="shrink-0 border-t border-border bg-surface/80 px-5 pt-3 pb-[calc(0.75rem+var(--safe-area-bottom))] backdrop-blur-xl md:px-8">
-            <Button type="submit" size="lg" disabled={!canSave} className="h-12 w-full text-subhead">
+          <div className="flex shrink-0 justify-end border-t border-border bg-surface/80 px-5 pt-3 pb-[calc(0.75rem+var(--safe-area-bottom))] backdrop-blur-xl md:px-8">
+            <Button type="submit" size="lg" disabled={!canSave} className="pointer-coarse:h-12 pointer-coarse:w-full pointer-coarse:text-subhead">
               {busy && <Loader2 className="size-4 animate-spin" />}
               Create goal
             </Button>

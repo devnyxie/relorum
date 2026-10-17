@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { bestUnit, daysToUnit, unitToDays, type IntervalUnit } from "@/lib/interval";
+import { numericInput } from "@/lib/numeric-input";
 
 const UNITS: IntervalUnit[] = ["days", "weeks", "months"];
 
@@ -38,13 +39,9 @@ export function DurationInput({
   return (
     <div className="flex min-w-0 gap-2">
       <Input
-        type="number"
-        min={1}
-        step="any"
-        inputMode="decimal"
         aria-label={label}
         value={fromDays(value, unit)}
-        onChange={(e) => emit(e.target.value, unit)}
+        {...numericInput("decimal", (v) => emit(v, unit))}
         placeholder={placeholder}
         className="min-w-0 flex-1"
       />
@@ -90,25 +87,17 @@ export function DurationRangeInput({
   return (
     <div className="flex min-w-0 items-center gap-2">
       <Input
-        type="number"
-        min={1}
-        step="any"
-        inputMode="decimal"
         aria-label={minLabel}
         value={fromDays(min, unit)}
-        onChange={(e) => emit({ min: e.target.value, max: fromDays(max, unit) })}
+        {...numericInput("decimal", (v) => emit({ min: v, max: fromDays(max, unit) }))}
         placeholder="Low"
         className="min-w-0 flex-1"
       />
       <span className="shrink-0 text-caption text-muted-foreground">to</span>
       <Input
-        type="number"
-        min={1}
-        step="any"
-        inputMode="decimal"
         aria-label={maxLabel}
         value={fromDays(max, unit)}
-        onChange={(e) => emit({ min: fromDays(min, unit), max: e.target.value })}
+        {...numericInput("decimal", (v) => emit({ min: fromDays(min, unit), max: v }))}
         placeholder="High"
         className="min-w-0 flex-1"
       />

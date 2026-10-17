@@ -1,15 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronRight, FileUp, Landmark, Loader2, Search } from "lucide-react";
+import { ChevronRight, Landmark, Loader2, Search } from "lucide-react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SearchableSelect, type SearchableOption } from "@/components/app/searchable-select";
-import { StatementImportDialog } from "@/components/app/statement-import-dialog";
 import { useAuth } from "@/lib/auth-context";
 import { connectBank, listASPSPs } from "@/lib/bank-api";
 import { bankDirectoryFor, TOP_BANKS_SHOWN, type BankDirectory, type BankTile } from "@/lib/bank-directory";
@@ -88,7 +86,6 @@ export function BankPickerView({
   onConnect: (tile: BankTile) => void;
 }) {
   const [searchOpen, setSearchOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
   const busy = connectingName !== null;
   const place = countryName(country);
   const fallback = directory && fallbackCopy(directory, place);
@@ -133,31 +130,25 @@ export function BankPickerView({
             </TileGrid>
           )}
 
-          <section className="flex flex-col gap-2">
-            <div className="flex flex-col gap-0.5">
-              <h3 className="text-footnote font-medium text-foreground">{fallback?.title}</h3>
-              <p className="text-caption text-muted-foreground">{fallback?.body}</p>
-            </div>
-            <ul className="flex flex-col overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
+          {fallback && (
+            <section className="flex flex-col gap-2">
+              <div className="flex flex-col gap-0.5">
+                <h3 className="text-footnote font-medium text-foreground">{fallback.title}</h3>
+                <p className="text-caption text-muted-foreground">{fallback.body}</p>
+              </div>
               {directory.other.length > 0 && (
-                <FallbackRow
-                  icon={Search}
-                  title={`Search all banks in ${place}`}
-                  description={`${directory.other.length} more ${directory.other.length === 1 ? "bank" : "banks"}, including smaller and online-only ones`}
-                  disabled={busy}
-                  onClick={() => setSearchOpen(true)}
-                />
+                <ul className="flex flex-col overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
+                  <FallbackRow
+                    icon={Search}
+                    title={`Search all banks in ${place}`}
+                    description={`${directory.other.length} more ${directory.other.length === 1 ? "bank" : "banks"}, including smaller and online-only ones`}
+                    disabled={busy}
+                    onClick={() => setSearchOpen(true)}
+                  />
+                </ul>
               )}
-              <FallbackRow
-                icon={FileUp}
-                title="Import a statement"
-                description="Upload a CSV, OFX or MT940 export from your bank's app or website"
-                badge="Coming soon"
-                disabled={busy}
-                onClick={() => setImportOpen(true)}
-              />
-            </ul>
-          </section>
+            </section>
+          )}
 
           <BankSearchDialog
             open={searchOpen}
@@ -169,35 +160,20 @@ export function BankPickerView({
           />
         </>
       )}
-
-      <StatementImportDialog open={importOpen} onOpenChange={setImportOpen} />
     </div>
   );
 }
 
-function fallbackCopy({ top, other }: BankDirectory, place: string): { title: string; body: string } {
+// Null when the tiles already are every bank there is.
+function fallbackCopy({ top, other }: BankDirectory, place: string): { title: string; body: string } | null {
   if (top.length === 0 && other.length === 0) {
-    return {
-      title: `We can't connect to banks in ${place} yet`,
-      body: "You can still bring your transactions in from a file exported from your bank.",
-    };
+    return { title: `We can't connect to banks in ${place} yet`, body: "More countries are on the way." };
   }
+  if (other.length === 0) return null;
   if (top.length === 0) {
-    return {
-      title: `Find your bank in ${place}`,
-      body: "Search every bank we can connect to, or bring your transactions in from a file.",
-    };
+    return { title: `Find your bank in ${place}`, body: "Search every bank we can connect to." };
   }
-  if (other.length === 0) {
-    return {
-      title: "Didn't find your bank?",
-      body: `Those are all the banks we can connect to in ${place} so far. You can still bring your transactions in from a file.`,
-    };
-  }
-  return {
-    title: "Didn't find your bank?",
-    body: "Not every bank fits up there. Search the full list, or bring your transactions in from a file.",
-  };
+  return { title: "Didn't find your bank?", body: "Not every bank fits up there. Search the full list." };
 }
 
 // Two columns on narrow cards, five on wide ones, so ten tiles always fill
@@ -206,20 +182,22 @@ function TileGrid({ children }: { children: React.ReactNode }) {
   return <ul className="grid auto-rows-fr grid-cols-2 gap-3 @lg:grid-cols-5">{children}</ul>;
 }
 
-export function BankLogo({ logo, size }: { logo: string | null; size: "tile" | "row" }) {
+export function BankLogo({ logo, size }: { logo: string | null; size: "tile" | "row" | "banner" }) {
   return (
     // Bank logos are only ever designed against white, so the swatch stays
     // white in both themes; its fixed box absorbs each logo's aspect ratio.
     <span
       className={cn(
         "flex shrink-0 items-center justify-center border border-black/5 bg-white",
-        size === "tile" ? "h-14 w-full rounded-lg p-2" : "size-9 rounded-md p-1.5",
+        size === "tile" && "h-14 w-full rounded-lg p-2",
+        size === "banner" && "h-14 w-28 rounded-lg px-3 py-2",
+        size === "row" && "size-9 rounded-md p-1.5",
       )}
     >
       {logo ? (
         <img src={logo} alt="" className="max-h-full max-w-full object-contain" />
       ) : (
-        <Landmark className={cn("text-neutral-400", size === "tile" ? "size-6" : "size-4")} />
+        <Landmark className={cn("text-neutral-400", size === "row" ? "size-4" : "size-6")} />
       )}
     </span>
   );
@@ -263,14 +241,12 @@ function FallbackRow({
   icon: Icon,
   title,
   description,
-  badge,
   disabled,
   onClick,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   title: string;
   description: string;
-  badge?: string;
   disabled: boolean;
   onClick: () => void;
 }) {
@@ -286,10 +262,7 @@ function FallbackRow({
           <Icon className="size-4" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex items-center gap-2">
-            <span className="text-footnote font-medium text-foreground">{title}</span>
-            {badge && <Badge variant="secondary">{badge}</Badge>}
-          </span>
+          <span className="text-footnote font-medium text-foreground">{title}</span>
           <span className="text-caption text-muted-foreground">{description}</span>
         </span>
         <ChevronRight className="size-4 shrink-0 text-faint" />

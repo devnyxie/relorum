@@ -146,6 +146,37 @@ func (s *Service) DismissPaymentSeries(c *echo.Context) error {
 	return c.JSON(200, map[string]string{"status": "dismissed"})
 }
 
+type dismissPaymentSeriesRequest struct {
+	IDs []uuid.UUID `json:"ids"`
+}
+
+// DismissPaymentSeriesBatch - POST /payment-series/dismiss - "Dismiss all".
+// Takes the ids the user saw rather than "every suggestion", so one a sync
+// promoted after the page loaded isn't dismissed unseen. Only the caller's
+// still-suggested series change.
+func (s *Service) DismissPaymentSeriesBatch(c *echo.Context) error {
+	userID := auth.UserIDFromContext(c)
+	var req dismissPaymentSeriesRequest
+	if err := json.NewDecoder(c.Request().Body).Decode(&req); err != nil || len(req.IDs) == 0 {
+		return c.JSON(400, "ids required")
+	}
+	ids := make([]string, len(req.IDs))
+	for i, id := range req.IDs {
+		ids[i] = id.String()
+	}
+	res, err := s.DB.Exec(
+		`UPDATE payment_series SET status='dismissed', updated_at=now()
+		 WHERE user_id=$1 AND id = ANY($2::uuid[]) AND status='suggested'`,
+		userID, ids,
+	)
+	if err != nil {
+		log.Println("Error dismissing payment series:", err)
+		return c.JSON(500, "internal server error")
+	}
+	n, _ := res.RowsAffected()
+	return c.JSON(200, map[string]int64{"dismissed": n})
+}
+
 // RestorePaymentSeries - POST /payment-series/:id/restore - puts a dismissed
 // suggestion back in the feed.
 func (s *Service) RestorePaymentSeries(c *echo.Context) error {

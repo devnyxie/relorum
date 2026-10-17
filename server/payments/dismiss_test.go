@@ -3,6 +3,7 @@ package payments_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/devnyxie/relorum/payments"
@@ -80,5 +81,36 @@ func TestDismissThenRestorePaymentSeries(t *testing.T) {
 	}
 	if got := seriesStatus(t, svc, seriesID); got != "suggested" {
 		t.Errorf("status after restore = %q", got)
+	}
+}
+
+func TestDismissPaymentSeriesBatch_OnlyTheCallersSuggestions(t *testing.T) {
+	db := testDB(t)
+	userID, _ := testBankAccount(t, db)
+	otherID, _ := testBankAccount(t, db)
+	mine := insertPaymentSeries(t, db, userID, "Groceries", "Gym")
+	categorized := insertPaymentSeries(t, db, userID, "Groceries", "Rent")
+	theirs := insertPaymentSeries(t, db, otherID, "Groceries", "Gym")
+	svc := &payments.Service{DB: db}
+	for id, status := range map[uuid.UUID]string{mine: "suggested", categorized: "categorized", theirs: "suggested"} {
+		if _, err := db.Exec(`UPDATE payment_series SET status=$2 WHERE id=$1`, id, status); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	body := strings.NewReader(`{"ids":["` + mine.String() + `","` + categorized.String() + `","` + theirs.String() + `"]}`)
+	rec := httptest.NewRecorder()
+	c := echo.New().NewContext(httptest.NewRequest(http.MethodPost, "/", body), rec)
+	c.Set("userID", userID)
+	if err := svc.DismissPaymentSeriesBatch(c); err != nil {
+		t.Fatalf("handler: %v", err)
+	}
+	if rec.Code != 200 {
+		t.Fatalf("dismiss batch = %d, want 200", rec.Code)
+	}
+	for id, want := range map[uuid.UUID]string{mine: "dismissed", categorized: "categorized", theirs: "suggested"} {
+		if got := seriesStatus(t, svc, id); got != want {
+			t.Errorf("series %s status = %q, want %q", id, got, want)
+		}
 	}
 }

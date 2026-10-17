@@ -2,7 +2,7 @@
 
 import { SiGoogle, SiGithub } from "@icons-pack/react-simple-icons";
 import { Button } from "@/components/ui/button";
-import { googleAuthURL, githubAuthURL } from "@/lib/auth-api";
+import { oauthStartURL } from "@/lib/auth-api";
 
 // Navigates on click rather than rendering an href: the API origin can depend
 // on window.location (see lib/api-config.ts), which doesn't exist during SSR.
@@ -18,7 +18,7 @@ export function OAuthButtons({ flow, inviteCode }: { flow: "signup" | "signin"; 
         type="button"
         variant="outline"
         className="w-full justify-center gap-2"
-        onClick={() => window.location.assign(googleAuthURL(flow, inviteCode))}
+        onClick={() => window.location.assign(oauthStartURL("google", flow, { inviteCode }))}
       >
         <SiGoogle className="size-3.5" />
         Continue with Google
@@ -27,7 +27,7 @@ export function OAuthButtons({ flow, inviteCode }: { flow: "signup" | "signin"; 
         type="button"
         variant="outline"
         className="mt-2 w-full justify-center gap-2"
-        onClick={() => window.location.assign(githubAuthURL(flow, inviteCode))}
+        onClick={() => window.location.assign(oauthStartURL("github", flow, { inviteCode }))}
       >
         <SiGithub className="size-3.5" />
         Continue with GitHub

@@ -101,7 +101,13 @@ func (s *Service) ChangePassword(c *echo.Context) error {
 		return c.JSON(400, "password must be at least 8 characters")
 	}
 	userID := auth.UserIDFromContext(c)
-	if err := s.checkPassword(userID, req.CurrentPassword, false); err != nil {
+	// A first password is a new way in, so it needs the same recent sign-in
+	// as linking a login; replacing one needs the current password.
+	err := s.checkPassword(userID, req.CurrentPassword, true)
+	if errors.Is(err, errNoPasswordNeeded) {
+		err = s.requireRecentSignIn(c)
+	}
+	if err != nil {
 		return reauthError(c, err)
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
@@ -160,11 +166,7 @@ func (s *Service) ConfirmDeletion(c *echo.Context, email, password string) error
 	if !errors.Is(err, errNoPasswordNeeded) {
 		return err
 	}
-	age, err := s.Auth.SessionAge(c)
-	if err != nil || age > RecentSignIn {
-		return ErrReauthRequired
-	}
-	return nil
+	return s.requireRecentSignIn(c)
 }
 
 // ReauthStatus maps ConfirmDeletion/checkPassword errors to a response,

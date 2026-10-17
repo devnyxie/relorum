@@ -5,6 +5,7 @@ import { Check, ChevronLeft, Pencil, Plus } from "lucide-react";
 import { SUGGESTED_TAGS, type Item, type Tag } from "@/lib/domain";
 import { useAppState } from "@/lib/app-state";
 import { useConfirm } from "@/lib/use-confirm";
+import { saveWithFeedback } from "@/lib/save";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -28,10 +29,12 @@ export function ItemTagsField({ item }: { item: Item }) {
   const suggestions = tags.length === 0 && !needle ? SUGGESTED_TAGS : [];
 
   const toggle = (tag: Tag) =>
-    setTags(item.id, { tagIds: selected.has(tag.id) ? [...selected].filter((id) => id !== tag.id) : [...selected, tag.id] });
+    saveWithFeedback(() =>
+      setTags(item.id, { tagIds: selected.has(tag.id) ? [...selected].filter((id) => id !== tag.id) : [...selected, tag.id] }),
+    );
 
   const addNew = (name: string) => {
-    setTags(item.id, { tagIds: [...selected], newTags: [name] });
+    saveWithFeedback(() => setTags(item.id, { tagIds: [...selected], newTags: [name] }));
     setQuery("");
   };
 
@@ -83,10 +86,7 @@ export function ItemTagsField({ item }: { item: Item }) {
               <TagEditForm
                 key={editing.id}
                 tag={editing}
-                onChange={async (patch) => {
-                  const updated = await updateTag(editing.id, patch);
-                  if (updated) setEditing(updated);
-                }}
+                onChange={async (patch) => setEditing(await updateTag(editing.id, patch))}
                 onDelete={() => remove(editing)}
               />
             </div>
