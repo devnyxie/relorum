@@ -1,5 +1,4 @@
 import { AnimatedNumber } from "./animated-number";
-import { cn } from "@/lib/utils";
 import { GLASS } from "./glass";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatPrice } from "@/lib/domain";
@@ -20,7 +19,7 @@ export function BalanceCard({
   currency: string;
 }) {
   return (
-    <Card style={cardStyle} className={cn("shadow-(--shadow-elevated)", GLASS)}>
+    <Card style={cardStyle} className={GLASS}>
       <CardContent className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
           <span className="text-caption2 font-semibold uppercase tracking-wide text-faint">Balance</span>

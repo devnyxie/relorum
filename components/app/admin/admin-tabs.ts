@@ -7,6 +7,8 @@ export const ADMIN_TABS = [
   { slug: "add-item", label: "Add item sketches" },
   { slug: "bank-picker", label: "Bank picker preview" },
   { slug: "bank-v2", label: "Bank page v2" },
+  { slug: "category-widget", label: "Category widget" },
+  { slug: "trend-widget", label: "Trend widget" },
 ] as const;
 
 export type AdminTabSlug = (typeof ADMIN_TABS)[number]["slug"];

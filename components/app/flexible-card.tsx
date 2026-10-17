@@ -22,7 +22,7 @@ export function FlexibleCard({
 }) {
   if (flexible === null) {
     return (
-      <Card style={cardStyle} className={cn("shadow-(--shadow-elevated)", GLASS)}>
+      <Card style={cardStyle} className={GLASS}>
         <CardContent className="flex flex-col gap-1">
           <Label />
           <span className="mt-1 text-footnote leading-relaxed text-muted-foreground">
@@ -40,7 +40,7 @@ export function FlexibleCard({
       aria-label="Flexible, show details"
       className="group rounded-xl text-left transition-transform active:scale-[0.99]"
     >
-      <Card style={cardStyle} className={cn("h-full shadow-(--shadow-elevated)", GLASS)}>
+      <Card style={cardStyle} className={cn("h-full", GLASS)}>
         <CardContent className="flex flex-col gap-1">
           <div className="flex items-center justify-between">
             <Label />

@@ -3,15 +3,12 @@
 import { PageHeader } from "./page-header";
 import { GLASS } from "./glass";
 import { LoadError } from "@/components/app/load-error";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Area,
   AreaChart,
-  Bar,
-  BarChart,
   CartesianGrid,
-  Cell,
   XAxis,
   YAxis,
 } from "recharts";
@@ -19,11 +16,7 @@ import { Loader2, RefreshCw, SearchX, Download, Link2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import {
-  ChartContainer,
-  ChartTooltip,
-  type ChartConfig,
-} from "@/components/ui/chart";
+import { ChartContainer, ChartTooltip } from "@/components/ui/chart";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription, EmptyContent } from "@/components/ui/empty";
 import { ChartCard } from "@/components/app/items-insights";
 import { FlexibleCard } from "@/components/app/flexible-card";
@@ -59,12 +52,12 @@ import {
   type ExpensesFilterState,
   type PageSize,
 } from "@/lib/expenses-filters";
-import {
-  CATEGORY_ORDER,
-  categoryColor,
-  categoryKey,
-  UNCATEGORIZED_COLOR,
-} from "@/lib/expense-categories";
+import { categoryColor, UNCATEGORIZED_COLOR } from "@/lib/expense-categories";
+import { breakdownByCategory } from "@/lib/category-breakdown";
+import { CategoryWaffle } from "@/components/app/category-waffle";
+import { CategoryTrendCard } from "@/components/app/category-trend-card";
+import { useTooltipActivation, type ChartId, type TooltipActivation } from "@/components/app/chart-tooltip-activation";
+import { compactAmount } from "@/lib/chart-format";
 
 // Literal hex, not var(--color-chart-balance) - keep in sync with
 // app/globals.css's --chart-balance. Apple's systemGreen (dark).
@@ -92,35 +85,6 @@ const BALANCE_WINDOW_DAYS: Record<Exclude<BalanceWindow, "all">, number> = {
   "365d": 365,
 };
 
-// Only "Bills & Subscriptions" doesn't fit the "By category" bar chart's
-// YAxis at a reasonable width - shortened just for that tick label, full
-// name stays in the tooltip.
-const CATEGORY_SHORT_LABELS: Record<string, string> = {
-  "Bills & Subscriptions": "Bills & Subs",
-};
-
-const TREND_CHART_CONFIG: ChartConfig = {
-  ...Object.fromEntries(
-    CATEGORY_ORDER.map((category) => [
-      categoryKey(category),
-      { label: category, color: categoryColor(category) },
-    ]),
-  ),
-  // "uncategorized" is labeled "Uncategorized" here, not "Other" - the
-  // category literally named "Other" (see lib/expense-categories.ts) needs
-  // its own distinct legend label, or the two would be indistinguishable
-  // in the chart tooltip/legend.
-  uncategorized: { label: "Uncategorized", color: UNCATEGORIZED_COLOR },
-  other: { label: "Other", color: UNCATEGORIZED_COLOR },
-};
-
-function monthLabel(month: string): string {
-  const [year, m] = month.split("-").map(Number);
-  return new Date(year, m - 1, 1).toLocaleDateString(undefined, {
-    month: "short",
-  });
-}
-
 function dayLabel(date: string): string {
   const [year, m, d] = date.split("-").map(Number);
   return new Date(year, m - 1, d).toLocaleDateString(undefined, {
@@ -129,55 +93,17 @@ function dayLabel(date: string): string {
   });
 }
 
-// Compact axis ticks ("11k" instead of "10942.23") - Intl's "compact"
-// notation handles the rounding/suffix, we just strip the currency bits.
-function compactAmount(value: number): string {
-  return new Intl.NumberFormat(undefined, {
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }).format(value);
-}
-
-// Only one of the three expenses charts should show its tooltip at a time -
-// on mobile, tapping a bar leaves that chart's Recharts-internal `active`
-// state true indefinitely (there's no "tap elsewhere to dismiss" the way
-// hover has a natural mouseleave), so tapping a second chart previously left
-// both tooltips visible at once. Each chart's tooltip content reports here
-// when it becomes active and checks before rendering, rather than trusting
-// its own `active` prop alone.
-type ChartId = "category" | "trend" | "balance";
-
-function useTooltipActivation(
-  chartId: ChartId,
-  active: boolean | undefined,
-  activeChartId: ChartId | null,
-  onActivate: (id: ChartId | null) => void,
-) {
-  useEffect(() => {
-    if (active) {
-      if (activeChartId !== chartId) onActivate(chartId);
-    } else if (activeChartId === chartId) {
-      onActivate(null);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, chartId]);
-}
-
 function BalanceTooltip({
   active,
   payload,
-  chartId,
-  activeChartId,
-  onActivate,
+  activation,
 }: {
   active?: boolean;
   payload?: { payload: { date: string; balance: number; currency: string } }[];
-  chartId: ChartId;
-  activeChartId: ChartId | null;
-  onActivate: (id: ChartId | null) => void;
+  activation: TooltipActivation;
 }) {
-  useTooltipActivation(chartId, active, activeChartId, onActivate);
-  if (!active || !payload?.length || activeChartId !== chartId) return null;
+  const shown = useTooltipActivation("balance", active, activation);
+  if (!shown || !payload?.length) return null;
   const point = payload[0].payload;
   return (
     <div className="min-w-36 overflow-hidden rounded-lg border border-border/50 bg-background text-xs shadow-xl">
@@ -195,102 +121,6 @@ function BalanceTooltip({
         <span className="font-mono font-medium tabular-nums text-foreground">
           {formatPrice(point.balance, point.currency)}
         </span>
-      </div>
-    </div>
-  );
-}
-
-// "By category this month" - just a color swatch (matching the bar's own
-// fill) and the amount, no "Amount" label: the category name is already the
-// bar's own YAxis tick, and hideLabel on the old generic tooltip already
-// dropped it, so this just replaces the leftover placeholder label.
-function CategoryTooltip({
-  active,
-  payload,
-  currency,
-  chartId,
-  activeChartId,
-  onActivate,
-}: {
-  active?: boolean;
-  payload?: { payload: { category: string; amount: number; fill: string } }[];
-  currency: string;
-  chartId: ChartId;
-  activeChartId: ChartId | null;
-  onActivate: (id: ChartId | null) => void;
-}) {
-  useTooltipActivation(chartId, active, activeChartId, onActivate);
-  if (!active || !payload?.length || activeChartId !== chartId) return null;
-  const point = payload[0].payload;
-  return (
-    <div className="overflow-hidden rounded-lg border border-border/50 bg-background text-xs shadow-xl">
-      <div className="flex items-center gap-1.5 px-2.5 py-1.5">
-        <span
-          className="size-2 shrink-0 rounded-xs"
-          style={{ backgroundColor: point.fill }}
-        />
-        <span className="font-mono font-medium tabular-nums text-foreground">
-          {formatPrice(point.amount, currency)}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-// "Last N months" - lists only the categories with spend that month,
-// largest first. A zero row says nothing the stacked bar doesn't already.
-function TrendTooltip({
-  active,
-  payload,
-  trendKeys,
-  config,
-  currency,
-  chartId,
-  activeChartId,
-  onActivate,
-}: {
-  active?: boolean;
-  payload?: { payload: Record<string, number | string> }[];
-  trendKeys: string[];
-  config: ChartConfig;
-  currency: string;
-  chartId: ChartId;
-  activeChartId: ChartId | null;
-  onActivate: (id: ChartId | null) => void;
-}) {
-  useTooltipActivation(chartId, active, activeChartId, onActivate);
-  if (!active || !payload?.length || activeChartId !== chartId) return null;
-  const row = payload[0].payload;
-  const entries = trendKeys
-    .map((key) => ({
-      key,
-      label: config[key]?.label ?? key,
-      color: config[key]?.color,
-      amount: typeof row[key] === "number" ? row[key] : 0,
-    }))
-    .filter((entry) => entry.amount > 0)
-    .sort((a, b) => b.amount - a.amount);
-
-  return (
-    <div className="min-w-48 overflow-hidden rounded-lg border border-border/50 bg-background text-xs shadow-xl">
-      <div className="border-b border-border/50 px-2.5 py-1.5 font-medium text-foreground">
-        {row.month}
-      </div>
-      <div className="flex flex-col gap-1 px-2.5 py-1.5">
-        {entries.map((entry) => (
-          <div key={entry.key} className="flex items-center justify-between gap-3">
-            <span className="flex items-center gap-1.5 text-muted-foreground">
-              <span
-                className="size-2 shrink-0 rounded-xs"
-                style={{ backgroundColor: entry.color }}
-              />
-              {entry.label}
-            </span>
-            <span className="font-mono font-medium tabular-nums text-foreground">
-              {formatPrice(entry.amount, currency)}
-            </span>
-          </div>
-        ))}
       </div>
     </div>
   );
@@ -391,48 +221,10 @@ export function ExpensesApp() {
     }
   }
 
-  const breakdownData = useMemo(() => {
-    if (!summary) return [];
-    return summary.by_category
-      .map((c) => ({
-        category: c.category,
-        key: categoryKey(c.category),
-        amount: parseFloat(c.amount),
-        fill: categoryColor(c.category),
-      }))
-      .sort((a, b) => b.amount - a.amount);
-  }, [summary]);
-
-  const breakdownConfig: ChartConfig = useMemo(
-    () =>
-      Object.fromEntries(
-        breakdownData.map((d) => [d.key, { label: d.category, color: d.fill }]),
-      ),
-    [breakdownData],
+  const monthBreakdown = useMemo(
+    () => breakdownByCategory(summary?.by_category ?? []),
+    [summary],
   );
-
-  const trendData = useMemo(() => {
-    if (!summary) return [];
-    return summary.monthly_trend.map((point) => {
-      const row: Record<string, number | string> = {
-        month: monthLabel(point.month),
-      };
-      for (const c of point.by_category) {
-        row[categoryKey(c.category)] = parseFloat(c.amount);
-      }
-      return row;
-    });
-  }, [summary]);
-
-  const trendKeys = useMemo(() => {
-    const presentKey = (key: string) =>
-      summary?.monthly_trend.some((p) =>
-        p.by_category.some((c) => categoryKey(c.category) === key),
-      );
-    return [...CATEGORY_ORDER.map(categoryKey), "other", "uncategorized"].filter(
-      presentKey,
-    );
-  }, [summary]);
 
   const balanceData = useMemo(() => {
     if (!summary) return [];
@@ -452,6 +244,7 @@ export function ExpensesApp() {
   // problem a longer default window ran into here before.
   const [balanceWindow, setBalanceWindow] = useState<BalanceWindow>("30d");
   const [activeChartId, setActiveChartId] = useState<ChartId | null>(null);
+  const chartActivation = { activeChartId, onActivate: setActiveChartId };
   const filteredBalanceData = useMemo(() => {
     if (balanceWindow === "all" || balanceData.length === 0) return balanceData;
     const days = BALANCE_WINDOW_DAYS[balanceWindow];
@@ -570,127 +363,23 @@ export function ExpensesApp() {
             </div>
             <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
               <ChartCard title="By category this month" className={GLASS}>
-                {breakdownData.length === 0 ? (
+                {monthBreakdown.slices.length === 0 ? (
                   <p className="py-6 text-center text-footnote text-muted-foreground">
                     {summary?.month_transaction_count === 0
                       ? `No transactions synced for ${new Date().toLocaleString(undefined, { month: "long" })} yet.`
                       : "Nothing categorized yet."}
                   </p>
                 ) : (
-                  // A fixed 180px forced Recharts to auto-hide every other
-                  // category's YAxis tick once there were enough rows to
-                  // overlap at that height (its default overlap-avoidance
-                  // on a category axis) - bars for every category still
-                  // rendered, just half the labels vanished. Height now
-                  // scales with the actual row count instead.
-                  <ChartContainer
-                    config={breakdownConfig}
-                    className="w-full"
-                    style={{ height: Math.max(180, breakdownData.length * 26) }}
-                  >
-                    <BarChart
-                      data={breakdownData}
-                      layout="vertical"
-                      margin={{ left: 0, right: 12, top: 0, bottom: 0 }}
-                      accessibilityLayer={false}
-                    >
-                      <ChartTooltip
-                        content={
-                          <CategoryTooltip
-                            currency={currency}
-                            chartId="category"
-                            activeChartId={activeChartId}
-                            onActivate={setActiveChartId}
-                          />
-                        }
-                      />
-                      <XAxis type="number" hide />
-                      <YAxis
-                        type="category"
-                        dataKey="category"
-                        width={95}
-                        tickLine={false}
-                        axisLine={false}
-                        interval={0}
-                        tick={{ fontSize: 11 }}
-                        tickFormatter={(value: string) =>
-                          CATEGORY_SHORT_LABELS[value] ?? value
-                        }
-                      />
-                      <Bar
-                        dataKey="amount"
-                        radius={4}
-                        barSize={14}
-                        isAnimationActive={false}
-                      >
-                        {breakdownData.map((entry) => (
-                          <Cell key={entry.category} fill={entry.fill} />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ChartContainer>
+                  <CategoryWaffle breakdown={monthBreakdown} currency={currency} />
                 )}
               </ChartCard>
 
-              <ChartCard
+              <CategoryTrendCard
+                trend={summary?.monthly_trend ?? []}
+                currency={currency}
+                activation={chartActivation}
                 className={GLASS}
-                title={`Last ${trendData.length} month${trendData.length === 1 ? "" : "s"}`}
-              >
-                <ChartContainer config={TREND_CHART_CONFIG} className="w-full">
-                  <BarChart
-                    data={trendData}
-                    margin={{ left: 0, right: 0, top: 4, bottom: 0 }}
-                    accessibilityLayer={false}
-                  >
-                    <CartesianGrid vertical={false} className="stroke-border/40" />
-                    <ChartTooltip
-                      content={
-                        <TrendTooltip
-                          trendKeys={trendKeys}
-                          config={TREND_CHART_CONFIG}
-                          currency={currency}
-                          chartId="trend"
-                          activeChartId={activeChartId}
-                          onActivate={setActiveChartId}
-                        />
-                      }
-                    />
-                    <XAxis
-                      dataKey="month"
-                      tickLine={false}
-                      axisLine={false}
-                      tick={{ fontSize: 11 }}
-                    />
-                    {/* domain forces the scale to start at 0 - Recharts'
-                        default 'auto' domain doesn't guarantee a zero floor
-                        for a bar chart, so without this the bars floated
-                        mid-height instead of sitting on a baseline. A light
-                        reference axis (Tremor's charts always show one)
-                        replaces the fully-hidden one so the bar heights
-                        mean something at a glance instead of only on hover. */}
-                    <YAxis
-                      width={36}
-                      domain={[0, "auto"]}
-                      tickLine={false}
-                      axisLine={false}
-                      tick={{ fontSize: 11 }}
-                      tickFormatter={compactAmount}
-                    />
-                    {trendKeys.map((key, i) => (
-                      <Bar
-                        key={key}
-                        dataKey={key}
-                        stackId="expenses"
-                        fill={`var(--color-${key})`}
-                        stroke="var(--background)"
-                        strokeWidth={2}
-                        isAnimationActive={false}
-                        radius={i === trendKeys.length - 1 ? [2, 2, 0, 0] : 0}
-                      />
-                    ))}
-                  </BarChart>
-                </ChartContainer>
-              </ChartCard>
+              />
             </div>
 
             {balanceData.length > 1 && (
@@ -727,11 +416,7 @@ export function ExpensesApp() {
                         strokeDasharray: "3 3",
                       }}
                       content={
-                        <BalanceTooltip
-                          chartId="balance"
-                          activeChartId={activeChartId}
-                          onActivate={setActiveChartId}
-                        />
+                        <BalanceTooltip activation={chartActivation} />
                       }
                     />
                     <XAxis

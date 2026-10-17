@@ -50,7 +50,7 @@ export function GoalsWidget({
   }
 
   return (
-    <Card className={cn("shadow-(--shadow-elevated)", GLASS)}>
+    <Card className={GLASS}>
       <CardContent className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-caption2 font-medium uppercase tracking-widest text-faint">Goals</h2>

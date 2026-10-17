@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.6.2",
+    "date": "2026-10-17",
+    "title": "See where your money goes",
+    "highlights": [
+      "This month's spending by category, at a glance on Expenses",
+      "Category spending month by month, side by side",
+      "Chart details follow the chart you're touching"
+    ]
+  },
+  {
     "version": "0.6.1",
     "date": "2026-10-17",
     "title": "Changes save themselves, and you can always get back in",
