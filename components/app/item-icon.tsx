@@ -20,8 +20,9 @@ export type IconSize = keyof typeof ICON_TILE_SIZES;
 // IconPickerModal and render the result through this exact same tile, not
 // two look-alike implementations. `tint` is the color the tile's
 // background wash and any monochrome icon draw in - ItemIcon derives it
-// from the item's type (TYPE_META), GoalIcon passes var(--goals), goals'
-// one identity color, since goals have no "type" to tint by.
+// from the item's type (TYPE_META). Without one (goals, which have no type
+// to tint by) the tile is neutral: a soft wash and the icon in the text
+// color, like a brand logo's.
 export function IconTile({
   customIconId,
   resolved,
@@ -32,7 +33,7 @@ export function IconTile({
 }: {
   customIconId?: string;
   resolved?: ResolvedIcon;
-  tint: string;
+  tint?: string;
   size?: IconSize;
   className?: string;
   // Skips the tinted background wash, matching how a brand-svg icon
@@ -59,6 +60,8 @@ export function IconTile({
   }
 
   if (!resolved) return null;
+  const wash = tint ? `color-mix(in oklab, ${tint} 16%, transparent)` : "color-mix(in oklab, var(--foreground) 8%, transparent)";
+  const ink = tint ?? "var(--foreground)";
 
   if (resolved.kind === "brand-svg") {
     return (
@@ -69,14 +72,14 @@ export function IconTile({
   return (
     <span
       className={cn("flex shrink-0 items-center justify-center", dims.tile, className)}
-      style={bare ? undefined : { backgroundColor: `color-mix(in oklab, ${tint} 16%, transparent)` }}
+      style={bare ? undefined : { backgroundColor: wash }}
     >
       {resolved.kind === "emoji" ? (
         <span className={cn("leading-none", dims.emoji)}>{resolved.emoji}</span>
       ) : resolved.kind === "lucide-dynamic" ? (
-        <DynamicIcon name={resolved.name} size={dims.icon} style={{ color: tint }} />
+        <DynamicIcon name={resolved.name} size={dims.icon} style={{ color: ink }} />
       ) : (
-        <resolved.Icon size={dims.icon} style={{ color: tint }} />
+        <resolved.Icon size={dims.icon} style={{ color: ink }} />
       )}
     </span>
   );

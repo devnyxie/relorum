@@ -8,7 +8,8 @@ const DEFAULT_GOAL_ICON: ResolvedIcon = { kind: "generic", Icon: Target };
 // goal just has no name/category/type to auto-derive an icon from the way
 // ItemIcon's resolveItemIcon fallback does, so an unset iconKey/
 // customIconId renders one fixed default (Target) instead of a
-// resolution chain.
+// resolution chain. Tiles are neutral: the goals color belongs to what
+// shows goal money (bars, the "in goals" pill), not to every icon.
 export function GoalIcon({
   iconKey,
   customIconId,
@@ -24,9 +25,9 @@ export function GoalIcon({
 }) {
   if (customIconId) {
     return (
-      <IconTile customIconId={customIconId} tint="var(--goals)" size={size} className={className} bare={bare} />
+      <IconTile customIconId={customIconId} size={size} className={className} bare={bare} />
     );
   }
   const resolved = (iconKey && resolveIconByKey(iconKey)) || DEFAULT_GOAL_ICON;
-  return <IconTile resolved={resolved} tint="var(--goals)" size={size} className={className} bare={bare} />;
+  return <IconTile resolved={resolved} size={size} className={className} bare={bare} />;
 }
