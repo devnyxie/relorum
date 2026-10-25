@@ -682,7 +682,7 @@ type fsqDryRunResult struct {
 // regardless of FallbackEnabled, so match quality can be reviewed before
 // the fallback is turned on for real.
 func (s *Service) DryRunFSQMatches(c *echo.Context) error {
-	// Joined through to bank_accounts/bank_connections/users (same path
+	// Joined through to accounts/bank_connections/users (same path
 	// as expenses.RecategorizeAll) rather than just bank_transactions -
 	// bestPlaceMatch needs each transaction's own user's country to scope
 	// its fsq_places queries correctly (see CategorizeWithFallback's doc
@@ -690,7 +690,7 @@ func (s *Service) DryRunFSQMatches(c *echo.Context) error {
 	rows, err := s.DB.Query(
 		`SELECT t.id, COALESCE(t.counterparty_name, ''), COALESCE(t.description, ''), u.country
 		 FROM bank_transactions t
-		 JOIN bank_accounts ba ON ba.id = t.account_id
+		 JOIN accounts ba ON ba.id = t.account_id
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
 		 JOIN users u ON u.id = bc.user_id
 		 WHERE t.category = $1

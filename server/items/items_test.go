@@ -52,7 +52,7 @@ func testUser(t *testing.T, db *sql.DB) uuid.UUID {
 	t.Helper()
 	userID := uuid.New()
 	_, err := db.Exec(
-		`INSERT INTO users (id, username, email, first_name, last_name, currency) VALUES ($1,$2,$3,'Items','Test','PLN')`,
+		`INSERT INTO users (id, username, email, first_name, last_name, primary_currency) VALUES ($1,$2,$3,'Items','Test','PLN')`,
 		userID, "items-test-"+userID.String(), "items-test-"+userID.String()+"@example.invalid",
 	)
 	if err != nil {
@@ -84,7 +84,7 @@ func TestCadenceLogEvent_OncePerCycleAppliesToObligationToo(t *testing.T) {
 	// anchor itself, no seed event is created (see CadenceCreate) - so the
 	// item starts with eventCount==0, exercising that carve-out too.
 	future := today.AddDate(0, 0, 10)
-	itemID, err := items.CadenceCreate(db, userID, "obligation", "Rent", sql.NullString{}, &price, 30, future, today, "auto")
+	itemID, err := items.CadenceCreate(db, userID, "obligation", "Rent", "PLN", sql.NullString{}, &price, 30, future, today, "auto")
 	if err != nil {
 		t.Fatalf("CadenceCreate: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestStockCreateAndLogEvent_DerivesStockCountLive(t *testing.T) {
 
 	// Consumable's seed event is a 'purchase' (see StockCreate), so a
 	// freshly created consumable should already show a derived count of 1.
-	itemID, err := items.StockCreate(db, userID, "consumable", "Toothpaste", sql.NullString{}, nil, 20, 40, today.AddDate(0, 0, -60), "auto")
+	itemID, err := items.StockCreate(db, userID, "consumable", "Toothpaste", "PLN", sql.NullString{}, nil, 20, 40, today.AddDate(0, 0, -60), "auto")
 	if err != nil {
 		t.Fatalf("StockCreate: %v", err)
 	}
@@ -172,7 +172,7 @@ func TestStockLogEvent_DurableIgnoresZeroStockGuard(t *testing.T) {
 	userID := testUser(t, db)
 	today := time.Now().UTC().Truncate(24 * time.Hour)
 
-	itemID, err := items.StockCreate(db, userID, "durable", "Running shoes", sql.NullString{}, nil, 90, 180, today.AddDate(0, 0, -200), "auto")
+	itemID, err := items.StockCreate(db, userID, "durable", "Running shoes", "PLN", sql.NullString{}, nil, 90, 180, today.AddDate(0, 0, -200), "auto")
 	if err != nil {
 		t.Fatalf("StockCreate: %v", err)
 	}
@@ -211,7 +211,7 @@ func TestStockDeleteEvent_ProtectsPurchaseLedgerNotConsumedCount(t *testing.T) {
 	userID := testUser(t, db)
 	today := time.Now().UTC().Truncate(24 * time.Hour)
 
-	itemID, err := items.StockCreate(db, userID, "consumable", "Toothpaste", sql.NullString{}, nil, 20, 40, today.AddDate(0, 0, -60), "auto")
+	itemID, err := items.StockCreate(db, userID, "consumable", "Toothpaste", "PLN", sql.NullString{}, nil, 20, 40, today.AddDate(0, 0, -60), "auto")
 	if err != nil {
 		t.Fatalf("StockCreate: %v", err)
 	}
@@ -264,7 +264,7 @@ func TestDeleteMany_OnlyTheCallersItems(t *testing.T) {
 	today := time.Now().UTC().Truncate(24 * time.Hour)
 	price := 10.0
 	create := func(userID uuid.UUID, name string) uuid.UUID {
-		id, err := items.CadenceCreate(db, userID, "subscription", name, sql.NullString{}, &price, 30, today, today, "auto")
+		id, err := items.CadenceCreate(db, userID, "subscription", name, "PLN", sql.NullString{}, &price, 30, today, today, "auto")
 		if err != nil {
 			t.Fatalf("CadenceCreate: %v", err)
 		}

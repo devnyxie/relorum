@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/devnyxie/relorum/auth"
+	"github.com/devnyxie/relorum/emailaddr"
 	"github.com/labstack/echo/v5"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -14,10 +15,6 @@ import (
 // Email verification and password recovery, both proven by a 6-digit code
 // (email_codes.go). Every endpoint answers the same way for an unknown
 // email as for a known one, so none of them reveals who has an account.
-
-func normalizeEmail(email string) string {
-	return strings.ToLower(strings.TrimSpace(email))
-}
 
 func (s *Service) userByEmail(email string) (User, bool, error) {
 	var u User
@@ -40,7 +37,11 @@ func (s *Service) VerifyEmail(c *echo.Context) error {
 	if err := decodeStrict(c, &req); err != nil {
 		return c.JSON(400, "invalid JSON body")
 	}
-	u, verified, err := s.userByEmail(normalizeEmail(req.Email))
+	email, err := emailaddr.Parse(req.Email)
+	if err != nil {
+		return c.JSON(400, err.Error())
+	}
+	u, verified, err := s.userByEmail(email)
 	if errors.Is(err, sql.ErrNoRows) || verified {
 		return c.JSON(400, errCodeInvalid.Error())
 	}
@@ -68,7 +69,11 @@ func (s *Service) ResendVerification(c *echo.Context) error {
 	if err := decodeStrict(c, &req); err != nil {
 		return c.JSON(400, "invalid JSON body")
 	}
-	u, verified, err := s.userByEmail(normalizeEmail(req.Email))
+	email, err := emailaddr.Parse(req.Email)
+	if err != nil {
+		return c.JSON(400, err.Error())
+	}
+	u, verified, err := s.userByEmail(email)
 	if err == nil && !verified {
 		err = s.issueCode(c.Request().Context(), u.ID, u.Email, purposeVerifyEmail)
 	}
@@ -83,7 +88,11 @@ func (s *Service) ForgotPassword(c *echo.Context) error {
 	if err := decodeStrict(c, &req); err != nil {
 		return c.JSON(400, "invalid JSON body")
 	}
-	u, _, err := s.userByEmail(normalizeEmail(req.Email))
+	email, err := emailaddr.Parse(req.Email)
+	if err != nil {
+		return c.JSON(400, err.Error())
+	}
+	u, _, err := s.userByEmail(email)
 	if err == nil {
 		err = s.issueCode(c.Request().Context(), u.ID, u.Email, purposeResetPassword)
 	}
@@ -103,10 +112,14 @@ func (s *Service) ResetPassword(c *echo.Context) error {
 	if err := decodeStrict(c, &req); err != nil {
 		return c.JSON(400, "invalid JSON body")
 	}
-	if len(req.Password) < minPasswordLength {
-		return c.JSON(400, "password must be at least 8 characters")
+	email, err := emailaddr.Parse(req.Email)
+	if err != nil {
+		return c.JSON(400, err.Error())
 	}
-	u, _, err := s.userByEmail(normalizeEmail(req.Email))
+	if err := validateNewPassword(req.Password, email); err != nil {
+		return c.JSON(400, err.Error())
+	}
+	u, _, err := s.userByEmail(email)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c.JSON(400, errCodeInvalid.Error())
 	}

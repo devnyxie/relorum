@@ -71,7 +71,7 @@ func TestResolveOAuthUser_SignInWithNoExistingAccount_ReturnsNoAccount(t *testin
 	oauthSvc := oauth.NewService(db)
 	email := uniqueEmail(t)
 
-	userID, outcome, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", "gh-"+email, email, "Test", "User", "signin", "")
+	userID, outcome, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", "gh-"+email, email, "Test", "User", "signin", "", Region{})
 	if err != nil {
 		t.Fatalf("resolveOAuthUser: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestResolveOAuthUser_SignUpWithWrongInviteCode_ReturnsInviteRequired(t *tes
 	oauthSvc := oauth.NewService(db)
 	email := uniqueEmail(t)
 
-	_, outcome, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", "gh-"+email, email, "Test", "User", "signup", "wrong-code")
+	_, outcome, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", "gh-"+email, email, "Test", "User", "signup", "wrong-code", Region{})
 	if err != nil {
 		t.Fatalf("resolveOAuthUser: %v", err)
 	}
@@ -113,7 +113,7 @@ func TestResolveOAuthUser_SignUpWithValidInvite_CreatesAndLinksAccount(t *testin
 	email := uniqueEmail(t)
 	subject := "gh-" + email
 
-	userID, outcome, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", subject, email, "Ada", "Lovelace", "signup", "correct-code")
+	userID, outcome, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", subject, email, "Ada", "Lovelace", "signup", "correct-code", Region{})
 	if err != nil {
 		t.Fatalf("resolveOAuthUser: %v", err)
 	}
@@ -135,6 +135,28 @@ func TestResolveOAuthUser_SignUpWithValidInvite_CreatesAndLinksAccount(t *testin
 	}
 }
 
+func TestResolveOAuthUser_SignUp_StartsInTheBrowsersRegion(t *testing.T) {
+	t.Setenv("INVITE_CODE", "correct-code")
+	db := testDB(t)
+	email := uniqueEmail(t)
+
+	region := Region{Currency: "PLN", Timezone: "Europe/Warsaw", Country: "XX"}
+	userID, _, err := resolveOAuthUser(db, oauth.NewService(db), auth.NewService(db), "github", "gh-"+email, email, "Ada", "Lovelace", "signup", "correct-code", region)
+	if err != nil {
+		t.Fatalf("resolveOAuthUser: %v", err)
+	}
+	t.Cleanup(func() { db.Exec(`DELETE FROM users WHERE id=$1`, userID) })
+
+	var currency, timezone, country string
+	if err := db.QueryRow(`SELECT primary_currency, timezone, country FROM users WHERE id=$1`, userID).Scan(&currency, &timezone, &country); err != nil {
+		t.Fatal(err)
+	}
+	// An unsupported country keeps the column default instead of failing.
+	if currency != "PLN" || timezone != "Europe/Warsaw" || country == "XX" {
+		t.Errorf("got %s / %s / %s", currency, timezone, country)
+	}
+}
+
 // TestResolveOAuthUser_MatchingVerifiedEmail_LinksExistingPasswordAccount
 // is the case the whole account-linking design exists for: someone who
 // signed up with a password, then hits "Continue with GitHub" using the
@@ -147,7 +169,7 @@ func TestResolveOAuthUser_MatchingVerifiedEmail_LinksExistingPasswordAccount(t *
 	existingID := testPasswordUser(t, db, email)
 	subject := "gh-" + email
 
-	userID, outcome, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", subject, email, "Test", "User", "signin", "")
+	userID, outcome, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", subject, email, "Test", "User", "signin", "", Region{})
 	if err != nil {
 		t.Fatalf("resolveOAuthUser: %v", err)
 	}
@@ -178,7 +200,7 @@ func TestResolveOAuthUser_AlreadyLinkedIdentity_ReturnsSameUserWithoutRelinking(
 		t.Fatalf("LinkAccount: %v", err)
 	}
 
-	userID, outcome, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", subject, email, "Test", "User", "signin", "")
+	userID, outcome, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", subject, email, "Test", "User", "signin", "", Region{})
 	if err != nil {
 		t.Fatalf("resolveOAuthUser: %v", err)
 	}
@@ -196,11 +218,11 @@ func TestResolveOAuthUser_DifferentProviderSameEmail_LinksSameAccount(t *testing
 	email := uniqueEmail(t)
 	existingID := testPasswordUser(t, db, email)
 
-	googleID, _, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "google", "g-"+email, email, "Test", "User", "signin", "")
+	googleID, _, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "google", "g-"+email, email, "Test", "User", "signin", "", Region{})
 	if err != nil {
 		t.Fatalf("resolveOAuthUser (google): %v", err)
 	}
-	githubID, _, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", "gh-"+email, email, "Test", "User", "signin", "")
+	githubID, _, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", "gh-"+email, email, "Test", "User", "signin", "", Region{})
 	if err != nil {
 		t.Fatalf("resolveOAuthUser (github): %v", err)
 	}

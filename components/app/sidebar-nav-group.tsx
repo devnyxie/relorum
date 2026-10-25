@@ -1,65 +1,83 @@
 "use client";
 
-import { useId } from "react";
+import { Fragment, useId } from "react";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  SidebarMenuAction,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  useSidebar,
+} from "@/components/ui/sidebar";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuLinkItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
-// A nav row whose children fold open beneath it. The label navigates; the
-// chevron only folds, so the children can be peeked at from anywhere.
-export function SidebarNavGroup({
-  href,
-  label,
-  icon: Icon,
-  active,
-  open,
-  onOpenChange,
-  children,
-}: {
+export type NavChild = {
+  key: string;
+  href: string;
+  label: string;
+  icon?: React.ReactNode;
+  active: boolean;
+  // Hover action in the expanded tree; the flyout has no room for one.
+  action?: React.ReactNode;
+  subtle?: boolean;
+};
+
+type GroupProps = {
   href: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
+  // The row itself is the current page.
   active: boolean;
+  // The current page is the row or one of its children.
+  current: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  children: React.ReactNode;
-}) {
+  // Rendered with a divider between each.
+  sections: NavChild[][];
+};
+
+// A nav row with children. Expanded, they fold open beneath it; collapsed to
+// the icon rail, they open in a flyout beside it - one list feeds both.
+export function SidebarNavGroup(props: GroupProps) {
+  const { state } = useSidebar();
+  return state === "collapsed" ? <GroupFlyout {...props} /> : <GroupTree {...props} />;
+}
+
+function GroupTree({ href, label, icon: Icon, active, open, onOpenChange, sections }: GroupProps) {
   const childrenId = useId();
+  const lastKey = sections.at(-1)?.at(-1)?.key;
   return (
-    <div>
-      <div
-        className={cn(
-          "group/row flex items-center rounded-md transition-colors",
-          active
-            ? "bg-raised text-foreground"
-            : "text-muted-foreground hover:bg-raised/60 hover:text-foreground",
-        )}
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        isActive={active}
+        render={<Link href={href} aria-current={active ? "page" : undefined} onClick={() => onOpenChange(true)} />}
       >
-        <Link
-          href={href}
-          aria-current={active ? "page" : undefined}
-          onClick={() => onOpenChange(true)}
-          className="flex flex-1 items-center gap-2.5 py-1.5 pl-2.5 text-sm"
-        >
-          <Icon className="h-4 w-4" />
-          {label}
-        </Link>
-        <button
-          type="button"
-          onClick={() => onOpenChange(!open)}
-          aria-expanded={open}
-          aria-controls={childrenId}
-          aria-label={open ? `Collapse ${label}` : `Expand ${label}`}
-          className="mr-1 flex size-6 items-center justify-center rounded text-faint transition-colors hover:bg-raised hover:text-foreground"
-        >
-          <ChevronRight
-            className={cn(
-              "h-3.5 w-3.5 transition-transform duration-200 ease-out motion-reduce:transition-none",
-              open && "rotate-90",
-            )}
-          />
-        </button>
-      </div>
+        <Icon />
+        <span>{label}</span>
+      </SidebarMenuButton>
+      <SidebarMenuAction
+        onClick={() => onOpenChange(!open)}
+        aria-expanded={open}
+        aria-controls={childrenId}
+        aria-label={open ? `Collapse ${label}` : `Expand ${label}`}
+        className="text-faint"
+      >
+        <ChevronRight
+          className={cn(
+            "transition-transform duration-200 ease-out motion-reduce:transition-none",
+            open && "rotate-90",
+          )}
+        />
+      </SidebarMenuAction>
       {/* 0fr -> 1fr animates to the content's natural height without measuring it. */}
       <div
         id={childrenId}
@@ -69,9 +87,65 @@ export function SidebarNavGroup({
           open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
         )}
       >
-        <ul className="min-h-0 overflow-hidden">{children}</ul>
+        <ul className="min-h-0 overflow-hidden">
+          {sections.map((section, i) => (
+            <Fragment key={i}>
+              {i > 0 && <TreeDivider />}
+              {section.map((child) => (
+                <TreeItem key={child.key} child={child} last={child.key === lastKey} />
+              ))}
+            </Fragment>
+          ))}
+        </ul>
       </div>
-    </div>
+    </SidebarMenuItem>
+  );
+}
+
+function GroupFlyout({ label, icon: Icon, current, sections }: GroupProps) {
+  return (
+    <SidebarMenuItem>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          openOnHover
+          delay={80}
+          closeDelay={120}
+          render={
+            <SidebarMenuButton
+              isActive={current}
+              aria-label={label}
+              className="data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-accent-foreground"
+            />
+          }
+        >
+          <Icon />
+          <span>{label}</span>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="right" align="start" sideOffset={12} className="min-w-52">
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>{label}</DropdownMenuLabel>
+            {sections.map((section, i) => (
+              <Fragment key={i}>
+                {i > 0 && <DropdownMenuSeparator />}
+                {section.map((child) => (
+                  <DropdownMenuLinkItem
+                    key={child.key}
+                    render={<Link href={child.href} aria-current={child.active ? "page" : undefined} />}
+                    className={cn(
+                      child.active && "font-medium text-foreground",
+                      child.subtle && "text-muted-foreground",
+                    )}
+                  >
+                    {child.icon}
+                    <span className="truncate">{child.label}</span>
+                  </DropdownMenuLinkItem>
+                ))}
+              </Fragment>
+            ))}
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </SidebarMenuItem>
   );
 }
 
@@ -84,64 +158,51 @@ function TreeConnector({ last }: { last: boolean }) {
     return (
       <span
         aria-hidden
-        className="absolute left-4.25 top-0 h-4.5 w-2.5 rounded-bl-md border-b border-l border-border"
+        className="absolute left-3.75 top-0 h-4.5 w-2.5 rounded-bl-md border-b border-l border-sidebar-border"
       />
     );
   }
   return (
     <>
-      <span aria-hidden className="absolute inset-y-0 left-4.25 border-l border-border" />
-      <span aria-hidden className="absolute left-4.5 top-4.5 w-2.25 -translate-y-px border-b border-border" />
+      <span aria-hidden className="absolute inset-y-0 left-3.75 border-l border-sidebar-border" />
+      <span aria-hidden className="absolute left-4 top-4.5 w-2.25 -translate-y-px border-b border-sidebar-border" />
     </>
   );
 }
 
-// One child row, hung off the group's tree rail.
-export function SidebarTreeItem({
-  href,
-  active,
-  last,
-  action,
-  children,
-}: {
-  href: string;
-  active: boolean;
-  last: boolean;
-  // Revealed on hover/focus; a sibling of the link, never nested in it.
-  action?: React.ReactNode;
-  children: React.ReactNode;
-}) {
+function TreeItem({ child, last }: { child: NavChild; last: boolean }) {
   return (
-    <li className="group/tree relative pt-0.5 pl-6.75">
+    <li className="group/tree relative pt-0.5 pl-6.25">
       <TreeConnector last={last} />
       <Link
-        href={href}
-        aria-current={active ? "page" : undefined}
+        href={child.href}
+        aria-current={child.active ? "page" : undefined}
         className={cn(
           "flex h-8 items-center gap-2 rounded-md pl-1.5 pr-2.5 text-sm transition-colors",
-          action && "group-hover/tree:pr-8 group-focus-within/tree:pr-8",
-          active
-            ? "bg-raised text-foreground"
-            : "text-muted-foreground hover:bg-raised/60 hover:text-foreground",
+          child.action && "group-hover/tree:pr-8 group-focus-within/tree:pr-8",
+          child.active
+            ? "bg-sidebar-accent text-sidebar-accent-foreground"
+            : "hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
         )}
       >
-        {children}
+        {child.icon}
+        <span className={cn("truncate", child.subtle && "pl-0.5 text-xs text-faint")}>{child.label}</span>
       </Link>
-      {action && (
+      {child.action && (
         <div className="absolute right-1 top-1.5 opacity-0 transition-opacity group-hover/tree:opacity-100 group-focus-within/tree:opacity-100">
-          {action}
+          {child.action}
         </div>
       )}
     </li>
   );
 }
 
-// Separates groups of children; the rail runs through it uninterrupted.
-export function SidebarTreeDivider() {
+// The rail runs through it uninterrupted.
+function TreeDivider() {
   return (
-    <li aria-hidden className="relative h-2.25 pl-6.75">
-      <span className="absolute inset-y-0 left-4.25 border-l border-border" />
-      <span className="absolute left-8.25 right-2.5 top-1 border-b border-border" />
+    <li aria-hidden className="relative h-2.25 pl-6.25">
+      <span className="absolute inset-y-0 left-3.75 border-l border-sidebar-border" />
+      <span className="absolute left-7.75 right-2.5 top-1 border-b border-sidebar-border" />
     </li>
   );
 }

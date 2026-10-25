@@ -30,8 +30,11 @@ var ErrChargeFromBank = errors.New("a bank charge's date and amount come from th
 // BankSource is what a new item starts from at the bank: a bill, a whole
 // shop, or specific charges.
 type BankSource struct {
-	SeriesID       uuid.NullUUID
-	MerchantID     uuid.NullUUID
+	SeriesID   uuid.NullUUID
+	MerchantID uuid.NullUUID
+	// AccountID scopes a shop to one account (one person's); unset is
+	// every account.
+	AccountID      uuid.NullUUID
 	TransactionIDs []uuid.UUID
 }
 
@@ -47,9 +50,13 @@ func CreateFromBank(q Querier, userID uuid.UUID, itemType, name string, page sql
 	if err != nil {
 		return uuid.Nil, err
 	}
+	currency, err := sourceCurrency(q, userID, source)
+	if err != nil {
+		return uuid.Nil, err
+	}
 	if _, err := q.Exec(
-		`INSERT INTO tracked_items (id, user_id, name, type, page, created_at, planning_visibility) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-		itemID, userID, name, itemType, page, time.Now().UTC(), planningVisibility,
+		`INSERT INTO tracked_items (id, user_id, name, type, page, created_at, planning_visibility, currency) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		itemID, userID, name, itemType, page, time.Now().UTC(), planningVisibility, currency,
 	); err != nil {
 		return uuid.Nil, err
 	}
@@ -68,7 +75,7 @@ func CreateFromBank(q Querier, userID uuid.UUID, itemType, name string, page sql
 		return uuid.Nil, err
 	}
 	if source.SeriesID.Valid || source.MerchantID.Valid {
-		if err := AddRule(q, userID, itemID, source.SeriesID, source.MerchantID, today); err != nil {
+		if err := AddRule(q, userID, itemID, source.SeriesID, source.MerchantID, source.AccountID, today); err != nil {
 			return uuid.Nil, err
 		}
 	}
@@ -80,11 +87,43 @@ func CreateFromBank(q Querier, userID uuid.UUID, itemType, name string, page sql
 	return itemID, nil
 }
 
+// sourceCurrency is the currency the bank source charges in - an item
+// started from it is priced in that. NULL (the user's) when unknown.
+func sourceCurrency(q Querier, userID uuid.UUID, source BankSource) (sql.NullString, error) {
+	var currency sql.NullString
+	var err error
+	switch {
+	case source.SeriesID.Valid:
+		err = q.QueryRow(`SELECT currency FROM payment_series WHERE id=$1 AND user_id=$2`, source.SeriesID.UUID, userID).Scan(&currency)
+	case source.MerchantID.Valid:
+		err = q.QueryRow(
+			`SELECT ps.currency FROM payment_series ps
+			 WHERE ps.user_id=$1 AND ps.merchant_id=$2 AND ($3::uuid IS NULL OR ps.account_id=$3)
+			 ORDER BY ps.last_seen DESC LIMIT 1`,
+			userID, source.MerchantID.UUID, source.AccountID,
+		).Scan(&currency)
+	case len(source.TransactionIDs) > 0:
+		err = q.QueryRow(`SELECT t.currency FROM bank_transactions t WHERE t.id=$1`, source.TransactionIDs[0]).Scan(&currency)
+	}
+	if err == sql.ErrNoRows {
+		return sql.NullString{}, nil
+	}
+	return currency, err
+}
+
 // Rule is what an item follows at the bank, as shown on the item.
 type Rule struct {
 	ID   uuid.UUID `json:"id"`
 	Kind string    `json:"kind"` // "bill" | "shop"
 	Name string    `json:"name"`
+	// Account is whose charges it follows; nil for a shop on every account.
+	Account *RuleAccount `json:"account"`
+}
+
+type RuleAccount struct {
+	Name string `json:"name"`
+	// The bank's name: the user's own for it, else the bank's.
+	Bank string `json:"bank"`
 }
 
 func apiRuleKind(kind string) string {
@@ -99,24 +138,31 @@ func apiRuleKind(kind string) string {
 // the type's own cycle event.
 const chargeKindSQL = `CASE ti.type WHEN 'consumable' THEN 'purchase' WHEN 'durable' THEN 'replacement' WHEN 'subscription' THEN 'renewal' ELSE 'payment' END`
 
-// The user's debits in their own currency: the only charges an item can own.
+// The user's debits, from any of their banks in any currency: the only
+// charges an item can own.
 const ownChargesSQL = `
 	FROM bank_transactions t
-	JOIN bank_accounts ba ON ba.id = t.account_id
-	JOIN bank_connections bc ON bc.id = ba.connection_id
-	WHERE bc.user_id = $1 AND t.credit_debit = 'DBIT' AND t.booking_date IS NOT NULL
-	  AND (ba.currency IS NULL OR ba.currency = (SELECT currency FROM users WHERE id = $1))`
+	JOIN accounts ba ON ba.id = t.account_id
+	WHERE ba.user_id = $1 AND t.credit_debit = 'DBIT' AND t.booking_date IS NOT NULL`
 
 // ApplyRules gives every rule the user's charges it matches that no item
-// owns yet and the rule's item hasn't excluded. Bills claim first, so a
-// shop rule never takes a bill another item follows. Run after every sync
-// and whenever a rule is added.
+// owns yet and the rule's item hasn't excluded. The most specific claims
+// first: bills, then a shop followed on one account (one person's), then a
+// shop followed on every account - so a household rule never takes a
+// charge someone's own item follows. Run after every sync and whenever a
+// rule is added.
 func ApplyRules(q Querier, userID uuid.UUID, today time.Time) error {
 	touched := map[uuid.UUID]bool{}
-	for _, kind := range []string{ruleBill, ruleShop} {
+	passes := []struct{ kind, scope string }{
+		{ruleBill, `TRUE`},
+		{ruleShop, `r.account_id IS NOT NULL`},
+		{ruleShop, `r.account_id IS NULL`},
+	}
+	for _, pass := range passes {
+		kind := pass.kind
 		match := `ps.id = r.series_id`
 		if kind == ruleShop {
-			match = `ps.merchant_id = r.merchant_id AND ps.user_id = r.user_id`
+			match = `ps.merchant_id = r.merchant_id AND ps.user_id = r.user_id AND (r.account_id IS NULL OR ps.account_id = r.account_id)`
 		}
 		// The rule's unclaimed charges, $1 the user, $2 the rule kind.
 		claimFrom := `
@@ -124,12 +170,10 @@ func ApplyRules(q Querier, userID uuid.UUID, today time.Time) error {
 			JOIN tracked_items ti ON ti.id = r.item_id
 			JOIN payment_series ps ON ` + match + `
 			JOIN bank_transactions t ON t.series_id = ps.id
-			JOIN bank_accounts ba ON ba.id = t.account_id
-			JOIN bank_connections bc ON bc.id = ba.connection_id`
+			JOIN accounts ba ON ba.id = t.account_id`
 		claimWhere := `
-			WHERE r.user_id = $1 AND r.kind = $2 AND bc.user_id = $1
+			WHERE r.user_id = $1 AND r.kind = $2 AND ba.user_id = $1 AND ` + pass.scope + `
 			  AND t.credit_debit = 'DBIT' AND t.booking_date IS NOT NULL
-			  AND (ba.currency IS NULL OR ba.currency = (SELECT currency FROM users WHERE id = $1))
 			  AND NOT EXISTS (SELECT 1 FROM item_events e WHERE e.transaction_id = t.id)
 			  AND NOT EXISTS (SELECT 1 FROM item_charge_exclusions x WHERE x.item_id = r.item_id AND x.transaction_id = t.id)`
 		// A charge the item already has an entry for (logged by hand, or a
@@ -142,7 +186,7 @@ func ApplyRules(q Querier, userID uuid.UUID, today time.Time) error {
 			   SELECT DISTINCT ON (c.tx_id) c.tx_id, c.event_id FROM (
 			     SELECT DISTINCT ON (e2.id) e2.id AS event_id, t.id AS tx_id `+claimFrom+`
 			     JOIN item_events e2 ON e2.item_id = r.item_id AND e2.transaction_id IS NULL
-			       AND e2.occurred_at = t.booking_date AND e2.price = abs(t.amount) `+claimWhere+`
+			       AND e2.occurred_at = t.booking_date AND e2.price = abs(t.amount) AND e2.currency = t.currency `+claimWhere+`
 			     ORDER BY e2.id, t.id
 			   ) c ORDER BY c.tx_id, c.event_id
 			 ) m
@@ -151,8 +195,8 @@ func ApplyRules(q Querier, userID uuid.UUID, today time.Time) error {
 			return err
 		}
 		if err := collectItems(q, touched,
-			`INSERT INTO item_events (id, item_id, occurred_at, kind, price, transaction_id)
-			 SELECT gen_random_uuid(), r.item_id, t.booking_date, `+chargeKindSQL+`, abs(t.amount), t.id `+claimFrom+claimWhere+`
+			`INSERT INTO item_events (id, item_id, occurred_at, kind, price, currency, transaction_id)
+			 SELECT gen_random_uuid(), r.item_id, t.booking_date, `+chargeKindSQL+`, abs(t.amount), t.currency, t.id `+claimFrom+claimWhere+`
 			 ON CONFLICT DO NOTHING
 			 RETURNING item_id`, userID, kind); err != nil {
 			return err
@@ -184,8 +228,9 @@ func collectItems(q Querier, touched map[uuid.UUID]bool, query string, args ...a
 }
 
 // AddRule makes the item follow a bill (seriesID) or every charge from a
-// shop (merchantID), then claims what it matches.
-func AddRule(q Querier, userID, itemID uuid.UUID, seriesID, merchantID uuid.NullUUID, today time.Time) error {
+// shop (merchantID) - on one account (accountID) or all - then claims what
+// it matches.
+func AddRule(q Querier, userID, itemID uuid.UUID, seriesID, merchantID, accountID uuid.NullUUID, today time.Time) error {
 	if _, err := LoadOwned(q, userID, itemID); err != nil {
 		return err
 	}
@@ -195,7 +240,10 @@ func AddRule(q Querier, userID, itemID uuid.UUID, seriesID, merchantID uuid.Null
 	case seriesID.Valid:
 		err = q.QueryRow(`SELECT EXISTS(SELECT 1 FROM payment_series WHERE id=$1 AND user_id=$2)`, seriesID.UUID, userID).Scan(&owned)
 	case merchantID.Valid:
-		err = q.QueryRow(`SELECT EXISTS(SELECT 1 FROM payment_series WHERE merchant_id=$1 AND user_id=$2)`, merchantID.UUID, userID).Scan(&owned)
+		err = q.QueryRow(
+			`SELECT EXISTS(SELECT 1 FROM payment_series WHERE merchant_id=$1 AND user_id=$2 AND ($3::uuid IS NULL OR account_id=$3))`,
+			merchantID.UUID, userID, accountID,
+		).Scan(&owned)
 	default:
 		return ErrRuleNotFound
 	}
@@ -209,11 +257,14 @@ func AddRule(q Querier, userID, itemID uuid.UUID, seriesID, merchantID uuid.Null
 	kind := ruleBill
 	if merchantID.Valid {
 		kind = ruleShop
+	} else {
+		accountID = uuid.NullUUID{} // a bill's account is its series'
 	}
 	var taken bool
 	if err := q.QueryRow(
-		`SELECT EXISTS(SELECT 1 FROM item_rules WHERE user_id=$1 AND (series_id=$2 OR merchant_id=$3))`,
-		userID, seriesID, merchantID,
+		`SELECT EXISTS(SELECT 1 FROM item_rules WHERE user_id=$1
+		   AND (series_id=$2 OR (merchant_id=$3 AND account_id IS NOT DISTINCT FROM $4)))`,
+		userID, seriesID, merchantID, accountID,
 	).Scan(&taken); err != nil {
 		return err
 	}
@@ -221,10 +272,28 @@ func AddRule(q Querier, userID, itemID uuid.UUID, seriesID, merchantID uuid.Null
 		return ErrRuleTaken
 	}
 	if _, err := q.Exec(
-		`INSERT INTO item_rules (item_id, user_id, kind, series_id, merchant_id) VALUES ($1,$2,$3,$4,$5)`,
-		itemID, userID, kind, seriesID, merchantID,
+		`INSERT INTO item_rules (item_id, user_id, kind, series_id, merchant_id, account_id) VALUES ($1,$2,$3,$4,$5,$6)`,
+		itemID, userID, kind, seriesID, merchantID, accountID,
 	); err != nil {
 		return err
+	}
+	// An item with no bank charges yet takes the currency its new source
+	// charges in: binding a manual item to a bank prices it like the bank.
+	// Its set price converts along; logged entries keep their own currency.
+	currency, err := sourceCurrency(q, userID, BankSource{SeriesID: seriesID, MerchantID: merchantID, AccountID: accountID})
+	if err != nil {
+		return err
+	}
+	if currency.Valid {
+		if _, err := q.Exec(
+			`UPDATE tracked_items ti SET currency=$2, price=round(ti.price * fx_rate(ti.currency, $2, $3), 2)
+			 WHERE ti.id=$1 AND ti.currency <> $2
+			 AND (ti.price IS NULL OR fx_rate(ti.currency, $2, $3) IS NOT NULL)
+			 AND NOT EXISTS (SELECT 1 FROM item_events e WHERE e.item_id = ti.id AND e.transaction_id IS NOT NULL)`,
+			itemID, currency.String, today,
+		); err != nil {
+			return err
+		}
 	}
 	if seriesID.Valid {
 		// A followed bill is no longer a suggestion and goes by the item's
@@ -286,7 +355,7 @@ func AssignCharges(q Querier, userID, itemID uuid.UUID, transactionIDs []uuid.UU
 			`UPDATE item_events SET transaction_id=$2 WHERE id = (
 			   SELECT e.id FROM item_events e, bank_transactions t
 			   WHERE e.item_id=$1 AND t.id=$2 AND e.transaction_id IS NULL
-			     AND e.occurred_at=t.booking_date AND e.price=abs(t.amount)
+			     AND e.occurred_at=t.booking_date AND e.price=abs(t.amount) AND e.currency=t.currency
 			   LIMIT 1)`,
 			itemID, txID,
 		)
@@ -297,8 +366,8 @@ func AssignCharges(q Querier, userID, itemID uuid.UUID, transactionIDs []uuid.UU
 			continue
 		}
 		if _, err := q.Exec(
-			`INSERT INTO item_events (id, item_id, occurred_at, kind, price, transaction_id)
-			 SELECT gen_random_uuid(), ti.id, t.booking_date, `+chargeKindSQL+`, abs(t.amount), t.id
+			`INSERT INTO item_events (id, item_id, occurred_at, kind, price, currency, transaction_id)
+			 SELECT gen_random_uuid(), ti.id, t.booking_date, `+chargeKindSQL+`, abs(t.amount), t.currency, t.id
 			 FROM tracked_items ti, bank_transactions t WHERE ti.id=$1 AND t.id=$2`,
 			itemID, txID,
 		); err != nil {
@@ -357,8 +426,11 @@ func IsCharge(q Querier, itemID, eventID uuid.UUID) (bool, error) {
 func refreshFromCharges(q Querier, itemID uuid.UUID, today time.Time) error {
 	var itemType string
 	var latestPrice sql.NullFloat64
+	// The latest charge in the item's own currency: one from another
+	// currency (a shop followed on two banks) at its day's rate.
 	if err := q.QueryRow(
-		`SELECT ti.type, (SELECT e.price FROM item_events e WHERE e.item_id = ti.id AND e.transaction_id IS NOT NULL
+		`SELECT ti.type, (SELECT round(e.price * fx_rate(e.currency, ti.currency, e.occurred_at), 2)
+		                  FROM item_events e WHERE e.item_id = ti.id AND e.transaction_id IS NOT NULL
 		                  ORDER BY e.occurred_at DESC, e.created_at DESC LIMIT 1)
 		 FROM tracked_items ti WHERE ti.id=$1`,
 		itemID,

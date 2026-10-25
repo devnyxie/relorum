@@ -186,7 +186,6 @@ export function ItemsView({
                 <div className={cn("mx-auto max-w-2xl", view === "table" && "md:hidden")}>
                   <ItemCompactList
                     items={sorted}
-                    currency={currency}
                     selectedId={selectedId}
                     grouped={sort.id === "predicted" && !sort.desc}
                   />
@@ -195,7 +194,6 @@ export function ItemsView({
                   <div className="-mx-6 hidden md:block">
                     <ItemsTable
                       items={sorted}
-                      currency={currency}
                       sort={sort}
                       onSortChange={setSort}
                       selectedId={selectedId}

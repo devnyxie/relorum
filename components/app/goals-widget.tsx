@@ -13,13 +13,11 @@ import { GoalRow } from "./goal-row";
 // leaves both out. Rows open goal-detail-sheet.tsx, where editing lives.
 export function GoalsWidget({
   goals,
-  currency,
   variant = "full",
   onOpen,
   onNew,
 }: {
   goals: Goal[];
-  currency: string;
   variant?: "full" | "compact";
   onOpen: (id: string) => void;
   onNew: () => void;
@@ -28,7 +26,7 @@ export function GoalsWidget({
   const active = goals.filter((g) => !g.completed);
   const completed = full ? goals.filter((g) => g.completed) : [];
   const [showCompleted, setShowCompleted] = useState(false);
-  const rowProps = { currency, detailed: full, onOpen };
+  const rowProps = { detailed: full, onOpen };
   const empty = active.length === 0 && completed.length === 0;
 
   // Nothing yet: one big dashed tap target (sentence and action together)

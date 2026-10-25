@@ -1,5 +1,6 @@
 "use client";
 
+import { ApproxPrimary } from "./approx-primary";
 import { useEffect, useId, useMemo, useState } from "react";
 import { functionalUpdate, type RowSelectionState, type SortingState, type Updater } from "@tanstack/react-table";
 import { Download, Loader2, Trash2, X } from "lucide-react";
@@ -7,7 +8,7 @@ import { Area, AreaChart } from "recharts";
 import { toast } from "sonner";
 import { DataTable, type DataTableColumn } from "@/components/app/data-table/data-table";
 import { Button } from "@/components/ui/button";
-import { TYPE_META, agoLabel, formatPrice, shortDate, trackingLabel, type Item } from "@/lib/domain";
+import { TYPE_META, agoLabel, dueChip, formatPrice, scheduleDate, shortDate, inPrimary, trackingLabel, type Item } from "@/lib/domain";
 import { downloadCsv, toCsv } from "@/lib/csv";
 import { DEFAULT_ITEM_SORT, type ItemSort, type ItemSortId } from "@/lib/item-sort";
 import { useConfirm } from "@/lib/use-confirm";
@@ -16,7 +17,7 @@ import { ItemIcon } from "./item-icon";
 import { TagChip } from "./tag-chip";
 import { TypePill } from "./item-list";
 
-function itemColumns(currency: string, onOpenItem: (id: string) => void): DataTableColumn<Item>[] {
+function itemColumns(onOpenItem: (id: string) => void): DataTableColumn<Item>[] {
   return [
     {
       id: "name",
@@ -57,9 +58,17 @@ function itemColumns(currency: string, onOpenItem: (id: string) => void): DataTa
     {
       id: "price",
       header: "Price",
-      accessorFn: (item) => item.price ?? null,
+      // Sorted across currencies by what it is in the primary currency.
+      accessorFn: (item) => (item.price == null ? null : (inPrimary(item, item.price) ?? null)),
       meta: { cellClassName: "text-caption tabular-nums text-muted-foreground" },
-      cell: ({ row }) => formatPrice(row.original.price, currency),
+      cell: ({ row }) => (
+        <>
+          {formatPrice(row.original.price, row.original.currency)}
+          {row.original.price != null && (
+            <ApproxPrimary amount={row.original.price} currency={row.original.currency} rate={row.original.primaryRate} className="ml-1.5" />
+          )}
+        </>
+      ),
     },
     {
       id: "tracking",
@@ -71,14 +80,17 @@ function itemColumns(currency: string, onOpenItem: (id: string) => void): DataTa
     {
       id: "predicted",
       header: "Next predicted",
-      accessorFn: (item) => item.predictedNext,
+      accessorFn: (item) => scheduleDate(item),
       meta: { cellClassName: "text-caption tabular-nums text-muted-foreground" },
-      cell: ({ row }) => (
-        <>
-          {shortDate(row.original.predictedNext)}
-          <EstimatedBadge item={row.original} />
-        </>
-      ),
+      cell: ({ row }) =>
+        row.original.predictedNext === null ? (
+          dueChip(row.original).label
+        ) : (
+          <>
+            {shortDate(row.original.predictedNext)}
+            <EstimatedBadge item={row.original} />
+          </>
+        ),
     },
     {
       id: "lastLogged",
@@ -96,7 +108,7 @@ function itemColumns(currency: string, onOpenItem: (id: string) => void): DataTa
   ];
 }
 
-function exportCsv(items: Item[], currency: string) {
+function exportCsv(items: Item[]) {
   const csv = toCsv(
     ["Name", "Type", "Tags", "Price", "Currency", "Tracking", "Next predicted", "Last logged"],
     items.map((item) => [
@@ -104,7 +116,7 @@ function exportCsv(items: Item[], currency: string) {
       TYPE_META[item.type].label,
       item.tags.map((t) => t.name).join("; "),
       item.price ?? null,
-      currency,
+      item.currency,
       trackingLabel(item),
       item.predictedNext,
       item.history.length > 0 ? item.lastLogged : null,
@@ -115,7 +127,6 @@ function exportCsv(items: Item[], currency: string) {
 
 export function ItemsTable({
   items,
-  currency,
   sort,
   onSortChange,
   selectedId,
@@ -123,14 +134,13 @@ export function ItemsTable({
   onDeleteItems,
 }: {
   items: Item[];
-  currency: string;
   sort: ItemSort;
   onSortChange: (sort: ItemSort) => void;
   selectedId?: string | null;
   onOpenItem: (id: string) => void;
   onDeleteItems: (ids: string[]) => Promise<number | null>;
 }) {
-  const columns = useMemo(() => itemColumns(currency, onOpenItem), [currency, onOpenItem]);
+  const columns = useMemo(() => itemColumns(onOpenItem), [onOpenItem]);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [deleting, setDeleting] = useState(false);
   const { confirm, dialog } = useConfirm();
@@ -191,7 +201,7 @@ export function ItemsTable({
             className="flex items-center gap-1 rounded-full bg-popover p-1.5 pl-4 shadow-lg ring-1 ring-foreground/10 animate-in fade-in slide-in-from-bottom-2"
           >
             <span className="pr-2 text-footnote tabular-nums text-foreground">{selected.length} selected</span>
-            <Button variant="ghost" size="sm" onClick={() => exportCsv(selected, currency)}>
+            <Button variant="ghost" size="sm" onClick={() => exportCsv(selected)}>
               <Download />
               Export CSV
             </Button>

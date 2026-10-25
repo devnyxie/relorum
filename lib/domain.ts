@@ -27,15 +27,35 @@ export interface HistoryEvent {
   deletable: boolean;
   // A bank charge: its date and amount are the bank's.
   fromBank: boolean;
+  // price is in currency (the charge's own); primaryPrice is it in the
+  // primary currency at that day's rate, absent when no rate covers it.
+  currency: string;
+  primaryPrice?: number;
 }
 
 // What an item follows at the bank: a bill, or every charge from one shop.
 // Charges it follows arrive in its history by themselves (see
 // server/items/charges.go).
+// A subscription the user cancelled with its provider - Relorum only records
+// it. Resubscribing closes the break; one item keeps its whole history.
+export interface Cancellation {
+  id: string;
+  cancelledOn: string; // ISO yyyy-mm-dd
+  paidUntil: string; // last day paid for
+  notes?: string;
+  resubscribedOn?: string;
+}
+
+// Server-derived from the open cancellation: "ending" until paidUntil has
+// passed, "inactive" after. Every non-subscription is always "active".
+export type Lifecycle = "active" | "ending" | "inactive";
+
 export interface ItemRule {
   id: string;
   kind: "bill" | "shop";
   name: string;
+  // Whose charges it follows; null for a shop on every account.
+  account: { name: string; bank: string } | null;
 }
 
 export interface Item {
@@ -56,7 +76,13 @@ export interface Item {
   // subscription/obligation.
   stockCount: number;
   lastLogged: string; // ISO yyyy-mm-dd
-  predictedNext: string; // ISO yyyy-mm-dd
+  // null once a subscription is cancelled: nothing more is expected.
+  predictedNext: string | null; // ISO yyyy-mm-dd
+  lifecycle: Lifecycle;
+  // Newest first; the first is in effect while lifecycle isn't "active".
+  cancellations: Cancellation[];
+  // A bank charge dated after a cancelled subscription's paid period.
+  chargeAfterEndId?: string;
   // Markdown document rendered on the item's own page (GitHub-style
   // formatting - see components/app/markdown-view.tsx).
   page?: string;
@@ -94,6 +120,11 @@ export interface Item {
   lastViewedAt: string | null;
   // Set while pinned to the sidebar, RFC 3339; pins list in this order.
   pinnedAt: string | null;
+  // price and monthlySpend are in currency (its bank account's, or the
+  // primary currency it was made in). primaryRate converts them to the
+  // primary currency at today's rate; null when no rate covers it.
+  currency: string;
+  primaryRate: number | null;
 }
 
 export const TYPE_META: Record<
@@ -158,21 +189,25 @@ export function matchesTagFilter(item: Pick<Item, "tags">, filter: string | null
 export interface TagSummary {
   count: number;
   monthly: number;
+  // Adds up items in another currency than the primary one, so approximate.
+  converted: boolean;
 }
 
 // How many items carry each tag (plus the overall total under null) and
-// what they cost a month. An item with two tags counts toward both, so the
-// per-tag totals can add up to more than the overall one.
-export function tagSummaries(items: Item[]): Map<string | null, TagSummary> {
+// what they cost a month, in the primary currency. An item with two tags
+// counts toward both, so the per-tag totals can add up to more than the
+// overall one.
+export function tagSummaries(items: Item[], primaryCurrency: string): Map<string | null, TagSummary> {
   const out = new Map<string | null, TagSummary>();
-  const add = (key: string | null, monthly: number) => {
-    const s = out.get(key) ?? { count: 0, monthly: 0 };
-    out.set(key, { count: s.count + 1, monthly: s.monthly + monthly });
+  const add = (key: string | null, monthly: number, converted: boolean) => {
+    const s = out.get(key) ?? { count: 0, monthly: 0, converted: false };
+    out.set(key, { count: s.count + 1, monthly: s.monthly + monthly, converted: s.converted || converted });
   };
   for (const item of items) {
-    const monthly = monthlyEquivalent(item);
-    add(null, monthly);
-    for (const tag of item.tags) add(tag.id, monthly);
+    const monthly = primaryMonthly(item);
+    const converted = monthly > 0 && item.currency !== primaryCurrency;
+    add(null, monthly, converted);
+    for (const tag of item.tags) add(tag.id, monthly, converted);
   }
   return out;
 }
@@ -288,31 +323,56 @@ export function relativeLabel(iso: string): string {
   return "";
 }
 
+// The cancellation in effect, if the subscription isn't active.
+export function openCancellation(item: Pick<Item, "lifecycle" | "cancellations">): Cancellation | null {
+  return item.lifecycle === "active" ? null : (item.cancellations[0] ?? null);
+}
+
+// The date an item is next about: its predicted renewal, or the day a
+// cancelled subscription's paid period runs out. null once it is inactive.
+export function scheduleDate(item: Pick<Item, "predictedNext" | "lifecycle" | "cancellations">): string | null {
+  if (item.lifecycle === "ending") return openCancellation(item)?.paidUntil ?? null;
+  return item.predictedNext;
+}
+
 export type DueTone = "overdue" | "soon" | "ok";
 
 // Where an item stands against its next due date: how many days are left
 // (negative when overdue), and how far through the current cycle it is
-// (0 just paid, 1 due or late).
+// (0 just paid, 1 due or late). null when nothing more is expected.
 export function dueStatus(item: Pick<Item, "predictedNext" | "avgIntervalDays">): {
   days: number;
   tone: DueTone;
   progress: number;
-} {
+} | null {
+  if (item.predictedNext === null) return null;
   const days = diffDays(fromISO(item.predictedNext), TODAY);
   const tone: DueTone = days < 0 ? "overdue" : days <= 3 ? "soon" : "ok";
   const progress = Math.min(1, Math.max(0, 1 - days / Math.max(item.avgIntervalDays, 1)));
   return { days, tone, progress };
 }
 
-export type DueChipTone = "overdue" | "soon" | "far";
+export type DueChipTone = "overdue" | "soon" | "far" | "ending" | "inactive";
 
 const CHIP_RELATIVE_WINDOW_DAYS = 7;
 
 // The one status chip every item surface shows. Wording is relative while the
 // date is close ("in 3 days") and a plain date once it is far, because
 // "in 23 days" makes people do maths and "Oct 25" does not. Emphasis grows as
-// the date nears.
-export function dueChip(item: Pick<Item, "predictedNext">): { label: string; tone: DueChipTone } {
+// the date nears. A cancelled subscription says when it ends instead.
+export function dueChip(item: Pick<Item, "predictedNext" | "lifecycle" | "cancellations">): {
+  label: string;
+  tone: DueChipTone;
+} {
+  const cancellation = openCancellation(item);
+  if (cancellation) {
+    const inactive = item.lifecycle === "inactive";
+    return {
+      label: `${inactive ? "Since" : "Ends"} ${shortDate(cancellation.paidUntil)}`,
+      tone: inactive ? "inactive" : "ending",
+    };
+  }
+  if (item.predictedNext === null) return { label: "", tone: "far" };
   const days = diffDays(fromISO(item.predictedNext), TODAY);
   if (days < 0) return { label: `${-days} ${days === -1 ? "day" : "days"} late`, tone: "overdue" };
   if (days === 0) return { label: "Today", tone: "soon" };
@@ -393,15 +453,29 @@ export function formatWholePrice(p: number, currency: string): string {
 // An item following a whole shop costs its real spend instead
 // (item.monthlySpend): shop visits are days apart, so stretching one receipt
 // over that gap would overstate a month tenfold.
+// A cancelled subscription costs nothing more, even while still paid up.
 export function monthlyEquivalent(item: Item): number {
+  if (item.lifecycle !== "active") return 0;
   if (item.monthlySpend != null) return item.monthlySpend;
   if (item.price == null) return 0;
   return item.price * (30 / item.avgIntervalDays);
 }
 
+// An item's amount in the primary currency, for sums and comparisons
+// across items; undefined when no rate covers the item's currency.
+export function inPrimary(item: Item, amount: number): number | undefined {
+  return item.primaryRate == null ? undefined : amount * item.primaryRate;
+}
+
+// monthlyEquivalent in the primary currency, what every total adds up. An
+// item no rate covers can't be added, so it counts as nothing.
+export function primaryMonthly(item: Item): number {
+  return inPrimary(item, monthlyEquivalent(item)) ?? 0;
+}
+
 export function dueWithinDays(items: Item[], days: number): number {
   return items.filter((i) => {
-    if (!i.showInPlanning) return false;
+    if (!i.showInPlanning || i.predictedNext === null) return false;
     const n = diffDays(fromISO(i.predictedNext), TODAY);
     return n >= 0 && n <= days;
   }).length;
@@ -415,7 +489,8 @@ export interface MonthlySpend {
 }
 
 // Buckets actual logged spend (not the monthly-equivalent estimate) by
-// calendar month, using each history event's real price and date. The
+// calendar month, using each history event's real price (in the display
+// currency, at its day's rate) and date. The
 // rightmost bucket is the last *complete* month before TODAY, so an
 // in-progress current month never shows up looking artificially low.
 export function monthlySpendByType(items: Item[], monthsBack = 4): MonthlySpend[] {
@@ -438,12 +513,12 @@ export function monthlySpendByType(items: Item[], monthsBack = 4): MonthlySpend[
 
   for (const item of items) {
     for (const event of item.history) {
-      if (event.price == null) continue;
+      if (event.primaryPrice == null) continue;
       const d = fromISO(event.date);
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
       const bucket = buckets.get(key);
       if (!bucket) continue;
-      bucket[item.type] += event.price;
+      bucket[item.type] += event.primaryPrice;
     }
   }
 
@@ -504,9 +579,29 @@ export const LOG_ACTION_LABELS: Record<ItemType, string> = {
 export function subscriptionRenewalLocked(item: Item, today: Date = new Date()): boolean {
   return (
     item.type === "subscription" &&
+    item.predictedNext !== null &&
     item.history.length > 0 &&
     diffDays(fromISO(item.predictedNext), today) > 0
   );
+}
+
+// A bank-fed subscription whose charge is this many days late has likely
+// been cancelled at the provider.
+const MISSED_CHARGE_GRACE_DAYS = 7;
+
+export function missedCharge(item: Item): boolean {
+  if (item.type !== "subscription" || item.lifecycle !== "active" || !isBankFed(item)) return false;
+  const status = dueStatus(item);
+  return status !== null && status.days < -MISSED_CHARGE_GRACE_DAYS;
+}
+
+// A bank-fed item the bank still charges, so deleting it here doesn't stop
+// the payments. Returns the latest charge, or null.
+export function stillCharged(item: Item): HistoryEvent | null {
+  if (!isBankFed(item) || item.lifecycle !== "active") return null;
+  const latest = item.history.find((e) => e.fromBank);
+  if (!latest) return null;
+  return diffDays(TODAY, fromISO(latest.date)) <= item.avgIntervalDays + MISSED_CHARGE_GRACE_DAYS ? latest : null;
 }
 
 export interface Occurrence {
@@ -640,7 +735,7 @@ export function occurrencesOn(items: Item[], date: Date): Occurrence[] {
   const out: Occurrence[] = [];
   for (const item of items) {
     if (!item.showInPlanning) continue;
-    if (sameDay(fromISO(item.predictedNext), date)) {
+    if (item.predictedNext !== null && sameDay(fromISO(item.predictedNext), date)) {
       out.push({ item, kind: "predicted" });
     }
     const loggedToday = item.history.filter((e) => sameDay(fromISO(e.date), date));
@@ -658,12 +753,10 @@ export function occurrencesOn(items: Item[], date: Date): Occurrence[] {
 
 // The next N upcoming predicted items, sorted by date (today onward).
 export function upcoming(items: Item[], n: number): Item[] {
-  return [...items]
-    .filter((i) => i.showInPlanning && diffDays(fromISO(i.predictedNext), TODAY) >= 0)
-    .sort(
-      (a, b) =>
-        fromISO(a.predictedNext).getTime() - fromISO(b.predictedNext).getTime(),
-    )
+  return items
+    .filter((i): i is Item & { predictedNext: string } => i.showInPlanning && i.predictedNext !== null)
+    .filter((i) => diffDays(fromISO(i.predictedNext), TODAY) >= 0)
+    .sort((a, b) => fromISO(a.predictedNext).getTime() - fromISO(b.predictedNext).getTime())
     .slice(0, n);
 }
 

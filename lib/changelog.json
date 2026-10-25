@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.7.0",
+    "date": "2026-10-25",
+    "title": "Every account, in its own currency",
+    "highlights": [
+      "Add cash or a bank we can't connect, with its own page on Expenses",
+      "Goals save on the accounts you choose, so spendable money no longer moves with exchange rates",
+      "Amounts stay in their own currency, with an ≈ in your primary one beside them",
+      "Pick a currency for new items and goals; switching your primary currency changes nothing you entered",
+      "A guided setup for new accounts, refreshed sign-in pages, and cancelled subscriptions that keep their history"
+    ]
+  },
+  {
     "version": "0.6.2",
     "date": "2026-10-17",
     "title": "See where your money goes",

@@ -271,14 +271,10 @@ var recurringEligibleCategories = map[string]bool{
 }
 
 // RecurringEligible reports whether a transaction's resolved category is
-// worth promoting a payment_series suggestion for: either the merchant
-// still needs a human to say what it is (Uncategorized, or a known
+// worth a payment_series suggestion (payments.Suggestions): either the
+// merchant still needs a human to say what it is (Uncategorized, or a known
 // aggregator that can't self-identify - see MerchantPattern.Generic), or
-// it already resolved to a category where recurring is expected. The single
-// source of truth for this rule - server/bank and server/expenses both
-// need it when clustering a transaction, and server/payments needs it
-// again when a series loses its item link and its status must be
-// recomputed from scratch.
+// it already resolved to a category where recurring is expected.
 func RecurringEligible(category string, generic bool) bool {
 	return category == Uncategorized || generic || recurringEligibleCategories[category]
 }

@@ -185,7 +185,7 @@ func stockMidpoint(minDays, maxDays int) int {
 // always seeds last_logged and a real item_events row; predictedNext is
 // anchor+maxDays (the "should really have refilled/replaced by" end of the
 // range, not the averaged midpoint).
-func StockCreate(q Querier, userID uuid.UUID, itemType, name string, page sql.NullString, price *float64, minDays, maxDays int, anchorDate time.Time, planningVisibility string) (uuid.UUID, error) {
+func StockCreate(q Querier, userID uuid.UUID, itemType, name, currency string, page sql.NullString, price *float64, minDays, maxDays int, anchorDate time.Time, planningVisibility string) (uuid.UUID, error) {
 	predictedNext := anchorDate.AddDate(0, 0, maxDays)
 
 	itemID, err := uuid.NewRandom()
@@ -193,9 +193,9 @@ func StockCreate(q Querier, userID uuid.UUID, itemType, name string, page sql.Nu
 		return uuid.Nil, err
 	}
 	if _, err := q.Exec(
-		`INSERT INTO tracked_items (id, user_id, name, type, page, price, created_at, planning_visibility)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-		itemID, userID, name, itemType, page, price, time.Now().UTC(), planningVisibility,
+		`INSERT INTO tracked_items (id, user_id, name, type, page, price, created_at, planning_visibility, currency)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		itemID, userID, name, itemType, page, price, time.Now().UTC(), planningVisibility, currency,
 	); err != nil {
 		return uuid.Nil, err
 	}

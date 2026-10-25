@@ -22,6 +22,16 @@ export interface PickFacts {
   source: BankSource;
 }
 
+// The account part of a payee's or rule's name ("Biedronka · Dad's
+// Revolut"), only worth saying when the user has several accounts: the
+// bank (by the user's name for it), else the account's own name; "all
+// accounts" for a household shop.
+export function accountScope(account: { name: string; bank: string } | null, severalAccounts: boolean): string | null {
+  if (!severalAccounts) return null;
+  if (!account) return "all accounts";
+  return account.bank || account.name || null;
+}
+
 export const pickKey = (pick: BankPick): string =>
   pick.kind === "bill"
     ? `bill:${pick.bill.seriesId}`
@@ -62,7 +72,7 @@ export function pickFacts(pick: BankPick): PickFacts {
       suggestedType: payee.suggestedType,
       chart: payee.charges,
       monthlySpend: payee.monthlySpend,
-      source: { merchantId: payee.merchantId! },
+      source: { merchantId: payee.merchantId!, accountId: payee.account?.id },
     };
   }
   const newest = [...pick.charges].sort((a, b) => b.date.localeCompare(a.date));

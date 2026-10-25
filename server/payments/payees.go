@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/devnyxie/relorum/merchants"
 	"github.com/devnyxie/relorum/spend"
 	"github.com/google/uuid"
 )
@@ -28,16 +29,27 @@ type Payee struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"` // "bills" | "shop" | "rare"
 	// MerchantID is set when everything from the payee can be followed.
-	MerchantID    *uuid.UUID `json:"merchantId,omitempty"`
-	Currency      string     `json:"currency"`
-	ChargeCount   int        `json:"chargeCount"`
-	MonthlySpend  float64    `json:"monthlySpend"`
-	LastSeen      string     `json:"lastSeen"`
-	SuggestedType string     `json:"suggestedType"`
-	Bills         []Bill     `json:"bills"`
-	Amounts       []Amount   `json:"amounts"`
+	MerchantID *uuid.UUID `json:"merchantId,omitempty"`
+	// The account the charges came from, so a binding is that person's;
+	// nil on the "every account" row of a shop several accounts pay.
+	Account  *PayeeAccount `json:"account"`
+	Currency string        `json:"currency"`
+	// Today's rate from Currency to the primary currency; nil when unrated.
+	PrimaryRate   *float64 `json:"primaryRate"`
+	ChargeCount   int      `json:"chargeCount"`
+	MonthlySpend  float64  `json:"monthlySpend"`
+	LastSeen      string   `json:"lastSeen"`
+	SuggestedType string   `json:"suggestedType"`
+	Bills         []Bill   `json:"bills"`
+	Amounts       []Amount `json:"amounts"`
 	// The latest charges, oldest first, for a chart of the payee.
 	Charges []Charge `json:"charges"`
+}
+
+type PayeeAccount struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	Bank string    `json:"bank"`
 }
 
 type Bill struct {
@@ -73,27 +85,43 @@ type payeeCharge struct {
 	category  string
 	assigned  bool
 	billTaken bool // its series is a bill an item already follows
+	// The series' user decision, and this charge's own category - what
+	// Suggestions reads.
+	seriesStatus string
+	txCategory   string
+	txGeneric    bool
 }
 
 type payeeGroup struct {
 	key          string
 	name         string
 	merchantID   uuid.NullUUID
+	account      *PayeeAccount // nil: every account
+	currency     string
 	shopFollowed bool
-	charges      []payeeCharge // newest first
+	// householdFollowed: a rule follows the shop on every account.
+	householdFollowed bool
+	charges           []payeeCharge // newest first
 }
 
 // BankPayees lists the payees a user can add an item from, likeliest first:
 // payees with bills, then shops by spend, then rare buys.
 func BankPayees(db *sql.DB, userID uuid.UUID, today time.Time) ([]Payee, error) {
-	currency, groups, order, err := payeeGroups(db, userID, uuid.NullUUID{})
+	groups, order, err := payeeGroups(db, userID, uuid.NullUUID{})
 	if err != nil {
 		return nil, err
 	}
 	since := spend.WindowStart(today)
 	var payees []Payee
 	for _, key := range order {
-		if p, ok := buildPayee(groups[key], currency, since); ok {
+		if p, ok := buildPayee(groups[key], since); ok {
+			payees = append(payees, p)
+		}
+	}
+	for _, g := range sharedShops(groups, order) {
+		// Only the whole shop: its bills and receipts are each account's.
+		if p, ok := buildPayee(g, since); ok && p.MerchantID != nil {
+			p.Kind, p.Bills, p.Amounts = "shop", []Bill{}, []Amount{}
 			payees = append(payees, p)
 		}
 	}
@@ -107,39 +135,39 @@ func BankPayees(db *sql.DB, userID uuid.UUID, today time.Time) ([]Payee, error) 
 		}
 		return payees[i].LastSeen > payees[j].LastSeen
 	})
-	return payees, nil
+	return payees, withPrimaryRates(db, userID, today, payees)
 }
 
-// payeeGroups loads the user's debit charges grouped by payee, newest
-// first; with onlySeries set, just the payee that series belongs to.
-func payeeGroups(db *sql.DB, userID uuid.UUID, onlySeries uuid.NullUUID) (string, map[string]*payeeGroup, []string, error) {
-	var currency string
-	if err := db.QueryRow(`SELECT currency FROM users WHERE id=$1`, userID).Scan(&currency); err != nil {
-		return "", nil, nil, err
-	}
+// payeeGroups loads the user's debit charges grouped by account and payee,
+// newest first; with onlySeries set, just the group that series belongs to.
+// Each group is in its account's own currency.
+func payeeGroups(db *sql.DB, userID uuid.UUID, onlySeries uuid.NullUUID) (map[string]*payeeGroup, []string, error) {
 	rows, err := db.Query(
 		`SELECT t.id, t.booking_date, abs(t.amount), ps.id, ps.fingerprint, ps.merchant_id, m.clean_name,
 		        ps.resolved_name, COALESCE(ps.resolved_category, ''),
 		        EXISTS(SELECT 1 FROM item_events e WHERE e.transaction_id = t.id),
 		        EXISTS(SELECT 1 FROM item_rules r WHERE r.series_id = ps.id),
-		        EXISTS(SELECT 1 FROM item_rules r WHERE r.user_id = $1 AND r.merchant_id = ps.merchant_id)
+		        EXISTS(SELECT 1 FROM item_rules r WHERE r.user_id = $1 AND r.merchant_id = ps.merchant_id AND r.account_id = t.account_id),
+		        EXISTS(SELECT 1 FROM item_rules r WHERE r.user_id = $1 AND r.merchant_id = ps.merchant_id AND r.account_id IS NULL),
+		        ps.status, COALESCE(t.category, ''), t.category_generic,
+		        ba.id, COALESCE(NULLIF(ba.name, ''), ba.iban, ''), COALESCE(bc.custom_name, bc.aspsp_name, ''), t.currency
 		 FROM bank_transactions t
-		 JOIN bank_accounts ba ON ba.id = t.account_id
-		 JOIN bank_connections bc ON bc.id = ba.connection_id
+		 JOIN accounts ba ON ba.id = t.account_id
+		 LEFT JOIN bank_connections bc ON bc.id = ba.connection_id
 		 JOIN payment_series_resolved ps ON ps.id = t.series_id
 		 LEFT JOIN merchants m ON m.id = ps.merchant_id
-		 WHERE bc.user_id = $1 AND t.credit_debit = 'DBIT' AND t.booking_date IS NOT NULL
-		   AND (ba.currency IS NULL OR ba.currency = $2)
+		 WHERE ba.user_id = $1 AND t.credit_debit = 'DBIT' AND t.booking_date IS NOT NULL
 		   AND COALESCE(ps.resolved_category, '') <> 'Income'
-		   AND ($3::uuid IS NULL OR EXISTS (
-		         SELECT 1 FROM payment_series target WHERE target.id = $3 AND target.user_id = $1
+		   AND ($2::uuid IS NULL OR EXISTS (
+		         SELECT 1 FROM payment_series target WHERE target.id = $2 AND target.user_id = $1
+		           AND target.account_id = t.account_id
 		           AND (target.merchant_id = ps.merchant_id
 		                OR (target.merchant_id IS NULL AND ps.merchant_id IS NULL AND target.fingerprint = ps.fingerprint))))
 		 ORDER BY t.booking_date DESC, t.id`,
-		userID, currency, onlySeries,
+		userID, onlySeries,
 	)
 	if err != nil {
-		return "", nil, nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
 
@@ -147,31 +175,108 @@ func payeeGroups(db *sql.DB, userID uuid.UUID, onlySeries uuid.NullUUID) (string
 	var order []string
 	for rows.Next() {
 		var c payeeCharge
-		var fingerprint string
+		var fingerprint, currency string
 		var merchantID uuid.NullUUID
 		var merchantName sql.NullString
-		var shopFollowed bool
+		var shopFollowed, householdFollowed bool
+		var acc PayeeAccount
 		if err := rows.Scan(&c.txID, &c.date, &c.amount, &c.seriesID, &fingerprint, &merchantID, &merchantName,
-			&c.seriesNm, &c.category, &c.assigned, &c.billTaken, &shopFollowed); err != nil {
-			return "", nil, nil, err
+			&c.seriesNm, &c.category, &c.assigned, &c.billTaken, &shopFollowed, &householdFollowed,
+			&c.seriesStatus, &c.txCategory, &c.txGeneric,
+			&acc.ID, &acc.Name, &acc.Bank, &currency); err != nil {
+			return nil, nil, err
 		}
-		key := "fp:" + fingerprint
+		payee := "fp:" + fingerprint
 		if merchantID.Valid {
-			key = "merchant:" + merchantID.UUID.String()
+			payee = "merchant:" + merchantID.UUID.String()
 		}
+		key := acc.ID.String() + "|" + payee + "|" + currency
 		g, ok := groups[key]
 		if !ok {
 			name := c.seriesNm
 			if merchantName.Valid {
 				name = merchantName.String
 			}
-			g = &payeeGroup{key: key, name: name, merchantID: merchantID, shopFollowed: shopFollowed}
+			g = &payeeGroup{key: key, name: name, merchantID: merchantID, account: &acc, currency: currency, shopFollowed: shopFollowed, householdFollowed: householdFollowed}
 			groups[key] = g
 			order = append(order, key)
 		}
 		g.charges = append(g.charges, c)
 	}
-	return currency, groups, order, rows.Err()
+	return groups, order, rows.Err()
+}
+
+// sharedShops are the "every account" rows: one per shop that two or more
+// accounts pay in the same currency, for following it as a household.
+func sharedShops(groups map[string]*payeeGroup, order []string) []*payeeGroup {
+	byShop := map[string][]*payeeGroup{}
+	var shops []string
+	for _, key := range order {
+		g := groups[key]
+		if !g.merchantID.Valid {
+			continue
+		}
+		shop := g.merchantID.UUID.String() + "|" + g.currency
+		if _, ok := byShop[shop]; !ok {
+			shops = append(shops, shop)
+		}
+		byShop[shop] = append(byShop[shop], g)
+	}
+	var out []*payeeGroup
+	for _, shop := range shops {
+		parts := byShop[shop]
+		if len(parts) < 2 {
+			continue
+		}
+		g := &payeeGroup{key: "shop:" + shop, name: parts[0].name, merchantID: parts[0].merchantID, currency: parts[0].currency, shopFollowed: parts[0].householdFollowed}
+		for _, part := range parts {
+			g.charges = append(g.charges, part.charges...)
+		}
+		sort.Slice(g.charges, func(i, j int) bool { return g.charges[i].date.After(g.charges[j].date) })
+		out = append(out, g)
+	}
+	return out
+}
+
+// Suggestions are the series worth asking about, derived live from the
+// same charges and rule the add flow uses: no decision on them yet, a bill
+// by classifyRecurrence, nothing already following their payee, and a
+// latest charge whose category still leaves something to ask.
+func Suggestions(db *sql.DB, userID uuid.UUID) ([]uuid.UUID, error) {
+	groups, order, err := payeeGroups(db, userID, uuid.NullUUID{})
+	if err != nil {
+		return nil, err
+	}
+	var out []uuid.UUID
+	for _, key := range order {
+		g := groups[key]
+		if g.shopFollowed {
+			continue
+		}
+		bySeries := map[uuid.UUID][]payeeCharge{}
+		var seriesOrder []uuid.UUID
+		for _, c := range g.charges {
+			if _, ok := bySeries[c.seriesID]; !ok {
+				seriesOrder = append(seriesOrder, c.seriesID)
+			}
+			bySeries[c.seriesID] = append(bySeries[c.seriesID], c)
+		}
+		for _, id := range seriesOrder {
+			members := bySeries[id]
+			latest := members[0]
+			category := latest.txCategory
+			if category == "" {
+				category = merchants.Uncategorized
+			}
+			if latest.seriesStatus != "open" || latest.billTaken || !merchants.RecurringEligible(category, latest.txGeneric) {
+				continue
+			}
+			if _, ok := classifyRecurrence(points(members)); ok {
+				out = append(out, id)
+			}
+		}
+	}
+	return out, nil
 }
 
 var (
@@ -191,7 +296,7 @@ type BillPick struct {
 // bill comes straight from the series, so a shop's two-charge bill the
 // payee list leaves out (see buildPayee) still opens.
 func BankBillPick(db *sql.DB, userID, seriesID uuid.UUID, today time.Time) (BillPick, error) {
-	currency, groups, order, err := payeeGroups(db, userID, uuid.NullUUID{UUID: seriesID, Valid: true})
+	groups, order, err := payeeGroups(db, userID, uuid.NullUUID{UUID: seriesID, Valid: true})
 	if err != nil {
 		return BillPick{}, err
 	}
@@ -217,14 +322,39 @@ func BankBillPick(db *sql.DB, userID, seriesID uuid.UUID, today time.Time) (Bill
 	if !ok {
 		return BillPick{}, ErrNotABill
 	}
-	payee, ok := buildPayee(g, currency, spend.WindowStart(today))
+	payee, ok := buildPayee(g, spend.WindowStart(today))
 	if !ok {
 		return BillPick{}, ErrNotABill
 	}
-	return BillPick{Payee: payee, Bill: newBill(seriesID, members, gap)}, nil
+	payees := []Payee{payee}
+	if err := withPrimaryRates(db, userID, today, payees); err != nil {
+		return BillPick{}, err
+	}
+	return BillPick{Payee: payees[0], Bill: newBill(seriesID, members, gap)}, nil
 }
 
-func buildPayee(g *payeeGroup, currency string, since time.Time) (Payee, bool) {
+// withPrimaryRates sets each payee's rate to the primary currency, today.
+func withPrimaryRates(db *sql.DB, userID uuid.UUID, today time.Time, payees []Payee) error {
+	rates := map[string]*float64{}
+	for i := range payees {
+		currency := payees[i].Currency
+		rate, ok := rates[currency]
+		if !ok {
+			var r sql.NullFloat64
+			if err := db.QueryRow(`SELECT fx_rate($1, primary_currency, $3::date) FROM users WHERE id=$2`, currency, userID, today).Scan(&r); err != nil {
+				return err
+			}
+			if r.Valid {
+				rate = &r.Float64
+			}
+			rates[currency] = rate
+		}
+		payees[i].PrimaryRate = rate
+	}
+	return nil
+}
+
+func buildPayee(g *payeeGroup, since time.Time) (Payee, bool) {
 	if g.shopFollowed {
 		return Payee{}, false
 	}
@@ -244,7 +374,8 @@ func buildPayee(g *payeeGroup, currency string, since time.Time) (Payee, bool) {
 	p := Payee{
 		Key:          g.key,
 		Name:         g.name,
-		Currency:     currency,
+		Account:      g.account,
+		Currency:     g.currency,
 		ChargeCount:  len(g.charges),
 		MonthlySpend: spend.Monthly(recent),
 		LastSeen:     g.charges[0].date.Format("2006-01-02"),

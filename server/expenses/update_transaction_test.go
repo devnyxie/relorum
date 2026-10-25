@@ -54,7 +54,7 @@ func updateTxFixture(t *testing.T, db *sql.DB) (userID, accountID uuid.UUID) {
 	t.Helper()
 	userID = uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO users (id, username, email, first_name, last_name, currency) VALUES ($1,$2,$3,'UpdateTx','Test','PLN')`,
+		`INSERT INTO users (id, username, email, first_name, last_name, primary_currency) VALUES ($1,$2,$3,'UpdateTx','Test','PLN')`,
 		userID, "update-tx-test-"+userID.String(), "update-tx-test-"+userID.String()+"@example.invalid",
 	); err != nil {
 		t.Fatalf("creating test user: %v", err)
@@ -75,7 +75,7 @@ func updateTxFixture(t *testing.T, db *sql.DB) (userID, accountID uuid.UUID) {
 
 	accountID = uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO bank_accounts (id, connection_id, user_id, account_uid, created_at) VALUES ($1,$2,$3,$4,now())`,
+		`INSERT INTO accounts (kind, id, connection_id, user_id, account_uid, currency, created_at) VALUES ('bank', $1,$2,$3,$4,'PLN',now())`,
 		accountID, connID, userID, "acct-"+accountID.String(),
 	); err != nil {
 		t.Fatalf("creating test bank account: %v", err)
@@ -101,8 +101,8 @@ func updateTxInsertSeries(t *testing.T, db *sql.DB, userID uuid.UUID) uuid.UUID 
 	seriesID := uuid.New()
 	today := time.Now().UTC().Format("2006-01-02")
 	if _, err := db.Exec(
-		`INSERT INTO payment_series (id, user_id, fingerprint, direction, currency, amount_mean, first_seen, last_seen, status)
-		 VALUES ($1,$2,'RENT FINGERPRINT','DBIT','PLN',3454.00,$3,$3,'suggested')`,
+		`INSERT INTO payment_series (id, user_id, fingerprint, direction, currency, amount_mean, first_seen, last_seen, status, account_id)
+		 VALUES ($1,$2,'RENT FINGERPRINT','DBIT','PLN',3454.00,$3,$3,'open', (SELECT id FROM accounts WHERE user_id=$2 ORDER BY created_at LIMIT 1))`,
 		seriesID, userID, today,
 	); err != nil {
 		t.Fatalf("creating test payment series: %v", err)
@@ -114,7 +114,7 @@ func updateTxInsertTrackedItem(t *testing.T, db *sql.DB, userID, seriesID uuid.U
 	t.Helper()
 	itemID := uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO tracked_items (id, user_id, name, type) VALUES ($1,$2,$3,'obligation')`,
+		`INSERT INTO tracked_items (id, user_id, name, type, currency) VALUES ($1,$2,$3,'obligation','PLN')`,
 		itemID, userID, name,
 	); err != nil {
 		t.Fatalf("creating test tracked item: %v", err)

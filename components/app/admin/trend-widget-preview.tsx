@@ -18,7 +18,7 @@ import {
   SparklineTableWidget,
   type TrendWidgetProps,
 } from "@/components/app/admin-variants/trend-widget-variants";
-import { useAppState } from "@/lib/app-state";
+import { useExpensesView } from "@/lib/use-expenses-view";
 import { categoryTrend } from "@/lib/category-trend";
 
 const VARIANTS: { title: string; description: string; Widget: React.ComponentType<TrendWidgetProps> }[] = [
@@ -35,7 +35,7 @@ const VARIANTS: { title: string; description: string; Widget: React.ComponentTyp
 
 // Each candidate at the width it gets on Expenses (half of the desktop row).
 export function AdminTrendWidgetPreview() {
-  const { summary } = useAppState();
+  const { view: summary } = useExpensesView(null);
   const [activeChartId, setActiveChartId] = useState<ChartId | null>(null);
   const trend = useMemo(() => categoryTrend(summary?.monthly_trend ?? []), [summary]);
 

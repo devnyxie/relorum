@@ -2,116 +2,100 @@ package user
 
 import (
 	"database/sql"
-	"errors"
 	"log"
 
 	"github.com/devnyxie/relorum/auth"
+	"github.com/devnyxie/relorum/fx"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )
 
-// A user's currency is the display currency for tracked-item prices and
-// goals (there is no FX conversion). Bank rows carry their own currency, so
-// once a bank is connected the two must agree: the bank's currency wins
-// whenever it is unambiguous, and the user can't pick another one.
-
-// Currencies is the one list of currencies a user may pick: every code the
-// Settings select offers, and what PATCH /users/me/currency accepts. The
-// frontend reads it from GET /currencies. Formatting needs no per-currency
-// data - any ISO 4217 code renders through Intl.
-var Currencies = []Currency{
-	{"USD", "US dollar"}, {"EUR", "Euro"}, {"GBP", "Pound sterling"},
-	{"PLN", "Polish zloty"}, {"CZK", "Czech koruna"}, {"HUF", "Hungarian forint"},
-	{"RON", "Romanian leu"}, {"BGN", "Bulgarian lev"}, {"DKK", "Danish krone"},
-	{"SEK", "Swedish krona"}, {"NOK", "Norwegian krone"}, {"ISK", "Icelandic krona"},
-	{"CHF", "Swiss franc"}, {"RUB", "Russian ruble"}, {"UAH", "Ukrainian hryvnia"},
-	{"TRY", "Turkish lira"}, {"KZT", "Kazakhstani tenge"}, {"GEL", "Georgian lari"},
-	{"CAD", "Canadian dollar"}, {"AUD", "Australian dollar"}, {"NZD", "New Zealand dollar"},
-	{"JPY", "Japanese yen"}, {"CNY", "Chinese yuan"}, {"INR", "Indian rupee"},
-	{"BRL", "Brazilian real"}, {"MXN", "Mexican peso"}, {"ILS", "Israeli shekel"},
-	{"AED", "UAE dirham"}, {"ZAR", "South African rand"}, {"SGD", "Singapore dollar"},
-}
+// A user's primary currency is the one totals add up in: every amount
+// keeps its own currency (accounts, items, goals, the cushion) and converts
+// to it at reference rates (see server/fx) only where amounts are added
+// together, so a switch relabels nothing. The first bank connected
+// suggests it.
 
 type Currency struct {
 	Code string `json:"code"`
 	Name string `json:"name"`
 }
 
-var AllowedCurrencies = func() map[string]bool {
-	m := make(map[string]bool, len(Currencies))
-	for _, c := range Currencies {
-		m[c.Code] = true
-	}
-	return m
-}()
-
-// ListCurrencies - GET /currencies - public, static.
+// ListCurrencies - GET /currencies - public. The currencies people can pick for amounts and totals: the
+// selectable rows of the currencies table, each one fully covered by
+// exchange rates (see server/fx).
 func (s *Service) ListCurrencies(c *echo.Context) error {
-	return c.JSON(200, Currencies)
-}
-
-var errCurrencyLockedByBank = errors.New("currency is set by the connected bank")
-
-// BankCurrency is the currency shared by every one of the user's bank
-// accounts. ok is false when there is no account, the accounts disagree, or
-// the currency isn't supported - the user's own choice stands in those cases.
-func BankCurrency(db *sql.DB, userID uuid.UUID) (currency string, ok bool, err error) {
-	var code sql.NullString
-	var distinct int
-	err = db.QueryRow(
-		`SELECT MIN(ba.currency), COUNT(DISTINCT ba.currency)
-		 FROM bank_accounts ba
-		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1`,
-		userID,
-	).Scan(&code, &distinct)
+	rows, err := s.DB.Query(`SELECT code, name FROM currencies WHERE selectable ORDER BY name`)
 	if err != nil {
-		return "", false, err
+		log.Println("Error listing currencies:", err)
+		return c.JSON(500, "internal server error")
 	}
-	return code.String, distinct == 1 && AllowedCurrencies[code.String], nil
+	defer rows.Close()
+	out := []Currency{}
+	for rows.Next() {
+		var cur Currency
+		if err := rows.Scan(&cur.Code, &cur.Name); err != nil {
+			log.Println("Error scanning currency:", err)
+			return c.JSON(500, "internal server error")
+		}
+		out = append(out, cur)
+	}
+	return c.JSON(200, out)
 }
 
-// AlignCurrencyWithBank applies the bank-wins rule; call it after the user's
-// bank accounts change.
-func AlignCurrencyWithBank(db *sql.DB, userID uuid.UUID) error {
-	currency, ok, err := BankCurrency(db, userID)
-	if err != nil || !ok {
+// AdoptFirstBankCurrency makes the bank's currency the primary currency
+// when connID brought the user's first accounts and they share one
+// selectable currency. A renewal or a later bank leaves the choice alone.
+func AdoptFirstBankCurrency(db *sql.DB, userID, connID uuid.UUID) error {
+	var code string
+	err := db.QueryRow(
+		`SELECT MIN(ba.currency)
+		 FROM bank_connections bc
+		 JOIN accounts ba ON ba.connection_id = bc.id
+		 LEFT JOIN currencies c ON c.code = ba.currency
+		 WHERE bc.id = $1 AND bc.user_id = $2
+		   AND NOT EXISTS (SELECT 1 FROM accounts o WHERE o.user_id = $2
+		                     AND (o.connection_id IS DISTINCT FROM bc.id OR o.created_at < bc.created_at))
+		 HAVING COUNT(DISTINCT ba.currency) = 1 AND bool_and(c.selectable)`,
+		connID, userID,
+	).Scan(&code)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	_, err = db.Exec(`UPDATE users SET currency=$1 WHERE id=$2 AND currency<>$1`, currency, userID)
+	return setCurrency(db, userID, code)
+}
+
+// setCurrency switches the primary currency. Every stored amount keeps its
+// own, so nothing converts.
+func setCurrency(db *sql.DB, userID uuid.UUID, currency string) error {
+	_, err := db.Exec(`UPDATE users SET primary_currency=$1 WHERE id=$2`, currency, userID)
 	return err
 }
 
-func (s *Service) setCurrency(userID uuid.UUID, currency string) error {
-	if locked, ok, err := BankCurrency(s.DB, userID); err != nil {
-		return err
-	} else if ok && locked != currency {
-		return errCurrencyLockedByBank
-	}
-	_, err := s.DB.Exec("UPDATE users SET currency=$1 WHERE id=$2", currency, userID)
-	return err
+type updatePrimaryCurrencyRequest struct {
+	Currency string `json:"primary_currency"`
 }
 
-type updateCurrencyRequest struct {
-	Currency string `json:"currency"`
-}
-
-// UpdateCurrency - PATCH /users/me/currency - wrapped in requireAuth.
-func (s *Service) UpdateCurrency(c *echo.Context) error {
+// UpdatePrimaryCurrency - PATCH /users/me/primary-currency - wrapped in
+// requireAuth.
+func (s *Service) UpdatePrimaryCurrency(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
-	var req updateCurrencyRequest
+	var req updatePrimaryCurrencyRequest
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(400, "invalid request body")
 	}
-	if !AllowedCurrencies[req.Currency] {
+	if ok, err := fx.Selectable(s.DB, req.Currency); err != nil {
+		log.Println("Error checking currency:", err)
+		return c.JSON(500, "internal server error")
+	} else if !ok {
 		return c.JSON(400, "unsupported currency")
 	}
-	if err := s.setCurrency(userID, req.Currency); err != nil {
-		if errors.Is(err, errCurrencyLockedByBank) {
-			return c.JSON(409, err.Error())
-		}
+	if err := setCurrency(s.DB, userID, req.Currency); err != nil {
 		log.Println("Error updating user currency:", err)
 		return c.JSON(500, "internal server error")
 	}
-	return c.JSON(200, map[string]string{"currency": req.Currency})
+	return c.JSON(200, map[string]string{"primary_currency": req.Currency})
 }

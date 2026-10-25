@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { followBankSync } from "@/components/app/bank-sync-progress";
 import { useAuth } from "./auth-context";
 import {
+  bankLabel,
   getBankStatus,
   startBankConnectionSync,
   startBankSync,
@@ -52,7 +53,8 @@ export function useBankStatus({ onSynced }: { onSynced: () => void }) {
       if (followed.current.has(run.id)) return;
       followed.current.add(run.id);
       const key = run.connection_id ?? run.id;
-      const bankName = connectionsRef.current.find((c) => c.id === run.connection_id)?.aspsp_name;
+      const connection = connectionsRef.current.find((c) => c.id === run.connection_id);
+      const bankName = connection && bankLabel(connection);
       setSyncingConnections((prev) => new Set(prev).add(key));
       const finished = await followBankSync(run, connectionsRef.current.length > 1 ? bankName : undefined);
       setSyncingConnections((prev) => {

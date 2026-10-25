@@ -1,29 +1,25 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronRight, Landmark, Loader2, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, Landmark, Loader2, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
-import { SearchableSelect, type SearchableOption } from "@/components/app/searchable-select";
+import { BANK_COUNTRY_OPTIONS } from "@/components/app/country-options";
+import { SearchableSelect } from "@/components/app/searchable-select";
+import { updateCountry } from "@/lib/auth-api";
 import { useAuth } from "@/lib/auth-context";
 import { connectBank, listASPSPs } from "@/lib/bank-api";
 import { bankDirectoryFor, TOP_BANKS_SHOWN, type BankDirectory, type BankTile } from "@/lib/bank-directory";
-import { BANK_COUNTRIES, browserRegion, countryFlag, countryName } from "@/lib/regions";
+import { BANK_COUNTRIES, browserRegion, countryName } from "@/lib/regions";
 import { cn } from "@/lib/utils";
 
-const COUNTRY_OPTIONS: SearchableOption[] = BANK_COUNTRIES.map((code) => ({
-  value: code,
-  label: countryName(code),
-  detail: code,
-  leading: <span aria-hidden>{countryFlag(code)}</span>,
-}));
-
-// Picks a bank and hands off to its Enable Banking consent page.
-export function BankPicker() {
-  const { user } = useAuth();
+// Picks a bank and hands off to its Enable Banking consent page, which
+// sends the browser back to returnTo (Settings by default).
+export function BankPicker({ returnTo }: { returnTo?: string } = {}) {
+  const { user, refresh } = useAuth();
   const [chosenCountry, setChosenCountry] = useState<string | null>(null);
   const [directory, setDirectory] = useState<BankDirectory | null>(null);
   const [connectingName, setConnectingName] = useState<string | null>(null);
@@ -50,10 +46,19 @@ export function BankPicker() {
     };
   }, [country]);
 
+  // The country also orders the user's bank list next time, so it's kept -
+  // quietly, since browsing banks isn't a setting being edited.
+  function changeCountry(next: string) {
+    setChosenCountry(next);
+    updateCountry(next)
+      .then(refresh)
+      .catch(() => {});
+  }
+
   async function connect(tile: BankTile) {
     setConnectingName(tile.name);
     try {
-      const { url } = await connectBank(tile.aspsp.name, tile.aspsp.country);
+      const { url } = await connectBank(tile.aspsp.name, tile.aspsp.country, returnTo);
       window.location.href = url;
     } catch {
       toast.error("Couldn't start bank connection");
@@ -64,11 +69,31 @@ export function BankPicker() {
   return (
     <BankPickerView
       country={country}
-      onCountryChange={setChosenCountry}
+      onCountryChange={changeCountry}
       directory={directory}
       connectingName={connectingName}
       onConnect={connect}
     />
+  );
+}
+
+// Same picker as a first connection, opened in place - no extra window.
+export function AddAnotherBank({ returnTo }: { returnTo?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex flex-col gap-4">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="flex items-center gap-2 self-start text-footnote font-medium text-accent outline-none transition-opacity hover:opacity-80 focus-visible:underline"
+      >
+        <Plus className="size-4" aria-hidden />
+        Add another bank
+        <ChevronDown className={cn("size-3.5 transition-transform", !open && "-rotate-90")} aria-hidden />
+      </button>
+      {open && <BankPicker returnTo={returnTo} />}
+    </div>
   );
 }
 
@@ -97,7 +122,7 @@ export function BankPickerView({
         <SearchableSelect
           id="bank-country"
           className="sm:w-64"
-          options={COUNTRY_OPTIONS}
+          options={BANK_COUNTRY_OPTIONS}
           value={country}
           onChange={onCountryChange}
           searchPlaceholder="Search countries"

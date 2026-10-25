@@ -42,13 +42,13 @@ func testDB(t *testing.T) *sql.DB {
 }
 
 // testBankAccount creates a throwaway user + bank_connections +
-// bank_accounts row, cleaned up (cascading to any transactions/series
+// accounts row, cleaned up (cascading to any transactions/series
 // created against it) when the test ends.
 func testBankAccount(t *testing.T, db *sql.DB) (userID, accountID uuid.UUID) {
 	t.Helper()
 	userID = uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO users (id, username, email, first_name, last_name, currency) VALUES ($1,$2,$3,'Series','Test','PLN')`,
+		`INSERT INTO users (id, username, email, first_name, last_name, primary_currency) VALUES ($1,$2,$3,'Series','Test','PLN')`,
 		userID, "series-test-"+userID.String(), "series-test-"+userID.String()+"@example.invalid",
 	); err != nil {
 		t.Fatalf("creating test user: %v", err)
@@ -69,7 +69,7 @@ func testBankAccount(t *testing.T, db *sql.DB) (userID, accountID uuid.UUID) {
 
 	accountID = uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO bank_accounts (id, connection_id, user_id, account_uid, created_at) VALUES ($1,$2,$3,$4,now())`,
+		`INSERT INTO accounts (kind, id, connection_id, user_id, account_uid, currency, created_at) VALUES ('bank', $1,$2,$3,$4,'PLN',now())`,
 		accountID, connID, userID, "acct-"+accountID.String(),
 	); err != nil {
 		t.Fatalf("creating test bank account: %v", err)
@@ -108,7 +108,7 @@ func TestAttachTransactionToSeries_IdempotentOnRepeatedCall(t *testing.T) {
 
 	bookingDate := time.Now().UTC()
 	attach := func() error {
-		return svc.AttachTransactionToSeries(txID, userID, "TEST PAYEE", "PLN", "DBIT", 10.00, bookingDate, nil, true, uuid.NullUUID{})
+		return svc.AttachTransactionToSeries(txID, userID, "TEST PAYEE", "PLN", "DBIT", 10.00, bookingDate, nil, uuid.NullUUID{})
 	}
 
 	if err := attach(); err != nil {
@@ -151,10 +151,10 @@ func TestAttachTransactionToSeries_TwoRealTransactionsCountCorrectly(t *testing.
 
 	svc := &payments.Service{DB: db}
 	bookingDate := time.Now().UTC()
-	if err := svc.AttachTransactionToSeries(tx1, userID, "TEST PAYEE 2", "PLN", "DBIT", 10.00, bookingDate, nil, true, uuid.NullUUID{}); err != nil {
+	if err := svc.AttachTransactionToSeries(tx1, userID, "TEST PAYEE 2", "PLN", "DBIT", 10.00, bookingDate, nil, uuid.NullUUID{}); err != nil {
 		t.Fatalf("attaching tx1: %v", err)
 	}
-	if err := svc.AttachTransactionToSeries(tx2, userID, "TEST PAYEE 2", "PLN", "DBIT", 10.00, bookingDate, nil, true, uuid.NullUUID{}); err != nil {
+	if err := svc.AttachTransactionToSeries(tx2, userID, "TEST PAYEE 2", "PLN", "DBIT", 10.00, bookingDate, nil, uuid.NullUUID{}); err != nil {
 		t.Fatalf("attaching tx2: %v", err)
 	}
 

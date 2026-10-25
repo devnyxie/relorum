@@ -43,11 +43,11 @@ const chargesPerSeries = 24
 const AmountVariesThreshold = 0.01
 
 // GetPaymentSeries - GET /payment-series?status=suggested|dismissed|
-// categorized|tracked|all - wrapped in requireAuth. `all` still excludes
-// `pending` (the promotion rule's noise floor). displayName/category fall
-// back to the most recent member transaction's own fields whenever the
-// series has no override yet, so a still-`suggested` series shows exactly
-// what the transaction list already shows.
+// categorized|tracked - wrapped in requireAuth. 'suggested' is derived live
+// (Suggestions); the rest are the user's stored decisions.
+// displayName/category fall back to the most recent member transaction's
+// own fields whenever the series has no override yet, so a suggestion
+// shows exactly what the transaction list already shows.
 func (s *Service) GetPaymentSeries(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 	status := c.QueryParam("status")
@@ -55,28 +55,22 @@ func (s *Service) GetPaymentSeries(c *echo.Context) error {
 		status = "suggested"
 	}
 
+	const columns = `SELECT ps.id, ps.currency, ps.amount_mean, ps.amount_stddev, ps.occurrence_count,
+	        ps.first_seen, ps.last_seen, ps.avg_interval_days, ps.confidence, ps.status,
+	        ps.resolved_name, ps.resolved_category
+	 FROM payment_series_resolved ps`
 	var rows *sql.Rows
 	var err error
-	if status == "all" {
-		rows, err = s.DB.Query(
-			`SELECT ps.id, ps.currency, ps.amount_mean, ps.amount_stddev, ps.occurrence_count,
-			        ps.first_seen, ps.last_seen, ps.avg_interval_days, ps.confidence, ps.status,
-			        ps.resolved_name, ps.resolved_category
-			 FROM payment_series_resolved ps
-			 WHERE ps.user_id = $1 AND ps.status <> 'pending'
-			 ORDER BY ps.confidence DESC`,
-			userID,
-		)
-	} else {
-		rows, err = s.DB.Query(
-			`SELECT ps.id, ps.currency, ps.amount_mean, ps.amount_stddev, ps.occurrence_count,
-			        ps.first_seen, ps.last_seen, ps.avg_interval_days, ps.confidence, ps.status,
-			        ps.resolved_name, ps.resolved_category
-			 FROM payment_series_resolved ps
-			 WHERE ps.user_id = $1 AND ps.status = $2
-			 ORDER BY ps.confidence DESC`,
-			userID, status,
-		)
+	switch status {
+	case "suggested":
+		var ids []uuid.UUID
+		if ids, err = Suggestions(s.DB, userID); err == nil {
+			rows, err = s.DB.Query(columns+` WHERE ps.user_id = $1 AND ps.id = ANY($2::uuid[]) ORDER BY ps.confidence DESC`, userID, uuidStrings(ids))
+		}
+	case "dismissed", "categorized", "tracked":
+		rows, err = s.DB.Query(columns+` WHERE ps.user_id = $1 AND ps.status = $2 ORDER BY ps.confidence DESC`, userID, status)
+	default:
+		return c.JSON(400, "invalid status")
 	}
 	if err != nil {
 		log.Println("Error querying payment series:", err)
@@ -106,6 +100,9 @@ func (s *Service) GetPaymentSeries(c *echo.Context) error {
 			v := avgIntervalDays.Float64
 			sug.AvgIntervalDays = &v
 		}
+		if sug.Status == "open" {
+			sug.Status = "suggested"
+		}
 		if sug.AmountMean != 0 {
 			sug.AmountVaries = amountStddev/sug.AmountMean > AmountVariesThreshold
 		}
@@ -123,8 +120,8 @@ func (s *Service) paymentSeriesOwned(userID, id uuid.UUID) (bool, error) {
 }
 
 // DismissPaymentSeries - POST /payment-series/:id/dismiss - wrapped in
-// requireAuth. Sticky: promotionEligible only fires from 'pending', so a
-// dismissed series never re-promotes as more occurrences land.
+// requireAuth. Sticky: Suggestions only offers open series, so a dismissed
+// one never comes back as more occurrences land.
 func (s *Service) DismissPaymentSeries(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 	id, err := uuid.Parse(c.Param("id"))
@@ -153,21 +150,17 @@ type dismissPaymentSeriesRequest struct {
 // DismissPaymentSeriesBatch - POST /payment-series/dismiss - "Dismiss all".
 // Takes the ids the user saw rather than "every suggestion", so one a sync
 // promoted after the page loaded isn't dismissed unseen. Only the caller's
-// still-suggested series change.
+// still-open series change.
 func (s *Service) DismissPaymentSeriesBatch(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 	var req dismissPaymentSeriesRequest
 	if err := json.NewDecoder(c.Request().Body).Decode(&req); err != nil || len(req.IDs) == 0 {
 		return c.JSON(400, "ids required")
 	}
-	ids := make([]string, len(req.IDs))
-	for i, id := range req.IDs {
-		ids[i] = id.String()
-	}
 	res, err := s.DB.Exec(
 		`UPDATE payment_series SET status='dismissed', updated_at=now()
-		 WHERE user_id=$1 AND id = ANY($2::uuid[]) AND status='suggested'`,
-		userID, ids,
+		 WHERE user_id=$1 AND id = ANY($2::uuid[]) AND status='open'`,
+		userID, uuidStrings(req.IDs),
 	)
 	if err != nil {
 		log.Println("Error dismissing payment series:", err)
@@ -186,7 +179,7 @@ func (s *Service) RestorePaymentSeries(c *echo.Context) error {
 		return c.JSON(400, "invalid payment series id")
 	}
 	res, err := s.DB.Exec(
-		`UPDATE payment_series SET status='suggested', updated_at=now()
+		`UPDATE payment_series SET status='open', updated_at=now()
 		 WHERE id=$1 AND user_id=$2 AND status='dismissed'`,
 		id, userID,
 	)
@@ -197,7 +190,7 @@ func (s *Service) RestorePaymentSeries(c *echo.Context) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return c.JSON(404, "dismissed payment series not found")
 	}
-	return c.JSON(200, map[string]string{"status": "suggested"})
+	return c.JSON(200, map[string]string{"status": "open"})
 }
 
 type categorizePaymentSeriesRequest struct {
@@ -250,4 +243,12 @@ func (s *Service) CategorizePaymentSeries(c *echo.Context) error {
 	}
 
 	return c.JSON(200, map[string]string{"status": "categorized"})
+}
+
+func uuidStrings(ids []uuid.UUID) []string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = id.String()
+	}
+	return out
 }

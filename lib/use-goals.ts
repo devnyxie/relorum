@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useAuth } from "./auth-context";
 import {
-  adjustGoalProgress as apiAdjustGoalProgress,
   contributeGoal as apiContributeGoal,
   completeGoal as apiCompleteGoal,
   createGoal as apiCreateGoal,
@@ -12,8 +11,10 @@ import {
   getGoals,
   pauseGoalSchedule as apiPauseGoalSchedule,
   reopenGoal as apiReopenGoal,
+  setGoalHoldings as apiSetGoalHoldings,
   setGoalSchedule as apiSetGoalSchedule,
   updateGoal as apiUpdateGoal,
+  type AccountAmount,
   type Goal,
   type NeedsConfirmation,
 } from "./goals-api";
@@ -108,13 +109,12 @@ export function useGoals() {
   }, []);
 
   // Doesn't self-toast/swallow the "needs confirmation" case the way the
-  // other actions below do - the caller (GoalRow, which already owns a
-  // useConfirm() dialog for delete) needs the raw result back so it can
-  // show that confirmation itself, then retry with force:true. Real
-  // errors still throw.
+  // other actions below do - the caller (the goal sheet, which owns a
+  // useConfirm() dialog) needs the raw result back so it can show that
+  // confirmation itself, then retry with force:true. Real errors throw.
   const contributeGoal = useCallback(
-    async (id: string, amount: number, force = false): Promise<Goal | NeedsConfirmation> => {
-      const result = await apiContributeGoal(id, amount, force);
+    async (id: string, input: AccountAmount, force = false): Promise<Goal | NeedsConfirmation> => {
+      const result = await apiContributeGoal(id, input, force);
       if ("needsConfirmation" in result) return result;
       replaceGoal(result);
       toast.success("Deposit added");
@@ -123,12 +123,10 @@ export function useGoals() {
     [],
   );
 
-  // Same "return the raw result, don't self-toast the needs-confirmation
-  // case" shape as contributeGoal above, for the same reason - the caller
-  // (GoalDetailSheet) already owns the confirm() dialog for this.
-  const adjustGoalProgress = useCallback(
-    async (id: string, progress: number, force = false): Promise<Goal | NeedsConfirmation> => {
-      const result = await apiAdjustGoalProgress(id, progress, force);
+  // Same "return the raw result" shape as contributeGoal, for the same reason.
+  const setGoalHoldings = useCallback(
+    async (id: string, holdings: AccountAmount[], force = false): Promise<Goal | NeedsConfirmation> => {
+      const result = await apiSetGoalHoldings(id, holdings, force);
       if ("needsConfirmation" in result) return result;
       replaceGoal(result);
       return result;
@@ -186,7 +184,7 @@ export function useGoals() {
     updateGoal,
     deleteGoal,
     contributeGoal,
-    adjustGoalProgress,
+    setGoalHoldings,
     setGoalSchedule,
     pauseGoalSchedule,
     completeGoal,

@@ -100,3 +100,34 @@ export async function getCorrectionSuggestions(): Promise<CorrectionSuggestion[]
   if (!res.ok) throw new Error("failed to load suggestions");
   return res.json();
 }
+
+export interface FxSourceStatus {
+  id: string;
+  name: string;
+  priority: number;
+  // null: never stale (legally fixed rates).
+  maxStalenessDays: number | null;
+  firstDate: string | null;
+  lastDate: string | null;
+  observations: number;
+  lastSuccessAt: string | null;
+  lastError: string | null;
+  lastErrorAt: string | null;
+}
+
+export interface FxStatus {
+  sources: FxSourceStatus[];
+  coverage: {
+    firstDay: string | null;
+    lastDay: string | null;
+    currencies: number;
+    // Display currencies with no rate on the latest day.
+    missingSelectable: string[];
+  };
+}
+
+export async function getFxStatus(): Promise<FxStatus> {
+  const res = await fetch(apiUrl("/admin/fx"), { credentials: "include" });
+  if (!res.ok) throw new Error("failed to load exchange rate status");
+  return res.json();
+}

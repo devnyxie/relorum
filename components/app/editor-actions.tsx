@@ -6,12 +6,14 @@ import { Button } from "@/components/ui/button";
 // trailing with a mouse, full-width halves on touch.
 export function EditorActions({
   saveLabel = "Save",
+  cancelLabel = "Cancel",
   saveDisabled,
   busy,
   onSave,
   onCancel,
 }: {
   saveLabel?: string;
+  cancelLabel?: string;
   saveDisabled?: boolean;
   busy?: boolean;
   onSave: () => void;
@@ -20,7 +22,7 @@ export function EditorActions({
   return (
     <div className="flex justify-end gap-2">
       <Button variant="outline" size="field" className="pointer-coarse:flex-1" onClick={onCancel}>
-        Cancel
+        {cancelLabel}
       </Button>
       <Button size="field" className="pointer-coarse:flex-1" disabled={saveDisabled || busy} onClick={onSave}>
         {busy && <Loader2 className="animate-spin" />}

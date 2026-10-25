@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { AutosaveText } from "./autosave-field";
 import { useSerialSave } from "@/lib/save";
 import { useState } from "react";
-import { ArrowDown, Check, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowDown, Ban, Check, Pencil, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import {
   type HistoryEvent,
   type Item,
@@ -14,7 +14,7 @@ import {
   shortDate,
 } from "@/lib/domain";
 import { cn } from "@/lib/utils";
-import { useAuth, useCurrency } from "@/lib/auth-context";
+import { useAuth } from "@/lib/auth-context";
 import { useConfirm } from "@/lib/use-confirm";
 import { DateField } from "@/components/app/date-field";
 
@@ -40,8 +40,10 @@ export function ItemHistoryTimeline({
   const [selectMode, setSelectMode] = useState(false);
   const [selectedEventIds, setSelectedEventIds] = useState<Set<string>>(new Set());
   const { user } = useAuth();
-  const currency = useCurrency();
+  const currency = item.currency;
   const { confirm, dialog: confirmDialog } = useConfirm();
+
+  const entries = timelineEntries(item);
 
   function toggleSelectMode() {
     setSelectMode((v) => !v);
@@ -80,7 +82,11 @@ export function ItemHistoryTimeline({
         )}
       </div>
       <ul>
-        {item.history.map((e, i) => (
+        {entries.map((entry, i) => {
+          const last = i === entries.length - 1;
+          if (entry.kind === "lifecycle") return <LifecycleRow key={entry.key} entry={entry} last={last} />;
+          const e = entry.event;
+          return (
           <li key={e.id} className="group flex items-start gap-3 py-3.5">
             {editingEventId === e.id ? (
               <HistoryEventEditForm
@@ -128,7 +134,7 @@ export function ItemHistoryTimeline({
                       <RefreshCw className="h-3 w-3" style={{ color: meta.colorVar }} />
                     </span>
                   )}
-                  {i !== item.history.length - 1 && (
+                  {!last && (
                     <span aria-hidden className="mt-1 w-px flex-1 bg-border" />
                   )}
                 </div>
@@ -144,13 +150,12 @@ export function ItemHistoryTimeline({
                 </div>
                 {e.price != null && (
                   <span className="shrink-0 text-footnote tabular-nums text-muted-foreground">
-                    {formatPrice(e.price, currency)}
+                    {formatPrice(e.price, e.currency)}
                   </span>
                 )}
                 {!selectMode && (
-                  // Hidden-until-hover only above md (desktop) - see
-                  // item-detail-shared.tsx's RowEditButton for the same
-                  // reasoning, a touch user has no pointer to hover with.
+                  // Hidden-until-hover only above md (desktop) - a touch
+                  // user has no pointer to hover with.
                   <div className="flex shrink-0 items-center transition-opacity md:opacity-0 md:group-hover:opacity-100">
                     {/* A bank charge's date and amount are the bank's. */}
                     {!e.fromBank && (
@@ -195,7 +200,8 @@ export function ItemHistoryTimeline({
               </>
             )}
           </li>
-        ))}
+          );
+        })}
       </ul>
 
       {selectMode && selectedEventIds.size > 0 && (
@@ -226,6 +232,48 @@ export function ItemHistoryTimeline({
         </div>
       )}
     </div>
+  );
+}
+
+type LifecycleEntry = { kind: "lifecycle"; key: string; date: string; label: string; note?: string; Icon: typeof Ban };
+type TimelineEntry = { kind: "event"; date: string; event: HistoryEvent } | LifecycleEntry;
+
+// History plus a subscription's breaks, newest first. On a shared date the
+// lifecycle change reads as the later thing.
+function timelineEntries(item: Item): TimelineEntry[] {
+  const lifecycle: LifecycleEntry[] = item.cancellations.flatMap((c) => {
+    const cancelled: LifecycleEntry = {
+      kind: "lifecycle",
+      key: `${c.id}-cancelled`,
+      date: c.cancelledOn,
+      label: "Marked as cancelled",
+      note: [`Paid until ${shortDate(c.paidUntil)}`, c.notes].filter(Boolean).join(" · "),
+      Icon: Ban,
+    };
+    return c.resubscribedOn
+      ? [{ kind: "lifecycle", key: `${c.id}-resubscribed`, date: c.resubscribedOn, label: "Resubscribed", Icon: RotateCcw }, cancelled]
+      : [cancelled];
+  });
+  const events: TimelineEntry[] = item.history.map((event) => ({ kind: "event", date: event.date, event }));
+  return [...lifecycle, ...events].sort((a, b) => b.date.localeCompare(a.date));
+}
+
+// Read-only: a cancellation is undone from the item itself.
+function LifecycleRow({ entry, last }: { entry: LifecycleEntry; last: boolean }) {
+  return (
+    <li className="flex items-start gap-3 py-3.5">
+      <div className="relative flex w-6 shrink-0 flex-col items-center self-stretch">
+        <span className="z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent/15">
+          <entry.Icon className="h-3 w-3 text-accent" />
+        </span>
+        {!last && <span aria-hidden className="mt-1 w-px flex-1 bg-border" />}
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-footnote text-foreground">{entry.label}</span>
+        <span className="text-caption text-faint">{shortDate(entry.date)}</span>
+        {entry.note && <span className="truncate text-caption text-muted-foreground">{entry.note}</span>}
+      </div>
+    </li>
   );
 }
 

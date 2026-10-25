@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import { FileUp, KeyRound, Loader2, LogOut, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { useAppState } from "@/lib/app-state";
-import { connectBank, disconnectBank, type BankConnection } from "@/lib/bank-api";
+import { bankLabel, connectBank, disconnectBank, renameBank, type BankConnection } from "@/lib/bank-api";
 import { bankLogoFor } from "@/lib/bank-directory";
 import { useConfirm } from "@/lib/use-confirm";
 import { cn } from "@/lib/utils";
 import { ActionMenu } from "@/components/app/action-menu";
+import { AutosaveText } from "@/components/app/autosave-field";
 import { BankLogo } from "@/components/app/bank-picker";
 import { FAILURE_MESSAGES } from "@/components/app/bank-sync-progress";
 import { StatementImportDialog } from "@/components/app/statement-import-dialog";
@@ -72,10 +73,13 @@ export function BankRow({ connection }: { connection: BankConnection }) {
     }
   }
 
+  const label = bankLabel(connection);
+
   async function disconnect() {
     const ok = await confirm({
-      title: `Disconnect ${connection.aspsp_name}?`,
-      description: "This deletes its synced transactions too. You'll need to reconnect and sync again to get them back.",
+      title: `Disconnect ${label}?`,
+      description:
+        "This deletes its synced transactions too. Reconnect and sync to get them back; its accounts and the bills your items follow stay.",
       confirmLabel: "Disconnect",
       destructive: true,
     });
@@ -83,7 +87,7 @@ export function BankRow({ connection }: { connection: BankConnection }) {
     try {
       await disconnectBank(connection.id);
       await refreshBank();
-      toast.success(`${connection.aspsp_name} disconnected`);
+      toast.success(`${label} disconnected`);
     } catch {
       toast.error("Couldn't disconnect bank");
     }
@@ -96,9 +100,23 @@ export function BankRow({ connection }: { connection: BankConnection }) {
         <BankLogo logo={bankLogoFor(connection.aspsp_name, connection.aspsp_country)} size="banner" />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex items-start justify-between gap-2">
-            <span className="truncate pt-1 text-callout font-medium text-foreground">{connection.aspsp_name}</span>
+            {/* The user's own name for the bank, so two banks (or two
+                people's) are told apart in tabs and payees. */}
+            <span className="flex min-w-0 flex-col">
+              <AutosaveText
+                appearance="plain"
+                value={label}
+                // Empty (or the bank's own name) goes back to the bank's.
+                parse={(raw) => raw.trim().slice(0, 40)}
+                onSave={(next) => renameBank(connection.id, next === connection.aspsp_name ? "" : next).then(refreshBank)}
+                placeholder={connection.aspsp_name}
+                ariaLabel={`Rename ${label}`}
+                className="-ml-2 truncate text-callout font-medium text-foreground"
+              />
+              {connection.name && <span className="truncate text-caption text-faint">{connection.aspsp_name}</span>}
+            </span>
             <ActionMenu
-              title={connection.aspsp_name}
+              title={label}
               actions={[
                 { label: "Renew access", icon: KeyRound, onSelect: renew, disabled: renewing },
                 { label: "Import a statement", icon: FileUp, onSelect: () => setImportOpen(true), badge: "Soon" },

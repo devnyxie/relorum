@@ -1,17 +1,14 @@
 package payments
 
 import (
-	"database/sql"
 	"math"
 	"sort"
 	"time"
-
-	"github.com/google/uuid"
 )
 
-// The one definition of a recurring bill: the suggestion feed promotes on
-// it and the add-item payee list offers bills by it, so whatever the feed
-// suggests is a bill the add flow can open.
+// The one definition of a recurring bill, applied live to a series'
+// charges: the payee list offers bills by it and the suggestion feed is
+// derived from it (see Suggestions), so the two can't disagree.
 const (
 	minBillCharges = 2
 	minBillGapDays = 7
@@ -63,40 +60,4 @@ func classifyRecurrence(charges []chargePoint) (gapDays float64, isBill bool) {
 	}
 	spread := math.Sqrt(variance/float64(len(gaps))) / mean
 	return mean, spread <= maxBillGapSpread
-}
-
-// promotionEligible decides whether a series may leave 'pending' and
-// become a suggestion: it charges like a bill, and its category still
-// leaves something to ask (see merchants.RecurringEligible).
-func promotionEligible(charges []chargePoint, categoryEligible bool) bool {
-	if !categoryEligible {
-		return false
-	}
-	_, ok := classifyRecurrence(charges)
-	return ok
-}
-
-type queryer interface {
-	Query(query string, args ...any) (*sql.Rows, error)
-}
-
-func seriesCharges(q queryer, seriesID uuid.UUID) ([]chargePoint, error) {
-	rows, err := q.Query(
-		`SELECT booking_date, abs(amount) FROM bank_transactions
-		 WHERE series_id = $1 AND booking_date IS NOT NULL`,
-		seriesID,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []chargePoint
-	for rows.Next() {
-		var c chargePoint
-		if err := rows.Scan(&c.date, &c.amount); err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
 }

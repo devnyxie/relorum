@@ -6,10 +6,12 @@ import { toast } from "sonner";
 import { REAUTH_REQUIRED, changePassword, type OAuthProvider } from "@/lib/auth-api";
 import { ProviderReauthButtons } from "./reauth";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { AuthField } from "@/components/auth/auth-field";
+import { PasswordInput } from "@/components/auth/password-input";
+import { NewPasswordFields } from "@/components/auth/new-password-fields";
+import { isAcceptablePassword } from "@/lib/password-policy";
+import { useAuth } from "@/lib/auth-context";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-
-const MIN_LENGTH = 8;
 
 export function ChangePasswordDialog({
   open,
@@ -57,6 +59,7 @@ function PasswordForm({
   providers: OAuthProvider[];
   onDone: () => void;
 }) {
+  const email = useAuth().user?.email;
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -65,8 +68,7 @@ function PasswordForm({
   // A first password is a new way in, so it needs a recent sign-in.
   const [needsReauth, setNeedsReauth] = useState(false);
 
-  const mismatch = confirm !== "" && confirm !== next;
-  const valid = next.length >= MIN_LENGTH && confirm === next && (!hasPassword || current !== "");
+  const valid = isAcceptablePassword(next, confirm, email) && (!hasPassword || current !== "");
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -87,35 +89,28 @@ function PasswordForm({
 
   return (
     <DialogBody>
-      <form onSubmit={submit} className="flex flex-col gap-3">
+      <form onSubmit={submit} className="flex flex-col gap-4">
         {hasPassword && (
-          <Input
-            type="password"
-            autoComplete="current-password"
-            placeholder="Current password"
-            aria-label="Current password"
-            value={current}
-            onChange={(e) => setCurrent(e.target.value)}
-            autoFocus
-          />
+          <AuthField label="Current password">
+            {({ id }) => (
+              <PasswordInput
+                id={id}
+                autoComplete="current-password"
+                value={current}
+                onChange={(e) => setCurrent(e.target.value)}
+                autoFocus
+              />
+            )}
+          </AuthField>
         )}
-        <Input
-          type="password"
-          autoComplete="new-password"
-          placeholder={`New password (${MIN_LENGTH}+ characters)`}
-          aria-label="New password"
-          value={next}
-          onChange={(e) => setNext(e.target.value)}
+        <NewPasswordFields
+          label="New password"
+          password={next}
+          confirm={confirm}
+          email={email}
+          onPasswordChange={setNext}
+          onConfirmChange={setConfirm}
           autoFocus={!hasPassword}
-        />
-        <Input
-          type="password"
-          autoComplete="new-password"
-          placeholder="Repeat new password"
-          aria-label="Repeat new password"
-          aria-invalid={mismatch}
-          value={confirm}
-          onChange={(e) => setConfirm(e.target.value)}
         />
         {needsReauth && (
           <div role="alert" className="flex flex-col gap-2 rounded-lg border border-border p-3 text-caption text-muted-foreground">
@@ -123,9 +118,9 @@ function PasswordForm({
             <ProviderReauthButtons providers={providers} />
           </div>
         )}
-        {(mismatch || error) && (
+        {error && (
           <p role="alert" className="text-caption text-destructive">
-            {mismatch ? "The passwords don't match" : error}
+            {error}
           </p>
         )}
         <Button type="submit" disabled={!valid || saving} className="mt-1">

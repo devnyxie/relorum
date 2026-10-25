@@ -1,0 +1,101 @@
+"use client";
+
+import { motion } from "motion/react";
+import { cn } from "@/lib/utils";
+
+// The building blocks every detail sheet (items, goals) is laid out from, in
+// this order: identity, one big number, the main action, settings in
+// SettingsSection cards, history. Facts read as sentences in the hero's
+// caption; only things you can change get a settings row.
+
+export function DetailIdentity({
+  icon,
+  name,
+  meta,
+  size = "sheet",
+}: {
+  // The icon tile, usually wrapped in its picker button.
+  icon: React.ReactNode;
+  name: React.ReactNode;
+  // Type, tags, badges - one wrapping line under the name.
+  meta?: React.ReactNode;
+  size?: "sheet" | "page";
+}) {
+  return (
+    <div className={cn("flex min-w-0 items-center", size === "sheet" ? "gap-4" : "gap-5")}>
+      <div className="shrink-0">{icon}</div>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        {name}
+        {meta && <div className="flex flex-wrap items-center gap-1.5">{meta}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function DetailTypeLabel({ label, color }: { label: string; color: string }) {
+  return (
+    <span className="mr-1 flex items-center gap-1.5 text-footnote font-medium" style={{ color }}>
+      <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden />
+      {label}
+    </span>
+  );
+}
+
+export function DetailHero({
+  value,
+  unit,
+  visual,
+  caption,
+}: {
+  value: React.ReactNode;
+  unit?: React.ReactNode;
+  visual?: React.ReactNode;
+  caption?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+        <div className="text-title1 font-semibold tabular-nums tracking-tight text-foreground">{value}</div>
+        {unit && <span className="text-footnote tabular-nums text-muted-foreground">{unit}</span>}
+      </div>
+      {visual}
+      {caption && <div className="text-footnote leading-relaxed text-muted-foreground">{caption}</div>}
+    </div>
+  );
+}
+
+// Grows from empty on first view and tweens on change (MotionConfig turns
+// that off for reduced motion).
+export function ProgressTrack({
+  percent,
+  color,
+  className = "h-2",
+}: {
+  percent: number;
+  color: string;
+  className?: string;
+}) {
+  const clamped = Math.max(0, Math.min(100, percent));
+  return (
+    <div
+      className={cn("w-full overflow-hidden rounded-full bg-foreground/10", className)}
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(clamped)}
+    >
+      <motion.div
+        className="h-full rounded-full"
+        style={{ backgroundColor: color }}
+        initial={{ width: 0 }}
+        animate={{ width: `${clamped}%` }}
+        transition={{ duration: 0.7, delay: 0.15, ease: [0.22, 1, 0.36, 1] }}
+      />
+    </div>
+  );
+}
+
+// The main action row: equal-width buttons at Button size="action".
+export function DetailActions({ children }: { children: React.ReactNode }) {
+  return <div className="flex gap-2 *:min-w-0 *:flex-1">{children}</div>;
+}

@@ -21,8 +21,11 @@ const SUGGESTIONS_SHOWN = 3;
 
 type Feed = ReturnType<typeof usePaymentSeriesSuggestions>;
 
-export function RecurringPaymentsSection() {
+// untitled: the surrounding page already names it (the setup wizard). empty
+// is shown when nothing was noticed; without it the section disappears.
+export function RecurringPaymentsSection({ untitled, empty }: { untitled?: boolean; empty?: React.ReactNode } = {}) {
   const { bankSyncCount } = useAppState();
+  const title = untitled ? undefined : "Recurring payments we noticed";
   const feed = usePaymentSeriesSuggestions(bankSyncCount);
   const [allOpen, setAllOpen] = useState(false);
   const [categorizing, setCategorizing] = useState<PaymentSeries | null>(null);
@@ -30,12 +33,12 @@ export function RecurringPaymentsSection() {
 
   if (feed.loading) {
     return (
-      <SettingsSection title="Recurring payments we noticed">
+      <SettingsSection title={title}>
         <Skeleton className="h-16 w-full" />
       </SettingsSection>
     );
   }
-  if (feed.suggestions.length === 0 && feed.dismissed.length === 0) return null;
+  if (feed.suggestions.length === 0 && feed.dismissed.length === 0) return empty ?? null;
 
   // Both continue in their own window, so the all-suggestions sheet steps aside.
   const rows = (list: PaymentSeries[]) =>
@@ -58,8 +61,8 @@ export function RecurringPaymentsSection() {
   return (
     <>
       <SettingsSection
-        title="Recurring payments we noticed"
-        description="Track one as an item, or just give its transactions a name and category."
+        title={title}
+        description={untitled ? undefined : "Track one as an item, or just give its transactions a name and category."}
         action={
           feed.suggestions.length > 1 && (
             <Button variant="ghost" size="sm" onClick={feed.dismissAll}>

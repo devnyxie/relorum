@@ -12,7 +12,7 @@ import {
   type CategoryWidgetProps,
 } from "@/components/app/admin-variants/category-widget-variants";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { useAppState } from "@/lib/app-state";
+import { useExpensesView } from "@/lib/use-expenses-view";
 import { breakdownByCategory } from "@/lib/category-breakdown";
 
 const VARIANTS: { title: string; description: string; Widget: React.ComponentType<CategoryWidgetProps> }[] = [
@@ -29,7 +29,7 @@ const VARIANTS: { title: string; description: string; Widget: React.ComponentTyp
 type Source = "this" | "last";
 
 export function AdminCategoryWidgetPreview() {
-  const { summary } = useAppState();
+  const { view: summary } = useExpensesView(null);
   const [source, setSource] = useState<Source>("this");
 
   // "Last month" stands in early in a month, when this one has little data.

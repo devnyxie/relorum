@@ -11,13 +11,12 @@ import {
   getAccountSecurity,
   oauthStartURL,
   unlinkLogin,
-  updateProfile,
   type AccountSecurity,
   type OAuthProvider,
 } from "@/lib/auth-api";
 import { useConfirm } from "@/lib/use-confirm";
 import { Button } from "@/components/ui/button";
-import { AutosaveInput } from "../autosave-field";
+import { NameFields } from "../name-fields";
 import { SettingsRow, SettingsSection } from "./settings-list";
 import { ChangePasswordDialog } from "./change-password-dialog";
 import { DeleteAccountDialog } from "./delete-account-dialog";
@@ -69,34 +68,9 @@ function ProfileGroup({
   email: string;
   createdAt: string;
 }) {
-  const { refresh } = useAuth();
-
-  async function save(input: { first_name: string; last_name: string }) {
-    await updateProfile(input);
-    await refresh();
-  }
-
   return (
     <SettingsSection title="Profile" description={`Member since ${formatDate(createdAt)}.`}>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="flex flex-col gap-1.5 text-caption text-muted-foreground">
-          First name
-          <AutosaveInput
-            autoComplete="given-name"
-            value={firstName}
-            onSave={(first) => save({ first_name: first, last_name: lastName })}
-          />
-        </label>
-        <label className="flex flex-col gap-1.5 text-caption text-muted-foreground">
-          Last name
-          <AutosaveInput
-            autoComplete="family-name"
-            value={lastName}
-            parse={(raw) => raw.trim()}
-            onSave={(last) => save({ first_name: firstName, last_name: last })}
-          />
-        </label>
-      </div>
+      <NameFields firstName={firstName} lastName={lastName} />
       <SettingsRow label="Email" description="Changing your email isn't available yet.">
         <span className="truncate text-footnote text-muted-foreground">{email}</span>
       </SettingsRow>

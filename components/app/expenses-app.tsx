@@ -5,18 +5,10 @@ import { GLASS } from "./glass";
 import { LoadError } from "@/components/app/load-error";
 import { useCallback, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { Loader2, RefreshCw, SearchX, Download, Link2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { ChartContainer, ChartTooltip } from "@/components/ui/chart";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription, EmptyContent } from "@/components/ui/empty";
 import { ChartCard } from "@/components/app/items-insights";
 import { FlexibleCard } from "@/components/app/flexible-card";
@@ -36,11 +28,17 @@ import { TransactionsFilterBar } from "@/components/app/transactions-filter-bar"
 import { NoBankEmpty } from "@/components/app/no-bank-empty";
 import { useTransactionsPage } from "@/components/app/use-transactions-page";
 import { useAppState } from "@/lib/app-state";
-import { useAuth, useCurrency } from "@/lib/auth-context";
+import { useExpensesView } from "@/lib/use-expenses-view";
+import { ExpensesTabs } from "@/components/app/expenses-tabs";
+import { ManualAccountView } from "@/components/app/manual-account-view";
+import { accountColor, accountLabel } from "@/lib/accounts-api";
+import type { ExpensesSummary } from "@/lib/bank-api";
+import { useAuth, usePrimaryCurrency } from "@/lib/auth-context";
 import { useIsDesktop } from "@/lib/use-is-desktop";
 import { useRetained } from "@/lib/use-retained";
 import { cn } from "@/lib/utils";
 import {
+  bankLabel,
   downloadTransactions,
   getExpensesExport,
 } from "@/lib/bank-api";
@@ -56,75 +54,8 @@ import { categoryColor, UNCATEGORIZED_COLOR } from "@/lib/expense-categories";
 import { breakdownByCategory } from "@/lib/category-breakdown";
 import { CategoryWaffle } from "@/components/app/category-waffle";
 import { CategoryTrendCard } from "@/components/app/category-trend-card";
-import { useTooltipActivation, type ChartId, type TooltipActivation } from "@/components/app/chart-tooltip-activation";
-import { compactAmount } from "@/lib/chart-format";
-
-// Literal hex, not var(--color-chart-balance) - keep in sync with
-// app/globals.css's --chart-balance. Apple's systemGreen (dark).
-const CHART_BALANCE_COLOR = "#30d158";
-
-// Window picker for the "Balance over time" chart - a Select (see
-// SortSelect below), not a Brush drag-to-zoom control, which doesn't
-// suit touch. "all" has no day count since it means "don't filter".
-type BalanceWindow = "7d" | "30d" | "90d" | "180d" | "365d" | "all";
-
-const BALANCE_WINDOW_OPTIONS: { key: BalanceWindow; label: string }[] = [
-  { key: "7d", label: "Last 7 days" },
-  { key: "30d", label: "Last 30 days" },
-  { key: "90d", label: "Last 3 months" },
-  { key: "180d", label: "Last 6 months" },
-  { key: "365d", label: "Last year" },
-  { key: "all", label: "All time" },
-];
-
-const BALANCE_WINDOW_DAYS: Record<Exclude<BalanceWindow, "all">, number> = {
-  "7d": 7,
-  "30d": 30,
-  "90d": 90,
-  "180d": 180,
-  "365d": 365,
-};
-
-function dayLabel(date: string): string {
-  const [year, m, d] = date.split("-").map(Number);
-  return new Date(year, m - 1, d).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-  });
-}
-
-function BalanceTooltip({
-  active,
-  payload,
-  activation,
-}: {
-  active?: boolean;
-  payload?: { payload: { date: string; balance: number; currency: string } }[];
-  activation: TooltipActivation;
-}) {
-  const shown = useTooltipActivation("balance", active, activation);
-  if (!shown || !payload?.length) return null;
-  const point = payload[0].payload;
-  return (
-    <div className="min-w-36 overflow-hidden rounded-lg border border-border/50 bg-background text-xs shadow-xl">
-      <div className="border-b border-border/50 px-2.5 py-1.5 font-medium text-foreground">
-        {dayLabel(point.date)}
-      </div>
-      <div className="flex items-center justify-between gap-3 px-2.5 py-1.5">
-        <span className="flex items-center gap-1.5 text-muted-foreground">
-          <span
-            className="size-2 shrink-0 rounded-xs"
-            style={{ backgroundColor: CHART_BALANCE_COLOR }}
-          />
-          Balance
-        </span>
-        <span className="font-mono font-medium tabular-nums text-foreground">
-          {formatPrice(point.balance, point.currency)}
-        </span>
-      </div>
-    </div>
-  );
-}
+import { type ChartId } from "@/components/app/chart-tooltip-activation";
+import { BalanceOverTimeCard, dayLabel } from "@/components/app/balance-over-time";
 
 // A layout-mirroring skeleton reads as "loaded" the instant it appears,
 // then the real content swap (different DOM, different measured chart
@@ -143,22 +74,25 @@ function ExpensesSpinner() {
   );
 }
 
+// Converted figures are approximate; an account no rate covers can't be
+// added at all.
+function currencyNote(summary: ExpensesSummary): string {
+  const parts: string[] = [];
+  if (summary.converted) {
+    parts.push(`≈ Shown in ${summary.currency}, converted at ECB/NBP reference rates for each day; your bank's own rates differ.`);
+  }
+  if (summary.excluded_accounts === 1) parts.push("1 account is in a currency we can't convert yet, so it isn't included.");
+  else if (summary.excluded_accounts > 1) parts.push(`${summary.excluded_accounts} accounts are in currencies we can't convert yet, so they aren't included.`);
+  return parts.join(" ");
+}
+
 export function ExpensesApp() {
   const { user } = useAuth();
-  const currency = useCurrency();
+  const currency = usePrimaryCurrency();
   const [flexibleOpen, setFlexibleOpen] = useState(false);
-  const { goals, openAddGoal, openGoalDetail, summary, summaryLoading, summaryFailed, refreshSummary, bankConnections } =
-    useAppState();
-  const accountOptions = useMemo(
-    () =>
-      bankConnections.flatMap((conn) =>
-        conn.accounts.map((acc) => ({ id: acc.id, label: `${conn.aspsp_name} · ${acc.name || acc.iban || "Account"}` })),
-      ),
-    [bankConnections],
-  );
-  const flexibleSheet = useRetained(
-    summary?.flexible ? { flexible: summary.flexible, currency: summary.currency } : null,
-  );
+  const { goals, openAddGoal, openGoalDetail, money, refreshMoney, bankConnections, accounts } = useAppState();
+  const flexible = money?.flexible ?? null;
+  const flexibleSheet = useRetained(flexible && money ? { flexible, currency: money.currency } : null);
   const isDesktop = useIsDesktop();
   const router = useRouter();
   const pathname = usePathname();
@@ -175,6 +109,68 @@ export function ExpensesApp() {
     [router, pathname],
   );
 
+  // Each bank and each manual account is a view; with just one, the page is
+  // that view, in its own currency. With more, each gets a tab after the
+  // Overview (all of it, in the primary currency) unless the user hid it.
+  const manualAccounts = useMemo(() => accounts.filter((a) => a.kind === "manual"), [accounts]);
+  const showTabs = bankConnections.length + manualAccounts.length >= 2;
+  const showOverview = showTabs && (user?.show_expenses_overview ?? true);
+  const activeManual = useMemo(() => {
+    const picked = manualAccounts.find((a) => a.id === filters.manual);
+    if (picked && showTabs) return picked;
+    if (!showTabs && bankConnections.length === 0) return manualAccounts[0] ?? null;
+    if (showTabs && !showOverview && bankConnections.length === 0 && !filters.bank) return manualAccounts[0] ?? null;
+    return null;
+  }, [manualAccounts, filters.manual, filters.bank, showTabs, showOverview, bankConnections.length]);
+  const activeBank = useMemo(() => {
+    if (activeManual) return null;
+    if (!showTabs) return bankConnections.length === 1 ? bankConnections[0].id : null;
+    if (filters.bank && bankConnections.some((c) => c.id === filters.bank)) return filters.bank;
+    return showOverview ? null : (bankConnections[0]?.id ?? null);
+  }, [activeManual, showTabs, showOverview, filters.bank, bankConnections]);
+  const tabs = [
+    ...(showOverview ? [{ key: "overview", label: "Overview" }] : []),
+    ...bankConnections.map((b) => ({ key: `bank:${b.id}`, label: bankLabel(b) })),
+    ...manualAccounts.map((a) => ({ key: `manual:${a.id}`, label: a.name })),
+  ];
+  const activeTab = activeManual ? `manual:${activeManual.id}` : activeBank ? `bank:${activeBank}` : "overview";
+  function selectTab(key: string) {
+    const [kind, id] = key.split(":");
+    setFilters({ ...filters, accounts: [], bank: kind === "bank" ? id : null, manual: kind === "manual" ? id : null });
+  }
+  const isOverview = activeBank === null && activeManual === null;
+  // Where the Overview's balance sits, one entry per counted account.
+  const overviewBreakdown = useMemo(
+    () =>
+      accounts
+        .filter((a) => !a.excluded && a.balance != null)
+        .map((a) => ({
+          id: a.id,
+          label: accountLabel(a, accounts),
+          color: accountColor(a.id, accounts),
+          amount: parseFloat(a.balance!),
+          currency: a.currency,
+          rate: a.primaryRate,
+        })),
+    [accounts],
+  );
+  // Flexible and goals belong to the user, not to a bank.
+  const showFlexible = isOverview || !showTabs;
+  const viewFilters = useMemo(() => ({ ...filters, bank: activeBank }), [filters, activeBank]);
+  const { view: summary, loading: summaryLoading, failed: summaryFailed, refresh: refreshView } = useExpensesView(activeBank);
+  const refreshSummary = useCallback(async () => {
+    await Promise.all([refreshView(), refreshMoney()]);
+  }, [refreshView, refreshMoney]);
+  const accountOptions = useMemo(
+    () =>
+      bankConnections
+        .filter((conn) => activeBank === null || conn.id === activeBank)
+        .flatMap((conn) =>
+          conn.accounts.map((acc) => ({ id: acc.id, label: `${bankLabel(conn)} · ${acc.name || acc.iban || "Account"}` })),
+        ),
+    [bankConnections, activeBank],
+  );
+
   const [exporting, setExporting] = useState(false);
   const {
     transactions,
@@ -185,7 +181,7 @@ export function ExpensesApp() {
     error: transactionsError,
     loadMore,
     reload: reloadTransactions,
-  } = useTransactionsPage(filters, Boolean(user));
+  } = useTransactionsPage(viewFilters, Boolean(user));
   const [recategorizing, setRecategorizing] = useState(false);
   const [editingTxId, setEditingTxId] = useState<string | null>(null);
   const editingTx = useMemo(
@@ -213,7 +209,7 @@ export function ExpensesApp() {
   async function handleExport() {
     setExporting(true);
     try {
-      downloadTransactions(await getExpensesExport(filters));
+      downloadTransactions(await getExpensesExport(viewFilters));
     } catch {
       toast.error("Couldn't export transactions");
     } finally {
@@ -228,39 +224,23 @@ export function ExpensesApp() {
 
   const balanceData = useMemo(() => {
     if (!summary) return [];
-    return summary.balance_history.map((p) => ({
-      date: p.date,
-      balance: parseFloat(p.balance),
-      currency: summary.currency,
-    }));
+    return summary.balance_history.map((p) => ({ date: p.date, balance: parseFloat(p.balance) }));
   }, [summary]);
 
-  // A picker (not a drag-to-zoom Brush) for how much history the chart
-  // shows - full history in one static line is unreadable once it spans
-  // more than a few months (the account's actual balance moves are tiny
-  // next to salary-deposit spikes from a year back), and a Brush's tiny
-  // drag handles are a poor fit for touch. Defaults to 30 days: short
-  // enough that the chart isn't crushed on a phone-width card, same
-  // problem a longer default window ran into here before.
-  const [balanceWindow, setBalanceWindow] = useState<BalanceWindow>("30d");
   const [activeChartId, setActiveChartId] = useState<ChartId | null>(null);
   const chartActivation = { activeChartId, onActivate: setActiveChartId };
-  const filteredBalanceData = useMemo(() => {
-    if (balanceWindow === "all" || balanceData.length === 0) return balanceData;
-    const days = BALANCE_WINDOW_DAYS[balanceWindow];
-    const cutoff = new Date(balanceData[balanceData.length - 1].date);
-    cutoff.setDate(cutoff.getDate() - days);
-    const found = balanceData.findIndex((p) => new Date(p.date) >= cutoff);
-    return found === -1 ? balanceData : balanceData.slice(found);
-  }, [balanceData, balanceWindow]);
 
   // Gated on the all-time flag, not this month's count nor the (filtered)
   // transactions list - filtering the table to zero matches must not be
   // mistaken for "no bank connected" and hide the whole page; see the
   // table's own "no results for these filters" state below for that case.
   const hasData = summary?.has_transactions ?? false;
+  // Without a bank the Overview still has balances and goals to show.
+  const showPage = hasData || (isOverview && manualAccounts.length > 0);
   const pageLoading = summaryLoading && summary === null;
-  const showBalanceColumn = filters.sort === "date";
+  // A running balance across accounts in different currencies means
+  // nothing, so it shows only for one currency's chronological list.
+  const showBalanceColumn = filters.sort === "date" && !summary?.converted;
   const noFilterResults =
     !transactionsLoading &&
     transactions.length === 0 &&
@@ -274,6 +254,8 @@ export function ExpensesApp() {
           nested wrapper), the one page in the app that didn't follow
           home-view.tsx/items-view.tsx's sticky-header shape. */}
       <PageHeader title="Expenses">
+        {/* Only bank transactions have categories. */}
+        {bankConnections.length > 0 && !activeManual && (
         <Button
           variant="outline"
           size="sm"
@@ -295,15 +277,21 @@ export function ExpensesApp() {
           )}
           Re-categorize
         </Button>
+        )}
       </PageHeader>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-5xl p-6 pb-16">
-        {pageLoading ? (
+        {showTabs && (
+          <ExpensesTabs tabs={tabs} active={activeTab} onChange={selectTab} />
+        )}
+        {activeManual ? (
+          <ManualAccountView account={activeManual} activation={chartActivation} />
+        ) : pageLoading ? (
           <ExpensesSpinner />
         ) : summaryFailed && summary === null ? (
           <LoadError title="Couldn't load your expenses" onRetry={refreshSummary} className="py-16" />
-        ) : !hasData ? (
+        ) : !showPage ? (
           <NoBankEmpty
             className="py-16"
             title="No expenses yet"
@@ -314,34 +302,37 @@ export function ExpensesApp() {
             {/* Nothing here is projected: Balance is real, Flexible comes
                 from the server (server/expenses/flexible.go, where the
                 reasoning and the payday-stability tests live). */}
+            {/* Flexible belongs to the user, not to a bank: the Overview
+                shows it, or the bank's page when it's the only one. */}
             {summary && (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <div className={cn("grid grid-cols-1 gap-3", showFlexible ? "md:grid-cols-3" : "md:grid-cols-2")}>
                 <BalanceCard
                   balance={parseFloat(summary.current_balance)}
                   pending={parseFloat(summary.pending_amount)}
                   goals={parseFloat(summary.goals_reserve)}
                   currency={summary.currency}
+                  primaryRate={summary.primary_rate}
+                  breakdown={isOverview ? overviewBreakdown : undefined}
                 />
 
-                <FlexibleCard
-                  flexible={summary.flexible}
-                  currency={summary.currency}
-                  onOpen={() => setFlexibleOpen(true)}
-                />
+                {showFlexible && (
+                  <FlexibleCard
+                    flexible={flexible}
+                    currency={money?.currency ?? summary.currency}
+                    onOpen={() => setFlexibleOpen(true)}
+                  />
+                )}
 
                 <SpentThisMonthCard
                   amount={parseFloat(summary.this_month_spend)}
                   changePercent={summary.spend_change_percent}
                   currency={summary.currency}
+                  primaryRate={summary.primary_rate}
                 />
               </div>
             )}
-            {summary && summary.excluded_accounts > 0 && (
-              <p className="mt-3 text-footnote text-muted-foreground">
-                {summary.excluded_accounts === 1
-                  ? "1 connected account is in another currency and isn't included in these figures."
-                  : `${summary.excluded_accounts} connected accounts are in other currencies and aren't included in these figures.`}
-              </p>
+            {summary && (summary.converted || summary.excluded_accounts > 0) && (
+              <p className="mt-3 text-footnote text-muted-foreground">{currencyNote(summary)}</p>
             )}
 
             {flexibleSheet && (
@@ -349,18 +340,21 @@ export function ExpensesApp() {
                 open={flexibleOpen}
                 {...flexibleSheet}
                 onClose={() => setFlexibleOpen(false)}
-                onCushionSaved={refreshSummary}
+                onCushionSaved={refreshMoney}
               />
             )}
 
-            <div className="mt-3">
-              <GoalsWidget
-                goals={goals}
-                currency={currency}
-                onOpen={openGoalDetail}
-                onNew={openAddGoal}
-              />
-            </div>
+            {showFlexible && (
+              <div className="mt-3">
+                <GoalsWidget
+                  goals={goals}
+                  onOpen={openGoalDetail}
+                  onNew={openAddGoal}
+                />
+              </div>
+            )}
+            {hasData ? (
+            <>
             <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
               <ChartCard title="By category this month" className={GLASS}>
                 {monthBreakdown.slices.length === 0 ? (
@@ -370,93 +364,25 @@ export function ExpensesApp() {
                       : "Nothing categorized yet."}
                   </p>
                 ) : (
-                  <CategoryWaffle breakdown={monthBreakdown} currency={currency} />
+                  <CategoryWaffle breakdown={monthBreakdown} currency={summary?.currency ?? currency} />
                 )}
               </ChartCard>
 
               <CategoryTrendCard
                 trend={summary?.monthly_trend ?? []}
-                currency={currency}
+                currency={summary?.currency ?? currency}
                 activation={chartActivation}
                 className={GLASS}
               />
             </div>
 
             {balanceData.length > 1 && (
-              <ChartCard
-                title="Balance over time"
+              <BalanceOverTimeCard
+                points={balanceData}
+                currency={summary?.currency ?? currency}
+                activation={chartActivation}
                 className={cn("mt-4", GLASS)}
-                action={
-                  <SortSelect
-                    ariaLabel="Time range"
-                    value={balanceWindow}
-                    options={BALANCE_WINDOW_OPTIONS}
-                    onChange={setBalanceWindow}
-                  />
-                }
-              >
-                <ChartContainer
-                  config={{
-                    balance: { label: "Balance", color: CHART_BALANCE_COLOR },
-                  }}
-                  className="h-64 w-full"
-                >
-                  <AreaChart
-                    data={filteredBalanceData}
-                    margin={{ left: 4, right: 12, top: 16, bottom: 0 }}
-                    accessibilityLayer={false}
-                  >
-                    <CartesianGrid
-                      vertical={false}
-                      className="stroke-border/40"
-                    />
-                    <ChartTooltip
-                      cursor={{
-                        stroke: "var(--border)",
-                        strokeDasharray: "3 3",
-                      }}
-                      content={
-                        <BalanceTooltip activation={chartActivation} />
-                      }
-                    />
-                    <XAxis
-                      dataKey="date"
-                      tickLine={false}
-                      axisLine={false}
-                      tick={{ fontSize: 11 }}
-                      tickMargin={8}
-                      minTickGap={48}
-                      tickFormatter={dayLabel}
-                    />
-                    <YAxis
-                      tickLine={false}
-                      axisLine={false}
-                      tick={{ fontSize: 11 }}
-                      tickMargin={8}
-                      width={48}
-                      domain={["dataMin - 200", "dataMax + 200"]}
-                      tickFormatter={compactAmount}
-                    />
-                    {/* Flat fillOpacity, not a top-to-bottom gradient - a
-                        gradient's stops scale to the whole path's bounding
-                        box, and salary-deposit spikes make that box much
-                        taller than the flatter day-to-day stretches, so a
-                        gradient's fade compresses into just the tallest
-                        spike and reads as invisible everywhere else. */}
-                    <Area
-                      dataKey="balance"
-                      type="monotone"
-                      stroke={CHART_BALANCE_COLOR}
-                      strokeWidth={2}
-                      fill={CHART_BALANCE_COLOR}
-                      fillOpacity={0.15}
-                      dot={false}
-                      activeDot={{ r: 4, strokeWidth: 2, stroke: "var(--background)" }}
-                      isAnimationActive={false}
-                    />
-                  </AreaChart>
-                </ChartContainer>
-              </ChartCard>
+              />
             )}
 
             <Card className={cn("mt-4", GLASS)}>
@@ -498,6 +424,7 @@ export function ExpensesApp() {
                 accounts={accountOptions}
                 filters={filters}
                 onChange={setFilters}
+                currency={summary?.currency ?? currency}
               />
 
               <div className="flex min-h-112 flex-col">
@@ -751,6 +678,14 @@ export function ExpensesApp() {
                 )}
             </CardContent>
             </Card>
+            </>
+            ) : (
+              <NoBankEmpty
+                className="mt-4 py-12"
+                title="No spending to show"
+                description="Connect your bank to see categories, trends and every transaction."
+              />
+            )}
           </div>
         )}
         </div>

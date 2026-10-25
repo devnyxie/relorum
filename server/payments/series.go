@@ -10,7 +10,6 @@ import (
 	"math"
 	"time"
 
-	"github.com/devnyxie/relorum/merchants"
 	"github.com/google/uuid"
 )
 
@@ -72,7 +71,7 @@ func seriesConfidence(occurrenceCount int, avgIntervalDays float64, amountCV flo
 
 // AttachTransactionToSeries is the sync-time clustering step: given a
 // transaction's fingerprint/category, find an existing payment_series it
-// belongs to (same user+fingerprint+currency+direction, amount within
+// belongs to (same account+fingerprint+currency+direction, amount within
 // amountToleranceRatio of the running mean) or start a new one. Called
 // once per transaction, right after it's first assigned a series_id.
 //
@@ -80,7 +79,7 @@ func seriesConfidence(occurrenceCount int, avgIntervalDays float64, amountCV flo
 // "never re-run against an already-attached transaction" contract - real
 // drift was found in production data from exactly that assumption not
 // holding, e.g. across a disconnect/reconnect cycle). A pg_advisory_xact_lock
-// scoped to (user, fingerprint, currency, direction) - the same identity
+// scoped to (account, fingerprint, currency, direction) - the same identity
 // grouping ReconcileSeries treats as one cluster, see reconcile.go's
 // reconcileGroupKey - serializes every concurrent call for that group, so
 // two racing calls can't both read the same stale occurrence_count and
@@ -89,7 +88,7 @@ func seriesConfidence(occurrenceCount int, avgIntervalDays float64, amountCV flo
 // second check makes re-attaching the same txID a no-op regardless of
 // locking, since idempotency-per-transaction and serialization-per-group
 // are different guarantees.
-func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency, direction string, amount float64, bookingDate time.Time, creditorIBAN *string, categoryEligible bool, resolvedMerchantID uuid.NullUUID) error {
+func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency, direction string, amount float64, bookingDate time.Time, creditorIBAN *string, resolvedMerchantID uuid.NullUUID) error {
 	if fp == "" {
 		return nil
 	}
@@ -104,7 +103,13 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, userSeriesLockKey(userID)); err != nil {
 		return err
 	}
-	lockKey := fmt.Sprintf("%s:%s:%s:%s", userID, fp, currency, direction)
+	// A recurring payment belongs to one account, so its identity - and the
+	// lock serializing it - includes the transaction's account.
+	var accountID uuid.UUID
+	if err := tx.QueryRow(`SELECT account_id FROM bank_transactions WHERE id=$1`, txID).Scan(&accountID); err != nil {
+		return err
+	}
+	lockKey := fmt.Sprintf("%s:%s:%s:%s", accountID, fp, currency, direction)
 	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey); err != nil {
 		return err
 	}
@@ -124,17 +129,16 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 		amountStddev    float64
 		firstSeen       time.Time
 		lastSeen        time.Time
-		status          string
 		repIBAN         sql.NullString
 		category        sql.NullString
 		cleanName       sql.NullString
 	}
 
 	rows, err := tx.Query(
-		`SELECT id, occurrence_count, amount_mean, amount_stddev, first_seen, last_seen, status, representative_creditor_iban, category, clean_name
+		`SELECT id, occurrence_count, amount_mean, amount_stddev, first_seen, last_seen, representative_creditor_iban, category, clean_name
 		 FROM payment_series
-		 WHERE user_id = $1 AND fingerprint = $2 AND currency = $3 AND direction = $4`,
-		userID, fp, currency, direction,
+		 WHERE account_id = $1 AND fingerprint = $2 AND currency = $3 AND direction = $4`,
+		accountID, fp, currency, direction,
 	)
 	if err != nil {
 		return err
@@ -142,7 +146,7 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 	var candidates []candidate
 	for rows.Next() {
 		var c candidate
-		if err := rows.Scan(&c.id, &c.occurrenceCount, &c.amountMean, &c.amountStddev, &c.firstSeen, &c.lastSeen, &c.status, &c.repIBAN, &c.category, &c.cleanName); err != nil {
+		if err := rows.Scan(&c.id, &c.occurrenceCount, &c.amountMean, &c.amountStddev, &c.firstSeen, &c.lastSeen, &c.repIBAN, &c.category, &c.cleanName); err != nil {
 			rows.Close()
 			return err
 		}
@@ -191,9 +195,9 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 		if _, err := tx.Exec(
 			`INSERT INTO payment_series
 			 (id, user_id, fingerprint, direction, currency, amount_mean, amount_stddev,
-			  occurrence_count, first_seen, last_seen, confidence, status, representative_creditor_iban, merchant_id)
-			 VALUES ($1,$2,$3,$4,$5,$6,0,1,$7,$7,$8,'pending',$9,$10)`,
-			seriesID, userID, fp, direction, currency, amount, bookingDate, confidence, repIBANParam, merchantID,
+			  occurrence_count, first_seen, last_seen, confidence, status, representative_creditor_iban, merchant_id, account_id)
+			 VALUES ($1,$2,$3,$4,$5,$6,0,1,$7,$7,$8,'open',$9,$10,$11)`,
+			seriesID, userID, fp, direction, currency, amount, bookingDate, confidence, repIBANParam, merchantID, accountID,
 		); err != nil {
 			return err
 		}
@@ -242,26 +246,15 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 	}
 	confidence := seriesConfidence(newN, avgIntervalDays.Float64, amountCV, ibanAgrees)
 
-	status := match.status
-	if status == "pending" && categoryEligible {
-		charges, err := seriesCharges(tx, match.id)
-		if err != nil {
-			return err
-		}
-		if promotionEligible(append(charges, chargePoint{bookingDate, amount}), true) {
-			status = "suggested"
-		}
-	}
-
 	if _, err := tx.Exec(
 		`UPDATE payment_series SET
 		   amount_mean=$1, amount_stddev=$2, occurrence_count=$3,
 		   first_seen=$4, last_seen=$5, avg_interval_days=$6, confidence=$7,
-		   status=$8, representative_creditor_iban=COALESCE(representative_creditor_iban, $9),
+		   representative_creditor_iban=COALESCE(representative_creditor_iban, $8),
 		   updated_at=now()
-		 WHERE id=$10`,
+		 WHERE id=$9`,
 		newMean, newStddev, newN, newFirstSeen, newLastSeen, avgIntervalDays, confidence,
-		status, repIBANParam, match.id,
+		repIBANParam, match.id,
 	); err != nil {
 		return err
 	}
@@ -311,7 +304,7 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 // (COALESCE), matching UpdateTransaction's own partial-update contract at
 // the single-row level - unlike CategorizePaymentSeries's all-fields-required
 // write, this is meant for editing an already-resolved series, not just
-// resolving a still-pending one.
+// resolving an open one.
 func (s *Service) UpdateSeriesFields(seriesID uuid.UUID, category, cleanName *string) error {
 	tx, err := s.DB.Begin()
 	if err != nil {
@@ -323,7 +316,7 @@ func (s *Service) UpdateSeriesFields(seriesID uuid.UUID, category, cleanName *st
 		`UPDATE payment_series SET
 		   category=COALESCE($1, category),
 		   clean_name=COALESCE($2, clean_name),
-		   status = CASE WHEN status IN ('pending', 'suggested', 'dismissed') THEN 'categorized' ELSE status END,
+		   status = CASE WHEN status IN ('open', 'dismissed') THEN 'categorized' ELSE status END,
 		   updated_at=now()
 		 WHERE id=$3`,
 		category, cleanName, seriesID,
@@ -345,49 +338,17 @@ func (s *Service) UpdateSeriesFields(seriesID uuid.UUID, category, cleanName *st
 }
 
 // DetachSeriesFromItem is called once the item's own series_id has
-// already been cleared/deleted (items.go) and recomputes the series'
-// status from scratch rather than hardcoding one - setting 'dismissed'
-// here would remove the series from linkable-payments entirely,
-// permanently blocking a re-link after an accidental delete. Mirrors
-// AttachTransactionToSeries's own promotion logic: keeps 'categorized' if
-// the series already has its own resolved category, otherwise re-runs
-// promotionEligible over its charges, with one representative member
-// transaction's category.
+// already been cleared/deleted (items.go). The series goes back to
+// 'categorized' if it carries its own category, else 'open' - never
+// 'dismissed', which would block a re-link after an accidental delete.
 func (s *Service) DetachSeriesFromItem(seriesID uuid.UUID) error {
-	var category sql.NullString
-	if err := s.DB.QueryRow(`SELECT category FROM payment_series WHERE id=$1`, seriesID).Scan(&category); err != nil {
-		return err
-	}
-
-	newStatus := "pending"
-	clearName := true
-	if category.Valid {
-		newStatus = "categorized"
-		clearName = false
-	} else {
-		var repCategory string
-		var repGeneric bool
-		// Best-effort: if this scan fails, categoryEligible defaults false
-		// and this falls back to 'pending' - never worth failing over.
-		_ = s.DB.QueryRow(
-			`SELECT category, category_generic FROM bank_transactions
-			 WHERE series_id = $1 ORDER BY booking_date DESC NULLS LAST LIMIT 1`,
-			seriesID,
-		).Scan(&repCategory, &repGeneric)
-		charges, err := seriesCharges(s.DB, seriesID)
-		if err != nil {
-			return err
-		}
-		if promotionEligible(charges, merchants.RecurringEligible(repCategory, repGeneric)) {
-			newStatus = "suggested"
-		}
-	}
-
 	_, err := s.DB.Exec(
-		`UPDATE payment_series SET status=$1,
-		 clean_name = CASE WHEN $2 THEN NULL ELSE clean_name END,
-		 updated_at=now() WHERE id=$3`,
-		newStatus, clearName, seriesID,
+		`UPDATE payment_series SET
+		   status = CASE WHEN category IS NOT NULL THEN 'categorized' ELSE 'open' END,
+		   clean_name = CASE WHEN category IS NOT NULL THEN clean_name END,
+		   updated_at=now()
+		 WHERE id=$1`,
+		seriesID,
 	)
 	return err
 }

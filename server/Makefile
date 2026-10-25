@@ -6,3 +6,7 @@ stop:
 	docker-compose down
 clean:
 	docker-compose down -v
+reseed-demo:
+	go run . reseed-demo
+migrate:
+	go run . migrate

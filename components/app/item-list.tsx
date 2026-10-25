@@ -1,5 +1,6 @@
 "use client";
 
+import { ApproxPrimary } from "./approx-primary";
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Button } from "@/components/ui/button";
 import { ChevronDown, List as ListIcon, Maximize2, Repeat } from "lucide-react";
@@ -90,15 +91,8 @@ export function SortSelect<K extends string>({
 // name. Dividers start at the text, not the card edge, so icons read as one
 // column. An ItemLink so a plain click opens the drawer and ctrl/cmd-click
 // opens the standalone item page in a new tab.
-export function ItemRow({
-  item,
-  currency,
-  selected,
-}: {
-  item: Item;
-  currency: string;
-  selected?: boolean;
-}) {
+export function ItemRow({ item, selected }: { item: Item; selected?: boolean }) {
+  const inactive = item.lifecycle === "inactive";
   return (
     <li
       className={cn(
@@ -108,18 +102,23 @@ export function ItemRow({
       )}
     >
       <ItemLink itemId={item.id} className="flex min-w-0 items-center gap-3 px-4 py-3 text-left">
-        <ItemIcon item={item} size="md" />
+        <ItemIcon item={item} size="md" className={cn(inactive && "opacity-50 grayscale")} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-subhead text-foreground">{item.name}</span>
+          <span className={cn("block truncate text-subhead", inactive ? "text-muted-foreground" : "text-foreground")}>
+            {item.name}
+          </span>
           <span className="flex items-center truncate text-footnote text-muted-foreground">
             {item.price != null && (
               <>
-                <span className="tabular-nums">{formatPrice(item.price, currency)}</span>
+                <span className={cn("tabular-nums", inactive && "line-through decoration-faint")}>
+                  {formatPrice(item.price, item.currency)}
+                </span>
                 <span className="px-1">·</span>
               </>
             )}
             {formatInterval(item.avgIntervalDays)}
             <EstimatedBadge item={item} />
+            {item.price != null && <ApproxPrimary amount={item.price} currency={item.currency} rate={item.primaryRate} className="ml-2" />}
           </span>
         </span>
         <span className="flex w-24 shrink-0 justify-end">

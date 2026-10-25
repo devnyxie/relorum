@@ -1,11 +1,13 @@
 package bank
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"log"
 	"time"
 
+	"github.com/devnyxie/relorum/fx"
 	"github.com/google/uuid"
 )
 
@@ -21,6 +23,12 @@ func (s *Service) storeSession(userID uuid.UUID, aspspName, aspspCountry string,
 		Accounts []json.RawMessage `json:"accounts"`
 	}
 	_ = json.Unmarshal(rawSession, &raw)
+
+	for i := range session.Accounts {
+		if session.Accounts[i].Currency == "" {
+			session.Accounts[i].Currency = s.currencyFromBalances(userID, session.Accounts[i].UID)
+		}
+	}
 
 	tx, err := s.DB.Begin()
 	if err != nil {
@@ -67,14 +75,38 @@ func (s *Service) storeSession(userID uuid.UUID, aspspName, aspspCountry string,
 	return connID, nil
 }
 
+// currencyFromBalances is the currency of an account its bank didn't name:
+// its balances', else the user's primary one.
+func (s *Service) currencyFromBalances(userID uuid.UUID, accountUID string) string {
+	if s.EB != nil {
+		balances, _, err := s.EB.GetAccountBalances(accountUID)
+		if err != nil {
+			log.Println("Error fetching balances for an account's currency:", err)
+		}
+		for _, b := range balances {
+			if b.BalanceAmount.Currency != "" {
+				return b.BalanceAmount.Currency
+			}
+		}
+	}
+	var code string
+	if err := s.DB.QueryRow(`SELECT primary_currency FROM users WHERE id=$1`, userID).Scan(&code); err != nil {
+		log.Println("Error loading the user's currency:", err)
+	}
+	return code
+}
+
 func attachAccount(tx *sql.Tx, userID, connID uuid.UUID, acc SessionAccount, info []byte, now time.Time) error {
 	iban := accountIBAN(acc.AccountID)
 	hash := sql.NullString{String: acc.IdentificationHash, Valid: acc.IdentificationHash != ""}
+	if err := fx.RegisterCurrencies(context.Background(), tx, acc.Currency); err != nil {
+		return err
+	}
 	if hash.Valid {
 		// last_synced_at resets: the new session hasn't been synced, and the
 		// account keeps its id, so the re-fetched window de-duplicates.
 		res, err := tx.Exec(
-			`UPDATE bank_accounts
+			`UPDATE accounts
 			 SET connection_id=$1, account_uid=$2, iban=$3, name=$4, currency=$5, info=$6, last_synced_at=NULL
 			 WHERE user_id=$7 AND identification_hash=$8`,
 			connID, acc.UID, iban, acc.Name, acc.Currency, info, userID, hash,
@@ -86,9 +118,25 @@ func attachAccount(tx *sql.Tx, userID, connID uuid.UUID, acc SessionAccount, inf
 			return nil
 		}
 	}
+	if iban != "" {
+		// Without a hash, a disconnected account comes back by its IBAN.
+		res, err := tx.Exec(
+			`UPDATE accounts
+			 SET connection_id=$1, account_uid=$2, name=$3, info=$4, identification_hash=COALESCE(identification_hash, $5), last_synced_at=NULL
+			 WHERE id = (SELECT id FROM accounts WHERE user_id=$6 AND connection_id IS NULL AND iban=$7
+			             AND currency=$8 LIMIT 1)`,
+			connID, acc.UID, acc.Name, info, hash, userID, iban, acc.Currency,
+		)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			return nil
+		}
+	}
 	_, err := tx.Exec(
-		`INSERT INTO bank_accounts (id, connection_id, user_id, account_uid, identification_hash, iban, name, currency, info, created_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		`INSERT INTO accounts (kind, id, connection_id, user_id, account_uid, identification_hash, iban, name, currency, info, created_at)
+		 VALUES ('bank', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
 		uuid.New(), connID, userID, acc.UID, hash, iban, acc.Name, acc.Currency, info, now,
 	)
 	return err
@@ -107,13 +155,20 @@ func accountIBAN(accountID any) string {
 }
 
 // removeEmptyConnections deletes the user's other connections that no
-// longer hold any account, returning their sessions to revoke.
+// longer hold any account, returning their sessions to revoke. A renewal
+// empties the old connection into keep, so its custom name moves along.
 func removeEmptyConnections(tx *sql.Tx, userID, keep uuid.UUID) ([]string, error) {
 	rows, err := tx.Query(
-		`DELETE FROM bank_connections bc
-		 WHERE bc.user_id=$1 AND bc.id<>$2
-		   AND NOT EXISTS (SELECT 1 FROM bank_accounts ba WHERE ba.connection_id = bc.id)
-		 RETURNING bc.session_id`,
+		`WITH gone AS (
+		   DELETE FROM bank_connections bc
+		   WHERE bc.user_id=$1 AND bc.id<>$2
+		     AND NOT EXISTS (SELECT 1 FROM accounts ba WHERE ba.connection_id = bc.id)
+		   RETURNING bc.session_id, bc.custom_name
+		 ), named AS (
+		   UPDATE bank_connections SET custom_name = (SELECT custom_name FROM gone WHERE custom_name IS NOT NULL LIMIT 1)
+		   WHERE id=$2 AND custom_name IS NULL AND EXISTS (SELECT 1 FROM gone WHERE custom_name IS NOT NULL)
+		 )
+		 SELECT session_id FROM gone`,
 		userID, keep,
 	)
 	if err != nil {

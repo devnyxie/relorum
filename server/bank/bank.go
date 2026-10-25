@@ -3,8 +3,10 @@ package bank
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/devnyxie/relorum/auth"
@@ -13,6 +15,7 @@ import (
 	"github.com/devnyxie/relorum/fsq"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/devnyxie/relorum/payments"
+	"github.com/devnyxie/relorum/redirect"
 	"github.com/devnyxie/relorum/user"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
@@ -60,6 +63,8 @@ func (s *Service) ListBankASPSPs(c *echo.Context) error {
 type connectBankRequest struct {
 	ASPSPName    string `json:"aspsp_name"`
 	ASPSPCountry string `json:"aspsp_country"`
+	// The app page the consent flow returns to; Settings when empty.
+	ReturnTo string `json:"return_to"`
 }
 
 // ConnectBank - POST /bank/connect. Starts a consent flow and returns the
@@ -86,8 +91,8 @@ func (s *Service) ConnectBank(c *echo.Context) error {
 	}
 
 	_, err = s.DB.Exec(
-		"INSERT INTO bank_auth_requests (state, user_id, aspsp_name, aspsp_country, created_at) VALUES ($1, $2, $3, $4, $5)",
-		state, userID, req.ASPSPName, req.ASPSPCountry, time.Now().UTC(),
+		"INSERT INTO bank_auth_requests (state, user_id, aspsp_name, aspsp_country, return_to, created_at) VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6)",
+		state, userID, req.ASPSPName, req.ASPSPCountry, redirect.SafePath(req.ReturnTo), time.Now().UTC(),
 	)
 	if err != nil {
 		log.Println("Error creating bank auth request:", err)
@@ -113,26 +118,35 @@ func (s *Service) BankCallback(c *echo.Context) error {
 		return c.JSON(503, "bank sync is not configured")
 	}
 
-	if errParam := c.QueryParam("error"); errParam != "" {
-		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings/bank?bank=denied")
+	var userID uuid.UUID
+	var aspspName, aspspCountry string
+	var returnTo sql.NullString
+	state, stateErr := uuid.Parse(c.QueryParam("state"))
+	found := false
+	if stateErr == nil {
+		err := s.DB.QueryRow(
+			"SELECT user_id, aspsp_name, aspsp_country, return_to FROM bank_auth_requests WHERE state=$1",
+			state,
+		).Scan(&userID, &aspspName, &aspspCountry, &returnTo)
+		if err != nil && err != sql.ErrNoRows {
+			log.Println("Error looking up bank auth request:", err)
+		}
+		found = err == nil
+	}
+	back := func(result string) error {
+		return c.Redirect(http.StatusFound, config.FrontendURL()+callbackDestination(returnTo.String, result))
+	}
+
+	if c.QueryParam("error") != "" {
+		if found {
+			_, _ = s.DB.Exec("DELETE FROM bank_auth_requests WHERE state=$1", state)
+		}
+		return back("denied")
 	}
 
 	code := c.QueryParam("code")
-	stateStr := c.QueryParam("state")
-	state, err := uuid.Parse(stateStr)
-	if code == "" || err != nil {
-		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings/bank?bank=error")
-	}
-
-	var userID uuid.UUID
-	var aspspName, aspspCountry string
-	err = s.DB.QueryRow(
-		"SELECT user_id, aspsp_name, aspsp_country FROM bank_auth_requests WHERE state=$1",
-		state,
-	).Scan(&userID, &aspspName, &aspspCountry)
-	if err != nil {
-		log.Println("Error looking up bank auth request:", err)
-		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings/bank?bank=error")
+	if code == "" || !found {
+		return back("error")
 	}
 
 	session, rawSession, err := s.EB.CreateSession(code)
@@ -140,18 +154,18 @@ func (s *Service) BankCallback(c *echo.Context) error {
 	s.Debug.Save("session", rawSession)
 	if err != nil {
 		log.Println("Error creating Enable Banking session:", err)
-		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings/bank?bank=error")
+		return back("error")
 	}
 
 	connID, err := s.storeSession(userID, aspspName, aspspCountry, session, rawSession)
 	if err != nil {
 		log.Println("Error saving bank connection:", err)
-		return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings/bank?bank=error")
+		return back("error")
 	}
 
 	_, _ = s.DB.Exec("DELETE FROM bank_auth_requests WHERE state=$1", state)
 
-	if err := user.AlignCurrencyWithBank(s.DB, userID); err != nil {
+	if err := user.AdoptFirstBankCurrency(s.DB, userID, connID); err != nil {
 		log.Println("Error aligning user currency with bank account:", err)
 	}
 	// The first sync belongs to the connection, not to whichever page the
@@ -160,7 +174,23 @@ func (s *Service) BankCallback(c *echo.Context) error {
 		log.Println("Error starting first bank sync:", err)
 	}
 
-	return c.Redirect(http.StatusFound, config.FrontendURL()+"/settings/bank?bank=connected")
+	return back("connected")
+}
+
+const bankSettingsPath = "/settings/bank"
+
+// callbackDestination is the app page (with ?bank=<result>) the consent
+// flow lands on: the stored return path when it is one of ours, else
+// Settings.
+func callbackDestination(returnTo, result string) string {
+	u, err := url.Parse(redirect.SafePath(returnTo))
+	if err != nil || u.Path == "" {
+		u = &url.URL{Path: bankSettingsPath}
+	}
+	q := u.Query()
+	q.Set("bank", result)
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 type bankAccountStatus struct {
@@ -171,8 +201,10 @@ type bankAccountStatus struct {
 }
 
 type bankConnectionStatus struct {
-	ID           uuid.UUID           `json:"id"`
-	ASPSPName    string              `json:"aspsp_name"`
+	ID        uuid.UUID `json:"id"`
+	ASPSPName string    `json:"aspsp_name"`
+	// The user's own name for it; nil shows the bank's.
+	Name         *string             `json:"name"`
 	ASPSPCountry string              `json:"aspsp_country"`
 	Status       string              `json:"status"`
 	ValidUntil   *time.Time          `json:"valid_until"`
@@ -191,7 +223,7 @@ func (s *Service) GetBankStatus(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 
 	rows, err := s.DB.Query(
-		"SELECT id, aspsp_name, aspsp_country, status, valid_until FROM bank_connections WHERE user_id=$1 AND status='active' ORDER BY created_at DESC",
+		"SELECT id, aspsp_name, custom_name, aspsp_country, status, valid_until FROM bank_connections WHERE user_id=$1 AND status='active' ORDER BY created_at DESC",
 		userID,
 	)
 	if err != nil {
@@ -203,7 +235,7 @@ func (s *Service) GetBankStatus(c *echo.Context) error {
 	connections := []bankConnectionStatus{}
 	for rows.Next() {
 		conn := bankConnectionStatus{Accounts: []bankAccountStatus{}}
-		if err := rows.Scan(&conn.ID, &conn.ASPSPName, &conn.ASPSPCountry, &conn.Status, &conn.ValidUntil); err != nil {
+		if err := rows.Scan(&conn.ID, &conn.ASPSPName, &conn.Name, &conn.ASPSPCountry, &conn.Status, &conn.ValidUntil); err != nil {
 			log.Println("Error scanning bank connection:", err)
 			continue
 		}
@@ -212,7 +244,7 @@ func (s *Service) GetBankStatus(c *echo.Context) error {
 
 	for i := range connections {
 		accRows, err := s.DB.Query(
-			"SELECT id, COALESCE(iban, ''), COALESCE(name, ''), COALESCE(currency, '') FROM bank_accounts WHERE connection_id=$1",
+			"SELECT id, COALESCE(iban, ''), COALESCE(name, ''), currency FROM accounts WHERE connection_id=$1 ORDER BY created_at, id",
 			connections[i].ID,
 		)
 		if err != nil {
@@ -291,7 +323,7 @@ func (s *Service) GetBankTransactions(c *echo.Context) error {
 		        t.status, t.transaction_id, t.balance_after_amount, t.balance_after_currency,
 		        t.debtor_iban, t.creditor_iban
 		 FROM bank_transactions t
-		 JOIN bank_accounts ba ON ba.id = t.account_id
+		 JOIN accounts ba ON ba.id = t.account_id
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
 		 WHERE bc.user_id = $1
 		 ORDER BY t.booking_date DESC NULLS LAST, COALESCE(t.day_seq, 0) DESC, t.id DESC`,
@@ -344,15 +376,17 @@ func (s *Service) GetBankTransactions(c *echo.Context) error {
 }
 
 // DisconnectBank - DELETE /bank/connections/:id - wrapped in requireAuth
-// (see main.go). Revokes the Enable Banking consent and deletes the local
-// bank_connections row, which cascades to bank_accounts/bank_transactions -
-// also how synced transaction data gets cleared.
+// (see main.go). Revokes the Enable Banking consent and forgets the
+// connection's bank data (see forgetConnection).
 func (s *Service) DisconnectBank(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
-	connID := c.Param("id")
+	connID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return c.JSON(404, "connection not found")
+	}
 
 	var sessionID string
-	err := s.DB.QueryRow(
+	err = s.DB.QueryRow(
 		"SELECT session_id FROM bank_connections WHERE id=$1 AND user_id=$2",
 		connID, userID,
 	).Scan(&sessionID)
@@ -371,69 +405,36 @@ func (s *Service) DisconnectBank(c *echo.Context) error {
 		}
 	}
 
+	if err := s.forgetConnection(userID, connID); err != nil {
+		log.Println("Error disconnecting bank:", err)
+		return c.JSON(500, "internal server error")
+	}
+	return c.JSON(200, map[string]string{"status": "disconnected"})
+}
+
+// forgetConnection deletes a connection and its bank data. The accounts
+// outlive it (00053), so a reconnect lands back on them with their owner
+// labels and the bills items follow. A series no item follows is rebuilt by
+// the next sync instead of reattaching onto stale stats.
+func (s *Service) forgetConnection(userID, connID uuid.UUID) error {
 	tx, err := s.DB.Begin()
 	if err != nil {
-		log.Println("Error starting transaction:", err)
-		return c.JSON(500, "internal server error")
+		return err
 	}
 	defer tx.Rollback()
-
-	// A payment_series whose only members belong to this connection is
-	// about to be orphaned: bank_transactions cascades away with the
-	// connection (00005_bank_sync.sql), but payment_series doesn't
-	// (00003_payment_series.sql cascades only from users). Left alone, a
-	// later reconnect+resync would silently reattach fresh transactions
-	// onto that stale, stats-frozen row instead of starting clean - the
-	// exact mechanism behind the occurrence_count drift this fix
-	// addresses. Must run before the connection (and its cascade) is
-	// deleted below, while the real member set is still visible. A bill an
-	// item follows is kept: a reconnect lands its new charges back on it
-	// (and the post-sync reconcile recomputes its stats from them), so the
-	// item keeps following it.
-	rows, err := tx.Query(
-		`SELECT ps.id FROM payment_series ps
-		 WHERE ps.user_id = $1
-		   AND EXISTS (SELECT 1 FROM bank_transactions t JOIN bank_accounts ba ON ba.id=t.account_id WHERE t.series_id=ps.id AND ba.connection_id=$2)
-		   AND NOT EXISTS (SELECT 1 FROM bank_transactions t JOIN bank_accounts ba ON ba.id=t.account_id WHERE t.series_id=ps.id AND ba.connection_id<>$2)
-		   AND NOT EXISTS (SELECT 1 FROM item_rules r WHERE r.series_id=ps.id)`,
-		userID, connID,
-	)
-	if err != nil {
-		log.Println("Error finding series orphaned by disconnect:", err)
-		return c.JSON(500, "internal server error")
-	}
-	var orphanedSeriesIDs []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			log.Println("Error scanning orphaned series:", err)
-			return c.JSON(500, "internal server error")
-		}
-		orphanedSeriesIDs = append(orphanedSeriesIDs, id)
-	}
-	rows.Close()
-
-	for _, seriesID := range orphanedSeriesIDs {
-		if _, err := tx.Exec(`DELETE FROM payment_series WHERE id=$1`, seriesID); err != nil {
-			log.Println("Error deleting orphaned payment series:", err)
-			return c.JSON(500, "internal server error")
+	for _, step := range []struct{ what, query string }{
+		{"transactions", `DELETE FROM bank_transactions WHERE account_id IN (SELECT id FROM accounts WHERE connection_id=$1 AND user_id=$2)`},
+		{"balances", `DELETE FROM bank_account_balances WHERE account_id IN (SELECT id FROM accounts WHERE connection_id=$1 AND user_id=$2)`},
+		{"payment series", `DELETE FROM payment_series ps WHERE ps.account_id IN (SELECT id FROM accounts WHERE connection_id=$1 AND user_id=$2)
+		   AND NOT EXISTS (SELECT 1 FROM item_rules r WHERE r.series_id = ps.id)`},
+		{"sync state", `UPDATE accounts SET last_synced_at=NULL WHERE connection_id=$1 AND user_id=$2`},
+		{"connection", `DELETE FROM bank_connections WHERE id=$1 AND user_id=$2`},
+	} {
+		if _, err := tx.Exec(step.query, connID, userID); err != nil {
+			return fmt.Errorf("clearing %s: %w", step.what, err)
 		}
 	}
-
-	if _, err := tx.Exec(
-		"DELETE FROM bank_connections WHERE id=$1 AND user_id=$2", connID, userID,
-	); err != nil {
-		log.Println("Error deleting bank connection:", err)
-		return c.JSON(500, "internal server error")
-	}
-
-	if err := tx.Commit(); err != nil {
-		log.Println("Error committing bank disconnect:", err)
-		return c.JSON(500, "internal server error")
-	}
-
-	return c.JSON(200, map[string]string{"status": "disconnected"})
+	return tx.Commit()
 }
 
 // RevokeAllForUser revokes every Enable Banking consent the user holds -

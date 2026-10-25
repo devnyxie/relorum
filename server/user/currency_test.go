@@ -2,17 +2,17 @@ package user
 
 import (
 	"database/sql"
-	"errors"
 	"testing"
 	"time"
 
+	"github.com/devnyxie/relorum/fx"
 	"github.com/google/uuid"
 )
 
 func userCurrency(t *testing.T, db *sql.DB, userID uuid.UUID) string {
 	t.Helper()
 	var c string
-	if err := db.QueryRow(`SELECT currency FROM users WHERE id=$1`, userID).Scan(&c); err != nil {
+	if err := db.QueryRow(`SELECT primary_currency FROM users WHERE id=$1`, userID).Scan(&c); err != nil {
 		t.Fatalf("reading user currency: %v", err)
 	}
 	return c
@@ -20,13 +20,14 @@ func userCurrency(t *testing.T, db *sql.DB, userID uuid.UUID) string {
 
 func setUserCurrency(t *testing.T, db *sql.DB, userID uuid.UUID, currency string) {
 	t.Helper()
-	if _, err := db.Exec(`UPDATE users SET currency=$1 WHERE id=$2`, currency, userID); err != nil {
+	if _, err := db.Exec(`UPDATE users SET primary_currency=$1 WHERE id=$2`, currency, userID); err != nil {
 		t.Fatalf("setting user currency: %v", err)
 	}
 }
 
-// Cascades from the user's own cleanup, so no t.Cleanup of its own.
-func addBankAccount(t *testing.T, db *sql.DB, userID uuid.UUID, currency string) {
+// One connection with an account per currency. Cascades from the user's
+// own cleanup, so no t.Cleanup of its own.
+func addBankConnection(t *testing.T, db *sql.DB, userID uuid.UUID, currencies ...string) uuid.UUID {
 	t.Helper()
 	connID := uuid.New()
 	if _, err := db.Exec(
@@ -35,77 +36,87 @@ func addBankAccount(t *testing.T, db *sql.DB, userID uuid.UUID, currency string)
 	); err != nil {
 		t.Fatalf("inserting connection: %v", err)
 	}
-	if _, err := db.Exec(
-		`INSERT INTO bank_accounts (id, connection_id, user_id, account_uid, currency, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
-		uuid.New(), connID, userID, uuid.NewString(), currency, time.Now().UTC(),
-	); err != nil {
-		t.Fatalf("inserting account: %v", err)
+	for _, currency := range currencies {
+		if _, err := db.Exec(
+			`INSERT INTO accounts (kind, id, connection_id, user_id, account_uid, currency, created_at) VALUES ('bank', $1,$2,$3,$4,$5,$6)`,
+			uuid.New(), connID, userID, uuid.NewString(), currency, time.Now().UTC(),
+		); err != nil {
+			t.Fatalf("inserting account: %v", err)
+		}
 	}
+	return connID
 }
 
-func TestAlignCurrencyWithBank_BankCurrencyOverridesAnExplicitChoice(t *testing.T) {
+func TestAdoptFirstBankCurrency_FirstBankSetsTheCurrency(t *testing.T) {
 	db := testDB(t)
 	userID := testPasswordUser(t, db, uniqueEmail(t))
 	setUserCurrency(t, db, userID, "USD")
-	addBankAccount(t, db, userID, "PLN")
+	connID := addBankConnection(t, db, userID, "PLN")
 
-	if err := AlignCurrencyWithBank(db, userID); err != nil {
-		t.Fatalf("AlignCurrencyWithBank: %v", err)
+	if err := AdoptFirstBankCurrency(db, userID, connID); err != nil {
+		t.Fatalf("AdoptFirstBankCurrency: %v", err)
 	}
 	if got := userCurrency(t, db, userID); got != "PLN" {
 		t.Errorf("currency = %q, want PLN", got)
 	}
 }
 
-func TestAlignCurrencyWithBank_LeavesUserChoiceWhenBankIsNotUnambiguous(t *testing.T) {
+func TestAdoptFirstBankCurrency_LeavesTheChoiceOtherwise(t *testing.T) {
 	db := testDB(t)
 
-	noBank := testPasswordUser(t, db, uniqueEmail(t))
-	setUserCurrency(t, db, noBank, "USD")
-
 	mixed := testPasswordUser(t, db, uniqueEmail(t))
-	setUserCurrency(t, db, mixed, "USD")
-	addBankAccount(t, db, mixed, "PLN")
-	addBankAccount(t, db, mixed, "EUR")
+	mixedConn := addBankConnection(t, db, mixed, "PLN", "EUR")
 
 	unsupported := testPasswordUser(t, db, uniqueEmail(t))
-	setUserCurrency(t, db, unsupported, "USD")
-	addBankAccount(t, db, unsupported, "XXX")
+	unsupportedConn := addBankConnection(t, db, unsupported, "VND")
 
-	for name, id := range map[string]uuid.UUID{"no bank": noBank, "mixed": mixed, "unsupported": unsupported} {
-		if err := AlignCurrencyWithBank(db, id); err != nil {
-			t.Fatalf("%s: AlignCurrencyWithBank: %v", name, err)
+	later := testPasswordUser(t, db, uniqueEmail(t))
+	addBankConnection(t, db, later, "EUR")
+	laterConn := addBankConnection(t, db, later, "PLN")
+
+	for name, c := range map[string][2]uuid.UUID{
+		"mixed": {mixed, mixedConn}, "unsupported": {unsupported, unsupportedConn}, "second bank": {later, laterConn},
+	} {
+		setUserCurrency(t, db, c[0], "USD")
+		if err := AdoptFirstBankCurrency(db, c[0], c[1]); err != nil {
+			t.Fatalf("%s: AdoptFirstBankCurrency: %v", name, err)
 		}
-		if got := userCurrency(t, db, id); got != "USD" {
+		if got := userCurrency(t, db, c[0]); got != "USD" {
 			t.Errorf("%s: currency = %q, want USD untouched", name, got)
 		}
 	}
 }
 
-func TestSetCurrency_RejectsAChangeAwayFromTheBankCurrency(t *testing.T) {
+func TestSetCurrency_FreeWithABankAndKeepsTheCushion(t *testing.T) {
 	db := testDB(t)
-	svc := &Service{DB: db}
 	userID := testPasswordUser(t, db, uniqueEmail(t))
-	addBankAccount(t, db, userID, "PLN")
+	addBankConnection(t, db, userID, "PLN")
 	setUserCurrency(t, db, userID, "PLN")
+	if _, err := db.Exec(`INSERT INTO flexible_cushions (user_id, amount, currency) VALUES ($1, 400, 'PLN')`, userID); err != nil {
+		t.Fatal(err)
+	}
 
-	if err := svc.setCurrency(userID, "USD"); !errors.Is(err, errCurrencyLockedByBank) {
-		t.Fatalf("setCurrency(USD) error = %v, want errCurrencyLockedByBank", err)
+	if err := setCurrency(db, userID, "EUR"); err != nil {
+		t.Fatalf("setCurrency(EUR): %v", err)
 	}
-	if got := userCurrency(t, db, userID); got != "PLN" {
-		t.Errorf("currency = %q, want PLN unchanged", got)
+	if got := userCurrency(t, db, userID); got != "EUR" {
+		t.Errorf("currency = %q, want EUR", got)
 	}
-	if err := svc.setCurrency(userID, "PLN"); err != nil {
-		t.Errorf("setCurrency(PLN) = %v, want nil (matches the bank)", err)
+	var amount float64
+	var currency string
+	if err := db.QueryRow(`SELECT amount, currency FROM flexible_cushions WHERE user_id=$1`, userID).Scan(&amount, &currency); err != nil {
+		t.Fatal(err)
+	}
+	if amount != 400 || currency != "PLN" {
+		t.Errorf("cushion = %v %s, want 400 PLN as set", amount, currency)
 	}
 }
 
 func TestSetCurrency_FreeChoiceWithoutABank(t *testing.T) {
 	db := testDB(t)
-	svc := &Service{DB: db}
 	userID := testPasswordUser(t, db, uniqueEmail(t))
 
-	if err := svc.setCurrency(userID, "EUR"); err != nil {
+	if err := setCurrency(db, userID, "EUR"); err != nil {
 		t.Fatalf("setCurrency: %v", err)
 	}
 	if got := userCurrency(t, db, userID); got != "EUR" {
@@ -113,24 +124,16 @@ func TestSetCurrency_FreeChoiceWithoutABank(t *testing.T) {
 	}
 }
 
-func TestCurrencies_ListIsConsistentAndOffersRUBAndEUR(t *testing.T) {
-	seen := map[string]bool{}
-	for _, c := range Currencies {
-		if len(c.Code) != 3 || c.Name == "" || seen[c.Code] {
-			t.Errorf("bad or duplicate currency entry %+v", c)
+func TestSelectableCurrencies_OfferTheExpectedCurrencies(t *testing.T) {
+	db := testDB(t)
+	for code, want := range map[string]bool{"RUB": true, "EUR": true, "PLN": true, "USD": true, "VND": false, "XXX": false} {
+		got, err := fx.Selectable(db, code)
+		if err != nil {
+			t.Fatal(err)
 		}
-		seen[c.Code] = true
-		if !AllowedCurrencies[c.Code] {
-			t.Errorf("%s listed but not allowed", c.Code)
+		if got != want {
+			t.Errorf("fx.Selectable(%s) = %v, want %v", code, got, want)
 		}
-	}
-	for _, code := range []string{"RUB", "EUR", "PLN", "USD"} {
-		if !AllowedCurrencies[code] {
-			t.Errorf("%s must be selectable", code)
-		}
-	}
-	if len(AllowedCurrencies) != len(Currencies) {
-		t.Errorf("AllowedCurrencies has %d codes, list has %d", len(AllowedCurrencies), len(Currencies))
 	}
 }
 

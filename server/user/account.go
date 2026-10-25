@@ -2,6 +2,7 @@ package user
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -13,13 +14,12 @@ import (
 	"time"
 
 	"github.com/devnyxie/relorum/auth"
+	"github.com/devnyxie/relorum/emailaddr"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/labstack/echo/v5"
 	"golang.org/x/crypto/bcrypt"
 )
-
-const minPasswordLength = 8
 
 // ErrEmailTaken is createUser's distinguished error for the one collision
 // callers need to react to differently (password signup 409s; Google
@@ -112,6 +112,7 @@ type signupRequest struct {
 	// currency and time zone instead of a server-side guess.
 	Currency string `json:"currency"`
 	Timezone string `json:"timezone"`
+	Country  string `json:"country"`
 }
 
 func (s *Service) Signup(c *echo.Context) error {
@@ -124,19 +125,20 @@ func (s *Service) Signup(c *echo.Context) error {
 		return c.JSON(400, "invalid JSON body")
 	}
 
-	inviteCode := os.Getenv("INVITE_CODE")
-	if inviteCode == "" || req.InviteCode != inviteCode {
+	if !inviteCodeMatches(req.InviteCode) {
 		return c.JSON(403, "invalid invite code")
 	}
 
-	req.FirstName = strings.TrimSpace(req.FirstName)
-	req.LastName = strings.TrimSpace(req.LastName)
-	email := strings.ToLower(strings.TrimSpace(req.Email))
-	if req.FirstName == "" || email == "" || !strings.Contains(email, "@") {
-		return c.JSON(400, "a name and a valid email are required")
+	firstName, lastName, err := parseNames(req.FirstName, req.LastName)
+	if err != nil {
+		return c.JSON(400, err.Error())
 	}
-	if len(req.Password) < minPasswordLength {
-		return c.JSON(400, "password must be at least 8 characters")
+	email, err := emailaddr.Parse(req.Email)
+	if err != nil {
+		return c.JSON(400, err.Error())
+	}
+	if err := validateNewPassword(req.Password, email); err != nil {
+		return c.JSON(400, err.Error())
 	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
@@ -145,14 +147,14 @@ func (s *Service) Signup(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 
-	id, _, err := createUser(s.DB, req.FirstName, req.LastName, email, sql.NullString{String: string(hash), Valid: true}, false)
+	id, _, err := createUser(s.DB, firstName, lastName, email, sql.NullString{String: string(hash), Valid: true}, false)
 	if errors.Is(err, ErrEmailTaken) {
 		// Nobody has proven an unverified signup's address, so signing up
 		// again just replaces its details; the code still goes to the inbox.
 		err = s.DB.QueryRow(
 			`UPDATE users SET first_name=$1, last_name=$2, password_hash=$3
 			 WHERE email=$4 AND email_verified_at IS NULL RETURNING id`,
-			req.FirstName, req.LastName, string(hash), email,
+			firstName, lastName, string(hash), email,
 		).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return c.JSON(409, "email already registered")
@@ -162,8 +164,8 @@ func (s *Service) Signup(c *echo.Context) error {
 		log.Println("Error creating user:", err)
 		return c.JSON(500, "internal server error")
 	}
-	if err := s.applyRegionalDefaults(id, req.Currency, req.Timezone); err != nil {
-		log.Println("Error applying signup currency/time zone:", err)
+	if err := applyRegion(s.DB, id, Region{Currency: req.Currency, Timezone: req.Timezone, Country: req.Country}); err != nil {
+		log.Println("Error applying signup region:", err)
 	}
 
 	// No session until the address is proven (POST /auth/verify-email).
@@ -171,6 +173,12 @@ func (s *Service) Signup(c *echo.Context) error {
 		log.Println("Error sending verification code:", err)
 	}
 	return c.JSON(202, verificationRequired(email))
+}
+
+// inviteCodeMatches gates every new account; no INVITE_CODE means nobody gets in.
+func inviteCodeMatches(code string) bool {
+	want := os.Getenv("INVITE_CODE")
+	return want != "" && subtle.ConstantTimeCompare([]byte(strings.TrimSpace(code)), []byte(want)) == 1
 }
 
 // The response for a password account that still has to enter its code.
@@ -193,7 +201,7 @@ func (s *Service) Login(c *echo.Context) error {
 		return c.JSON(400, "invalid JSON body")
 	}
 
-	email := strings.ToLower(strings.TrimSpace(req.Email))
+	email := emailaddr.Normalize(req.Email)
 	var u User
 	var hash sql.NullString
 	var verified bool

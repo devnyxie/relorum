@@ -6,7 +6,8 @@ import { Check, ChevronDown, Search } from "lucide-react";
 import { formatPrice, formatWholePrice, shortDate } from "@/lib/domain";
 import { formatInterval } from "@/lib/interval";
 import type { BankAmount, BankBill, BankPayee } from "@/lib/items-api";
-import { type BankPick, pickKey } from "@/lib/bank-picks";
+import { type BankPick, accountScope, pickKey } from "@/lib/bank-picks";
+import { useSeveralAccounts } from "@/lib/use-several-accounts";
 import { cn, normalizeForSearch } from "@/lib/utils";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { ItemIcon } from "../item-icon";
@@ -122,6 +123,7 @@ function PayeeContents({ payee, selectedKey, onPick }: { payee: BankPayee; selec
 // opens to show its charges. A shop's row follows everything from it when it
 // can.
 function PayeeRow({ payee, selectedKey, onPick }: { payee: BankPayee; selectedKey: string | null; onPick: (pick: BankPick) => void }) {
+  const scope = accountScope(payee.account, useSeveralAccounts());
   const single = singlePick(payee);
   const whole: BankPick | null = payee.kind === "shop" && payee.merchantId ? { kind: "shop", payee } : null;
   // Opens on its own when what's picked is inside it.
@@ -131,7 +133,10 @@ function PayeeRow({ payee, selectedKey, onPick }: { payee: BankPayee; selectedKe
   const icon = <ItemIcon item={{ name: payee.name, type: payee.suggestedType }} size="md" />;
   const text = (
     <span className="flex min-w-0 flex-1 flex-col">
-      <span className="truncate text-subhead text-foreground">{payee.name}</span>
+      <span className="truncate text-subhead text-foreground">
+        {payee.name}
+        {scope && <span className="text-muted-foreground"> · {scope}</span>}
+      </span>
       <span className="truncate text-footnote tabular-nums text-muted-foreground">{payeeDetail(payee)}</span>
     </span>
   );
@@ -202,7 +207,12 @@ export function PayeeList({ payees, selectedKey, onPick }: { payees: BankPayee[]
 export function PayeeSearch({ payees, selectedKey, onPick }: { payees: BankPayee[]; selectedKey: string | null; onPick: (pick: BankPick) => void }) {
   const [query, setQuery] = useState("");
   const needle = normalizeForSearch(query.trim());
-  const results = payees.filter((p) => normalizeForSearch(p.name).includes(needle) || p.bills.some((b) => normalizeForSearch(b.name).includes(needle)));
+  const results = payees.filter(
+    (p) =>
+      normalizeForSearch(p.name).includes(needle) ||
+      normalizeForSearch(p.account?.bank ?? "").includes(needle) ||
+      p.bills.some((b) => normalizeForSearch(b.name).includes(needle)),
+  );
 
   return (
     <div className="flex flex-col gap-2">

@@ -24,6 +24,12 @@ export interface ExpensesFilterState {
   direction: Direction;
   reported?: boolean;
   accounts: string[]; // bank account ids
+  // The Expenses tab: one bank's figures, or null for every bank. A view,
+  // not a filter - clearing filters keeps it.
+  bank: string | null;
+  // The tab of a manual account (cash, a bank Relorum can't reach), which
+  // has a balance but no transactions; set instead of bank.
+  manual: string | null;
 }
 
 // Balance-after is a running total, only coherent in the default
@@ -47,11 +53,13 @@ export const DEFAULT_FILTERS: ExpensesFilterState = {
   direction: undefined,
   reported: undefined,
   accounts: [],
+  bank: null,
+  manual: null,
 };
 
 // Every filter off; the sort and page size stay.
 export function clearFilters(f: ExpensesFilterState): ExpensesFilterState {
-  return { ...DEFAULT_FILTERS, sort: f.sort, dir: f.dir, limit: f.limit };
+  return { ...DEFAULT_FILTERS, sort: f.sort, dir: f.dir, limit: f.limit, bank: f.bank, manual: f.manual };
 }
 
 function isPageSize(n: number): n is PageSize {
@@ -82,6 +90,8 @@ export function parseFiltersFromSearchParams(params: URLSearchParams): ExpensesF
     direction: directionRaw === "credit" || directionRaw === "debit" ? directionRaw : undefined,
     reported: reportedRaw === "true" ? true : reportedRaw === "false" ? false : undefined,
     accounts: params.getAll("account"),
+    bank: params.get("bank"),
+    manual: params.get("manual"),
   };
 }
 
@@ -99,6 +109,8 @@ export function filtersToSearchParams(f: ExpensesFilterState): URLSearchParams {
   if (f.direction) params.set("direction", f.direction);
   if (f.reported !== undefined) params.set("reported", String(f.reported));
   for (const a of f.accounts) params.append("account", a);
+  if (f.bank) params.set("bank", f.bank);
+  if (f.manual) params.set("manual", f.manual);
   return params;
 }
 

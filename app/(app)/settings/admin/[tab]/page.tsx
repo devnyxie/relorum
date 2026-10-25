@@ -11,6 +11,7 @@ import { AdminBankPickerPreview } from "@/components/app/admin/bank-picker-previ
 import { BankSection } from "@/components/app/settings/bank/bank-section";
 import { AdminCategoryWidgetPreview } from "@/components/app/admin/category-widget-preview";
 import { AdminTrendWidgetPreview } from "@/components/app/admin/trend-widget-preview";
+import { AdminExchangeRates } from "@/components/app/admin/exchange-rates";
 
 const TAB_CONTENT: Record<AdminTabSlug, React.ComponentType> = {
   waitlist: AdminWaitlist,
@@ -21,6 +22,7 @@ const TAB_CONTENT: Record<AdminTabSlug, React.ComponentType> = {
   "bank-picker": AdminBankPickerPreview,
   "category-widget": AdminCategoryWidgetPreview,
   "trend-widget": AdminTrendWidgetPreview,
+  "exchange-rates": AdminExchangeRates,
   // Same width as Settings, so the preview reads as the real page will.
   "bank-v2": () => (
     <div className="mx-auto w-full max-w-2xl p-6">

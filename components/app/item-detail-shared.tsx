@@ -1,41 +1,48 @@
 "use client";
 
+import { ApproxPrimary } from "./approx-primary";
 import { DurationRangeInput } from "./duration-input";
 import { AutosaveText, FieldSelect } from "./autosave-field";
 import { useSerialSave } from "@/lib/save";
-import { formatInterval, presetForDays } from "@/lib/interval";
+import { formatInterval, formatIntervalRange, presetForDays } from "@/lib/interval";
 import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
 import { MoneyAddon } from "./money-addon";
 import { Input } from "@/components/ui/input";
 import { EditorActions } from "./editor-actions";
 import { useEffect, useState } from "react";
-import { CalendarClock, Gauge, History, Link2, Pencil, Plus, RefreshCw, Repeat } from "lucide-react";
+import { Ban, Link2, Plus, RefreshCw } from "lucide-react";
 import {
   type Item,
   type PlanningVisibility,
   TYPE_META,
   LOG_ACTION_LABELS,
-  agoLabel,
+  dueStatus,
+  formatPrice,
   hasStockRange,
   isBankFed,
   isOutOfStock,
   isStockType,
+  monthlyEquivalent,
+  openCancellation,
+  relativeLabel,
   shortDate,
+  stockDaysLeft,
+  stockPercent,
   stockPhase,
   subscriptionRenewalLocked,
   usesQuantityStock,
 } from "@/lib/domain";
 import { CUSTOM_INTERVAL_VALUE, MAX_STOCK_COUNT, cadenceOptionsFor } from "@/lib/items-api";
-import { useAuth, useCurrency } from "@/lib/auth-context";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { PropertyRow } from "@/components/ui/property-row";
-import { StockGauge } from "./stock-gauge";
-import { QuantityGauge } from "./quantity-gauge";
 import { numericInput } from "@/lib/numeric-input";
+import { SettingsRow, SettingsSection } from "./settings/settings-list";
+import { DetailActions, DetailHero, ProgressTrack } from "./detail-layout";
+import { CancelledStatusLine } from "./subscription-lifecycle";
 
 // Pieces shared between the item detail sheet and the standalone item page
 // (item-detail-body.tsx) - both render the exact same content, so this is
-// the one place that owns the stat/quick-action rendering rather than two
+// the one place that owns the hero/action/schedule rendering rather than two
 // copies drifting apart.
 
 // A predicted date derived from a fabricated placeholder cadence (see
@@ -101,91 +108,200 @@ export function buildEditPayload(
   };
 }
 
-// Consumable gets a real discrete-quantity gauge (QuantityGauge), durable
-// with a real stored range gets the day-based StockGauge, everything else
-// gets the fixed-cadence "Repeats"/"Predicted" rows.
-export function ItemStatCards({
-  item,
-  onEdit,
-  onAdjustStockCount,
-}: {
-  item: Item;
-  onEdit: (input: EditPayload) => Promise<void>;
-  onAdjustStockCount: (count: number) => Promise<void>;
-}) {
-  const meta = TYPE_META[item.type];
-  const hasHistory = item.history.length > 0;
-  const [calibrating, setCalibrating] = useState(false);
-  const canEditCadence = !isBankFed(item) && !isStockType(item);
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-  useEffect(() => {
-    setCalibrating(false);
-  }, [item.id]);
-
-  if (usesQuantityStock(item) || hasStockRange(item)) {
-    return (
-      <>
-        <PropertyRow label="Stock" icon={Gauge}>
-          {calibrating ? (
-            <ItemStockCalibration
-              item={item}
-              onEdit={onEdit}
-              onAdjustStockCount={onAdjustStockCount}
-              onDone={() => setCalibrating(false)}
-            />
-          ) : (
-            <div className="group/row flex items-center gap-2">
-              {usesQuantityStock(item) ? (
-                <QuantityGauge item={item} color={meta.colorVar} />
-              ) : (
-                <StockGauge item={item} color={meta.colorVar} />
-              )}
-              <RowEditButton onClick={() => setCalibrating(true)} />
-            </div>
-          )}
-        </PropertyRow>
-        <PropertyRow label={usesQuantityStock(item) ? "Last used" : "Last logged"} icon={History}>
-          {hasHistory ? agoLabel(item.lastLogged) : "No history yet"}
-        </PropertyRow>
-      </>
-    );
-  }
-
+// When the hero shows the item's own entered price, it doubles as the price
+// editor, so the Schedule section doesn't repeat it.
+function heroEditsPrice(item: Item) {
   return (
-    <>
-      <PropertyRow label="Repeats" icon={Repeat}>
-        {canEditCadence ? (
-          <ItemCadenceField item={item} onSave={(intervalDays) => onEdit(buildEditPayload(item, { intervalDays }))} />
-        ) : (
-          <span>{formatInterval(item.avgIntervalDays)}</span>
-        )}
-      </PropertyRow>
-      <PropertyRow label="Last logged" icon={History}>{hasHistory ? agoLabel(item.lastLogged) : "No history yet"}</PropertyRow>
-      <PropertyRow label="Predicted" icon={CalendarClock}>
-        {shortDate(item.predictedNext)}
-        <EstimatedBadge item={item} />
-      </PropertyRow>
-    </>
+    item.price != null &&
+    item.monthlySpend == null &&
+    !isBankFed(item) &&
+    !openCancellation(item) &&
+    !hasStockRange(item)
   );
 }
 
-// Hover-reveal pencil affordance for a property row that needs a boxed
-// mini-form (Cadence, Stock range) instead of a single click-to-edit
-// value - copies item-history-timeline.tsx's existing hover-reveal
-// pencil styling rather than inventing a new one. Hidden-until-hover only
-// kicks in at md (this app's desktop breakpoint, see lib/use-is-desktop.ts) -
-// below that there's no pointer to hover with, so it defaults visible or a
-// touch user could never discover it exists.
-export function RowEditButton({ onClick }: { onClick: () => void }) {
+function ItemPriceField({
+  item,
+  onEdit,
+  appearance,
+}: {
+  item: Item;
+  onEdit: (input: EditPayload) => Promise<void>;
+  appearance?: "field" | "plain";
+}) {
+  const priceRequired = item.type === "subscription" || item.type === "obligation";
   return (
-    <button
-      type="button"
-      aria-label="Edit"
-      onClick={onClick}
-      className="rounded-md p-1 text-muted-foreground transition-opacity hover:bg-card hover:text-foreground md:opacity-0 md:group-hover/row:opacity-100"
-    >
-      <Pencil className="h-3 w-3" />
-    </button>
+    <AutosaveText
+      value={item.price != null ? String(item.price) : ""}
+      format={(price) => formatPrice(Number(price), item.currency)}
+      numeric="decimal"
+      emptyLabel="Add a price"
+      parse={(raw) => {
+        const trimmed = raw.trim();
+        if (trimmed === "") return priceRequired ? null : "";
+        const parsed = Number(trimmed);
+        return Number.isNaN(parsed) || parsed < 0 ? null : trimmed;
+      }}
+      onSave={(price) => onEdit(buildEditPayload(item, { price: price === "" ? undefined : Number(price) }))}
+      ariaLabel="Price"
+      appearance={appearance}
+      className="tabular-nums"
+    />
+  );
+}
+
+// The one number the item is about: what it costs per cycle (or how much
+// stock is left), with how far the cycle has run as a bar and the due date as
+// a sentence underneath.
+export function ItemHero({ item, onEdit }: { item: Item; onEdit: (input: EditPayload) => Promise<void> }) {
+  const currency = item.currency;
+  const color = TYPE_META[item.type].colorVar;
+  const cadence = formatInterval(item.avgIntervalDays).toLowerCase();
+
+  if (openCancellation(item)) {
+    return (
+      <DetailHero
+        value={
+          item.price != null ? (
+            <span className="text-muted-foreground line-through decoration-faint/60">{formatPrice(item.price, currency)}</span>
+          ) : (
+            <span className="text-muted-foreground">{item.lifecycle === "ending" ? "Ending" : "Ended"}</span>
+          )
+        }
+        unit={item.price != null ? cadence : undefined}
+        caption={<CancelledStatusLine item={item} />}
+      />
+    );
+  }
+
+  if (hasStockRange(item)) {
+    const daysLeft = stockDaysLeft(item);
+    const overrun = stockPhase(item) === "overrun";
+    const bar = <ProgressTrack percent={stockPercent(item)} color={overrun ? "var(--destructive)" : color} />;
+    const lasts =
+      item.intervalMaxDays! > item.intervalMinDays!
+        ? `Each one typically lasts ${formatIntervalRange(item.intervalMinDays!, item.intervalMaxDays!)}.`
+        : null;
+
+    if (usesQuantityStock(item)) {
+      const out = isOutOfStock(item);
+      return (
+        <DetailHero
+          value={<span className={cn(out && "text-destructive")}>{out ? "Out of stock" : `${item.stockCount} left`}</span>}
+          visual={bar}
+          caption={
+            overrun
+              ? `The current one is ${plural(-daysLeft, "day")} past its usual life.`
+              : `The current one lasts about ${plural(daysLeft, "more day")}.`
+          }
+        />
+      );
+    }
+
+    return (
+      <DetailHero
+        value={<span className={cn(overrun && "text-destructive")}>{overrun ? `${plural(-daysLeft, "day")} over` : `~${plural(daysLeft, "day")}`}</span>}
+        unit={overrun ? "its usual life" : "left"}
+        visual={bar}
+        caption={
+          <>
+            {lasts}
+            {item.stockCount > 0 && ` ${plural(item.stockCount, "spare")} on hand.`}
+          </>
+        }
+      />
+    );
+  }
+
+  const status = dueStatus(item);
+  const bar = status && (
+    <ProgressTrack percent={status.progress * 100} color={status.tone === "overdue" ? "var(--destructive)" : color} />
+  );
+
+  if (item.monthlySpend != null || item.price != null) {
+    const perMonth = item.monthlySpend != null;
+    // Only cadences of a month or shorter add up to a meaningful year.
+    const yearly = !perMonth && item.avgIntervalDays <= 31 ? monthlyEquivalent(item) * 12 : null;
+    const amount = perMonth ? item.monthlySpend! : item.price!;
+    return (
+      <DetailHero
+        value={
+          heroEditsPrice(item) ? (
+            <ItemPriceField
+              item={item}
+              onEdit={onEdit}
+              appearance="plain"
+            />
+          ) : (
+            formatPrice(amount, currency)
+          )
+        }
+        unit={
+          <>
+            {perMonth ? "a month on average" : cadence}
+            <ApproxPrimary amount={amount} currency={currency} rate={item.primaryRate} className="ml-2" />
+          </>
+        }
+        visual={bar}
+        caption={
+          <>
+            <DueSentence item={item} />
+            {yearly != null && ` ${formatPrice(yearly, currency)} a year.`}
+            <EstimatedBadge item={item} />
+          </>
+        }
+      />
+    );
+  }
+
+  if (!item.predictedNext) return null;
+  const when = relativeLabel(item.predictedNext);
+  return (
+    <DetailHero
+      value={when.charAt(0).toUpperCase() + when.slice(1)}
+      unit={`${status?.tone === "overdue" ? "was due" : "due"} ${shortDate(item.predictedNext)}`}
+      visual={bar}
+      caption={
+        <>
+          Repeats {cadence}.
+          <EstimatedBadge item={item} />
+        </>
+      }
+    />
+  );
+}
+
+function DueSentence({ item }: { item: Item }) {
+  const status = dueStatus(item);
+  if (!status || item.predictedNext === null) return null;
+  const { days, tone } = status;
+  const when = shortDate(item.predictedNext);
+  const verb = item.type === "subscription" ? "Renews" : "Due";
+
+  if (tone === "overdue") {
+    return (
+      <>
+        <span className="font-medium text-destructive">Overdue by {plural(-days, "day")}.</span> It was due {when}.
+      </>
+    );
+  }
+  if (days === 0) {
+    return (
+      <>
+        {verb} <span className="font-medium text-accent">today</span>.
+      </>
+    );
+  }
+  return (
+    <>
+      {verb}{" "}
+      <span className={cn("font-medium", tone === "soon" ? "text-accent" : "text-foreground")}>
+        {relativeLabel(item.predictedNext)}
+      </span>
+      , on {when}.
+    </>
   );
 }
 
@@ -210,43 +326,36 @@ export function ItemStockOverrunPrompt({
   if (!show) return null;
 
   return (
-    <div className="mb-2 flex flex-col gap-2 rounded-md bg-raised p-3">
-      <p className="text-footnote text-muted-foreground">Still have some left?</p>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={onExtend}
-          className="flex-1 rounded-md border border-border py-1.5 text-footnote text-foreground transition-colors hover:bg-popover"
-        >
+    <div className="flex flex-col gap-3 rounded-2xl bg-card p-4 ring-1 ring-foreground/10">
+      <p className="text-callout text-foreground">Still have some left?</p>
+      <DetailActions>
+        <Button variant="outline" size="field" onClick={onExtend}>
           Not yet
-        </button>
-        <button
-          type="button"
-          onClick={onLog}
-          className="flex-1 rounded-md bg-accent py-1.5 text-footnote font-medium text-accent-foreground transition-opacity hover:opacity-90"
-        >
+        </Button>
+        <Button size="field" onClick={onLog}>
           I&apos;m out
-        </button>
-      </div>
+        </Button>
+      </DetailActions>
     </div>
   );
 }
 
-// Log button + Restock/"Add backup" (with its inline AddStockForm) - the
-// one-tap actions the item detail exposes identically whether it's shown
-// as the sheet or the standalone page.
+// The item's main actions: Log, plus Mark cancelled for a subscription or
+// Restock/"Add backup" (with its inline AddStockForm) for stock. A cancelled
+// subscription has none - it comes back through the lifecycle notice.
 export function ItemQuickActions({
   item,
   onLog,
   onAddStock,
+  onMarkCancelled,
 }: {
   item: Item;
   onLog: () => void;
   onAddStock: (quantity?: number, price?: number) => void;
+  onMarkCancelled: () => void;
 }) {
   const [addingStock, setAddingStock] = useState(false);
-  const { user } = useAuth();
-  const currency = useCurrency();
+  const currency = item.currency;
 
   // In-progress "add stock" UI shouldn't carry over to a different item
   // when this stays mounted across a client-side item switch.
@@ -254,23 +363,36 @@ export function ItemQuickActions({
     setAddingStock(false);
   }, [item.id]);
 
+  if (item.lifecycle !== "active") return null;
+
+  const cancelButton = item.type === "subscription" && (
+    <Button variant="outline" size="action" onClick={onMarkCancelled}>
+      <Ban />
+      Mark cancelled
+    </Button>
+  );
+
   if (isBankFed(item)) {
     return (
-      <p className="flex items-center gap-1.5 text-footnote text-muted-foreground">
-        <Link2 className="h-3.5 w-3.5" />
-        Tracked automatically from your bank
-      </p>
+      <div className="flex flex-col gap-3">
+        <p className="flex items-center gap-1.5 text-footnote text-muted-foreground">
+          <Link2 className="size-3.5" />
+          Logged automatically from your bank
+        </p>
+        {cancelButton && <DetailActions>{cancelButton}</DetailActions>}
+      </div>
     );
   }
 
-  const logDisabled = subscriptionRenewalLocked(item) || isOutOfStock(item);
-  const logTitle = subscriptionRenewalLocked(item)
-    ? `Next renewal available ${shortDate(item.predictedNext)}`
+  const lockedUntil = subscriptionRenewalLocked(item) ? item.predictedNext : null;
+  const logDisabled = lockedUntil !== null || isOutOfStock(item);
+  const logTitle = lockedUntil
+    ? `Next renewal available ${shortDate(lockedUntil)}`
     : isOutOfStock(item)
       ? "Out of stock - log a purchase first"
       : undefined;
-  const logLabel = subscriptionRenewalLocked(item)
-    ? `Renewed - next ${shortDate(item.predictedNext)}`
+  const logLabel = lockedUntil
+    ? `Renewed - next ${shortDate(lockedUntil)}`
     : isOutOfStock(item)
       ? "Out of stock"
       : LOG_ACTION_LABELS[item.type];
@@ -281,47 +403,101 @@ export function ItemQuickActions({
         ? "Restock"
         : "Add backup";
 
-  const addStockForm = (
-    <AddStockForm
-      item={item}
-      currency={currency}
-      onSave={(quantity, price) => {
-        onAddStock(quantity, price);
-        setAddingStock(false);
-      }}
-      onCancel={() => setAddingStock(false)}
-    />
-  );
-
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-2">
-        <Button size="sm" onClick={onLog} disabled={logDisabled} title={logTitle}>
-          <RefreshCw className="h-3.5 w-3.5" />
-          {logLabel}
+      <DetailActions>
+        <Button size="action" onClick={onLog} disabled={logDisabled} title={logTitle}>
+          <RefreshCw />
+          <span className="truncate">{logLabel}</span>
         </Button>
-        {hasStockRange(item) && !addingStock && (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={item.stockCount >= MAX_STOCK_COUNT}
-            onClick={() => setAddingStock(true)}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {restockLabel}
-          </Button>
-        )}
-      </div>
-      {addingStock && addStockForm}
+        {cancelButton ||
+          (hasStockRange(item) && (
+            <Button
+              variant="outline"
+              size="action"
+              disabled={item.stockCount >= MAX_STOCK_COUNT || addingStock}
+              onClick={() => setAddingStock(true)}
+            >
+              <Plus />
+              <span className="truncate">{restockLabel}</span>
+            </Button>
+          ))}
+      </DetailActions>
+      {addingStock && (
+        <AddStockForm
+          item={item}
+          currency={currency}
+          onSave={(quantity, price) => {
+            onAddStock(quantity, price);
+            setAddingStock(false);
+          }}
+          onCancel={() => setAddingStock(false)}
+        />
+      )}
     </div>
   );
 }
 
+// What sets the item's rhythm and cost: cadence (or, for stock, how long each
+// one lasts and how many are on hand) and its price.
+export function ItemScheduleSection({
+  item,
+  onEdit,
+  onAdjustStockCount,
+}: {
+  item: Item;
+  onEdit: (input: EditPayload) => Promise<void>;
+  onAdjustStockCount: (count: number) => Promise<void>;
+}) {
+  const linked = isBankFed(item);
+
+  return (
+    <SettingsSection title="Schedule">
+      {hasStockRange(item) ? (
+        <>
+          <SettingsRow label="Each one lasts">
+            <ItemStockRangeField item={item} onEdit={onEdit} />
+          </SettingsRow>
+          <SettingsRow label={usesQuantityStock(item) ? "In stock" : "Spares"}>
+            <AutosaveText
+              value={String(item.stockCount)}
+              numeric="integer"
+              parse={(raw) => {
+                const count = parseInt(raw, 10);
+                return Number.isNaN(count) || count < 0 || count > MAX_STOCK_COUNT ? null : String(count);
+              }}
+              onSave={(count) => onAdjustStockCount(Number(count))}
+              ariaLabel={usesQuantityStock(item) ? "In stock" : "Spares"}
+              className="tabular-nums"
+            />
+          </SettingsRow>
+        </>
+      ) : (
+        <SettingsRow label="Repeats">
+          {!linked && !isStockType(item) ? (
+            <ItemCadenceField item={item} onSave={(intervalDays) => onEdit(buildEditPayload(item, { intervalDays }))} />
+          ) : (
+            <span className="text-footnote text-muted-foreground">
+              {formatInterval(item.avgIntervalDays)}
+              {linked && ", from your bank"}
+            </span>
+          )}
+        </SettingsRow>
+      )}
+      {!linked && !heroEditsPrice(item) && (
+        <SettingsRow label="Price">
+          <ItemPriceField item={item} onEdit={onEdit} />
+        </SettingsRow>
+      )}
+    </SettingsSection>
+  );
+}
+
 // Logs a real stock purchase (quantity + optional price) - unlike the
-// plain stock-count correction in ItemStockRangeEditor below, this
-// inserts item_events row(s) so it shows up in History and, if priced, in
-// spend totals (see server/items.go's addStockPurchase). maxAddable
-// clamps quantity so the resulting total can't exceed MAX_STOCK_COUNT.
+// plain stock-count correction in ItemScheduleSection, this inserts
+// item_events row(s) so it shows up in History and, if priced, in spend
+// totals (see server/items.go's addStockPurchase). maxAddable clamps
+// quantity so the resulting total can't exceed MAX_STOCK_COUNT.
 function AddStockForm({
   item,
   currency,
@@ -345,7 +521,7 @@ function AddStockForm({
     price.trim() === "" || (parsedPrice !== null && !Number.isNaN(parsedPrice) && parsedPrice >= 0);
 
   return (
-    <div className="flex w-full flex-col gap-1.5 rounded-md bg-raised p-2">
+    <div className="flex w-full flex-col gap-1.5 rounded-xl bg-card p-2 ring-1 ring-foreground/10">
       <div className="flex items-center gap-2">
         <Input
           autoFocus
@@ -409,25 +585,18 @@ function ItemCadenceField({ item, onSave }: { item: Item; onSave: (intervalDays:
   );
 }
 
-// Calibrating stock: the min/max day range (saved together, once focus
-// leaves it) and a raw stock-count correction, each saved on its own.
-function ItemStockCalibration({
-  item,
-  onEdit,
-  onAdjustStockCount,
-  onDone,
-}: {
-  item: Item;
-  onEdit: (input: EditPayload) => Promise<void>;
-  onAdjustStockCount: (count: number) => Promise<void>;
-  onDone: () => void;
-}) {
+// The min/max day range, saved together once focus leaves it.
+function ItemStockRangeField({ item, onEdit }: { item: Item; onEdit: (input: EditPayload) => Promise<void> }) {
   const savedMin = String(item.intervalMinDays ?? item.avgIntervalDays);
   const savedMax = String(item.intervalMaxDays ?? item.avgIntervalDays);
   const [range, setRange] = useState({ min: savedMin, max: savedMax });
   const { queue } = useSerialSave((next: { intervalMinDays: number; intervalMaxDays: number }) =>
     onEdit(buildEditPayload(item, next)),
   );
+
+  useEffect(() => {
+    setRange({ min: savedMin, max: savedMax });
+  }, [savedMin, savedMax]);
 
   function commitRange() {
     const min = parseInt(range.min, 10);
@@ -440,37 +609,19 @@ function ItemStockCalibration({
   }
 
   return (
-    <div className="flex w-full flex-col gap-2 rounded-md bg-raised p-2">
-      <div
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commitRange();
-        }}
-      >
-        <DurationRangeInput
-          min={range.min}
-          max={range.max}
-          onChange={setRange}
-          minLabel="Shortest interval"
-          maxLabel="Longest interval"
-        />
-      </div>
-      <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-1.5">
-        <span className="text-caption text-muted-foreground">Current stock</span>
-        <AutosaveText
-          value={String(item.stockCount)}
-          numeric="integer"
-          parse={(raw) => {
-            const count = parseInt(raw, 10);
-            return Number.isNaN(count) || count < 0 || count > MAX_STOCK_COUNT ? null : String(count);
-          }}
-          onSave={(count) => onAdjustStockCount(Number(count))}
-          ariaLabel="Current stock"
-          className="text-right tabular-nums"
-        />
-      </div>
-      <Button variant="outline" size="field" className="self-end pointer-coarse:self-stretch" onClick={onDone}>
-        Done
-      </Button>
+    <div
+      className="w-64 max-w-full"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commitRange();
+      }}
+    >
+      <DurationRangeInput
+        min={range.min}
+        max={range.max}
+        onChange={setRange}
+        minLabel="Shortest it lasts"
+        maxLabel="Longest it lasts"
+      />
     </div>
   );
 }

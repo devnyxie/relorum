@@ -1,5 +1,5 @@
 // Package user is the account domain: the User type, signup/login/logout/
-// me, and profile settings (currency, country, categorization opt-in).
+// me, and profile settings (primary currency, country, categorization opt-in).
 // Depends on server/auth for session primitives (CreateSession,
 // SessionCookie, UserIDFromContext, IsAdminEmail) - never the other way
 // around, which is what keeps auth<->user acyclic (auth has no notion of
@@ -57,17 +57,21 @@ type User struct {
 	LastName  string    `json:"last_name"`
 	Username  string    `json:"username"`
 	Email     string    `json:"email"`
-	Currency  string    `json:"currency"`
+	// PrimaryCurrency is the one totals add up in (see currency.go).
+	PrimaryCurrency string `json:"primary_currency"`
 	// NOT NULL, defaults to "PL" for new users (see
 	// server/db/migrations/00001_users.sql) - always present, never a real
 	// "do we know yet" nil.
 	Country                        string `json:"country"`
 	Timezone                       string `json:"timezone"`
 	ShareCategorizationCorrections bool   `json:"share_categorization_corrections"`
+	ShowExpensesOverview           bool   `json:"show_expenses_overview"`
 	IsAdmin                        bool   `json:"is_admin"`
 	// The release whose notes were last dismissed (see lib/changelog.ts).
-	LastSeenVersion *string   `json:"last_seen_version"`
-	CreatedAt       time.Time `json:"created_at"`
+	LastSeenVersion *string `json:"last_seen_version"`
+	// nil until the setup wizard is finished or skipped.
+	SetupCompletedAt *time.Time `json:"setup_completed_at"`
+	CreatedAt        time.Time  `json:"created_at"`
 }
 
 func (s *Service) GetUser(c *echo.Context) error {
@@ -84,10 +88,10 @@ func (s *Service) GetUser(c *echo.Context) error {
 	return c.JSON(200, u)
 }
 
-const userColumns = "id, first_name, last_name, username, email, currency, country, timezone, share_categorization_corrections, last_seen_version, created_at"
+const userColumns = "id, first_name, last_name, username, email, primary_currency, country, timezone, share_categorization_corrections, show_expenses_overview, last_seen_version, setup_completed_at, created_at"
 
 func (u *User) scanTargets() []any {
-	return []any{&u.ID, &u.FirstName, &u.LastName, &u.Username, &u.Email, &u.Currency, &u.Country, &u.Timezone, &u.ShareCategorizationCorrections, &u.LastSeenVersion, &u.CreatedAt}
+	return []any{&u.ID, &u.FirstName, &u.LastName, &u.Username, &u.Email, &u.PrimaryCurrency, &u.Country, &u.Timezone, &u.ShareCategorizationCorrections, &u.ShowExpensesOverview, &u.LastSeenVersion, &u.SetupCompletedAt, &u.CreatedAt}
 }
 
 var releaseVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
@@ -127,7 +131,16 @@ func (s *Service) UpdateFlexibleCushion(c *echo.Context) error {
 	if req.Amount != nil && (*req.Amount < 0 || *req.Amount > maxFlexibleCushion) {
 		return c.JSON(400, "invalid cushion amount")
 	}
-	if _, err := s.DB.Exec("UPDATE users SET flexible_cushion=$1 WHERE id=$2", req.Amount, userID); err != nil {
+	// A set amount is in the primary currency the user sees it in, and
+	// keeps that currency from then on.
+	query := `DELETE FROM flexible_cushions WHERE user_id=$1`
+	args := []any{userID}
+	if req.Amount != nil {
+		query = `INSERT INTO flexible_cushions (user_id, amount, currency) SELECT id, $2, primary_currency FROM users WHERE id=$1
+		         ON CONFLICT (user_id) DO UPDATE SET amount=EXCLUDED.amount, currency=EXCLUDED.currency`
+		args = append(args, *req.Amount)
+	}
+	if _, err := s.DB.Exec(query, args...); err != nil {
 		log.Println("Error updating flexible cushion:", err)
 		return c.JSON(500, "internal server error")
 	}

@@ -1,19 +1,11 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
+import { BrandGradient } from "@/components/brand-gradient/brand-gradient";
 import { HERO_BADGE, HERO_HEADLINE, HERO_SUBCOPY } from "./hero-copy";
 import { WaitlistForm } from "./waitlist-form";
 import { OverviewMockup } from "./overview-mockup";
 import { MarketingNav } from "./marketing-nav";
-
-// ssr:false + next/dynamic means the three.js/@react-three/fiber chunk only
-// downloads once a visitor actually lands on this variant — the starfield
-// and grid variants never pay for it.
-const ShaderGradientBg = dynamic(
-  () => import("./shader-gradient-bg").then((m) => m.ShaderGradientBg),
-  { ssr: false, loading: () => null },
-);
 
 function FadeUp({
   children,
@@ -37,21 +29,16 @@ function FadeUp({
 }
 
 export function HeroGradient() {
-  const prefersReducedMotion = useReducedMotion();
-
   return (
     <div className="relative flex flex-1 flex-col overflow-hidden">
-      {/* Ambient background — the shader mesh sits underneath, blurred and
-          dimmed into a soft wash (not a crisp demo-widget render), with a
-          dark vignette so text stays legible over any part of the gradient.
-          Reduced-motion visitors get a static frame instead of the animated
-          canvas, not nothing — motion is the only thing that changes. */}
+      {/* The gradient blurred and dimmed into a soft wash, with a vignette so
+          text stays legible; the blur hides resolution, so it renders at half. */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden bg-background">
         <div
           className="absolute -inset-x-1/4 -inset-y-1/4"
           style={{ filter: "blur(70px) saturate(1.15)", opacity: 0.55 }}
         >
-          <ShaderGradientBg animate={!prefersReducedMotion} />
+          <BrandGradient soft />
         </div>
         <div className="absolute inset-0 bg-radial from-transparent via-background/40 to-background" />
         <div className="absolute inset-0 bg-linear-to-b from-transparent via-transparent to-background" />

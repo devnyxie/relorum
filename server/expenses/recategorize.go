@@ -35,7 +35,7 @@ func (s *Service) RecategorizeAll(userID uuid.UUID, onProgress func(processed, t
 		`SELECT t.id, t.category, COALESCE(t.counterparty_name, ''), COALESCE(t.description, ''), t.credit_debit,
 		        t.booking_date, t.amount, t.currency, t.creditor_iban, t.series_id
 		 FROM bank_transactions t
-		 JOIN bank_accounts ba ON ba.id = t.account_id
+		 JOIN accounts ba ON ba.id = t.account_id
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
 		 WHERE bc.user_id = $1 AND t.category_manual = false
 		 ORDER BY t.booking_date ASC NULLS LAST`,
@@ -94,8 +94,7 @@ func (s *Service) RecategorizeAll(userID uuid.UUID, onProgress func(processed, t
 			if r.creditorIBAN.Valid {
 				creditorIBAN = &r.creditorIBAN.String
 			}
-			categoryEligible := merchants.RecurringEligible(category, generic)
-			if attachErr := s.Payments.AttachTransactionToSeries(r.id, userID, fp, r.currency, r.cd, r.amount, r.bookingDate.Time, creditorIBAN, categoryEligible, merchantID); attachErr != nil {
+			if attachErr := s.Payments.AttachTransactionToSeries(r.id, userID, fp, r.currency, r.cd, r.amount, r.bookingDate.Time, creditorIBAN, merchantID); attachErr != nil {
 				log.Println("Error attaching transaction to payment series during recategorize:", attachErr)
 			}
 		}

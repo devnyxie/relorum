@@ -1,0 +1,68 @@
+"use client";
+
+import { Check, Minus } from "lucide-react";
+import { SettingsRow, SettingsSection } from "@/components/app/settings/settings-list";
+import { useAppState } from "@/lib/app-state";
+import { useAuth } from "@/lib/auth-context";
+import { bankLabel } from "@/lib/bank-api";
+import { cn } from "@/lib/utils";
+import { StepHeader } from "./step-parts";
+
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+export function DoneStep() {
+  const { user } = useAuth();
+  const { bankConnections, items, goals } = useAppState();
+  if (!user) return null;
+
+  const city = user.timezone.split("/").at(-1)?.replace(/_/g, " ") ?? user.timezone;
+  const rows = [
+    { label: "Profile", done: true, detail: `Totals in ${user.primary_currency}, days follow ${city} time.` },
+    {
+      label: "Bank",
+      done: bankConnections.length > 0,
+      detail:
+        bankConnections.length > 0
+          ? bankConnections.map(bankLabel).join(", ")
+          : "Not connected yet. Connect one any time in Settings → Bank.",
+    },
+    {
+      label: "Tracked payments",
+      done: items.length > 0,
+      detail: items.length > 0 ? plural(items.length, "item", "items") : "None yet. Add one with + whenever you like.",
+    },
+    {
+      label: "Goals",
+      done: goals.length > 0,
+      detail: goals.length > 0 ? plural(goals.length, "goal", "goals") : "None yet. Goals live on Home.",
+    },
+  ];
+
+  return (
+    <>
+      <StepHeader title="You're all set" description="Here's what's ready. Everything can be changed later in Settings." />
+      <SettingsSection>
+        {rows.map((row) => (
+          <SettingsRow
+            key={row.label}
+            label={row.label}
+            description={row.detail}
+            leading={
+              <span
+                className={cn(
+                  "flex size-7 shrink-0 items-center justify-center rounded-full",
+                  row.done ? "bg-accent text-accent-foreground" : "bg-foreground/10 text-muted-foreground",
+                )}
+                aria-label={row.done ? "Done" : "Skipped"}
+              >
+                {row.done ? <Check className="size-3.5" /> : <Minus className="size-3.5" />}
+              </span>
+            }
+          />
+        ))}
+      </SettingsSection>
+    </>
+  );
+}

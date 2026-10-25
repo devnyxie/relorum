@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devnyxie/relorum/fx"
+	"github.com/devnyxie/relorum/scope"
 	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"
@@ -53,7 +55,7 @@ func testUser(t *testing.T, db *sql.DB) uuid.UUID {
 	t.Helper()
 	userID := uuid.New()
 	_, err := db.Exec(
-		`INSERT INTO users (id, username, email, first_name, last_name, currency) VALUES ($1,$2,$3,'Expenses','Test','PLN')`,
+		`INSERT INTO users (id, username, email, first_name, last_name, primary_currency) VALUES ($1,$2,$3,'Expenses','Test','PLN')`,
 		userID, "expenses-test-"+userID.String(), "expenses-test-"+userID.String()+"@example.invalid",
 	)
 	if err != nil {
@@ -75,7 +77,7 @@ func testBankAccount(t *testing.T, db *sql.DB, userID uuid.UUID) uuid.UUID {
 }
 
 // testBankAccountWithIBAN is testBankAccount with an explicit IBAN, for
-// tests exercising isInternalTransfer, which matches on bank_accounts.iban.
+// tests exercising isInternalTransfer, which matches on accounts.iban.
 func testBankAccountWithIBAN(t *testing.T, db *sql.DB, userID uuid.UUID, iban string) uuid.UUID {
 	t.Helper()
 	connID := uuid.New()
@@ -89,8 +91,8 @@ func testBankAccountWithIBAN(t *testing.T, db *sql.DB, userID uuid.UUID, iban st
 	}
 	accountID := uuid.New()
 	_, err = db.Exec(
-		`INSERT INTO bank_accounts (id, connection_id, user_id, account_uid, iban, currency, created_at)
-		 VALUES ($1,$2,$3,$4,NULLIF($5,''),'PLN',now())`,
+		`INSERT INTO accounts (kind, id, connection_id, user_id, account_uid, iban, currency, created_at)
+		 VALUES ('bank', $1,$2,$3,$4,NULLIF($5,''),'PLN',now())`,
 		accountID, connID, userID, uuid.New().String(), iban,
 	)
 	if err != nil {
@@ -130,7 +132,11 @@ func TestFetchSpendLedger_ScansAndResolvesInternalTransfers(t *testing.T) {
 	seedTransaction(t, db, accountA, txnDate, 200, "DBIT", "Other", ibanA, otherPersonIBAN) // real spend, not internal
 
 	svc := &Service{DB: db}
-	ledger, err := svc.fetchSpendLedger(userID, from, to)
+	sc, err := scope.All(db, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := svc.fetchSpendLedger(sc, fx.NewTable(nil), from, to)
 	if err != nil {
 		t.Fatalf("fetchSpendLedger: %v", err)
 	}

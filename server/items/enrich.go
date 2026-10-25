@@ -33,6 +33,10 @@ type HistoryEvent struct {
 	// FromBank marks a bank charge: its date and amount are the bank's, not
 	// editable here.
 	FromBank bool `json:"fromBank"`
+	// Price is in Currency (the charge's own); PrimaryPrice is it in the
+	// user's primary currency at that day's rate, nil when no rate covers it.
+	Currency     string   `json:"currency"`
+	PrimaryPrice *float64 `json:"primaryPrice,omitempty"`
 }
 
 type Item struct {
@@ -42,7 +46,15 @@ type Item struct {
 	Tags            []tags.Tag `json:"tags"`
 	AvgIntervalDays int        `json:"avgIntervalDays"`
 	LastLogged      string     `json:"lastLogged"`
-	PredictedNext   string     `json:"predictedNext"`
+	// Nil once a subscription is cancelled: nothing more is expected.
+	PredictedNext *string `json:"predictedNext"`
+	// Lifecycle is "active", or "ending"/"inactive" for a cancelled
+	// subscription; Cancellations are its breaks, newest first (see
+	// cancellation.go). ChargeAfterEndID is a bank charge dated after the
+	// paid period ended.
+	Lifecycle        string         `json:"lifecycle"`
+	Cancellations    []Cancellation `json:"cancellations"`
+	ChargeAfterEndID *uuid.UUID     `json:"chargeAfterEndId,omitempty"`
 	// Only set for consumable/durable items with a real stored range - nil
 	// for cadence items and bank-linked items (no min/max to derive from a
 	// single averaged number). Frontend gates gauge rendering on presence
@@ -92,6 +104,11 @@ type Item struct {
 	LastViewedAt *string `json:"lastViewedAt"`
 	// PinnedAt is set while the item is pinned to the sidebar - see SetPinned.
 	PinnedAt *string `json:"pinnedAt"`
+	// Price and MonthlySpend are in Currency (its bank account's, or the
+	// primary currency it was made in). PrimaryRate converts them to the
+	// user's primary currency at today's rate; nil when no rate covers it.
+	Currency    string   `json:"currency"`
+	PrimaryRate *float64 `json:"primaryRate"`
 }
 
 // RawRow is a tracked_items row left-joined against both possible 1:1
@@ -114,6 +131,7 @@ type RawRow struct {
 
 	LastViewedAt sql.NullTime
 	PinnedAt     sql.NullTime
+	Currency     string
 }
 
 // hydrateIcon copies a RawRow/Row's icon-override columns onto an Item -
@@ -143,7 +161,8 @@ const TrackedColumns = `
 	SELECT ti.id, ti.name, ti.type, ti.page, ti.price,
 	       ti.cadence_interval_days, ti.cadence_last_logged, ti.cadence_predicted_next,
 	       ti.interval_min_days, ti.interval_max_days, ti.stock_last_logged, ti.stock_predicted_next,
-	       ti.icon_key, ti.custom_icon_id, ti.planning_visibility, ti.last_viewed_at, ti.pinned_at
+	       ti.icon_key, ti.custom_icon_id, ti.planning_visibility, ti.last_viewed_at, ti.pinned_at,
+	       ti.currency
 	FROM tracked_items_full ti`
 
 func ScanRow(scan func(dest ...any) error) (RawRow, error) {
@@ -153,6 +172,7 @@ func ScanRow(scan func(dest ...any) error) (RawRow, error) {
 		&r.CadenceIntervalDays, &r.CadenceLastLogged, &r.CadencePredictedNext,
 		&r.StockMinDays, &r.StockMaxDays, &r.StockLastLogged, &r.StockPredictedNext,
 		&r.IconKey, &r.CustomIconID, &r.PlanningVisibility, &r.LastViewedAt, &r.PinnedAt,
+		&r.Currency,
 	)
 	return r, err
 }
@@ -211,11 +231,28 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 		return nil, err
 	}
 
+	cancellationsByItem, err := loadCancellations(q, placeholders, idArgs)
+	if err != nil {
+		return nil, err
+	}
+
+	primaryRates, err := loadPrimaryRates(q, today, placeholders, idArgs)
+	if err != nil {
+		return nil, err
+	}
+
 	// created_at DESC is a tiebreaker, not the primary sort: several events
 	// can legitimately share an occurred_at date, and without a secondary
-	// key their relative order is undefined.
+	// key their relative order is undefined. Each price also comes in the
+	// item's currency and the primary currency, at its own day's rate.
 	eventRows, err := q.Query(
-		fmt.Sprintf(`SELECT item_id, id, occurred_at, kind, price, notes, transaction_id IS NOT NULL FROM item_events WHERE item_id IN (%s) ORDER BY occurred_at DESC, created_at DESC`, placeholders),
+		fmt.Sprintf(`SELECT e.item_id, e.id, e.occurred_at, e.kind, e.price, e.currency, e.notes, e.transaction_id IS NOT NULL,
+		        e.price * fx_rate(e.currency, ti.currency, e.occurred_at::date),
+		        round(e.price * fx_rate(e.currency, u.primary_currency, e.occurred_at::date), 2)
+		 FROM item_events e
+		 JOIN tracked_items ti ON ti.id = e.item_id
+		 JOIN users u ON u.id = ti.user_id
+		 WHERE e.item_id IN (%s) ORDER BY e.occurred_at DESC, e.created_at DESC`, placeholders),
 		idArgs...,
 	)
 	if err != nil {
@@ -232,18 +269,20 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 		var itemID, eventID uuid.UUID
 		var occurredAt time.Time
 		var kind string
-		var price sql.NullFloat64
+		var price, itemPrice, primaryPrice sql.NullFloat64
+		var currency string
 		var notes sql.NullString
 		var fromBank bool
-		if err := eventRows.Scan(&itemID, &eventID, &occurredAt, &kind, &price, &notes, &fromBank); err != nil {
+		if err := eventRows.Scan(&itemID, &eventID, &occurredAt, &kind, &price, &currency, &notes, &fromBank, &itemPrice, &primaryPrice); err != nil {
 			continue
 		}
 		occurredAt = occurredAt.UTC()
-		he := HistoryEvent{ID: eventID, Date: occurredAt.Format("2006-01-02"), Kind: kind, FromBank: fromBank}
+		he := HistoryEvent{ID: eventID, Date: occurredAt.Format("2006-01-02"), Kind: kind, FromBank: fromBank,
+			Currency: currency, PrimaryPrice: NullFloatPtr(primaryPrice)}
 		if fromBank {
 			chargeCountByItem[itemID]++
-			if price.Valid && !occurredAt.Before(spendSince) {
-				recentChargesByItem[itemID] += price.Float64
+			if itemPrice.Valid && !occurredAt.Before(spendSince) {
+				recentChargesByItem[itemID] += itemPrice.Float64
 			}
 		}
 		if price.Valid {
@@ -290,6 +329,8 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 			PredictionConfidence: "measured",
 			Tags:                 tagsByItem[r.ID],
 			Rules:                rules,
+			Currency:             r.Currency,
+			PrimaryRate:          primaryRates[r.ID],
 		}
 		if out.Tags == nil {
 			out.Tags = []tags.Tag{}
@@ -309,6 +350,7 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 			out.MonthlySpend = &monthly
 		}
 
+		var predictedNext time.Time
 		if IsStockType(r.Type) {
 			minDays := int(r.StockMinDays.Int64)
 			maxDays := int(r.StockMaxDays.Int64)
@@ -316,11 +358,21 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 			out.IntervalMinDays = &minDays
 			out.IntervalMaxDays = &maxDays
 			out.LastLogged = r.StockLastLogged.Time.UTC().Format("2006-01-02")
-			out.PredictedNext = r.StockPredictedNext.Time.UTC().Format("2006-01-02")
+			predictedNext = r.StockPredictedNext.Time
 		} else {
 			out.AvgIntervalDays = int(r.CadenceIntervalDays.Int64)
 			out.LastLogged = r.CadenceLastLogged.Time.UTC().Format("2006-01-02")
-			out.PredictedNext = r.CadencePredictedNext.Time.UTC().Format("2006-01-02")
+			predictedNext = r.CadencePredictedNext.Time
+		}
+		out.Cancellations = cancellationsByItem[r.ID]
+		if out.Cancellations == nil {
+			out.Cancellations = []Cancellation{}
+		}
+		var open *Cancellation
+		out.Lifecycle, open = lifecycle(out.Cancellations, today)
+		if out.Lifecycle == LifecycleActive {
+			next := predictedNext.UTC().Format("2006-01-02")
+			out.PredictedNext = &next
 		}
 		out.StockCount = purchaseCountByItem[r.ID] - cycleCountByItem[r.ID] - adjustmentCountByItem[r.ID]
 		if out.StockCount < 0 {
@@ -330,6 +382,7 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 		if out.History == nil {
 			out.History = []HistoryEvent{}
 		}
+		out.ChargeAfterEndID = chargeAfterEnd(out.History, open)
 		result = append(result, out)
 	}
 
@@ -340,10 +393,13 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 // shop by its merchant's.
 func loadRules(q Querier, placeholders string, idArgs []any) (map[uuid.UUID][]Rule, error) {
 	rows, err := q.Query(
-		fmt.Sprintf(`SELECT r.item_id, r.id, r.kind, COALESCE(ps.resolved_name, m.clean_name, '')
+		fmt.Sprintf(`SELECT r.item_id, r.id, r.kind, COALESCE(ps.resolved_name, m.clean_name, ''),
+		        ba.id IS NOT NULL, COALESCE(NULLIF(ba.name, ''), ba.iban, ''), COALESCE(bc.custom_name, bc.aspsp_name, '')
 		 FROM item_rules r
 		 LEFT JOIN payment_series_resolved ps ON ps.id = r.series_id
 		 LEFT JOIN merchants m ON m.id = r.merchant_id
+		 LEFT JOIN accounts ba ON ba.id = COALESCE(r.account_id, ps.account_id)
+		 LEFT JOIN bank_connections bc ON bc.id = ba.connection_id
 		 WHERE r.item_id IN (%s) ORDER BY r.created_at`, placeholders),
 		idArgs...,
 	)
@@ -356,11 +412,41 @@ func loadRules(q Querier, placeholders string, idArgs []any) (map[uuid.UUID][]Ru
 		var itemID uuid.UUID
 		var rule Rule
 		var kind string
-		if err := rows.Scan(&itemID, &rule.ID, &kind, &rule.Name); err != nil {
+		var hasAccount bool
+		var account RuleAccount
+		if err := rows.Scan(&itemID, &rule.ID, &kind, &rule.Name, &hasAccount, &account.Name, &account.Bank); err != nil {
 			return nil, err
+		}
+		if hasAccount {
+			rule.Account = &account
 		}
 		rule.Kind = apiRuleKind(kind)
 		out[itemID] = append(out[itemID], rule)
+	}
+	return out, rows.Err()
+}
+
+// loadPrimaryRates is today's rate from each item's currency to its owner's
+// primary currency; an item no rate covers is left out.
+func loadPrimaryRates(q Querier, today time.Time, placeholders string, idArgs []any) (map[uuid.UUID]*float64, error) {
+	rows, err := q.Query(
+		fmt.Sprintf(`SELECT ti.id, fx_rate(ti.currency, u.primary_currency, $%d::date)
+		 FROM tracked_items ti JOIN users u ON u.id = ti.user_id
+		 WHERE ti.id IN (%s)`, len(idArgs)+1, placeholders),
+		append(append([]any{}, idArgs...), today)...,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]*float64{}
+	for rows.Next() {
+		var id uuid.UUID
+		var rate sql.NullFloat64
+		if err := rows.Scan(&id, &rate); err != nil {
+			return nil, err
+		}
+		out[id] = NullFloatPtr(rate)
 	}
 	return out, rows.Err()
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { SearchableSelect } from "@/components/app/searchable-select";
+import { useCurrencyOptions } from "@/lib/use-currency-options";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { LayoutGroup, motion } from "motion/react";
@@ -7,8 +9,9 @@ import { toast } from "sonner";
 import { ChevronRight, Landmark, Search, X } from "lucide-react";
 import type { ItemType } from "@/lib/domain";
 import { useAppState } from "@/lib/app-state";
-import { useCurrency } from "@/lib/auth-context";
-import { type BankPick, pickFacts } from "@/lib/bank-picks";
+import { usePrimaryCurrency } from "@/lib/auth-context";
+import { type BankPick, accountScope, pickFacts } from "@/lib/bank-picks";
+import { useSeveralAccounts } from "@/lib/use-several-accounts";
 import { getBankBillPick, getBankPayees, type BankPayee, type CreateItemDraft } from "@/lib/items-api";
 import {
   KIND_COPY,
@@ -42,8 +45,8 @@ const reveal = { type: "spring", bounce: 0, duration: 0.4 } as const;
 const sectionTitle = "text-caption2 font-medium uppercase tracking-widest text-faint";
 
 // What the item will follow, in a line under the form.
-function pickSummary(pick: BankPick): { title: string; detail: string } {
-  const name = pick.payee.name;
+function pickSummary(pick: BankPick, scope: string | null): { title: string; detail: string } {
+  const name = scope ? `${pick.payee.name} · ${scope}` : pick.payee.name;
   if (pick.kind === "shop") return { title: `Every charge from ${name}`, detail: "Now and later. Its monthly cost is what you really spend." };
   if (pick.kind === "bill") return { title: `Follows the ${name} bill`, detail: "Price, dates and history update themselves from your bank." };
   const n = pick.charges.length;
@@ -71,11 +74,15 @@ export function AddItemModal({
   initialSeriesId?: string | null;
 }) {
   const { items, bankState } = useAppState();
-  const currency = useCurrency();
+  const currency = usePrimaryCurrency();
+  const severalAccounts = useSeveralAccounts();
   const [payees, setPayees] = useState<BankPayee[] | null>(null);
   const [stage, setStage] = useState<"pick" | "form">("pick");
   const [draft, setDraft] = useState<ItemDraft>(() => newItemDraft("subscription"));
   const [pick, setPick] = useState<BankPick | null>(null);
+  // A manual item's own currency; starts on the primary one.
+  const [manualCurrency, setManualCurrency] = useState(currency);
+  const currencyOptions = useCurrencyOptions(manualCurrency).map((o) => ({ ...o, label: o.detail ?? o.label, detail: o.label, keywords: [o.label] }));
   const [searching, setSearching] = useState(false);
   const [presetLoading, setPresetLoading] = useState(false);
 
@@ -84,6 +91,7 @@ export function AddItemModal({
   useEffect(() => {
     if (!open) return;
     setStage("pick");
+    setManualCurrency(currency);
     setDraft(newItemDraft("subscription"));
     setPick(null);
     setSearching(false);
@@ -127,8 +135,11 @@ export function AddItemModal({
   };
 
   const facts = pick ? pickFacts(pick) : null;
+  // A pick is priced in its account's currency; a manual item in the one picked.
+  const itemCurrency = pick?.payee.currency ?? manualCurrency;
+  const summary = pick ? pickSummary(pick, accountScope(pick.payee.account, severalAccounts)) : null;
   const canSave = isDraftComplete(draft) || (facts !== null && draft.name.trim() !== "");
-  const save = () => canSave && onSave(toCreateDraft(draft, facts));
+  const save = () => canSave && onSave(toCreateDraft(draft, facts, manualCurrency));
 
   const hasPayees = (payees?.length ?? 0) > 0;
   const selectedKey = facts?.key ?? null;
@@ -251,8 +262,17 @@ export function AddItemModal({
                     data-large-field
                   />
                   {!pick && (
+                    <SearchableSelect
+                      options={currencyOptions}
+                      value={manualCurrency}
+                      onChange={setManualCurrency}
+                      searchPlaceholder="Search currencies"
+                      className="h-8 w-24 shrink-0 pointer-coarse:h-11"
+                    />
+                  )}
+                  {!pick && (
                     <InputGroup className="w-36 shrink-0">
-                      <MoneyAddon currency={currency} />
+                      <MoneyAddon currency={manualCurrency} />
                       <InputGroupInput
                         aria-label="Price"
                         placeholder="0.00"
@@ -263,15 +283,22 @@ export function AddItemModal({
                   )}
                 </div>
 
-                <KindReadout draft={draft} currency={currency} onChange={patch} locked={followsRule} />
+                <KindReadout draft={draft} currency={itemCurrency} onChange={patch} locked={followsRule} />
 
                 <div className="flex flex-col gap-3">
                   {facts ? (
-                    <PriceHistory history={{ charges: facts.chart, currency, avgIntervalDays: facts.intervalDays }} kind={draft.kind} />
+                    <PriceHistory history={{ charges: facts.chart, currency: itemCurrency, avgIntervalDays: facts.intervalDays }} kind={draft.kind} />
                   ) : (
                     <MonthStrip draft={draft} items={items} onChange={patch} />
                   )}
-                  <MonthlyImpact monthly={newItemMonthlyCost(draft, facts)} items={items} currency={currency} shop={shop} />
+                  <MonthlyImpact
+                    monthly={newItemMonthlyCost(draft, facts)}
+                    currency={itemCurrency}
+                    primaryRate={pick ? pick.payee.primaryRate : manualCurrency === currency ? 1 : null}
+                    items={items}
+                    primaryCurrency={currency}
+                    shop={shop}
+                  />
                 </div>
 
                 {pick ? (
@@ -283,8 +310,8 @@ export function AddItemModal({
                   >
                     <Landmark className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                     <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-footnote text-foreground">{pickSummary(pick).title}</span>
-                      <span className="truncate text-caption text-muted-foreground">{pickSummary(pick).detail}</span>
+                      <span className="truncate text-footnote text-foreground">{summary!.title}</span>
+                      <span className="truncate text-caption text-muted-foreground">{summary!.detail}</span>
                     </span>
                     <Button variant="ghost" size="sm" onClick={() => setPick(null)}>
                       Unlink

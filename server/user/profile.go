@@ -65,13 +65,13 @@ func (s *Service) UpdateProfile(c *echo.Context) error {
 	if err := decodeStrict(c, &req); err != nil {
 		return c.JSON(400, "invalid JSON body")
 	}
-	first, last := strings.TrimSpace(req.FirstName), strings.TrimSpace(req.LastName)
-	if first == "" {
-		return c.JSON(400, "first name is required")
+	first, last, err := parseNames(req.FirstName, req.LastName)
+	if err != nil {
+		return c.JSON(400, err.Error())
 	}
 	userID := auth.UserIDFromContext(c)
 	var u User
-	err := s.DB.QueryRow(
+	err = s.DB.QueryRow(
 		`UPDATE users SET first_name=$1, last_name=$2 WHERE id=$3 RETURNING `+userColumns,
 		first, last, userID,
 	).Scan(u.scanTargets()...)
@@ -97,10 +97,15 @@ func (s *Service) ChangePassword(c *echo.Context) error {
 	if err := decodeStrict(c, &req); err != nil {
 		return c.JSON(400, "invalid JSON body")
 	}
-	if len(req.NewPassword) < minPasswordLength {
-		return c.JSON(400, "password must be at least 8 characters")
-	}
 	userID := auth.UserIDFromContext(c)
+	var email string
+	if err := s.DB.QueryRow(`SELECT email FROM users WHERE id=$1`, userID).Scan(&email); err != nil {
+		log.Println("Error loading user:", err)
+		return c.JSON(500, "internal server error")
+	}
+	if err := validateNewPassword(req.NewPassword, email); err != nil {
+		return c.JSON(400, err.Error())
+	}
 	// A first password is a new way in, so it needs the same recent sign-in
 	// as linking a login; replacing one needs the current password.
 	err := s.checkPassword(userID, req.CurrentPassword, true)

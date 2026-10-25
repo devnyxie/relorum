@@ -1,286 +1,213 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Plus, Command, PanelLeftClose, PanelLeftOpen, PinOff } from "lucide-react";
+import { Plus, Command, PinOff } from "lucide-react";
 import { type Item } from "@/lib/domain";
 import { useTrackedGroup } from "@/lib/tracked-sidebar";
 import { NAV, SETTINGS_LINK, settingsHref, settingsSectionsFor, type Page } from "@/lib/nav-items";
 import { useAuth } from "@/lib/auth-context";
 import { useNavGroupOpen } from "@/lib/use-nav-group-open";
-import { useWhatsNew } from "@/lib/use-whats-new";
-import { cn } from "@/lib/utils";
-import { MiniCalendar } from "./mini-calendar";
-import { IconTooltip } from "@/components/ui/tooltip";
-import { SidebarBrand } from "./sidebar-brand";
-import { SidebarNavLink } from "./sidebar-nav-link";
-import { SidebarFooter, SidebarRailFooter } from "./sidebar-footer";
-import { SidebarNavGroup, SidebarTreeDivider, SidebarTreeItem } from "./sidebar-nav-group";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+  useSidebar,
+} from "@/components/ui/sidebar";
+import { IconTooltip, TooltipProvider } from "@/components/ui/tooltip";
+import { SidebarNavGroup, type NavChild } from "./sidebar-nav-group";
+import { SidebarReleaseNotes } from "./sidebar-release-notes";
 import { ItemIcon } from "./item-icon";
 
 export type { Page };
 
-const COLLAPSED_KEY = "app:sidebar-collapsed";
-
-// Without a saved choice the sidebar collapses to its rail below this width:
-// expanded it takes 256px, which leaves a tablet's content only ~512px.
-const AUTO_COLLAPSE_BELOW = 1024;
-
-function initialCollapsed(): boolean {
-  try {
-    const saved = localStorage.getItem(COLLAPSED_KEY);
-    if (saved !== null) return saved === "1";
-  } catch {
-    // Private browsing / storage disabled - fall through to the width rule.
-  }
-  return window.innerWidth < AUTO_COLLAPSE_BELOW;
-}
-
-export function Sidebar({
+export function AppSidebar({
   items,
-  cursor,
   currentPage,
   activeItem,
-  onSelectDay,
   onAdd,
   onOpenPalette,
   onUnpin,
 }: {
   items: Item[];
-  cursor: Date;
   currentPage: Page;
   activeItem: Item | null;
-  onSelectDay: (d: Date) => void;
   onAdd: () => void;
   onOpenPalette: () => void;
   onUnpin: (id: string) => void;
 }) {
-  // const showMiniCalendar = currentPage !== "settings" && currentPage !== "expenses";
-  const showMiniCalendar = false;
-
-  // Remembered across reloads (not just client-side nav, which already
-  // keeps this component mounted) - a collapse preference that resets on
-  // every visit would defeat the point of it. Read during the first render:
-  // the shell only mounts after auth resolves on the client, so there is no
-  // server markup to mismatch, and reading in an effect would flash the
-  // expanded sidebar before collapsing it on every reload.
-  const [collapsed, setCollapsed] = useState(initialCollapsed);
-  // Here, not in each footer, so a dismissal survives collapsing the sidebar.
-  const whatsNew = useWhatsNew();
-
   const tracked = useTrackedGroup(items, currentPage);
   const [settingsOpen, setSettingsOpen] = useNavGroupOpen(currentPage, "settings");
   const { user } = useAuth();
   const pathname = usePathname();
-  function toggleCollapsed() {
-    setCollapsed((v) => {
-      const next = !v;
-      try {
-        localStorage.setItem(COLLAPSED_KEY, next ? "1" : "0");
-      } catch {
-        // Nothing to persist to - the in-memory toggle still works for
-        // this session.
-      }
-      return next;
-    });
-  }
 
-  if (collapsed) {
-    return (
-      <aside className="flex h-full w-14 shrink-0 flex-col items-center border-r border-border bg-surface py-4">
-        <IconTooltip
-          label="Expand sidebar"
-          onClick={toggleCollapsed}
-          className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
-        >
-          <PanelLeftOpen className="h-3.5 w-3.5" />
-        </IconTooltip>
-
-        <IconTooltip
-          label="Search (⌘K)"
-          onClick={onOpenPalette}
-          className="mt-1 flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
-        >
-          <Command className="h-4 w-4" />
-        </IconTooltip>
-
-        <nav className="mt-4 flex flex-col gap-1">
-          {[...NAV, SETTINGS_LINK].map(({ key, label, icon: Icon, href }) => {
-            const active = currentPage === key;
-            return (
-              <IconTooltip
-                key={key}
-                label={label}
-                render={
-                  <Link
-                    href={href}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "flex size-9 items-center justify-center rounded-md transition-colors",
-                      active
-                        ? "bg-raised text-foreground"
-                        : "text-muted-foreground hover:bg-raised/60 hover:text-foreground",
-                    )}
-                  />
-                }
-              >
-                <Icon className="h-4 w-4" />
-              </IconTooltip>
-            );
-          })}
-        </nav>
-
-        <div className="flex-1" />
-
-        <SidebarRailFooter whatsNew={whatsNew}>
+  const trackedSections = withTrailing(
+    [
+      tracked.pinned.map((item) =>
+        itemChild(
+          item,
+          activeItem,
           <IconTooltip
-            label="Add item"
-            onClick={onAdd}
-            className="flex size-9 items-center justify-center rounded-md bg-accent text-accent-foreground transition-opacity hover:opacity-90"
+            label="Unpin"
+            onClick={() => onUnpin(item.id)}
+            className="flex size-6 items-center justify-center rounded text-faint transition-colors hover:bg-sidebar-accent hover:text-foreground"
           >
-            <Plus className="h-4 w-4" />
-          </IconTooltip>
-        </SidebarRailFooter>
-      </aside>
+            <PinOff className="h-3.5 w-3.5" />
+          </IconTooltip>,
+        ),
+      ),
+      tracked.recent.map((item) => itemChild(item, activeItem)),
+    ],
+    { key: "show-all", href: "/tracked", label: "Show all", active: false, subtle: true },
+  );
+
+  const settingsSections = [
+    settingsSectionsFor(!!user?.is_admin).map(({ slug, label, icon: Icon }) => ({
+      key: slug,
+      href: settingsHref(slug),
+      label,
+      icon: <Icon className="size-4 shrink-0" />,
+      active: pathname.startsWith(settingsHref(slug)),
+    })),
+  ];
+
+  return (
+    <TooltipProvider delay={300}>
+      <Sidebar collapsible="icon">
+        <SidebarHeader className="gap-3 overflow-hidden pt-3">
+          <div className="flex h-8 items-center gap-2 px-1">
+            <img src="/icon-light.svg" alt="" className="size-6 shrink-0" />
+            <span className="whitespace-nowrap text-base font-medium tracking-tight text-muted-foreground transition-opacity duration-200 group-data-[collapsible=icon]:opacity-0">
+              Relorum
+            </span>
+          </div>
+          <QuickActions onAdd={onAdd} onOpenPalette={onOpenPalette} />
+        </SidebarHeader>
+
+        <SidebarContent>
+          <SidebarGroup>
+            <SidebarMenu className="gap-0.5">
+              {NAV.map(({ key, label, icon: Icon, href }) =>
+                key === "tracked" ? (
+                  <SidebarNavGroup
+                    key={key}
+                    href={href}
+                    label={label}
+                    icon={Icon}
+                    // An open item is the true current page - Tracked itself
+                    // reads as active only down to that drill-in.
+                    active={currentPage === "tracked" && !activeItem}
+                    current={currentPage === "tracked"}
+                    open={tracked.open}
+                    onOpenChange={tracked.setOpen}
+                    sections={trackedSections}
+                  />
+                ) : (
+                  <SidebarMenuItem key={key}>
+                    <SidebarMenuButton
+                      isActive={currentPage === key}
+                      tooltip={label}
+                      render={<Link href={href} aria-current={currentPage === key ? "page" : undefined} />}
+                    >
+                      <Icon />
+                      <span>{label}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ),
+              )}
+              <SidebarNavGroup
+                href={SETTINGS_LINK.href}
+                label={SETTINGS_LINK.label}
+                icon={SETTINGS_LINK.icon}
+                active={false}
+                current={currentPage === "settings"}
+                open={settingsOpen}
+                onOpenChange={setSettingsOpen}
+                sections={settingsSections}
+              />
+            </SidebarMenu>
+          </SidebarGroup>
+        </SidebarContent>
+
+        <SidebarFooter className="overflow-hidden border-t border-sidebar-border">
+          <SidebarReleaseNotes />
+        </SidebarFooter>
+        <SidebarRail />
+      </Sidebar>
+    </TooltipProvider>
+  );
+}
+
+// Search + add, right below the brand so neither needs a scroll past the nav.
+function QuickActions({ onAdd, onOpenPalette }: { onAdd: () => void; onOpenPalette: () => void }) {
+  const { state } = useSidebar();
+  const addClass =
+    "bg-accent text-accent-foreground hover:bg-accent/90 hover:text-accent-foreground active:bg-accent active:text-accent-foreground";
+
+  if (state === "collapsed") {
+    return (
+      <SidebarMenu className="gap-1">
+        <SidebarMenuItem>
+          <SidebarMenuButton tooltip="Search (⌘K)" onClick={onOpenPalette}>
+            <Command />
+            <span>Search</span>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+        <SidebarMenuItem>
+          <SidebarMenuButton tooltip="Add item" onClick={onAdd} className={addClass}>
+            <Plus />
+            <span>Add item</span>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      </SidebarMenu>
     );
   }
 
   return (
-    <aside className="flex h-full w-64 shrink-0 flex-col border-r border-border bg-surface">
-      <SidebarBrand
-        label="Relorum"
-        collapseAction={
-          <button
-            type="button"
-            onClick={toggleCollapsed}
-            aria-label="Collapse sidebar"
-            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
-          >
-            <PanelLeftClose className="h-3.5 w-3.5" />
-          </button>
-        }
-      />
-
-      {/* Search + add - right below the brand row, so both are reachable
-          without scrolling past the nav first. */}
-      <div className="flex items-center gap-2 px-3 pb-4">
-        <button
-          type="button"
-          onClick={onOpenPalette}
-          className="flex flex-1 items-center justify-between rounded-md border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-raised hover:text-foreground"
-        >
-          <span className="flex items-center gap-1.5">
-            <Command className="h-3.5 w-3.5" />
-            Search
-          </span>
-          <span className="rounded border border-border px-1 text-caption2 text-faint">⌘K</span>
-        </button>
-        <button
-          type="button"
-          onClick={onAdd}
-          aria-label="Add item"
-          className="flex size-8 shrink-0 items-center justify-center rounded-md bg-accent text-accent-foreground transition-opacity hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" />
-        </button>
-      </div>
-
-      {/* Primary nav */}
-      <nav className="flex min-h-0 flex-col gap-0.5 overflow-y-auto px-3 pb-4">
-        {NAV.map(({ key, label, icon, href }) =>
-          key === "tracked" ? (
-            <SidebarNavGroup
-              key={key}
-              href={href}
-              label={label}
-              icon={icon}
-              // An open item is the true current page - Tracked itself reads
-              // as active only down to that drill-in, never alongside it.
-              active={currentPage === "tracked" && !activeItem}
-              open={tracked.open}
-              onOpenChange={tracked.setOpen}
-            >
-              {tracked.pinned.map((item) => (
-                <ItemTreeRow
-                  key={item.id}
-                  item={item}
-                  active={activeItem?.id === item.id}
-                  action={
-                    <IconTooltip
-                      label="Unpin"
-                      onClick={() => onUnpin(item.id)}
-                      className="flex size-6 items-center justify-center rounded text-faint transition-colors hover:bg-raised hover:text-foreground"
-                    >
-                      <PinOff className="h-3.5 w-3.5" />
-                    </IconTooltip>
-                  }
-                />
-              ))}
-              {tracked.pinned.length > 0 && tracked.recent.length > 0 && <SidebarTreeDivider />}
-              {tracked.recent.map((item) => (
-                <ItemTreeRow key={item.id} item={item} active={activeItem?.id === item.id} />
-              ))}
-              <SidebarTreeItem href={href} active={false} last>
-                <span className="pl-0.5 text-xs text-faint">Show all</span>
-              </SidebarTreeItem>
-            </SidebarNavGroup>
-          ) : (
-            <SidebarNavLink
-              key={key}
-              href={href}
-              label={label}
-              icon={icon}
-              active={currentPage === key}
-            />
-          ),
-        )}
-        <SidebarNavGroup
-          href={SETTINGS_LINK.href}
-          label={SETTINGS_LINK.label}
-          icon={SETTINGS_LINK.icon}
-          active={false}
-          open={settingsOpen}
-          onOpenChange={setSettingsOpen}
-        >
-          {settingsSectionsFor(!!user?.is_admin).map(({ slug, label, icon: Icon }, i, all) => (
-            <SidebarTreeItem
-              key={slug}
-              href={settingsHref(slug)}
-              active={pathname.startsWith(settingsHref(slug))}
-              last={i === all.length - 1}
-            >
-              <Icon className="size-4 shrink-0" />
-              <span className="truncate">{label}</span>
-            </SidebarTreeItem>
-          ))}
-        </SidebarNavGroup>
-      </nav>
-
-      <div className="flex-1 overflow-y-auto">
-        <div className="px-4">
-          {showMiniCalendar && (
-            <MiniCalendar
-              items={items}
-              selectedDay={cursor}
-              onSelectDay={onSelectDay}
-            />
-          )}
-        </div>
-      </div>
-
-      {/* Pinned to the bottom so the app's version reads as app-level, not
-          another destination in the nav. */}
-      <SidebarFooter whatsNew={whatsNew} />
-    </aside>
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={onOpenPalette}
+        className="flex h-8 min-w-0 flex-1 items-center justify-between whitespace-nowrap rounded-md border border-sidebar-border px-2.5 text-xs text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+      >
+        <span className="flex items-center gap-1.5">
+          <Command className="h-3.5 w-3.5" />
+          Search
+        </span>
+        <span className="rounded border border-sidebar-border px-1 text-caption2 text-faint">⌘K</span>
+      </button>
+      <button
+        type="button"
+        onClick={onAdd}
+        aria-label="Add item"
+        className={`flex size-8 shrink-0 items-center justify-center rounded-md transition-colors ${addClass}`}
+      >
+        <Plus className="h-4 w-4" />
+      </button>
+    </div>
   );
 }
 
-function ItemTreeRow({ item, active, action }: { item: Item; active: boolean; action?: React.ReactNode }) {
-  return (
-    <SidebarTreeItem href={`/tracked/${item.id}`} active={active} last={false} action={action}>
-      <ItemIcon item={item} size="sm" />
-      <span className="truncate">{item.name}</span>
-    </SidebarTreeItem>
-  );
+function itemChild(item: Item, activeItem: Item | null, action?: React.ReactNode): NavChild {
+  return {
+    key: item.id,
+    href: `/tracked/${item.id}`,
+    label: item.name,
+    icon: <ItemIcon item={item} size="sm" />,
+    active: activeItem?.id === item.id,
+    action,
+  };
+}
+
+// Drops empty sections, then hangs `trailing` off the last one.
+function withTrailing(sections: NavChild[][], trailing: NavChild): NavChild[][] {
+  const kept = sections.filter((s) => s.length > 0);
+  if (kept.length === 0) return [[trailing]];
+  return [...kept.slice(0, -1), [...kept.at(-1)!, trailing]];
 }

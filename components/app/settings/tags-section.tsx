@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ChevronRight, Plus } from "lucide-react";
 import { useAppState } from "@/lib/app-state";
-import { useCurrency } from "@/lib/auth-context";
+import { usePrimaryCurrency } from "@/lib/auth-context";
 import { type Tag, type TagColor, formatWholePrice, tagSummaries } from "@/lib/domain";
 import { useConfirm } from "@/lib/use-confirm";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -17,9 +17,9 @@ import { SettingsSection } from "./settings-list";
 export function TagsSection() {
   const { tags, items, createTag, updateTag, deleteTag } = useAppState();
   const [creating, setCreating] = useState(false);
-  const currency = useCurrency();
+  const currency = usePrimaryCurrency();
   const { confirm, dialog } = useConfirm();
-  const summaries = tagSummaries(items);
+  const summaries = tagSummaries(items, currency);
 
   const remove = async (tag: Tag) => {
     const ok = await confirm({
@@ -66,7 +66,7 @@ export function TagsSection() {
                   {summary
                     ? [
                         `${summary.count} ${summary.count === 1 ? "item" : "items"}`,
-                        ...(summary.monthly > 0 ? [`${formatWholePrice(summary.monthly, currency)}/mo`] : []),
+                        ...(summary.monthly > 0 ? [`${summary.converted ? "≈ " : ""}${formatWholePrice(summary.monthly, currency)}/mo`] : []),
                       ].join(" · ")
                     : "Unused"}
                 </span>

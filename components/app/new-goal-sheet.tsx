@@ -1,25 +1,29 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Banknote, CalendarClock, CalendarDays, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
 import { MoneyAddon } from "./money-addon";
-import { PropertyRow } from "@/components/ui/property-row";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { useAuth, useCurrency } from "@/lib/auth-context";
+import { useAuth, usePrimaryCurrency } from "@/lib/auth-context";
 import { currencyAffix, formatPrice, fromISO, toISO } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import type { ScheduleMode } from "@/lib/goal-pace";
 import { goalIconInputFromSelection } from "@/lib/goal-icon-selection";
 import { IconSelection } from "@/lib/icon-selection";
-import { GOAL_YEARS_AHEAD, type Goal, type GoalIconInput } from "@/lib/goals-api";
+import { GOAL_YEARS_AHEAD, type Goal, type GoalIconInput, type ScheduleInput } from "@/lib/goals-api";
+import { accountLabel } from "@/lib/accounts-api";
+import { useAppState } from "@/lib/app-state";
+import { useCurrencyOptions } from "@/lib/use-currency-options";
+import { FieldSelect } from "./autosave-field";
+import { SearchableSelect } from "./searchable-select";
 import { GoalIcon } from "./goal-icon";
 import { IconPickerModal } from "./icon-picker-modal";
 import { DetailSheet } from "./detail-sheet";
-import { SettingsGroup } from "./settings-group";
+import { SettingsRow, SettingsSection } from "./settings/settings-list";
 import { SheetToolbar, useScrolled } from "./sheet-toolbar";
 import { DateField } from "@/components/app/date-field";
 import { DayOfMonthField } from "@/components/app/day-of-month-field";
@@ -49,15 +53,21 @@ export function NewGoalSheet({
 }: {
   open: boolean;
   onClose: () => void;
-  onCreate: (input: { name: string; target?: number; targetDate?: string } & GoalIconInput) => Promise<Goal>;
-  onSetSchedule: (
-    id: string,
-    input: { mode: "fixed" | "auto"; amount?: number; dayOfMonth: number; active: boolean },
-  ) => Promise<Goal>;
+  onCreate: (input: { name: string; currency: string; target?: number; targetDate?: string } & GoalIconInput) => Promise<Goal>;
+  onSetSchedule: (id: string, input: ScheduleInput) => Promise<Goal>;
 }) {
   const { user } = useAuth();
-  const currency = useCurrency();
+  const primary = usePrimaryCurrency();
+  const { accounts } = useAppState();
+  const usable = accounts.filter((a) => !a.excluded);
+  const [currency, setCurrency] = useState(primary);
+  const [accountId, setAccountId] = useState<string | null>(null);
+  const currencyOptions = useCurrencyOptions(currency);
   const symbol = currencyAffix(currency);
+  // Auto-save sets money aside on one account: by default one in the goal's currency.
+  const scheduleAccount =
+    usable.find((a) => a.id === accountId) ?? usable.find((a) => a.currency === currency) ?? usable[0];
+  const accountCurrency = scheduleAccount?.currency ?? currency;
   const { scrolled, onScroll } = useScrolled();
   const [name, setName] = useState("");
   const [iconKey, setIconKey] = useState<string | undefined>(undefined);
@@ -72,6 +82,8 @@ export function NewGoalSheet({
 
   useEffect(() => {
     if (!open) return;
+    setCurrency(primary);
+    setAccountId(null);
     setName("");
     setIconKey(undefined);
     setCustomIconId(undefined);
@@ -89,10 +101,11 @@ export function NewGoalSheet({
   const suggestedPace = hasTarget && targetDate.trim() !== "" ? estimateMonthlyPace(targetValue!, targetDate) : null;
   const autoAvailable = suggestedPace !== null;
 
-  // Pre-fill the fixed amount with the implied pace, never overriding
-  // something the user already typed.
+  // Pre-fill the fixed amount with the implied pace when it's in the same
+  // currency, never overriding something the user already typed.
   useEffect(() => {
-    if (scheduleAmount.trim() === "" && suggestedPace != null) setScheduleAmount(suggestedPace.toFixed(2));
+    if (scheduleAmount.trim() === "" && suggestedPace != null && accountCurrency === currency)
+      setScheduleAmount(suggestedPace.toFixed(2));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [suggestedPace]);
 
@@ -112,7 +125,7 @@ export function NewGoalSheet({
       : `That's about ${formatPrice(suggestedPace, currency)} a month.`;
 
   const scheduleNote =
-    scheduleMode === "fixed" && suggestedPace != null && !Number.isNaN(scheduleValue) && scheduleValue < suggestedPace
+    scheduleMode === "fixed" && suggestedPace != null && accountCurrency === currency && !Number.isNaN(scheduleValue) && scheduleValue < suggestedPace
       ? { warn: true, text: `At this amount you'd miss your date. About ${formatPrice(suggestedPace, currency)} a month gets you there.` }
       : scheduleMode === "auto"
         ? { warn: false, text: "Adjusts by itself as you save or the date gets closer." }
@@ -126,13 +139,15 @@ export function NewGoalSheet({
     try {
       const created = await onCreate({
         name: trimmedName,
+        currency,
         iconKey,
         customIconId,
         target: hasTarget ? targetValue : undefined,
         targetDate: hasTarget ? targetDate.trim() || undefined : undefined,
       });
-      if (scheduleMode !== "off") {
+      if (scheduleMode !== "off" && scheduleAccount) {
         await onSetSchedule(created.id, {
+          accountId: scheduleAccount.id,
           mode: scheduleMode,
           amount: scheduleMode === "fixed" ? scheduleValue : undefined,
           dayOfMonth: scheduleDay,
@@ -220,7 +235,20 @@ export function NewGoalSheet({
                 >
                   {targetValid ? targetHint : "Enter an amount of zero or more."}
                 </p>
-                <PropertyRow label="Target date" icon={CalendarDays}>
+              </section>
+
+              <SettingsSection>
+                <SettingsRow label="Currency">
+                  <SearchableSelect
+                    id="new-goal-currency"
+                    options={currencyOptions}
+                    value={currency}
+                    onChange={setCurrency}
+                    searchPlaceholder="Search currencies"
+                    className="w-44"
+                  />
+                </SettingsRow>
+                <SettingsRow label="Target date">
                   <DateField
                     id="new-goal-date"
                     min={toISO(new Date())}
@@ -233,58 +261,69 @@ export function NewGoalSheet({
                     onChange={setTargetDate}
                     className="h-9 w-44 text-callout md:text-callout"
                   />
-                </PropertyRow>
-              </section>
+                </SettingsRow>
+              </SettingsSection>
 
-              <SettingsGroup
-                title="Auto-save"
-                footer={scheduleNote?.text}
-                footerTone={scheduleNote?.warn ? "warning" : "muted"}
-              >
-                <div className="py-2">
-                  <SegmentedControl
-                    accent
-                    value={scheduleMode}
-                    onChange={setScheduleMode}
-                    ariaLabel="Auto-save"
-                    options={[
-                      { value: "off", label: "Off" },
-                      { value: "fixed", label: "Fixed" },
-                      ...(autoAvailable ? [{ value: "auto" as const, label: "Automatic" }] : []),
-                    ]}
-                  />
-                </div>
-                {scheduleMode === "fixed" && (
-                  <PropertyRow label="Amount" icon={Banknote}>
-                    <InputGroup className="h-9 w-44">
-                      <MoneyAddon currency={currency} />
-                      <InputGroupInput
-                        id="new-goal-schedule-amount"
-                        aria-label="Auto-save amount"
-                        value={scheduleAmount}
-                        {...numericInput("decimal", setScheduleAmount)}
-                        placeholder="0"
-                      />
-                    </InputGroup>
-                  </PropertyRow>
-                )}
-                {scheduleMode === "auto" && suggestedPace != null && (
-                  <PropertyRow label="Amount" icon={Banknote}>
-                    <span className="tabular-nums">about {formatPrice(suggestedPace, currency)}</span>
-                  </PropertyRow>
-                )}
-                {scheduleMode !== "off" && (
-                  <PropertyRow label="Day" icon={CalendarClock}>
-                    <DayOfMonthField
-                      id="new-goal-schedule-day"
-                      ariaLabel="Auto-save day"
-                      value={scheduleDay}
-                      onChange={setScheduleDay}
-                      className="h-9 w-44 text-callout md:text-callout"
+              {scheduleAccount && (
+                <SettingsSection
+                  title="Auto-save"
+                  footer={scheduleNote && <span className={cn(scheduleNote.warn && "text-destructive")}>{scheduleNote.text}</span>}
+                >
+                  <div>
+                    <SegmentedControl
+                      accent
+                      value={scheduleMode}
+                      onChange={setScheduleMode}
+                      ariaLabel="Auto-save"
+                      options={[
+                        { value: "off", label: "Off" },
+                        { value: "fixed", label: "Fixed" },
+                        ...(autoAvailable ? [{ value: "auto" as const, label: "Automatic" }] : []),
+                      ]}
                     />
-                  </PropertyRow>
-                )}
-              </SettingsGroup>
+                  </div>
+                  {scheduleMode !== "off" && usable.length > 1 && (
+                    <SettingsRow label="From">
+                      <FieldSelect
+                        value={scheduleAccount.id}
+                        options={usable.map((a) => ({ value: a.id, label: `${accountLabel(a, accounts)} · ${a.currency}` }))}
+                        onChange={setAccountId}
+                        ariaLabel="Auto-save account"
+                      />
+                    </SettingsRow>
+                  )}
+                  {scheduleMode === "fixed" && (
+                    <SettingsRow label="Amount">
+                      <InputGroup className="h-9 w-44">
+                        <MoneyAddon currency={accountCurrency} />
+                        <InputGroupInput
+                          id="new-goal-schedule-amount"
+                          aria-label="Auto-save amount"
+                          value={scheduleAmount}
+                          {...numericInput("decimal", setScheduleAmount)}
+                          placeholder="0"
+                        />
+                      </InputGroup>
+                    </SettingsRow>
+                  )}
+                  {scheduleMode === "auto" && suggestedPace != null && (
+                    <SettingsRow label="Amount">
+                      <span className="text-footnote tabular-nums text-foreground">about {formatPrice(suggestedPace, currency)}</span>
+                    </SettingsRow>
+                  )}
+                  {scheduleMode !== "off" && (
+                    <SettingsRow label="Day">
+                      <DayOfMonthField
+                        id="new-goal-schedule-day"
+                        ariaLabel="Auto-save day"
+                        value={scheduleDay}
+                        onChange={setScheduleDay}
+                        className="h-9 w-44 text-callout md:text-callout"
+                      />
+                    </SettingsRow>
+                  )}
+                </SettingsSection>
+              )}
 
               <p className="text-caption leading-relaxed text-muted-foreground">
                 Nothing moves in your bank. A goal only sets part of your balance aside.

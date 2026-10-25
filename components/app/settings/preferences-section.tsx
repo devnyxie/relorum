@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useAppState } from "@/lib/app-state";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
-import { updateCategorizationOptIn } from "@/lib/auth-api";
+import { useAppState } from "@/lib/app-state";
+import { updateCategorizationOptIn, updateExpensesOverview } from "@/lib/auth-api";
 import { saveWithFeedback } from "@/lib/save";
 import { Switch } from "@/components/ui/switch";
 import { RegionalSection } from "./regional-section";
@@ -13,10 +13,22 @@ export function PreferencesSection() {
   const { user, refresh } = useAuth();
   const { bankConnections } = useAppState();
   const [shareCorrections, setShareCorrections] = useState(true);
+  const [showOverview, setShowOverview] = useState(true);
 
   useEffect(() => {
-    if (user) setShareCorrections(user.share_categorization_corrections);
+    if (!user) return;
+    setShareCorrections(user.share_categorization_corrections);
+    setShowOverview(user.show_expenses_overview);
   }, [user]);
+
+  async function changeShowOverview(checked: boolean) {
+    setShowOverview(checked);
+    const ok = await saveWithFeedback(async () => {
+      await updateExpensesOverview(checked);
+      await refresh();
+    });
+    if (!ok) setShowOverview(!checked);
+  }
 
   async function changeShareCorrections(checked: boolean) {
     setShareCorrections(checked);
@@ -27,17 +39,24 @@ export function PreferencesSection() {
     if (!ok) setShareCorrections(!checked);
   }
 
-  // The server rejects a currency other than the bank's (no FX conversion
-  // exists), so the select is locked to it while the accounts agree.
-  const bankCurrencies = useMemo(
-    () => Array.from(new Set(bankConnections.flatMap((c) => c.accounts.map((a) => a.currency)))),
-    [bankConnections],
-  );
-  const lockedCurrency = bankCurrencies.length === 1 ? bankCurrencies[0] : null;
-
   return (
     <div className="flex flex-col gap-8">
-      <RegionalSection user={user} lockedCurrency={lockedCurrency} refresh={refresh} />
+      <RegionalSection />
+      {bankConnections.length >= 2 && (
+        <SettingsSection title="Expenses">
+          <SettingsRow
+            label="Show the Overview"
+            description="A first tab with every bank together, converted to your primary currency. Off, Expenses opens on your first bank."
+          >
+            <Switch
+              aria-label="Show the Overview"
+              checked={showOverview}
+              disabled={!user}
+              onCheckedChange={changeShowOverview}
+            />
+          </SettingsRow>
+        </SettingsSection>
+      )}
       <SettingsSection title="Categorization">
         <SettingsRow
           label="Share my category corrections"

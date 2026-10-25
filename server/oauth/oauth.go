@@ -38,6 +38,8 @@ type LoginRequest struct {
 	UserID uuid.NullUUID
 	// A frontend path to land on instead of the home page.
 	ReturnTo string
+	// The browser's region (flow "signup" only), for the new account.
+	Currency, Timezone, Country string
 }
 
 func (s *Service) CreateLoginRequest(req LoginRequest) (uuid.UUID, error) {
@@ -46,9 +48,10 @@ func (s *Service) CreateLoginRequest(req LoginRequest) (uuid.UUID, error) {
 		return uuid.UUID{}, err
 	}
 	_, err = s.DB.Exec(
-		`INSERT INTO oauth_login_requests (state, provider, flow, invite_code, user_id, return_to, created_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		state, req.Provider, req.Flow, nullIfEmpty(req.InviteCode), req.UserID, nullIfEmpty(req.ReturnTo), time.Now().UTC(),
+		`INSERT INTO oauth_login_requests (state, provider, flow, invite_code, user_id, return_to, currency, timezone, country, created_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		state, req.Provider, req.Flow, nullIfEmpty(req.InviteCode), req.UserID, nullIfEmpty(req.ReturnTo),
+		nullIfEmpty(req.Currency), nullIfEmpty(req.Timezone), nullIfEmpty(req.Country), time.Now().UTC(),
 	)
 	if err != nil {
 		return uuid.UUID{}, err
@@ -61,17 +64,18 @@ func (s *Service) CreateLoginRequest(req LoginRequest) (uuid.UUID, error) {
 // the caller should treat identically (never leak which).
 func (s *Service) ConsumeLoginRequest(state uuid.UUID) (LoginRequest, error) {
 	var req LoginRequest
-	var inviteCode, returnTo sql.NullString
+	var inviteCode, returnTo, currency, timezone, country sql.NullString
 	var createdAt time.Time
 	err := s.DB.QueryRow(
-		"SELECT provider, flow, invite_code, user_id, return_to, created_at FROM oauth_login_requests WHERE state=$1",
+		"SELECT provider, flow, invite_code, user_id, return_to, currency, timezone, country, created_at FROM oauth_login_requests WHERE state=$1",
 		state,
-	).Scan(&req.Provider, &req.Flow, &inviteCode, &req.UserID, &returnTo, &createdAt)
+	).Scan(&req.Provider, &req.Flow, &inviteCode, &req.UserID, &returnTo, &currency, &timezone, &country, &createdAt)
 	if err != nil {
 		return LoginRequest{}, fmt.Errorf("unknown oauth state: %w", err)
 	}
 	req.InviteCode = inviteCode.String
 	req.ReturnTo = returnTo.String
+	req.Currency, req.Timezone, req.Country = currency.String, timezone.String, country.String
 
 	_, _ = s.DB.Exec("DELETE FROM oauth_login_requests WHERE state=$1", state)
 

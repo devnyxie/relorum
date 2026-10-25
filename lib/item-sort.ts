@@ -1,4 +1,4 @@
-import { fromISO, type Item } from "./domain";
+import { fromISO, scheduleDate, inPrimary, type Item } from "./domain";
 
 // One definition of how the Tracked page orders items, shared by the list's
 // sort menu and the table's column headers - and kept in the URL.
@@ -16,10 +16,13 @@ type Ranked = { item: Item; index: number };
 // Ascending comparators. Missing values sort last in either direction, so
 // they're handled outside the direction flip.
 const VALUE: Record<ItemSortId, (r: Ranked) => number | string | null> = {
-  predicted: (r) => fromISO(r.item.predictedNext).getTime(),
+  predicted: (r) => {
+    const date = scheduleDate(r.item);
+    return date === null ? null : fromISO(date).getTime();
+  },
   name: (r) => r.item.name.toLocaleLowerCase(),
   type: (r) => r.item.type,
-  price: (r) => r.item.price ?? null,
+  price: (r) => (r.item.price == null ? null : (inPrimary(r.item, r.item.price) ?? null)),
   lastLogged: (r) => (r.item.history.length > 0 ? fromISO(r.item.lastLogged).getTime() : null),
   // The API lists items oldest first.
   added: (r) => r.index,

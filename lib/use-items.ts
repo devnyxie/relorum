@@ -25,7 +25,11 @@ import {
   getItems,
   markItemViewed,
   setItemPinned as apiSetItemPinned,
+  cancelSubscription as apiCancelSubscription,
+  undoCancelSubscription as apiUndoCancelSubscription,
+  resubscribe as apiResubscribe,
   type CreateItemDraft,
+  type ShopSource,
 } from "./items-api";
 
 // The standalone /tracked/[id] page is the one place an item is "selected" by
@@ -252,7 +256,7 @@ export function useItems() {
   }, []);
 
   // What an item follows at the bank, and charges put on it by hand.
-  const followAtBank = useCallback(async (id: string, source: { seriesId: string } | { merchantId: string }) => {
+  const followAtBank = useCallback(async (id: string, source: { seriesId: string } | ShopSource) => {
     try {
       replaceItem(await apiAddItemRule(id, source));
     } catch (err) {
@@ -277,6 +281,22 @@ export function useItems() {
       toast.error(err instanceof Error ? err.message : "Couldn't add these charges");
     }
   }, [refreshItems]);
+
+  // Lifecycle changes throw; the caller reports them through lib/save.ts.
+  const cancelSubscription = useCallback(
+    async (id: string, input: { cancelledOn: string; paidUntil: string; notes?: string }) => {
+      replaceItem(await apiCancelSubscription(id, input));
+    },
+    [],
+  );
+
+  const undoCancelSubscription = useCallback(async (id: string) => {
+    replaceItem(await apiUndoCancelSubscription(id));
+  }, []);
+
+  const resubscribe = useCallback(async (id: string, on: string) => {
+    replaceItem(await apiResubscribe(id, on));
+  }, []);
 
   const extendInterval = useCallback(async (id: string) => {
     try {
@@ -389,6 +409,9 @@ export function useItems() {
     setIcon,
     setPinned,
     setTags,
+    cancelSubscription,
+    undoCancelSubscription,
+    resubscribe,
     applyTagUpdate,
     applyTagDelete,
   };

@@ -1,12 +1,12 @@
 "use client";
 
 import { useAppState } from "@/lib/app-state";
-import { useCurrency } from "@/lib/auth-context";
+import { usePrimaryCurrency } from "@/lib/auth-context";
 import { ItemsView } from "./items-view";
 
 export function ItemsApp() {
   const { items, tags, createTag, visibleItems, loading, loadFailed, reloadItems, filter, setFilter, selectedId, openItem, setAddOpen, removeItems } = useAppState();
-  const currency = useCurrency();
+  const currency = usePrimaryCurrency();
 
   return (
     <ItemsView

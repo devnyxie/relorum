@@ -55,7 +55,7 @@ func TestDismissThenRestorePaymentSeries(t *testing.T) {
 	userID, _ := testBankAccount(t, db)
 	seriesID := insertPaymentSeries(t, db, userID, "Groceries", "Gym")
 	svc := &payments.Service{DB: db}
-	if _, err := db.Exec(`UPDATE payment_series SET status='suggested' WHERE id=$1`, seriesID); err != nil {
+	if _, err := db.Exec(`UPDATE payment_series SET status='open' WHERE id=$1`, seriesID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -79,7 +79,7 @@ func TestDismissThenRestorePaymentSeries(t *testing.T) {
 	if code := seriesCall(t, svc.RestorePaymentSeries, userID, seriesID); code != 200 {
 		t.Fatalf("restore = %d, want 200", code)
 	}
-	if got := seriesStatus(t, svc, seriesID); got != "suggested" {
+	if got := seriesStatus(t, svc, seriesID); got != "open" {
 		t.Errorf("status after restore = %q", got)
 	}
 }
@@ -92,7 +92,7 @@ func TestDismissPaymentSeriesBatch_OnlyTheCallersSuggestions(t *testing.T) {
 	categorized := insertPaymentSeries(t, db, userID, "Groceries", "Rent")
 	theirs := insertPaymentSeries(t, db, otherID, "Groceries", "Gym")
 	svc := &payments.Service{DB: db}
-	for id, status := range map[uuid.UUID]string{mine: "suggested", categorized: "categorized", theirs: "suggested"} {
+	for id, status := range map[uuid.UUID]string{mine: "open", categorized: "categorized", theirs: "open"} {
 		if _, err := db.Exec(`UPDATE payment_series SET status=$2 WHERE id=$1`, id, status); err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +108,7 @@ func TestDismissPaymentSeriesBatch_OnlyTheCallersSuggestions(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("dismiss batch = %d, want 200", rec.Code)
 	}
-	for id, want := range map[uuid.UUID]string{mine: "dismissed", categorized: "categorized", theirs: "suggested"} {
+	for id, want := range map[uuid.UUID]string{mine: "dismissed", categorized: "categorized", theirs: "open"} {
 		if got := seriesStatus(t, svc, id); got != want {
 			t.Errorf("series %s status = %q, want %q", id, got, want)
 		}

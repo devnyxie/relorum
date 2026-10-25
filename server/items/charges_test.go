@@ -16,6 +16,7 @@ type bankFixture struct {
 	t         *testing.T
 	db        *sql.DB
 	userID    uuid.UUID
+	connID    uuid.UUID
 	accountID uuid.UUID
 	today     time.Time
 }
@@ -24,29 +25,37 @@ func newBankFixture(t *testing.T) *bankFixture {
 	t.Helper()
 	db := testDB(t)
 	f := &bankFixture{t: t, db: db, userID: testUser(t, db), today: time.Now().UTC().Truncate(24 * time.Hour)}
-	connID := uuid.New()
+	f.connID = uuid.New()
 	if _, err := db.Exec(
 		`INSERT INTO bank_connections (id, user_id, aspsp_name, aspsp_country, session_id, created_at) VALUES ($1,$2,'Test Bank','PL','sess',now())`,
-		connID, f.userID,
+		f.connID, f.userID,
 	); err != nil {
 		t.Fatalf("creating bank connection: %v", err)
 	}
-	f.accountID = uuid.New()
-	if _, err := db.Exec(
-		`INSERT INTO bank_accounts (id, connection_id, user_id, account_uid, created_at) VALUES ($1,$2,$3,$4,now())`,
-		f.accountID, connID, f.userID, "acct-"+f.accountID.String(),
-	); err != nil {
-		t.Fatalf("creating bank account: %v", err)
-	}
+	f.accountID = f.account("PLN")
 	return f
+}
+
+// account adds another account to the fixture's bank.
+func (f *bankFixture) account(currency string) uuid.UUID {
+	f.t.Helper()
+	id := uuid.New()
+	if _, err := f.db.Exec(
+		`INSERT INTO accounts (kind, id, connection_id, user_id, account_uid, currency, created_at) VALUES ('bank', $1,$2,$3,$4,$5,now())`,
+		id, f.connID, f.userID, "acct-"+id.String(), currency,
+	); err != nil {
+		f.t.Fatalf("creating bank account: %v", err)
+	}
+	return id
 }
 
 func (f *bankFixture) merchant(name string) uuid.UUID {
 	f.t.Helper()
 	id := uuid.New()
+	// A place, not a catalog pattern, so it never counts as catalog drift.
 	if _, err := f.db.Exec(
-		`INSERT INTO merchants (id, pattern, clean_name, default_category) VALUES ($1,$2,$3,'Groceries')`,
-		id, "TEST-"+id.String(), name,
+		`INSERT INTO merchants (id, fsq_place_id, clean_name, default_category) VALUES ($1,$2,$3,'Groceries')`,
+		id, "test-"+id.String(), name,
 	); err != nil {
 		f.t.Fatalf("creating merchant: %v", err)
 	}
@@ -63,11 +72,16 @@ func (f *bankFixture) merchant(name string) uuid.UUID {
 // series and its transactions (in the order given).
 func (f *bankFixture) series(merchantID uuid.NullUUID, amount float64, avgInterval *float64, daysAgo ...int) (uuid.UUID, []uuid.UUID) {
 	f.t.Helper()
+	return f.seriesOn(f.accountID, "PLN", merchantID, amount, avgInterval, daysAgo...)
+}
+
+func (f *bankFixture) seriesOn(accountID uuid.UUID, currency string, merchantID uuid.NullUUID, amount float64, avgInterval *float64, daysAgo ...int) (uuid.UUID, []uuid.UUID) {
+	f.t.Helper()
 	seriesID := uuid.New()
 	if _, err := f.db.Exec(
-		`INSERT INTO payment_series (id, user_id, fingerprint, direction, currency, amount_mean, occurrence_count, first_seen, last_seen, avg_interval_days, status, merchant_id)
-		 VALUES ($1,$2,$3,'DBIT','PLN',$4,$5,current_date,current_date,$6,'suggested',$7)`,
-		seriesID, f.userID, "TEST "+seriesID.String(), amount, len(daysAgo), avgInterval, merchantID,
+		`INSERT INTO payment_series (id, user_id, fingerprint, direction, currency, amount_mean, occurrence_count, first_seen, last_seen, avg_interval_days, status, merchant_id, account_id)
+		 VALUES ($1,$2,$3,'DBIT',$9,$4,$5,current_date,current_date,$6,'open',$7,$8)`,
+		seriesID, f.userID, "TEST "+seriesID.String(), amount, len(daysAgo), avgInterval, merchantID, accountID, currency,
 	); err != nil {
 		f.t.Fatalf("creating series: %v", err)
 	}
@@ -76,8 +90,8 @@ func (f *bankFixture) series(merchantID uuid.NullUUID, amount float64, avgInterv
 		txID := uuid.New()
 		if _, err := f.db.Exec(
 			`INSERT INTO bank_transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, series_id, created_at)
-			 VALUES ($1,$2,$3,$4,$5,'PLN','DBIT','Test Shop',$6,now())`,
-			txID, f.accountID, "ext-"+txID.String(), f.today.AddDate(0, 0, -d), amount, seriesID,
+			 VALUES ($1,$2,$3,$4,$5,$7,'DBIT','Test Shop',$6,now())`,
+			txID, accountID, "ext-"+txID.String(), f.today.AddDate(0, 0, -d), amount, seriesID, currency,
 		); err != nil {
 			f.t.Fatalf("creating transaction: %v", err)
 		}
@@ -245,11 +259,11 @@ func TestBillRule_LinksExistingEntryInsteadOfDuplicating(t *testing.T) {
 	interval := 30.0
 	bill, _ := f.series(uuid.NullUUID{}, 89.99, &interval, 31, 1)
 	price := 89.99
-	id, err := items.CadenceCreate(f.db, f.userID, "subscription", "Claude", sql.NullString{}, &price, 30, f.today.AddDate(0, 0, -31), f.today, "auto")
+	id, err := items.CadenceCreate(f.db, f.userID, "subscription", "Claude", "PLN", sql.NullString{}, &price, 30, f.today.AddDate(0, 0, -31), f.today, "auto")
 	if err != nil {
 		t.Fatalf("CadenceCreate: %v", err)
 	}
-	if err := items.AddRule(f.db, f.userID, id, valid(bill), uuid.NullUUID{}, f.today); err != nil {
+	if err := items.AddRule(f.db, f.userID, id, valid(bill), uuid.NullUUID{}, uuid.NullUUID{}, f.today); err != nil {
 		t.Fatalf("AddRule: %v", err)
 	}
 	item := f.load(id)
@@ -295,7 +309,7 @@ func TestRenameBankFedItem_KeepsChargePrice(t *testing.T) {
 		t.Errorf("price = %v, want the bill's 55 kept", got.Price)
 	}
 
-	manualID, err := items.CadenceCreate(f.db, f.userID, "subscription", "Manual", sql.NullString{}, nil, 30, f.today, f.today, "auto")
+	manualID, err := items.CadenceCreate(f.db, f.userID, "subscription", "Manual", "PLN", sql.NullString{}, nil, 30, f.today, f.today, "auto")
 	if err != nil {
 		t.Fatalf("CadenceCreate: %v", err)
 	}

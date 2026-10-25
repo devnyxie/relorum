@@ -9,12 +9,12 @@ import { AccountSection } from "@/components/app/settings/account-section";
 import { PreferencesSection } from "@/components/app/settings/preferences-section";
 import { TagsSection } from "@/components/app/settings/tags-section";
 import { IconsSection } from "@/components/app/settings/icons-section";
-import { BankConnectionCard } from "@/components/app/bank-connection-card";
+import { BankSettings } from "@/components/app/settings/bank/bank-settings";
 
 const SECTION_CONTENT: Record<string, React.ComponentType> = {
   account: AccountSection,
   preferences: PreferencesSection,
-  bank: BankConnectionCard,
+  bank: BankSettings,
   tags: TagsSection,
   icons: IconsSection,
 };

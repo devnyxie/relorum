@@ -42,8 +42,8 @@ export function useAuth(): AuthState {
   return ctx;
 }
 
-// The signed-in user's currency, "" until the user has loaded. formatPrice
+// The signed-in user's primary currency, "" until the user has loaded. formatPrice
 // treats "" as "no symbol yet", so nothing ever renders in a guessed currency.
-export function useCurrency(): string {
-  return useAuth().user?.currency ?? "";
+export function usePrimaryCurrency(): string {
+  return useAuth().user?.primary_currency ?? "";
 }

@@ -156,7 +156,7 @@ func TestRecategorizationIsStable(t *testing.T) {
 		`SELECT t.id, COALESCE(t.counterparty_name,''), COALESCE(t.description,''), t.credit_debit,
 		        t.category, t.category_generic, t.fingerprint, COALESCE(t.clean_merchant_name,''), u.country
 		 FROM bank_transactions t
-		 JOIN bank_accounts ba ON ba.id = t.account_id
+		 JOIN accounts ba ON ba.id = t.account_id
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
 		 JOIN users u ON u.id = bc.user_id
 		 WHERE t.category_manual = false`,

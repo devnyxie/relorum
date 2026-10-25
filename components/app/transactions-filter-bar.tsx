@@ -17,7 +17,6 @@ import {
   type ExpensesFilterState,
 } from "@/lib/expenses-filters";
 import { cn } from "@/lib/utils";
-import { useCurrency } from "@/lib/auth-context";
 import { currencyAffix } from "@/lib/domain";
 import { DateRangeField } from "@/components/app/date-field";
 import { numericInput } from "@/lib/numeric-input";
@@ -215,11 +214,12 @@ const DIRECTION_OPTIONS = [
 function AmountFilter({
   filters,
   onChange,
+  currency,
 }: {
   filters: ExpensesFilterState;
   onChange: (next: ExpensesFilterState) => void;
+  currency: string;
 }) {
-  const currency = useCurrency();
   const active = Boolean(filters.amountMin || filters.amountMax || filters.direction);
   const suffix = ` ${currencyAffix(currency).symbol}`;
   const label = filters.amountMin || filters.amountMax
@@ -270,11 +270,13 @@ function FilterControls({
   accounts,
   filters,
   onChange,
+  currency,
   stacked,
 }: {
   accounts: AccountOption[];
   filters: ExpensesFilterState;
   onChange: (next: ExpensesFilterState) => void;
+  currency: string;
   stacked?: boolean;
 }) {
   return (
@@ -283,7 +285,7 @@ function FilterControls({
       <CategoryFilter filters={filters} onChange={onChange} />
       {accounts.length > 1 && <AccountFilter accounts={accounts} filters={filters} onChange={onChange} />}
       <DateRangeFilter filters={filters} onChange={onChange} />
-      <AmountFilter filters={filters} onChange={onChange} />
+      <AmountFilter filters={filters} onChange={onChange} currency={currency} />
     </div>
   );
 }
@@ -292,10 +294,14 @@ export function TransactionsFilterBar({
   accounts,
   filters,
   onChange,
+  currency,
 }: {
   accounts: AccountOption[];
   filters: ExpensesFilterState;
   onChange: (next: ExpensesFilterState) => void;
+  // What amounts compare in: the tab's own currency, or the display
+  // currency when it mixes several.
+  currency: string;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const chips = activeFilterChips(filters, (id) => accounts.find((a) => a.id === id)?.label ?? "Account");
@@ -304,7 +310,7 @@ export function TransactionsFilterBar({
   return (
     <div className="flex flex-col gap-2 border-b border-border/50 px-1 pb-3 text-footnote">
       <div className="hidden items-center gap-2 sm:flex">
-        <FilterControls accounts={accounts} filters={filters} onChange={onChange} />
+        <FilterControls accounts={accounts} filters={filters} onChange={onChange} currency={currency} />
       </div>
 
       <div className="sm:hidden">
@@ -351,7 +357,7 @@ export function TransactionsFilterBar({
             </DialogClose>
           </DialogHeader>
           <DialogBody>
-            <FilterControls accounts={accounts} filters={filters} onChange={onChange} stacked />
+            <FilterControls accounts={accounts} filters={filters} onChange={onChange} currency={currency} stacked />
           </DialogBody>
         </DialogContent>
       </Dialog>

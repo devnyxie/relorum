@@ -1,6 +1,7 @@
 package bank
 
 import (
+	"context"
 	"database/sql"
 	"log"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/devnyxie/relorum/balance"
+	"github.com/devnyxie/relorum/fx"
 	"github.com/devnyxie/relorum/items"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/devnyxie/relorum/user"
@@ -29,6 +31,9 @@ func (s *Service) ImportTransactions(userID, accountID uuid.UUID, txs []Transact
 		return 0, err
 	}
 
+	if err := fx.RegisterCurrencies(context.Background(), s.DB, transactionCurrencies(txs)...); err != nil {
+		return 0, err
+	}
 	touched := touchedDays{}
 	for _, t := range txs {
 		// transaction_amount.amount is always a positive string; sign comes
@@ -120,8 +125,7 @@ func (s *Service) ImportTransactions(userID, accountID uuid.UUID, txs []Transact
 
 		if !existingSeriesID.Valid {
 			if bookingDate, perr := time.Parse("2006-01-02", t.BookingDate); perr == nil {
-				categoryEligible := merchants.RecurringEligible(category, generic)
-				if attachErr := s.Payments.AttachTransactionToSeries(actualID, userID, fp, t.TransactionAmount.Currency, t.CreditDebitIndicator, amount, bookingDate, creditorIBAN, categoryEligible, merchantID); attachErr != nil {
+				if attachErr := s.Payments.AttachTransactionToSeries(actualID, userID, fp, t.TransactionAmount.Currency, t.CreditDebitIndicator, amount, bookingDate, creditorIBAN, merchantID); attachErr != nil {
 					log.Println("Error attaching transaction to payment series:", attachErr)
 				}
 			}
@@ -143,4 +147,12 @@ func (s *Service) ImportTransactions(userID, accountID uuid.UUID, txs []Transact
 	}
 
 	return newCount, nil
+}
+
+func transactionCurrencies(txs []Transaction) []string {
+	codes := make([]string, len(txs))
+	for i, t := range txs {
+		codes[i] = t.TransactionAmount.Currency
+	}
+	return codes
 }

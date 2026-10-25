@@ -6,7 +6,6 @@ import (
 	"sort"
 	"time"
 
-	"github.com/devnyxie/relorum/merchants"
 	"github.com/google/uuid"
 )
 
@@ -17,13 +16,13 @@ import (
 var statusRank = map[string]int{
 	"tracked":     4,
 	"categorized": 3,
-	"suggested":   2,
-	"pending":     1,
+	"open":        1,
 	"dismissed":   0,
 }
 
 type reconcileMember struct {
 	txID         uuid.UUID
+	accountID    uuid.UUID
 	seriesID     uuid.UUID
 	fingerprint  string
 	currency     string
@@ -46,9 +45,12 @@ type reconcileSeriesInfo struct {
 	createdAt time.Time
 }
 
-type reconcileGroupKey struct{ fingerprint, currency, direction string }
+type reconcileGroupKey struct {
+	accountID                        uuid.UUID
+	fingerprint, currency, direction string
+}
 
-// reconcileUnit is one (fingerprint, currency, direction) identity group,
+// reconcileUnit is one (account, fingerprint, currency, direction) identity group,
 // further split into amount-compatible members - the actual granularity a
 // payment_series row is claimed/created/updated at. clusterByAmount is
 // what produces these from a raw identity group.
@@ -164,32 +166,11 @@ func aggregateGroup(groupMembers []reconcileMember) reconcileAggregate {
 	}
 }
 
-// recomputeStatus applies promotionEligible from a 'pending' baseline -
-// used both for a series that was already pending and for a brand-new one
-// a split just created. Any stronger existing status (suggested, tracked,
-// categorized, dismissed) is the caller's to preserve instead of calling
-// this.
-func recomputeStatus(members []reconcileMember) string {
-	rep := members[len(members)-1]
-	category := merchants.Uncategorized
-	if rep.category.Valid {
-		category = rep.category.String
-	}
-	charges := make([]chargePoint, len(members))
-	for i, m := range members {
-		charges[i] = chargePoint{m.bookingDate, math.Abs(m.amount)}
-	}
-	if promotionEligible(charges, merchants.RecurringEligible(category, rep.generic)) {
-		return "suggested"
-	}
-	return "pending"
-}
-
 // ReconcileSeries re-groups a user's payment_series rows by each member
 // transaction's *current* fingerprint (see merchants.Fingerprint), then by
 // amount within each fingerprint (see clusterByAmount) - never merging
 // amounts a live sync would have kept apart - and recomputes every
-// affected series' identity, aggregates, and status from its actual
+// affected series' identity and aggregates from its actual
 // members. Needed whenever the fingerprinting logic itself changes - a
 // change can both merge fragments (several singletons that should have
 // been one recurring series, e.g. a per-transaction reference token glued
@@ -199,10 +180,10 @@ func recomputeStatus(members []reconcileMember) string {
 // real pharmacies must not stay merged just because an earlier version
 // treated the matched pattern as the fingerprint for every case).
 //
-// Each resulting (fingerprint, currency, direction, amount-cluster) unit
+// Each resulting (account, fingerprint, currency, direction, amount-cluster) unit
 // claims at most one *existing* series id to reuse - preferring whichever
 // already carries the strongest status (tracked over categorized over
-// suggested over pending over dismissed), so first-come-first-claimed
+// open over dismissed), so first-come-first-claimed
 // never steals an existing tracked item's series out from under it. A
 // unit that finds every series id its members used to share already
 // claimed by another unit (a split) gets a brand-new series row instead.
@@ -227,11 +208,10 @@ func (s *Service) ReconcileSeries(userID uuid.UUID) error {
 	}
 
 	rows, err := tx.Query(
-		`SELECT t.id, t.series_id, t.fingerprint, t.currency, t.credit_debit, t.amount, t.booking_date, t.creditor_iban, t.category, t.category_generic, t.merchant_id
+		`SELECT t.id, t.account_id, t.series_id, t.fingerprint, t.currency, t.credit_debit, t.amount, t.booking_date, t.creditor_iban, t.category, t.category_generic, t.merchant_id
 		 FROM bank_transactions t
-		 JOIN bank_accounts ba ON ba.id = t.account_id
-		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1 AND t.series_id IS NOT NULL AND t.fingerprint <> ''
+		 JOIN accounts ba ON ba.id = t.account_id
+		 WHERE ba.user_id = $1 AND t.series_id IS NOT NULL AND t.fingerprint <> ''
 		 ORDER BY t.booking_date ASC NULLS LAST`,
 		userID,
 	)
@@ -242,7 +222,7 @@ func (s *Service) ReconcileSeries(userID uuid.UUID) error {
 	for rows.Next() {
 		var m reconcileMember
 		var bookingDate sql.NullTime
-		if err := rows.Scan(&m.txID, &m.seriesID, &m.fingerprint, &m.currency, &m.direction, &m.amount, &bookingDate, &m.creditorIBAN, &m.category, &m.generic, &m.merchantID); err != nil {
+		if err := rows.Scan(&m.txID, &m.accountID, &m.seriesID, &m.fingerprint, &m.currency, &m.direction, &m.amount, &bookingDate, &m.creditorIBAN, &m.category, &m.generic, &m.merchantID); err != nil {
 			rows.Close()
 			return err
 		}
@@ -265,7 +245,7 @@ func (s *Service) ReconcileSeries(userID uuid.UUID) error {
 	identityGroups := map[reconcileGroupKey][]reconcileMember{}
 	seriesIDsInvolved := map[uuid.UUID]bool{}
 	for _, m := range members {
-		k := reconcileGroupKey{m.fingerprint, m.currency, m.direction}
+		k := reconcileGroupKey{m.accountID, m.fingerprint, m.currency, m.direction}
 		identityGroups[k] = append(identityGroups[k], m)
 		seriesIDsInvolved[m.seriesID] = true
 	}
@@ -275,6 +255,9 @@ func (s *Service) ReconcileSeries(userID uuid.UUID) error {
 		identityKeys = append(identityKeys, k)
 	}
 	sort.Slice(identityKeys, func(i, j int) bool {
+		if identityKeys[i].accountID != identityKeys[j].accountID {
+			return identityKeys[i].accountID.String() < identityKeys[j].accountID.String()
+		}
 		if identityKeys[i].fingerprint != identityKeys[j].fingerprint {
 			return identityKeys[i].fingerprint < identityKeys[j].fingerprint
 		}
@@ -392,35 +375,25 @@ func (s *Service) ReconcileSeries(userID uuid.UUID) error {
 			if err != nil {
 				return err
 			}
-			status := recomputeStatus(u.members)
 			if _, err := tx.Exec(
 				`INSERT INTO payment_series
 				 (id, user_id, fingerprint, direction, currency, amount_mean, amount_stddev,
-				  occurrence_count, first_seen, last_seen, avg_interval_days, confidence, status, representative_creditor_iban, merchant_id)
-				 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+				  occurrence_count, first_seen, last_seen, avg_interval_days, confidence, status, representative_creditor_iban, merchant_id, account_id)
+				 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'open',$13,$14,$15)`,
 				newID, userID, agg.fingerprint, u.key.direction, u.key.currency, agg.amountMean, agg.amountStddev,
-				agg.occurrenceCount, agg.firstSeen, agg.lastSeen, agg.avgIntervalDays, agg.confidence, status, agg.repIBAN, merchantID,
+				agg.occurrenceCount, agg.firstSeen, agg.lastSeen, agg.avgIntervalDays, agg.confidence, agg.repIBAN, merchantID, u.key.accountID,
 			); err != nil {
 				return err
 			}
 			canonicalID = newID
 		} else {
-			// 'pending' and 'suggested' are both auto-derived from
-			// occurrence/interval/category, never a user action, so both
-			// get recomputed against this unit's actual (possibly now
-			// smaller, post-split) membership - only a genuine user
-			// decision (tracked/categorized/dismissed) is preserved as-is.
-			newStatus := seriesInfo[canonicalID].status
-			if newStatus == "pending" || newStatus == "suggested" {
-				newStatus = recomputeStatus(u.members)
-			}
 			if _, err := tx.Exec(
 				`UPDATE payment_series SET fingerprint=$1, amount_mean=$2, amount_stddev=$3, occurrence_count=$4,
-				 first_seen=$5, last_seen=$6, avg_interval_days=$7, confidence=$8, status=$9,
-				 representative_creditor_iban=COALESCE(representative_creditor_iban, $10), merchant_id=$11, updated_at=now()
+				 first_seen=$5, last_seen=$6, avg_interval_days=$7, confidence=$8,
+				 representative_creditor_iban=COALESCE(representative_creditor_iban, $9), merchant_id=$10, account_id=$11, updated_at=now()
 				 WHERE id=$12`,
 				agg.fingerprint, agg.amountMean, agg.amountStddev, agg.occurrenceCount,
-				agg.firstSeen, agg.lastSeen, agg.avgIntervalDays, agg.confidence, newStatus, agg.repIBAN, merchantID, canonicalID,
+				agg.firstSeen, agg.lastSeen, agg.avgIntervalDays, agg.confidence, agg.repIBAN, merchantID, u.key.accountID, canonicalID,
 			); err != nil {
 				return err
 			}
@@ -465,7 +438,7 @@ func userSeriesLockKey(userID uuid.UUID) string {
 func deleteEmptySeries(tx *sql.Tx, userID uuid.UUID) error {
 	_, err := tx.Exec(
 		`DELETE FROM payment_series ps
-		 WHERE ps.user_id = $1 AND ps.status IN ('pending', 'suggested')
+		 WHERE ps.user_id = $1 AND ps.status = 'open'
 		   AND NOT EXISTS (SELECT 1 FROM bank_transactions t WHERE t.series_id = ps.id)
 		   AND NOT EXISTS (SELECT 1 FROM item_rules r WHERE r.series_id = ps.id)`,
 		userID,

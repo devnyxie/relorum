@@ -15,29 +15,23 @@ export function getItems(): Promise<Item[]> {
 // server/items.go's recomputeStockStats - while subscription/obligation
 // take an explicit intervalDays already converted from whatever cadence
 // preset UI the user picked (weekly/monthly/yearly/custom).
-export type CreateItemDraft =
-  | {
-      type: "consumable" | "durable";
-      name: string;
-      page?: string;
-      anchorDate: string;
-      intervalMinDays: number;
-      intervalMaxDays: number;
-      price?: number;
-      planningVisibility?: PlanningVisibility;
-      // Started from the bank: dates and price then come from its charges.
-      bank?: BankSource;
-    }
-  | {
-      type: "subscription" | "obligation";
-      name: string;
-      page?: string;
-      anchorDate: string;
-      intervalDays: number;
-      price?: number;
-      planningVisibility?: PlanningVisibility;
-      bank?: BankSource;
-    };
+type CreateItemBase = {
+  name: string;
+  page?: string;
+  anchorDate: string;
+  price?: number;
+  // Prices a manual item; one from the bank takes its charges' currency.
+  currency?: string;
+  planningVisibility?: PlanningVisibility;
+  // Started from the bank: dates and price then come from its charges.
+  bank?: BankSource;
+};
+
+export type CreateItemDraft = CreateItemBase &
+  (
+    | { type: "consumable" | "durable"; intervalMinDays: number; intervalMaxDays: number }
+    | { type: "subscription" | "obligation"; intervalDays: number }
+  );
 
 export function createItem(draft: CreateItemDraft): Promise<Item> {
   return request("/items", { method: "POST", body: JSON.stringify(draft) });
@@ -54,6 +48,23 @@ export function logItemEvent(
   input: { occurredAt?: string; price?: number; notes?: string },
 ): Promise<Item> {
   return request(`/items/${itemId}/log`, { method: "POST", body: JSON.stringify(input) });
+}
+
+// Records that the user cancelled a subscription with its provider - Relorum
+// can't cancel it. See server/items/cancellation.go.
+export function cancelSubscription(
+  itemId: string,
+  input: { cancelledOn: string; paidUntil: string; notes?: string },
+): Promise<Item> {
+  return request(`/items/${itemId}/cancellation`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export function undoCancelSubscription(itemId: string): Promise<Item> {
+  return request(`/items/${itemId}/cancellation`, { method: "DELETE" });
+}
+
+export function resubscribe(itemId: string, on: string): Promise<Item> {
+  return request(`/items/${itemId}/resubscribe`, { method: "POST", body: JSON.stringify({ on }) });
 }
 
 export function updateItem(
@@ -220,7 +231,12 @@ export interface BankPayee {
   kind: "bills" | "shop" | "rare";
   // Set when everything from the payee can be followed.
   merchantId?: string;
+  // The account its charges came from; null on the every-account row of a
+  // shop several accounts pay.
+  account: BankPayeeAccount | null;
   currency: string;
+  // Today's rate from currency to the primary currency; null when unrated.
+  primaryRate: number | null;
   chargeCount: number;
   monthlySpend: number;
   lastSeen: string;
@@ -230,6 +246,13 @@ export interface BankPayee {
   amounts: BankAmount[];
   // The latest charges, oldest first.
   charges: Charge[];
+}
+
+export interface BankPayeeAccount {
+  id: string;
+  name: string;
+  // The user's name for the bank, else the bank's own.
+  bank: string;
 }
 
 export function getBankPayees(): Promise<BankPayee[]> {
@@ -243,11 +266,13 @@ export function getBankBillPick(seriesId: string): Promise<{ payee: BankPayee; b
 }
 
 // What an item starts from, or takes on, at the bank: a bill, every charge
-// from a shop, or specific charges.
-export type BankSource = { seriesId: string } | { merchantId: string } | { transactionIds: string[] };
+// from a shop (on one account, or every account without accountId), or
+// specific charges.
+export type ShopSource = { merchantId: string; accountId?: string };
+export type BankSource = { seriesId: string } | ShopSource | { transactionIds: string[] };
 
 // The item follows a bill or a shop from now on.
-export function addItemRule(itemId: string, source: { seriesId: string } | { merchantId: string }): Promise<Item> {
+export function addItemRule(itemId: string, source: { seriesId: string } | ShopSource): Promise<Item> {
   return request(`/items/${itemId}/rules`, { method: "POST", body: JSON.stringify(source) });
 }
 

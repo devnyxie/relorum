@@ -28,6 +28,8 @@ const buttonVariants = cva(
         // Same height as Input, so a button beside or under a field lines up.
         field:
           'h-8 pointer-coarse:h-11 gap-1.5 px-3 has-data-[icon=inline-end]:pr-2.5 has-data-[icon=inline-start]:pl-2.5',
+        // A sheet's main action row - a full-size tap target at every width.
+        action: 'h-11 gap-2 rounded-xl px-4 text-callout',
         icon: 'size-8',
         'icon-xs':
           "size-6 rounded-[min(var(--radius-md),10px)] in-data-[slot=button-group]:rounded-lg [&_svg:not([class*='size-'])]:size-3",

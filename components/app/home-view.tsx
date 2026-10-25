@@ -17,13 +17,14 @@ import {
 import {
   type Item,
   type MonthlySpend,
+  primaryMonthly,
+  monthlyEquivalent,
   dueWithinDays,
   formatPrice,
-  monthlyEquivalent,
   monthlySpendByType,
   upcoming,
 } from "@/lib/domain";
-import { useAuth, useCurrency } from "@/lib/auth-context";
+import { useAuth, usePrimaryCurrency } from "@/lib/auth-context";
 import { pickGreeting } from "@/lib/greeting";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -44,7 +45,7 @@ interface HomeStats {
 function useHomeStats(items: Item[], currency: string): HomeStats {
   return useMemo(
     () => ({
-      monthlySpend: items.reduce((sum, i) => sum + monthlyEquivalent(i), 0),
+      monthlySpend: items.reduce((sum, i) => sum + primaryMonthly(i), 0),
       monthlyByType: monthlySpendByType(items, 6),
       dueThisWeek: dueWithinDays(items, 7),
       dueSoon: upcoming(items, 8),
@@ -89,7 +90,8 @@ function MonthlySpendChart({ data, currency }: { data: MonthlySpend[]; currency:
 // page, matching an iOS Home Screen widget's "one big number" shape rather
 // than Expenses' smaller StatTile (that page has three co-equal stats;
 // this page has one that matters most).
-function MonthlySpendWidget({ value, currency, count }: { value: number; currency: string; count: number }) {
+// approx: the total adds up items in other currencies, converted.
+function MonthlySpendWidget({ value, currency, count, approx }: { value: number; currency: string; count: number; approx: boolean }) {
   return (
     <Card className={GLASS}>
       <CardContent className="flex flex-col gap-1">
@@ -97,6 +99,7 @@ function MonthlySpendWidget({ value, currency, count }: { value: number; currenc
           Tracked monthly
         </span>
         <span className="text-title1 font-semibold leading-none tabular-nums text-foreground">
+          {approx && <span className="text-muted-foreground">≈ </span>}
           <AnimatedNumber value={value} currency={currency} />
         </span>
         <span className="mt-1 text-caption text-muted-foreground">
@@ -109,11 +112,9 @@ function MonthlySpendWidget({ value, currency, count }: { value: number; currenc
 
 function DueList({
   items,
-  currency,
   selectedId,
 }: {
   items: Item[];
-  currency: string;
   selectedId?: string | null;
 }) {
   return (
@@ -128,7 +129,7 @@ function DueList({
       ) : (
         <ul>
           {items.map((item) => (
-            <ItemRow key={item.id} item={item} currency={currency} selected={item.id === selectedId} />
+            <ItemRow key={item.id} item={item} selected={item.id === selectedId} />
           ))}
         </ul>
       )}
@@ -156,7 +157,7 @@ export function HomeView({
   onOpenGoal: (id: string) => void;
 }) {
   const { user } = useAuth();
-  const currency = useCurrency();
+  const currency = usePrimaryCurrency();
   const stats = useHomeStats(items, currency);
   const { bankState } = useAppState();
   // Picked once per mount (not on every render, or the text would jump
@@ -196,15 +197,19 @@ export function HomeView({
                 <NoBankEmpty description="Relorum fills in your bills, subscriptions and spending from your bank." />
               </Card>
             )}
-            <MonthlySpendWidget value={stats.monthlySpend} currency={currency} count={items.length} />
+            <MonthlySpendWidget
+              value={stats.monthlySpend}
+              currency={currency}
+              count={items.length}
+              approx={items.some((i) => i.currency !== currency && monthlyEquivalent(i) > 0)}
+            />
             <GoalsWidget
               variant="compact"
               goals={goals}
-              currency={currency}
               onOpen={onOpenGoal}
               onNew={onNewGoal}
             />
-            <DueList items={stats.dueSoon} currency={currency} selectedId={selectedId} />
+            <DueList items={stats.dueSoon} selectedId={selectedId} />
             <Card className={cn("py-0", GLASS)}>
               <h2 className="border-b border-border px-4 py-3 text-caption2 font-medium uppercase tracking-widest text-faint">
                 Monthly spend trend

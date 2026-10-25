@@ -52,6 +52,7 @@ func (a *App) getBankBillPick(c *echo.Context) error {
 type addItemRuleRequest struct {
 	SeriesID   *uuid.UUID `json:"seriesId"`
 	MerchantID *uuid.UUID `json:"merchantId"`
+	AccountID  *uuid.UUID `json:"accountId"`
 }
 
 // POST /items/:id/rules - wrapped in requireAuth. The item follows a bill
@@ -66,12 +67,12 @@ func (a *App) addItemRule(c *echo.Context) error {
 	if err := decodeStrict(c, &req); err != nil {
 		return c.JSON(400, "invalid JSON body")
 	}
-	source := (&bankSourceRequest{SeriesID: req.SeriesID, MerchantID: req.MerchantID}).source()
+	source := (&bankSourceRequest{SeriesID: req.SeriesID, MerchantID: req.MerchantID, AccountID: req.AccountID}).source()
 	if source.SeriesID.Valid == source.MerchantID.Valid {
 		return c.JSON(400, "give exactly one of seriesId or merchantId")
 	}
 	return a.mutateItem(c, userID, itemID, func(q items.Querier) error {
-		return items.AddRule(q, userID, itemID, source.SeriesID, source.MerchantID, a.userToday(userID))
+		return items.AddRule(q, userID, itemID, source.SeriesID, source.MerchantID, source.AccountID, a.userToday(userID))
 	})
 }
 

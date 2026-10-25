@@ -13,9 +13,10 @@ import (
 func payeeMerchant(t *testing.T, db *sql.DB, name string) uuid.NullUUID {
 	t.Helper()
 	id := uuid.New()
+	// A place, not a catalog pattern, so it never counts as catalog drift.
 	if _, err := db.Exec(
-		`INSERT INTO merchants (id, pattern, clean_name, default_category) VALUES ($1,$2,$3,'Groceries')`,
-		id, "TEST-"+id.String(), name,
+		`INSERT INTO merchants (id, fsq_place_id, clean_name, default_category) VALUES ($1,$2,$3,'Groceries')`,
+		id, "test-"+id.String(), name,
 	); err != nil {
 		t.Fatalf("creating merchant: %v", err)
 	}
@@ -32,9 +33,9 @@ func payeeSeries(t *testing.T, db *sql.DB, userID, accountID uuid.UUID, merchant
 	t.Helper()
 	seriesID := uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO payment_series (id, user_id, fingerprint, clean_name, direction, currency, amount_mean, first_seen, last_seen, category, status, merchant_id)
-		 VALUES ($1,$2,$3,$3,'DBIT','PLN',$4,current_date,current_date,'Groceries','pending',$5)`,
-		seriesID, userID, fingerprint, charges[0][1], merchant,
+		`INSERT INTO payment_series (id, user_id, fingerprint, clean_name, direction, currency, amount_mean, first_seen, last_seen, category, status, merchant_id, account_id)
+		 VALUES ($1,$2,$3,$3,'DBIT','PLN',$4,current_date,current_date,'Groceries','open',$5,$6)`,
+		seriesID, userID, fingerprint, charges[0][1], merchant, accountID,
 	); err != nil {
 		t.Fatalf("creating series: %v", err)
 	}
@@ -106,7 +107,7 @@ func TestBankPayees_SkipsFollowedBill(t *testing.T) {
 	userID, accountID := testBankAccount(t, db)
 	payeeSeries(t, db, userID, accountID, uuid.NullUUID{}, "TEST RENT", [2]float64{61, 1850}, [2]float64{31, 1850}, [2]float64{1, 1850})
 	itemID := uuid.New()
-	if _, err := db.Exec(`INSERT INTO tracked_items (id, user_id, name, type) VALUES ($1,$2,'Rent','obligation')`, itemID, userID); err != nil {
+	if _, err := db.Exec(`INSERT INTO tracked_items (id, user_id, name, type, currency) VALUES ($1,$2,'Rent','obligation','PLN')`, itemID, userID); err != nil {
 		t.Fatalf("creating item: %v", err)
 	}
 	if _, err := db.Exec(
@@ -163,7 +164,7 @@ func TestBankBillPick_RefusesWhatCantBeTracked(t *testing.T) {
 
 	rent := payeeSeries(t, db, userID, accountID, uuid.NullUUID{}, "TEST RENT", [2]float64{61, 1850}, [2]float64{31, 1850}, [2]float64{1, 1850})
 	itemID := uuid.New()
-	if _, err := db.Exec(`INSERT INTO tracked_items (id, user_id, name, type) VALUES ($1,$2,'Rent','obligation')`, itemID, userID); err != nil {
+	if _, err := db.Exec(`INSERT INTO tracked_items (id, user_id, name, type, currency) VALUES ($1,$2,'Rent','obligation','PLN')`, itemID, userID); err != nil {
 		t.Fatalf("creating item: %v", err)
 	}
 	if _, err := db.Exec(`INSERT INTO item_rules (item_id, user_id, kind, series_id) VALUES ($1,$2,'series',$3)`, itemID, userID, rent); err != nil {
@@ -176,5 +177,36 @@ func TestBankBillPick_RefusesWhatCantBeTracked(t *testing.T) {
 	otherUser, _ := testBankAccount(t, db)
 	if _, err := payments.BankBillPick(db, otherUser, rent, today); !errors.Is(err, payments.ErrSeriesNotFound) {
 		t.Errorf("someone else's series: got %v, want ErrSeriesNotFound", err)
+	}
+}
+
+// The feed only offers what "Track as item" can open: pharmacy trips at
+// varying prices aren't suggested, and a dismissed bill stays out.
+func TestSuggestions_AreTrackableBills(t *testing.T) {
+	db := testDB(t)
+	userID, accountID := testBankAccount(t, db)
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+
+	bill := payeeSeries(t, db, userID, accountID, uuid.NullUUID{}, "TEST AUTOPAY", [2]float64{26, 138.48}, [2]float64{1, 138.09})
+	payeeSeries(t, db, userID, accountID, uuid.NullUUID{}, "TEST APTEKA", [2]float64{29, 54.77}, [2]float64{15, 61.20}, [2]float64{1, 58.10})
+	dismissed := payeeSeries(t, db, userID, accountID, uuid.NullUUID{}, "TEST GYM", [2]float64{61, 99}, [2]float64{31, 99}, [2]float64{1, 99})
+	if _, err := db.Exec(`UPDATE payment_series SET status='dismissed' WHERE id=$1`, dismissed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE bank_transactions SET category='Uncategorized' WHERE account_id=$1`, accountID); err != nil {
+		t.Fatal(err)
+	}
+
+	ids, err := payments.Suggestions(db, userID)
+	if err != nil {
+		t.Fatalf("Suggestions: %v", err)
+	}
+	if len(ids) != 1 || ids[0] != bill {
+		t.Fatalf("suggestions = %v, want only the autopay bill %v", ids, bill)
+	}
+	for _, id := range ids {
+		if _, err := payments.BankBillPick(db, userID, id, today); err != nil {
+			t.Errorf("suggested %v can't be tracked: %v", id, err)
+		}
 	}
 }

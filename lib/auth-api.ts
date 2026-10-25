@@ -1,4 +1,5 @@
 import { apiRequest, apiUrl } from "./api-config";
+import { signupRegion } from "./regions";
 
 // Goals config lives in its own resource now - see lib/goals-api.ts - a
 // user can have several goals, so it's not a field on AuthUser, same as
@@ -9,7 +10,8 @@ export interface AuthUser {
   last_name: string;
   username: string;
   email: string;
-  currency: string;
+  // What totals add up in; every amount keeps its own currency.
+  primary_currency: string;
   // NOT NULL, defaults to "PL" for new users (see
   // server/db/migrations/00001_users.sql) -
   // independent of currency.
@@ -17,9 +19,13 @@ export interface AuthUser {
   // IANA zone ("Europe/Berlin"): month boundaries and "today" follow it.
   timezone: string;
   share_categorization_corrections: boolean;
+  // With two or more banks, Expenses opens on the all-banks Overview.
+  show_expenses_overview: boolean;
   is_admin: boolean;
   // The release whose notes were last dismissed (see lib/changelog.ts).
   last_seen_version: string | null;
+  // null until the setup wizard (/setup) is finished or skipped.
+  setup_completed_at: string | null;
   created_at: string;
 }
 
@@ -54,8 +60,6 @@ export function signup(input: {
   email: string;
   password: string;
   inviteCode: string;
-  currency?: string;
-  timezone?: string;
 }): Promise<AuthUser | VerificationRequired> {
   return postJSON("/auth/signup", {
     first_name: input.firstName,
@@ -63,8 +67,7 @@ export function signup(input: {
     email: input.email,
     password: input.password,
     invite_code: input.inviteCode,
-    currency: input.currency,
-    timezone: input.timezone,
+    ...signupRegion(),
   });
 }
 
@@ -105,6 +108,9 @@ export function oauthStartURL(
   const params = new URLSearchParams({ flow });
   if (options.inviteCode) params.set("invite_code", options.inviteCode);
   if (options.returnTo) params.set("return_to", options.returnTo);
+  if (flow === "signup") {
+    for (const [key, value] of Object.entries(signupRegion())) if (value) params.set(key, value);
+  }
   return apiUrl(`/auth/${provider}/start?${params.toString()}`);
 }
 
@@ -118,12 +124,12 @@ export async function me(): Promise<AuthUser | null> {
   return res.json();
 }
 
-export async function updateCurrency(currency: string): Promise<void> {
-  const res = await fetch(apiUrl("/users/me/currency"), {
+export async function updatePrimaryCurrency(currency: string): Promise<void> {
+  const res = await fetch(apiUrl("/users/me/primary-currency"), {
     method: "PATCH",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ currency }),
+    body: JSON.stringify({ primary_currency: currency }),
   });
   if (!res.ok) {
     const message = await res.json().catch(() => null);
@@ -152,6 +158,22 @@ export async function updateTimezone(timezone: string): Promise<void> {
   if (!res.ok) throw new Error("failed to update time zone");
 }
 
+export async function updateCountry(country: string): Promise<void> {
+  const res = await fetch(apiUrl("/users/me/country"), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ country }),
+  });
+  if (!res.ok) throw new Error("failed to update country");
+}
+
+// Finishing and skipping setup are the same thing to the server.
+export async function completeSetup(): Promise<void> {
+  const res = await fetch(apiUrl("/users/me/setup/complete"), { method: "POST", credentials: "include" });
+  if (!res.ok) throw new Error("failed to complete setup");
+}
+
 export async function updateLastSeenVersion(version: string): Promise<void> {
   const res = await fetch(apiUrl("/users/me/last-seen-version"), {
     method: "PATCH",
@@ -160,6 +182,16 @@ export async function updateLastSeenVersion(version: string): Promise<void> {
     body: JSON.stringify({ version }),
   });
   if (!res.ok) throw new Error("failed to save what's new");
+}
+
+export async function updateExpensesOverview(value: boolean): Promise<void> {
+  const res = await fetch(apiUrl("/users/me/expenses-overview"), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ show_expenses_overview: value }),
+  });
+  if (!res.ok) throw new Error("failed to update the Overview preference");
 }
 
 export async function updateCategorizationOptIn(value: boolean): Promise<void> {

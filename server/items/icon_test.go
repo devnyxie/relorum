@@ -15,7 +15,7 @@ func testItem(t *testing.T, db *sql.DB, userID uuid.UUID) uuid.UUID {
 	t.Helper()
 	itemID := uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO tracked_items (id, user_id, name, type, created_at) VALUES ($1,$2,'Test Item','consumable',$3)`,
+		`INSERT INTO tracked_items (id, user_id, name, type, created_at, currency) VALUES ($1,$2,'Test Item','consumable',$3,'PLN')`,
 		itemID, userID, time.Now().UTC(),
 	); err != nil {
 		t.Fatalf("creating test item: %v", err)

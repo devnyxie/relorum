@@ -40,20 +40,27 @@ func validTimezone(name string) bool {
 	return err == nil
 }
 
-// applyRegionalDefaults sets the signup-time currency and time zone the
-// browser reported; anything missing or unsupported keeps the column default.
-func (s *Service) applyRegionalDefaults(userID uuid.UUID, currency, timezone string) error {
-	if AllowedCurrencies[currency] {
-		if _, err := s.DB.Exec(`UPDATE users SET currency=$1 WHERE id=$2`, currency, userID); err != nil {
-			return err
-		}
-	}
-	if validTimezone(timezone) {
-		if _, err := s.DB.Exec(`UPDATE users SET timezone=$1 WHERE id=$2`, timezone, userID); err != nil {
-			return err
-		}
-	}
-	return nil
+// Region is what the visitor's browser reports at signup, so a new account
+// starts in their own currency, time zone and country.
+type Region struct {
+	Currency string
+	Timezone string
+	Country  string
+}
+
+// applyRegion sets a new account's region; anything missing or unsupported
+// keeps the column default.
+func applyRegion(db *sql.DB, userID uuid.UUID, r Region) error {
+	valid := func(v string, ok bool) sql.NullString { return sql.NullString{String: v, Valid: ok} }
+	_, err := db.Exec(
+		`UPDATE users SET primary_currency=COALESCE((SELECT code FROM currencies WHERE code = $1 AND selectable), primary_currency),
+		 timezone=COALESCE($2, timezone), country=COALESCE($3, country) WHERE id=$4`,
+		r.Currency,
+		valid(r.Timezone, validTimezone(r.Timezone)),
+		valid(r.Country, AllowedCountries[r.Country]),
+		userID,
+	)
+	return err
 }
 
 type updateTimezoneRequest struct {

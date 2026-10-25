@@ -103,14 +103,16 @@ export function isDraftComplete(draft: ItemDraft): boolean {
   return KIND_COPY[draft.kind].shape === "range" || parseAmount(draft.amount) != null;
 }
 
-// An item started from the bank takes its dates and price from its
-// charges; the draft still says what kind it is and its rhythm.
-export function toCreateDraft(draft: ItemDraft, facts?: PickFacts | null): CreateItemDraft {
+// An item started from the bank takes its dates, price and currency from
+// its charges; the draft still says what kind it is and its rhythm. A
+// manual one is priced in currency.
+export function toCreateDraft(draft: ItemDraft, facts: PickFacts | null, currency: string): CreateItemDraft {
   const name = draft.name.trim();
   const price = parseAmount(draft.amount) ?? undefined;
   const bank = facts?.source;
+  const own = bank ? {} : { currency };
   if (draft.kind === "consumable" || draft.kind === "durable") {
-    return { type: draft.kind, name, anchorDate: draft.date, intervalMinDays: draft.rangeMin, intervalMaxDays: draft.rangeMax, price, bank };
+    return { type: draft.kind, name, anchorDate: draft.date, intervalMinDays: draft.rangeMin, intervalMaxDays: draft.rangeMax, price, bank, ...own };
   }
-  return { type: draft.kind, name, anchorDate: draft.date, intervalDays: draft.intervalDays, price: price ?? 0, bank };
+  return { type: draft.kind, name, anchorDate: draft.date, intervalDays: draft.intervalDays, price: price ?? 0, bank, ...own };
 }

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { apiUrl, isApiConfigured } from "@/lib/api-config";
+import { EMAIL_MAX_LENGTH, isPlausibleEmail } from "@/lib/account-fields";
 
 function openMailtoFallback(email: string) {
   const subject = encodeURIComponent("Waitlist");
@@ -30,7 +31,7 @@ export function WaitlistForm() {
     const inputEl = e.currentTarget.elements.namedItem("email") as HTMLInputElement | null;
     const trimmed = (inputEl?.value ?? email).trim();
     if (trimmed !== email) setEmail(trimmed);
-    if (!trimmed || !trimmed.includes("@")) {
+    if (!isPlausibleEmail(trimmed)) {
       toast.error("Enter a valid email");
       return;
     }
@@ -81,6 +82,9 @@ export function WaitlistForm() {
         type="email"
         name="email"
         required
+        maxLength={EMAIL_MAX_LENGTH}
+        autoCapitalize="none"
+        spellCheck={false}
         disabled={success}
         value={email}
         onChange={(e) => setEmail(e.target.value)}

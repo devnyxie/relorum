@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronUp, Download, Landmark, Loader2, LogOut, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { BankPicker } from "@/components/app/bank-picker";
@@ -11,8 +10,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAppState } from "@/lib/app-state";
-import { useAuth } from "@/lib/auth-context";
+import { useBankConnectResult } from "@/lib/use-bank-connect-result";
 import {
+  bankLabel,
   disconnectBank,
   downloadTransactions,
   getBankTransactions,
@@ -21,35 +21,13 @@ import {
 import { formatPrice } from "@/lib/domain";
 import { useConfirm } from "@/lib/use-confirm";
 
-// What the connect callback's redirect reports. The first sync is already
-// running on the server by then; the shared bank status follows it.
-const CONNECT_RESULTS: Record<string, () => void> = {
-  connected: () => toast.success("Bank connected", { id: "bank-result" }),
-  denied: () => toast.info("Bank connection cancelled", { id: "bank-result" }),
-  error: () => toast.error("Couldn't connect to your bank", { id: "bank-result" }),
-};
-
 export function BankConnectionCard() {
-  const { refresh } = useAuth();
   const { bankState, bankConnections, bankSync, bankSyncing, bankSyncCount, refreshBank, syncBank } =
     useAppState();
-  const searchParams = useSearchParams();
   const { confirm, dialog } = useConfirm();
   const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
 
-  // The param is consumed before anything else, so a re-run or remount
-  // finds nothing left to act on.
-  const connectResult = searchParams.get("bank");
-  useEffect(() => {
-    if (!connectResult) return;
-    window.history.replaceState(null, "", window.location.pathname);
-    CONNECT_RESULTS[connectResult]?.();
-    if (connectResult === "connected") {
-      refreshBank();
-      // The server aligns the user's currency with the bank's on connect.
-      refresh();
-    }
-  }, [connectResult, refreshBank, refresh]);
+  useBankConnectResult();
 
   async function handleDisconnect(connectionId: string) {
     const confirmed = await confirm({
@@ -101,7 +79,7 @@ export function BankConnectionCard() {
                   className="flex items-start justify-between gap-3 rounded-lg bg-raised p-3 text-footnote"
                 >
                   <div>
-                    <div className="font-medium text-foreground">{conn.aspsp_name}</div>
+                    <div className="font-medium text-foreground">{bankLabel(conn)}</div>
                     <ul className="mt-1 flex flex-col gap-0.5 text-muted-foreground">
                       {conn.accounts.map((acc) => (
                         <li key={acc.id}>

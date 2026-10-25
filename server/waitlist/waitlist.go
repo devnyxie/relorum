@@ -7,9 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
-	"strings"
 	"time"
 
+	"github.com/devnyxie/relorum/emailaddr"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/labstack/echo/v5"
@@ -37,9 +37,9 @@ func (s *Service) CreateEntry(c *echo.Context) error {
 		return c.JSON(400, "invalid JSON body")
 	}
 
-	email := strings.ToLower(strings.TrimSpace(req.Email))
-	if email == "" || !strings.Contains(email, "@") {
-		return c.JSON(400, "a valid email is required")
+	email, err := emailaddr.Parse(req.Email)
+	if err != nil {
+		return c.JSON(400, err.Error())
 	}
 
 	id, err := uuid.NewRandom()

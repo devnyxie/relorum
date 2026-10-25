@@ -27,7 +27,7 @@ export function TagFilterBar({
   onFilter: (filter: string | null) => void;
   onCreateTag: (name: string, color?: TagColor) => Promise<boolean>;
 }) {
-  const summaries = tagSummaries(items);
+  const summaries = tagSummaries(items, currency);
   const options: { key: string | null; label: string; color?: string }[] =
     tags.length === 0
       ? []
@@ -62,7 +62,10 @@ export function TagFilterBar({
             {color && <span aria-hidden className="size-2 rounded-full" style={{ backgroundColor: color }} />}
             <span className={cn("text-footnote", active ? "text-foreground" : "text-muted-foreground")}>{label}</span>
             {summary && summary.monthly > 0 && (
-              <span className="text-caption tabular-nums text-faint">{formatWholePrice(summary.monthly, currency)}/mo</span>
+              <span className="text-caption tabular-nums text-faint">
+                {summary.converted && "≈ "}
+                {formatWholePrice(summary.monthly, currency)}/mo
+              </span>
             )}
           </button>
         );

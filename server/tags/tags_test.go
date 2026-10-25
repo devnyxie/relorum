@@ -40,7 +40,7 @@ func testUser(t *testing.T, db *sql.DB) uuid.UUID {
 	t.Helper()
 	userID := uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO users (id, username, email, first_name, last_name, currency) VALUES ($1,$2,$3,'Tags','Test','PLN')`,
+		`INSERT INTO users (id, username, email, first_name, last_name, primary_currency) VALUES ($1,$2,$3,'Tags','Test','PLN')`,
 		userID, "tags-test-"+userID.String(), "tags-test-"+userID.String()+"@example.invalid",
 	); err != nil {
 		t.Fatalf("creating test user: %v", err)
@@ -53,7 +53,7 @@ func testItem(t *testing.T, db *sql.DB, userID uuid.UUID, name string) uuid.UUID
 	t.Helper()
 	itemID := uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO tracked_items (id, user_id, name, type, created_at) VALUES ($1,$2,$3,'subscription',$4)`,
+		`INSERT INTO tracked_items (id, user_id, name, type, created_at, currency) VALUES ($1,$2,$3,'subscription',$4,'PLN')`,
 		itemID, userID, name, time.Now().UTC(),
 	); err != nil {
 		t.Fatalf("creating test item: %v", err)

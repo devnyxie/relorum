@@ -17,8 +17,8 @@ func TestReconcileSeries_ConcurrentRunsLeaveNoEmptySeries(t *testing.T) {
 	userID, accountID := testBankAccount(t, db)
 	seriesID := uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO payment_series (id, user_id, fingerprint, direction, currency, amount_mean, first_seen, last_seen, status)
-		 VALUES ($1,$2,'TEST SHOP','DBIT','PLN',66,current_date,current_date,'pending')`,
+		`INSERT INTO payment_series (id, user_id, fingerprint, direction, currency, amount_mean, first_seen, last_seen, status, account_id)
+		 VALUES ($1,$2,'TEST SHOP','DBIT','PLN',66,current_date,current_date,'open', (SELECT id FROM accounts WHERE user_id=$2 ORDER BY created_at LIMIT 1))`,
 		seriesID, userID,
 	); err != nil {
 		t.Fatalf("creating series: %v", err)

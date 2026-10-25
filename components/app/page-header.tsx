@@ -1,8 +1,13 @@
+"use client";
+
 import { cn } from "@/lib/utils";
+import { useHasSidebar } from "@/lib/app-sidebar";
+import { SidebarToggle } from "./sidebar-toggle";
 
 // The pinned, translucent bar at the top of every app page. One fixed minimum
 // height so switching pages never makes the header jump.
 export function PageBar({ className, children }: { className?: string; children: React.ReactNode }) {
+  const hasSidebar = useHasSidebar();
   return (
     <div
       className={cn(
@@ -10,7 +15,14 @@ export function PageBar({ className, children }: { className?: string; children:
         className,
       )}
     >
-      {children}
+      {hasSidebar ? (
+        <>
+          <SidebarToggle className="-ml-2" />
+          <div className="flex min-w-0 flex-1 items-center justify-between gap-3">{children}</div>
+        </>
+      ) : (
+        children
+      )}
     </div>
   );
 }

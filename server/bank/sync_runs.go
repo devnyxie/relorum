@@ -44,7 +44,7 @@ func (s *Service) syncEligibility(userID, connID uuid.UUID) (accounts int, nextS
 	var hasUnsynced bool
 	if err := s.DB.QueryRow(
 		`SELECT count(*), COALESCE(bool_or(ba.last_synced_at IS NULL), false)
-		 FROM bank_accounts ba JOIN bank_connections bc ON bc.id = ba.connection_id
+		 FROM accounts ba JOIN bank_connections bc ON bc.id = ba.connection_id
 		 WHERE bc.id = $1 AND bc.user_id = $2 AND bc.status = 'active'`,
 		connID, userID,
 	).Scan(&accounts, &hasUnsynced); err != nil {

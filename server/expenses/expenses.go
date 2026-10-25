@@ -9,18 +9,22 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/devnyxie/relorum/auth"
 	"github.com/devnyxie/relorum/fsq"
+	"github.com/devnyxie/relorum/fx"
 	"github.com/devnyxie/relorum/goals"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/devnyxie/relorum/moneyfmt"
 	"github.com/devnyxie/relorum/payments"
+	"github.com/devnyxie/relorum/scope"
 	"github.com/devnyxie/relorum/user"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
@@ -31,10 +35,11 @@ type Service struct {
 	Goals    *goals.Service
 	FSQ      *fsq.Service
 	Payments *payments.Service
+	FX       *fx.Service
 }
 
-func NewService(db *sql.DB, goalsSvc *goals.Service, fsqSvc *fsq.Service, paymentsSvc *payments.Service) *Service {
-	return &Service{DB: db, Goals: goalsSvc, FSQ: fsqSvc, Payments: paymentsSvc}
+func NewService(db *sql.DB, goalsSvc *goals.Service, fsqSvc *fsq.Service, paymentsSvc *payments.Service, fxSvc *fx.Service) *Service {
+	return &Service{DB: db, Goals: goalsSvc, FSQ: fsqSvc, Payments: paymentsSvc, FX: fxSvc}
 }
 
 const defaultExpensesPageSize = 50
@@ -59,11 +64,8 @@ type updateTransactionRequest struct {
 }
 
 // UpdateTransaction - PATCH /bank/transactions/:id - wrapped in
-// requireAuth. Sets category and/or display title manually, each with its
-// own *_manual flag so a later sync/recategorize doesn't overwrite it. A
-// category correction is recorded in category_corrections for review (if
-// opted in) but never auto-promoted into the shared pattern list; a title
-// edit is a personal label, never shared.
+// requireAuth. Validates the request and maps EditTransaction's outcome to
+// HTTP.
 func (s *Service) UpdateTransaction(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 	txID := c.Param("id")
@@ -89,88 +91,20 @@ func (s *Service) UpdateTransaction(c *echo.Context) error {
 		req.Title = &trimmed
 	}
 
-	var seriesID uuid.NullUUID
-	var counterparty, description sql.NullString
-	err := s.DB.QueryRow(
-		`SELECT t.series_id, t.counterparty_name, t.description FROM bank_transactions t
-		 WHERE t.id=$1 AND t.account_id IN (
-		   SELECT ba.id FROM bank_accounts ba
-		   JOIN bank_connections bc ON bc.id = ba.connection_id
-		   WHERE bc.user_id = $2
-		 )`,
-		txID, userID,
-	).Scan(&seriesID, &counterparty, &description)
-	if err == sql.ErrNoRows {
-		return c.JSON(404, "transaction not found")
-	}
-	if err != nil {
-		log.Println("Error loading transaction:", err)
-		return c.JSON(500, "internal server error")
-	}
-
 	applyToSeries := req.ApplyToSeries == nil || *req.ApplyToSeries
-
-	if seriesID.Valid {
-		var trackedItemID uuid.NullUUID
-		var trackedItemName sql.NullString
-		if err := s.DB.QueryRow(
-			`SELECT ti.id, ti.name FROM item_rules r JOIN tracked_items ti ON ti.id = r.item_id WHERE r.series_id=$1`,
-			seriesID.UUID,
-		).Scan(&trackedItemID, &trackedItemName); err != nil && err != sql.ErrNoRows {
-			log.Println("Error checking tracked item link:", err)
-			return c.JSON(500, "internal server error")
-		}
-
-		// A tracked item's name is the canonical one, whatever the scope - the
-		// client redirects title edits to the item (see TransactionDetailDialog);
-		// this is a defensive guard, not the primary UX path.
-		if trackedItemID.Valid && req.Title != nil {
-			return c.JSON(409, map[string]any{
-				"error":           "tracked_by_item",
-				"trackedItemId":   trackedItemID.UUID,
-				"trackedItemName": trackedItemName.String,
-			})
-		}
-	}
-
-	// A series-wide edit relabels every transaction already in the cluster
-	// and, via AttachTransactionToSeries, every future one too.
-	if seriesID.Valid && applyToSeries {
-		if err := s.Payments.UpdateSeriesFields(seriesID.UUID, req.Category, req.Title); err != nil {
-			log.Println("Error updating series fields:", err)
-			return c.JSON(500, "internal server error")
-		}
-	} else {
-		if _, err := s.DB.Exec(
-			`UPDATE bank_transactions t SET
-			   category = COALESCE($1, t.category),
-			   category_manual = CASE WHEN $1::text IS NOT NULL THEN true ELSE t.category_manual END,
-			   clean_merchant_name = COALESCE($2, t.clean_merchant_name),
-			   clean_merchant_name_manual = CASE WHEN $2::text IS NOT NULL THEN true ELSE t.clean_merchant_name_manual END
-			 WHERE t.id=$3 AND t.account_id IN (
-			   SELECT ba.id FROM bank_accounts ba
-			   JOIN bank_connections bc ON bc.id = ba.connection_id
-			   WHERE bc.user_id = $4
-			 )`,
-			req.Category, req.Title, txID, userID,
-		); err != nil {
-			log.Println("Error updating transaction:", err)
-			return c.JSON(500, "internal server error")
-		}
-	}
-
-	if req.Category != nil {
-		var shareCorrections bool
-		if err := s.DB.QueryRow("SELECT share_categorization_corrections FROM users WHERE id=$1", userID).Scan(&shareCorrections); err != nil {
-			log.Println("Error checking categorization opt-in:", err)
-		} else if shareCorrections {
-			if _, err := s.DB.Exec(
-				"INSERT INTO category_corrections (user_id, counterparty_name, description, category) VALUES ($1, $2, $3, $4)",
-				userID, counterparty.String, description, *req.Category,
-			); err != nil {
-				log.Println("Error recording category correction:", err)
-			}
-		}
+	var tracked *TrackedByItemError
+	switch err := s.EditTransaction(userID, txID, req.Category, req.Title, applyToSeries); {
+	case errors.Is(err, ErrTransactionNotFound):
+		return c.JSON(404, "transaction not found")
+	case errors.As(err, &tracked):
+		return c.JSON(409, map[string]any{
+			"error":           "tracked_by_item",
+			"trackedItemId":   tracked.ItemID,
+			"trackedItemName": tracked.ItemName,
+		})
+	case err != nil:
+		log.Println("Error updating transaction:", err)
+		return c.JSON(500, "internal server error")
 	}
 
 	resp := map[string]any{}
@@ -183,6 +117,92 @@ func (s *Service) UpdateTransaction(c *echo.Context) error {
 		resp["clean_merchant_name_manual"] = true
 	}
 	return c.JSON(200, resp)
+}
+
+var ErrTransactionNotFound = errors.New("transaction not found")
+
+// TrackedByItemError: a title edit on a transaction whose payment is
+// followed by a tracked item - the item's name is the canonical one.
+type TrackedByItemError struct {
+	ItemID   uuid.UUID
+	ItemName string
+}
+
+func (e *TrackedByItemError) Error() string {
+	return "transaction is tracked by item " + e.ItemName
+}
+
+// EditTransaction is a user's manual edit of a transaction's category
+// and/or display title, each pinned with its own *_manual flag so a later
+// sync/recategorize doesn't overwrite it. With applyToSeries, an edit on a
+// recurring payment relabels the whole series, including future charges.
+// A category correction is recorded in category_corrections for review (if
+// opted in) but never auto-promoted into the shared pattern list; a title
+// edit is a personal label, never shared. Inputs are assumed validated.
+func (s *Service) EditTransaction(userID uuid.UUID, txID string, category, title *string, applyToSeries bool) error {
+	var seriesID uuid.NullUUID
+	var counterparty, description sql.NullString
+	err := s.DB.QueryRow(
+		`SELECT t.series_id, t.counterparty_name, t.description FROM bank_transactions t
+		 WHERE t.id=$1 AND t.account_id IN (
+		   SELECT ba.id FROM accounts ba
+		   JOIN bank_connections bc ON bc.id = ba.connection_id
+		   WHERE bc.user_id = $2
+		 )`,
+		txID, userID,
+	).Scan(&seriesID, &counterparty, &description)
+	if err == sql.ErrNoRows {
+		return ErrTransactionNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("loading transaction: %w", err)
+	}
+
+	if seriesID.Valid && title != nil {
+		var itemID uuid.UUID
+		var itemName string
+		err := s.DB.QueryRow(
+			`SELECT ti.id, ti.name FROM item_rules r JOIN tracked_items ti ON ti.id = r.item_id WHERE r.series_id=$1`,
+			seriesID.UUID,
+		).Scan(&itemID, &itemName)
+		if err == nil {
+			return &TrackedByItemError{ItemID: itemID, ItemName: itemName}
+		}
+		if err != sql.ErrNoRows {
+			return fmt.Errorf("checking tracked item link: %w", err)
+		}
+	}
+
+	if seriesID.Valid && applyToSeries {
+		if err := s.Payments.UpdateSeriesFields(seriesID.UUID, category, title); err != nil {
+			return fmt.Errorf("updating series fields: %w", err)
+		}
+	} else if _, err := s.DB.Exec(
+		`UPDATE bank_transactions t SET
+		   category = COALESCE($1, t.category),
+		   category_manual = CASE WHEN $1::text IS NOT NULL THEN true ELSE t.category_manual END,
+		   clean_merchant_name = COALESCE($2, t.clean_merchant_name),
+		   clean_merchant_name_manual = CASE WHEN $2::text IS NOT NULL THEN true ELSE t.clean_merchant_name_manual END
+		 WHERE t.id=$3`,
+		category, title, txID,
+	); err != nil {
+		return fmt.Errorf("updating transaction: %w", err)
+	}
+
+	if category != nil {
+		var shareCorrections bool
+		if err := s.DB.QueryRow("SELECT share_categorization_corrections FROM users WHERE id=$1", userID).Scan(&shareCorrections); err != nil {
+			log.Println("Error checking categorization opt-in:", err)
+		} else if shareCorrections {
+			if _, err := s.DB.Exec(
+				"INSERT INTO category_corrections (user_id, counterparty_name, description, category) VALUES ($1, $2, $3, $4)",
+				userID, counterparty.String, description, *category,
+			); err != nil {
+				log.Println("Error recording category correction:", err)
+			}
+		}
+	}
+	return nil
 }
 
 var reportReasons = map[string]bool{
@@ -246,7 +266,7 @@ func (s *Service) ReportTransaction(c *echo.Context) error {
 		   reason, note, suggested_title, suggested_category)
 		 SELECT $1, t.id, t.counterparty_name, t.description, t.category, t.amount, t.currency, $3, $4, $5, $6
 		 FROM bank_transactions t
-		 JOIN bank_accounts ba ON ba.id = t.account_id
+		 JOIN accounts ba ON ba.id = t.account_id
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
 		 WHERE t.id = $2 AND bc.user_id = $1
 		 ON CONFLICT (transaction_id) DO NOTHING`,
@@ -455,6 +475,38 @@ type expensesFilters struct {
 	Direction  string // "" = unset, else "CRDT" or "DBIT"
 	Reported   *bool
 	Accounts   []uuid.UUID
+	Bank       uuid.NullUUID // one connection's accounts (an Expenses bank tab)
+	// ConvertTo is set, by the handler not the client, when the listed
+	// accounts mix currencies: amounts then sort and filter in this one.
+	ConvertTo string
+}
+
+var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
+
+// amountSQL is the amount rows compare by: their own, or converted at their
+// booking day's rate when the list mixes currencies. ConvertTo comes from
+// the database and is checked, so it can be inlined.
+func amountSQL(f expensesFilters) string {
+	if f.ConvertTo == "" || !currencyCode.MatchString(f.ConvertTo) {
+		return "t.amount"
+	}
+	return "(t.amount * fx_rate(t.currency, '" + f.ConvertTo + "', t.booking_date))"
+}
+
+// listCurrency is what a list's amounts compare in: "" when its accounts
+// share one currency, else the scope's.
+func (s *Service) listCurrency(userID uuid.UUID, f expensesFilters) (string, error) {
+	var sc scope.Scope
+	var err error
+	if f.Bank.Valid {
+		sc, err = scope.Bank(s.DB, userID, f.Bank.UUID)
+	} else {
+		sc, err = scope.All(s.DB, userID)
+	}
+	if err != nil || !sc.Converted() {
+		return "", err
+	}
+	return sc.Currency, nil
 }
 
 const maxExpensesSearchLength = 200
@@ -470,6 +522,14 @@ func parseExpensesFilters(c *echo.Context) (expensesFilters, error) {
 			return f, fmt.Errorf("unsupported category")
 		}
 		f.Categories = append(f.Categories, cat)
+	}
+
+	if raw := c.QueryParam("bank"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return f, fmt.Errorf("invalid bank")
+		}
+		f.Bank = uuid.NullUUID{UUID: id, Valid: true}
 	}
 
 	for _, raw := range c.QueryParams()["account"] {
@@ -560,6 +620,10 @@ func parseExpensesFilters(c *echo.Context) (expensesFilters, error) {
 // parameterized. Shared by GetExpensesPage and ExportExpenses so the two
 // can never disagree about what a filter means.
 func appendExpensesFilters(where string, args []any, f expensesFilters) (string, []any) {
+	if f.Bank.Valid {
+		where += fmt.Sprintf(" AND ba.connection_id = $%d", len(args)+1)
+		args = append(args, f.Bank.UUID)
+	}
 	if len(f.Accounts) > 0 {
 		where += fmt.Sprintf(" AND t.account_id = ANY($%d)", len(args)+1)
 		args = append(args, f.Accounts)
@@ -594,11 +658,11 @@ func appendExpensesFilters(where string, args []any, f expensesFilters) (string,
 		args = append(args, f.DateTo)
 	}
 	if f.AmountMin != "" {
-		where += fmt.Sprintf(" AND t.amount >= $%d::numeric", len(args)+1)
+		where += fmt.Sprintf(" AND %s >= $%d::numeric", amountSQL(f), len(args)+1)
 		args = append(args, f.AmountMin)
 	}
 	if f.AmountMax != "" {
-		where += fmt.Sprintf(" AND t.amount <= $%d::numeric", len(args)+1)
+		where += fmt.Sprintf(" AND %s <= $%d::numeric", amountSQL(f), len(args)+1)
 		args = append(args, f.AmountMax)
 	}
 	if f.Direction != "" {
@@ -620,7 +684,7 @@ type expensesPageResponse struct {
 	NextCursor   *string              `json:"next_cursor"`
 }
 
-const expensesSelectColumns = `t.id, ba.id, COALESCE(ba.name, ''), bc.aspsp_name, t.booking_date, t.amount, t.currency,
+const expensesSelectColumns = `t.id, ba.id, COALESCE(ba.name, ''), COALESCE(bc.custom_name, bc.aspsp_name), t.booking_date, t.amount, t.currency,
 	       t.credit_debit, COALESCE(t.counterparty_name, ''), COALESCE(t.description, ''),
 	       t.status, t.transaction_id, t.balance_after_amount, t.balance_after_currency,
 	       t.debtor_iban, t.creditor_iban, t.category, t.clean_merchant_name, t.created_at,
@@ -632,7 +696,7 @@ const expensesSelectColumns = `t.id, ba.id, COALESCE(ba.name, ''), bc.aspsp_name
 // The item join surfaces, per row, which tracked item (e.g. "Rent") owns
 // this charge, if any - see 00034_items_own_charges.sql.
 const expensesFromClause = `FROM bank_transactions t
-	JOIN bank_accounts ba ON ba.id = t.account_id
+	JOIN accounts ba ON ba.id = t.account_id
 	JOIN bank_connections bc ON bc.id = ba.connection_id
 	LEFT JOIN item_events ie ON ie.transaction_id = t.id
 	LEFT JOIN tracked_items ti ON ti.id = ie.item_id`
@@ -729,6 +793,12 @@ func (s *Service) GetExpensesPage(c *echo.Context) error {
 	if err != nil {
 		return c.JSON(400, err.Error())
 	}
+	if filters.ConvertTo, err = s.listCurrency(userID, filters); errors.Is(err, scope.ErrNotFound) {
+		return c.JSON(404, "bank not found")
+	} else if err != nil {
+		log.Println("Error building expenses scope:", err)
+		return c.JSON(500, "internal server error")
+	}
 
 	var cursor *expensesCursor
 	if raw := c.QueryParam("cursor"); raw != "" {
@@ -749,6 +819,10 @@ func (s *Service) GetExpensesPage(c *echo.Context) error {
 	}
 
 	spec := sortSpecs[sort]
+	if sort == sortAmount && filters.ConvertTo != "" {
+		// A row without a rate that day has no comparable amount.
+		spec.column, spec.nullable = amountSQL(filters), true
+	}
 	args := []any{userID}
 	where := "bc.user_id = $1"
 	where, args = appendExpensesFilters(where, args, filters)
@@ -833,6 +907,12 @@ func (s *Service) ExportExpenses(c *echo.Context) error {
 	if err != nil {
 		return c.JSON(400, err.Error())
 	}
+	if filters.ConvertTo, err = s.listCurrency(userID, filters); errors.Is(err, scope.ErrNotFound) {
+		return c.JSON(404, "bank not found")
+	} else if err != nil {
+		log.Println("Error building expenses scope:", err)
+		return c.JSON(500, "internal server error")
+	}
 
 	args := []any{userID}
 	where := "bc.user_id = $1"
@@ -876,17 +956,16 @@ type balancePoint struct {
 	Balance string `json:"balance"`
 }
 
-type expensesSummaryResponse struct {
+type expensesViewResponse struct {
 	ThisMonthSpend string   `json:"this_month_spend"`
 	SpendChangePct *float64 `json:"spend_change_percent"`
 	CurrentBalance string   `json:"current_balance"`
 	PendingAmount  string   `json:"pending_amount"`
-	// GoalsReserve is the total across every non-completed goal (see
-	// server/goals) - per-goal detail lives in GET /users/me/goals, not
-	// here.
+	Currency       string   `json:"currency"`
+	// Converted figures mix in other currencies at reference rates.
+	Converted             bool                `json:"converted"`
+	PrimaryRate           *float64            `json:"primary_rate"`
 	GoalsReserve          string              `json:"goals_reserve"`
-	Flexible              *flexibleResponse   `json:"flexible"`
-	Currency              string              `json:"currency"`
 	ExcludedAccounts      int                 `json:"excluded_accounts"`
 	HasTransactions       bool                `json:"has_transactions"`
 	MonthTransactionCount int                 `json:"month_transaction_count"`
@@ -895,32 +974,86 @@ type expensesSummaryResponse struct {
 	BalanceHistory        []balancePoint      `json:"balance_history"`
 }
 
-// GetExpensesSummary - GET /bank/expenses/summary - wrapped in requireAuth
-// (see main.go). The computation itself lives in computeExpensesSummary
-// (summary.go), independent of echo.Context - this handler is just:
-// extract userID, call it, map the typed result to JSON.
+// GetExpensesSummary - GET /bank/expenses/summary?bank=<connection id> -
+// wrapped in requireAuth (see main.go). One bank's figures, or every
+// bank's (the Overview) without bank. The computation lives in computeView
+// (summary.go); this maps it to JSON.
 func (s *Service) GetExpensesSummary(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 
-	summary, err := s.computeExpensesSummary(userID, time.Now().In(user.Location(s.DB, userID)))
+	var sc scope.Scope
+	var err error
+	if raw := c.QueryParam("bank"); raw != "" {
+		connectionID, perr := uuid.Parse(raw)
+		if perr != nil {
+			return c.JSON(400, "invalid bank")
+		}
+		sc, err = scope.Bank(s.DB, userID, connectionID)
+	} else {
+		sc, err = scope.All(s.DB, userID)
+	}
+	if errors.Is(err, scope.ErrNotFound) {
+		return c.JSON(404, "bank not found")
+	}
+	if err != nil {
+		log.Println("Error building expenses scope:", err)
+		return c.JSON(500, "internal server error")
+	}
+
+	view, err := s.computeView(c.Request().Context(), sc, time.Now().In(user.Location(s.DB, userID)))
 	if err != nil {
 		log.Println("Error computing expenses summary:", err)
 		return c.JSON(500, "internal server error")
 	}
+	return c.JSON(200, expensesViewResponse{
+		ThisMonthSpend:        moneyfmt.FormatAmount(view.ThisMonthSpend),
+		SpendChangePct:        view.SpendChangePct,
+		CurrentBalance:        moneyfmt.FormatAmount(view.CurrentBalance),
+		PendingAmount:         moneyfmt.FormatAmount(view.PendingAmount),
+		Currency:              view.Currency,
+		Converted:             view.Converted,
+		PrimaryRate:           view.PrimaryRate,
+		GoalsReserve:          moneyfmt.FormatAmount(view.GoalsReserve),
+		ExcludedAccounts:      view.ExcludedAccounts,
+		HasTransactions:       view.HasTransactions,
+		MonthTransactionCount: view.MonthTransactionCount,
+		ByCategory:            view.ByCategory,
+		MonthlyTrend:          view.MonthlyTrend,
+		BalanceHistory:        view.BalanceHistory,
+	})
+}
 
-	return c.JSON(200, expensesSummaryResponse{
-		ThisMonthSpend:        moneyfmt.FormatAmount(summary.ThisMonthSpend),
-		SpendChangePct:        summary.SpendChangePct,
-		CurrentBalance:        moneyfmt.FormatAmount(summary.CurrentBalance),
-		PendingAmount:         moneyfmt.FormatAmount(summary.PendingAmount),
-		GoalsReserve:          moneyfmt.FormatAmount(summary.GoalsReserve),
-		Flexible:              newFlexibleResponse(summary.Flexible),
-		Currency:              summary.Currency,
-		ExcludedAccounts:      summary.ExcludedAccounts,
-		HasTransactions:       summary.HasTransactions,
-		MonthTransactionCount: summary.MonthTransactionCount,
-		ByCategory:            summary.ByCategory,
-		MonthlyTrend:          summary.MonthlyTrend,
-		BalanceHistory:        summary.BalanceHistory,
+type moneyResponse struct {
+	CurrentBalance string `json:"current_balance"`
+	PendingAmount  string `json:"pending_amount"`
+	// GoalsReserve is the total across every non-completed goal (see
+	// server/goals) - per-goal detail lives in GET /users/me/goals.
+	GoalsReserve     string            `json:"goals_reserve"`
+	Flexible         *flexibleResponse `json:"flexible"`
+	Currency         string            `json:"currency"`
+	Converted        bool              `json:"converted"`
+	ExcludedAccounts int               `json:"excluded_accounts"`
+	HasTransactions  bool              `json:"has_transactions"`
+}
+
+// GetMoney - GET /users/me/money - wrapped in requireAuth. What the user
+// has across every bank, in their primary currency: what goals and
+// Flexible measure against.
+func (s *Service) GetMoney(c *echo.Context) error {
+	userID := auth.UserIDFromContext(c)
+	m, err := s.computeMoney(c.Request().Context(), userID, time.Now().In(user.Location(s.DB, userID)))
+	if err != nil {
+		log.Println("Error computing money:", err)
+		return c.JSON(500, "internal server error")
+	}
+	return c.JSON(200, moneyResponse{
+		CurrentBalance:   moneyfmt.FormatAmount(m.CurrentBalance),
+		PendingAmount:    moneyfmt.FormatAmount(m.PendingAmount),
+		GoalsReserve:     moneyfmt.FormatAmount(m.GoalsReserve),
+		Flexible:         newFlexibleResponse(m.Flexible),
+		Currency:         m.Currency,
+		Converted:        m.Converted,
+		ExcludedAccounts: m.ExcludedAccounts,
+		HasTransactions:  m.HasTransactions,
 	})
 }

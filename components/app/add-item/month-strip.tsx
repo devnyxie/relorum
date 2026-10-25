@@ -20,7 +20,9 @@ interface Bill {
 // The bills already tracked that come round on a day of the month.
 function monthlyBills(items: Item[]): Bill[] {
   return items
-    .filter((i) => i.showInPlanning && KIND_COPY[i.type].shape === "cadence")
+    .filter((i): i is Item & { predictedNext: string } =>
+      i.showInPlanning && i.predictedNext !== null && KIND_COPY[i.type].shape === "cadence",
+    )
     .map((item) => ({ item, day: fromISO(item.predictedNext).getDate() }));
 }
 

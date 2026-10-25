@@ -96,7 +96,7 @@ func RecomputeCadenceStats(q Querier, itemID uuid.UUID, intervalDays int, today 
 // future anchorDate is forward-looking (becomes predictedNext directly, no
 // event fabricated); a past anchorDate seeds a real item_events row with
 // predictedNext rolled forward from it.
-func CadenceCreate(q Querier, userID uuid.UUID, itemType, name string, page sql.NullString, price *float64, intervalDays int, anchorDate, today time.Time, planningVisibility string) (uuid.UUID, error) {
+func CadenceCreate(q Querier, userID uuid.UUID, itemType, name, currency string, page sql.NullString, price *float64, intervalDays int, anchorDate, today time.Time, planningVisibility string) (uuid.UUID, error) {
 	forwardLooking := !anchorDate.Before(today)
 
 	var lastLogged, predictedNext time.Time
@@ -113,9 +113,9 @@ func CadenceCreate(q Querier, userID uuid.UUID, itemType, name string, page sql.
 		return uuid.Nil, err
 	}
 	if _, err := q.Exec(
-		`INSERT INTO tracked_items (id, user_id, name, type, page, price, created_at, planning_visibility)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-		itemID, userID, name, itemType, page, price, time.Now().UTC(), planningVisibility,
+		`INSERT INTO tracked_items (id, user_id, name, type, page, price, created_at, planning_visibility, currency)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+		itemID, userID, name, itemType, page, price, time.Now().UTC(), planningVisibility, currency,
 	); err != nil {
 		return uuid.Nil, err
 	}
@@ -186,6 +186,9 @@ func CadenceUpdate(q Querier, userID, itemID uuid.UUID, name string, page sql.Nu
 func CadenceLogEvent(q Querier, userID, itemID uuid.UUID, occurredAt time.Time, price *float64, notes sql.NullString, today time.Time) (uuid.UUID, error) {
 	row, err := LoadOwnedCadence(q, userID, itemID)
 	if err != nil {
+		return uuid.Nil, err
+	}
+	if err := ensureRenewing(q, itemID); err != nil {
 		return uuid.Nil, err
 	}
 

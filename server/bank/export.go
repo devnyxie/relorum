@@ -35,7 +35,7 @@ func (s *Service) ExportEnableBanking(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 
 	rows, err := s.DB.Query(
-		`SELECT ba.id, ba.info, ba.last_synced_at FROM bank_accounts ba
+		`SELECT ba.id, ba.info, ba.last_synced_at FROM accounts ba
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
 		 WHERE bc.user_id = $1 AND bc.status = 'active'`,
 		userID,

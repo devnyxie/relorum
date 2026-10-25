@@ -46,7 +46,7 @@ export type SettingsSection = {
 // group and, at phone width, by the /settings index.
 export const SETTINGS_SECTIONS: SettingsSection[] = [
   { slug: "account", label: "Account", description: "Name, sign-in, delete account", icon: User },
-  { slug: "bank", label: "Bank", description: "Connected banks and transactions", icon: Landmark },
+  { slug: "bank", label: "Banks & accounts", description: "Connected banks, cash and other accounts", icon: Landmark },
   { slug: "tags", label: "Tags", description: "Your tags and their colors", icon: Tags },
   { slug: "icons", label: "Icons", description: "Icons you've uploaded", icon: ImageUp },
   { slug: "admin", label: "Admin", description: "Developer tools and previews", icon: ShieldCheck, adminOnly: true },

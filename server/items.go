@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devnyxie/relorum/fx"
 	"github.com/devnyxie/relorum/items"
 	"github.com/devnyxie/relorum/user"
 	"github.com/google/uuid"
@@ -55,8 +56,11 @@ func mapItemError(c *echo.Context, err error) error {
 	switch {
 	case errors.Is(err, items.ErrNotFound):
 		return c.JSON(404, "item not found")
-	case errors.Is(err, items.ErrRuleTaken), errors.Is(err, items.ErrChargeFromBank):
+	case errors.Is(err, items.ErrRuleTaken), errors.Is(err, items.ErrChargeFromBank),
+		errors.Is(err, items.ErrAlreadyCancelled), errors.Is(err, items.ErrNotCancelled), errors.Is(err, items.ErrCancelled):
 		return c.JSON(409, err.Error())
+	case errors.Is(err, items.ErrResubscribedBeforeCancel):
+		return c.JSON(400, err.Error())
 	case errors.Is(err, items.ErrRuleNotFound), errors.Is(err, items.ErrChargeNotFound):
 		return c.JSON(404, err.Error())
 	case errors.Is(err, items.ErrWrongType):
@@ -102,23 +106,27 @@ func (a *App) getItems(c *echo.Context) error {
 }
 
 type createItemRequest struct {
-	Type               string   `json:"type"`
-	Name               string   `json:"name"`
-	Page               string   `json:"page"`
-	AnchorDate         string   `json:"anchorDate"`
-	IntervalDays       *int     `json:"intervalDays"`
-	IntervalMinDays    *int     `json:"intervalMinDays"`
-	IntervalMaxDays    *int     `json:"intervalMaxDays"`
-	Price              *float64 `json:"price"`
-	PlanningVisibility string   `json:"planningVisibility"`
+	Type            string   `json:"type"`
+	Name            string   `json:"name"`
+	Page            string   `json:"page"`
+	AnchorDate      string   `json:"anchorDate"`
+	IntervalDays    *int     `json:"intervalDays"`
+	IntervalMinDays *int     `json:"intervalMinDays"`
+	IntervalMaxDays *int     `json:"intervalMaxDays"`
+	Price           *float64 `json:"price"`
+	// Currency prices a manual item; one from the bank takes its charges'.
+	Currency           string `json:"currency"`
+	PlanningVisibility string `json:"planningVisibility"`
 	// What the item starts from at the bank, if anything: a bill, a whole
 	// shop, or specific charges. Its dates and price then come from them.
 	Bank *bankSourceRequest `json:"bank"`
 }
 
 type bankSourceRequest struct {
-	SeriesID       *uuid.UUID  `json:"seriesId"`
-	MerchantID     *uuid.UUID  `json:"merchantId"`
+	SeriesID   *uuid.UUID `json:"seriesId"`
+	MerchantID *uuid.UUID `json:"merchantId"`
+	// AccountID scopes a shop to one account; omitted is every account.
+	AccountID      *uuid.UUID  `json:"accountId"`
 	TransactionIDs []uuid.UUID `json:"transactionIds"`
 }
 
@@ -132,6 +140,9 @@ func (r *bankSourceRequest) source() items.BankSource {
 	}
 	if r.MerchantID != nil {
 		s.MerchantID = uuid.NullUUID{UUID: *r.MerchantID, Valid: true}
+	}
+	if r.AccountID != nil {
+		s.AccountID = uuid.NullUUID{UUID: *r.AccountID, Valid: true}
 	}
 	s.TransactionIDs = r.TransactionIDs
 	return s
@@ -199,6 +210,16 @@ func (a *App) createItem(c *echo.Context) error {
 	if err != nil {
 		return c.JSON(400, err.Error())
 	}
+	if !fromBank {
+		ok, err := fx.Selectable(a.DB, req.Currency)
+		if err != nil {
+			log.Println("Error checking currency:", err)
+			return c.JSON(500, "internal server error")
+		}
+		if !ok {
+			return c.JSON(400, "currency is required")
+		}
+	}
 
 	tx, err := a.DB.Begin()
 	if err != nil {
@@ -212,9 +233,9 @@ func (a *App) createItem(c *echo.Context) error {
 	case fromBank:
 		itemID, err = items.CreateFromBank(tx, userID, req.Type, req.Name, page, cadenceInterval, stockMin, stockMax, planningVisibility, source, today)
 	case items.IsStockType(req.Type):
-		itemID, err = items.StockCreate(tx, userID, req.Type, req.Name, page, req.Price, stockMin, stockMax, anchorDate, planningVisibility)
+		itemID, err = items.StockCreate(tx, userID, req.Type, req.Name, req.Currency, page, req.Price, stockMin, stockMax, anchorDate, planningVisibility)
 	default:
-		itemID, err = items.CadenceCreate(tx, userID, req.Type, req.Name, page, req.Price, cadenceInterval, anchorDate, today, planningVisibility)
+		itemID, err = items.CadenceCreate(tx, userID, req.Type, req.Name, req.Currency, page, req.Price, cadenceInterval, anchorDate, today, planningVisibility)
 	}
 	if err != nil {
 		return mapItemError(c, err)
@@ -432,13 +453,15 @@ func (a *App) deleteItemEvent(c *echo.Context) error {
 }
 
 type updateItemRequest struct {
-	Name               string   `json:"name"`
-	Page               string   `json:"page"`
-	IntervalDays       *int     `json:"intervalDays"`
-	IntervalMinDays    *int     `json:"intervalMinDays"`
-	IntervalMaxDays    *int     `json:"intervalMaxDays"`
-	Price              *float64 `json:"price"`
-	PlanningVisibility string   `json:"planningVisibility"`
+	Name            string   `json:"name"`
+	Page            string   `json:"page"`
+	IntervalDays    *int     `json:"intervalDays"`
+	IntervalMinDays *int     `json:"intervalMinDays"`
+	IntervalMaxDays *int     `json:"intervalMaxDays"`
+	Price           *float64 `json:"price"`
+	// Currency prices a manual item; one from the bank takes its charges'.
+	Currency           string `json:"currency"`
+	PlanningVisibility string `json:"planningVisibility"`
 }
 
 // PATCH /items/:id - wrapped in requireAuth. Name/page always

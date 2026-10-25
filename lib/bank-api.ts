@@ -19,6 +19,8 @@ export interface BankAccount {
 export interface BankConnection {
   id: string;
   aspsp_name: string;
+  // The user's own name for it ("Dad's Revolut"); null shows the bank's.
+  name: string | null;
   aspsp_country: string;
   status: string;
   valid_until: string | null;
@@ -74,15 +76,18 @@ export async function listASPSPs(country?: string): Promise<ASPSP[]> {
   return res.json();
 }
 
+// returnTo is the app page the bank's consent screen sends the browser back
+// to (with ?bank=<result>); Settings when omitted.
 export async function connectBank(
   aspspName: string,
   aspspCountry: string,
+  returnTo?: string,
 ): Promise<{ url: string }> {
   const res = await fetch(apiUrl("/bank/connect"), {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ aspsp_name: aspspName, aspsp_country: aspspCountry }),
+    body: JSON.stringify({ aspsp_name: aspspName, aspsp_country: aspspCountry, return_to: returnTo }),
   });
   if (!res.ok) throw new Error("failed to start bank connection");
   return res.json();
@@ -103,6 +108,20 @@ export async function disconnectBank(connectionId: string): Promise<void> {
     credentials: "include",
   });
   if (!res.ok) throw new Error("failed to disconnect bank");
+}
+
+// What the app calls a bank: the user's name for it, else the bank's own.
+export const bankLabel = (connection: BankConnection): string => connection.name ?? connection.aspsp_name;
+
+// Gives a bank the user's own name; an empty name goes back to the bank's.
+export async function renameBank(connectionId: string, name: string): Promise<void> {
+  const res = await fetch(apiUrl(`/bank/connections/${encodeURIComponent(connectionId)}`), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  if (!res.ok) throw new Error("Couldn't rename the bank");
 }
 
 // Starts a sync, or joins the one already running (e.g. the connect
@@ -196,9 +215,11 @@ export interface BalancePoint {
 }
 
 // How much the user can move toward a goal or savings without running short.
-// null on the summary while there is under two weeks of history.
+// null on the summary until there are two months of history.
 export interface FlexibleSummary {
-  lowest_balance: string;
+  // How low a typical recent month would take the balance, starting today
+  // (docs/flexible-replay.md).
+  projected_low: string;
   goals_reserve: string;
   cushion: string;
   // What "Automatic" would give, even while a custom amount is in effect.
@@ -209,12 +230,15 @@ export interface FlexibleSummary {
   // true = the app-chosen cushion, false = one the user set themselves.
   cushion_is_auto: boolean;
   ready_now: string;
-  // null until there are 60+ days of history to compare against.
+  // How much projected_low rose over the last month; null until there's a
+  // projected low from a month ago to compare against.
   monthly_extra: string | null;
-  lowest_is_dropping: boolean;
+  low_is_dropping: boolean;
   history_days: number;
 }
 
+// One Expenses tab's figures: every bank (the Overview) or one bank's, in
+// that view's currency.
 export interface ExpensesSummary {
   this_month_spend: string;
   spend_change_percent: number | null;
@@ -222,12 +246,14 @@ export interface ExpensesSummary {
   // Booked minus available: money on hold (card authorisations etc.) that
   // current_balance still includes. "0.00" when the bank reports none.
   pending_amount: string;
-  // Total across every non-completed goal (see lib/goals-api.ts) - per-goal
-  // detail isn't in this response, fetch it separately.
-  goals_reserve: string;
-  flexible: FlexibleSummary | null;
   currency: string;
-  // Bank accounts in another currency than the user's: left out of every figure.
+  // Figures mix in other currencies at ECB/NBP reference rates: approximate.
+  converted: boolean;
+  // Today's rate from currency to the primary one when they differ; null otherwise.
+  primary_rate: number | null;
+  // What open goals set aside on this view's accounts, in currency.
+  goals_reserve: string;
+  // Accounts in a currency no exchange rate covers: left out of every figure.
   excluded_accounts: number;
   // has_transactions is all-time; month_transaction_count is this calendar
   // month only (0 right after a month rolls over, before the next sync).
@@ -243,9 +269,30 @@ export interface ExpensesPage {
   next_cursor: string | null;
 }
 
-export async function getExpensesSummary(): Promise<ExpensesSummary> {
-  const res = await fetch(apiUrl("/bank/expenses/summary"), { credentials: "include" });
+export async function getExpensesSummary(bank: string | null): Promise<ExpensesSummary> {
+  const qs = bank ? `?bank=${encodeURIComponent(bank)}` : "";
+  const res = await fetch(apiUrl(`/bank/expenses/summary${qs}`), { credentials: "include" });
   if (!res.ok) throw new Error("failed to load expenses summary");
+  return res.json();
+}
+
+// What the user has across every bank, in their primary currency - what
+// goals and Flexible measure against, whichever bank tab is open.
+export interface Money {
+  current_balance: string;
+  pending_amount: string;
+  // Total across every non-completed goal (see lib/goals-api.ts).
+  goals_reserve: string;
+  flexible: FlexibleSummary | null;
+  currency: string;
+  converted: boolean;
+  excluded_accounts: number;
+  has_transactions: boolean;
+}
+
+export async function getMoney(): Promise<Money> {
+  const res = await fetch(apiUrl("/users/me/money"), { credentials: "include" });
+  if (!res.ok) throw new Error("failed to load balance");
   return res.json();
 }
 

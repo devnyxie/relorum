@@ -44,6 +44,18 @@ export function guessCurrency(): string | undefined {
   return EURO_ZONE.has(region) ? "EUR" : REGION_CURRENCY[region];
 }
 
+export interface SignupRegion {
+  currency?: string;
+  timezone: string;
+  country?: string;
+}
+
+// What a new account starts with, whichever way it signs up. The server
+// keeps its own default for anything it doesn't support.
+export function signupRegion(): SignupRegion {
+  return { currency: guessCurrency(), timezone: browserTimezone(), country: browserRegion() ?? undefined };
+}
+
 export function timezones(): string[] {
   return Intl.supportedValuesOf("timeZone");
 }

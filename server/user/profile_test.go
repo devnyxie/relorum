@@ -58,12 +58,12 @@ func TestChangePassword_RequiresCurrentAndSignsOutOtherSessions(t *testing.T) {
 		t.Fatalf("CreateSession: %v", err)
 	}
 
-	c, rec, _ := signedInContext(t, s, userID, http.MethodPut, `{"current_password":"wrong","new_password":"new-password"}`, 0)
+	c, rec, _ := signedInContext(t, s, userID, http.MethodPut, `{"current_password":"wrong","new_password":"new-password-2"}`, 0)
 	if err := s.ChangePassword(c); err != nil || rec.Code != 403 {
 		t.Fatalf("wrong current password: want 403, got %d (%v)", rec.Code, err)
 	}
 
-	c, rec, _ = signedInContext(t, s, userID, http.MethodPut, `{"current_password":"old-password","new_password":"new-password"}`, 0)
+	c, rec, _ = signedInContext(t, s, userID, http.MethodPut, `{"current_password":"old-password","new_password":"new-password-2"}`, 0)
 	if err := s.ChangePassword(c); err != nil || rec.Code != 204 {
 		t.Fatalf("correct current password: want 204, got %d (%v)", rec.Code, err)
 	}
@@ -74,7 +74,7 @@ func TestChangePassword_RequiresCurrentAndSignsOutOtherSessions(t *testing.T) {
 	if sessions != 1 {
 		t.Fatalf("expected only the changing session to survive, got %d", sessions)
 	}
-	if err := s.checkPassword(userID, "new-password", true); err != nil {
+	if err := s.checkPassword(userID, "new-password-2", true); err != nil {
 		t.Fatalf("new password doesn't verify: %v", err)
 	}
 }

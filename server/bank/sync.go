@@ -1,6 +1,7 @@
 package bank
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/devnyxie/relorum/balance"
+	"github.com/devnyxie/relorum/fx"
 	"github.com/devnyxie/relorum/items"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/devnyxie/relorum/user"
@@ -91,7 +93,7 @@ func transactionExternalID(t Transaction) string {
 // stored before it.
 func (s *Service) syncAccounts(userID, connID uuid.UUID) (counts syncCounts, failure syncFailure) {
 	rows, err := s.DB.Query(
-		`SELECT ba.id, ba.account_uid, ba.last_synced_at FROM bank_accounts ba
+		`SELECT ba.id, ba.account_uid, ba.last_synced_at FROM accounts ba
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
 		 WHERE bc.user_id = $1 AND bc.id = $2 AND bc.status = 'active'`,
 		userID, connID,
@@ -160,6 +162,9 @@ func (s *Service) syncAccounts(userID, connID uuid.UUID) (counts syncCounts, fai
 					rateLimited = true
 				}
 				break
+			}
+			if err := fx.RegisterCurrencies(context.Background(), s.DB, transactionCurrencies(txs)...); err != nil {
+				log.Println("Error registering currencies:", err)
 			}
 			for _, t := range txs {
 				// transaction_amount.amount is always a positive string;
@@ -279,8 +284,7 @@ func (s *Service) syncAccounts(userID, connID uuid.UUID) (counts syncCounts, fai
 				}
 				if !existingSeriesID.Valid {
 					if bookingDate, perr := time.Parse("2006-01-02", t.BookingDate); perr == nil {
-						categoryEligible := merchants.RecurringEligible(category, generic)
-						if attachErr := s.Payments.AttachTransactionToSeries(actualID, userID, fp, t.TransactionAmount.Currency, t.CreditDebitIndicator, amount, bookingDate, creditorIBAN, categoryEligible, merchantID); attachErr != nil {
+						if attachErr := s.Payments.AttachTransactionToSeries(actualID, userID, fp, t.TransactionAmount.Currency, t.CreditDebitIndicator, amount, bookingDate, creditorIBAN, merchantID); attachErr != nil {
 							log.Println("Error attaching transaction to payment series:", attachErr)
 						}
 					}
@@ -314,6 +318,13 @@ func (s *Service) syncAccounts(userID, connID uuid.UUID) (counts syncCounts, fai
 				rateLimited = true
 			}
 		} else {
+			codes := make([]string, len(balances))
+			for i, b := range balances {
+				codes[i] = b.BalanceAmount.Currency
+			}
+			if err := fx.RegisterCurrencies(context.Background(), s.DB, codes...); err != nil {
+				log.Println("Error registering currencies:", err)
+			}
 			for _, b := range balances {
 				amount, err := strconv.ParseFloat(b.BalanceAmount.Amount, 64)
 				if err != nil {
@@ -340,7 +351,7 @@ func (s *Service) syncAccounts(userID, connID uuid.UUID) (counts syncCounts, fai
 		if !accountFailed {
 			// Only advance the watermark on a clean fetch, so a partial
 			// failure retries from the same starting point next time.
-			if _, err := s.DB.Exec("UPDATE bank_accounts SET last_synced_at=$1 WHERE id=$2", time.Now().UTC(), acc.id); err != nil {
+			if _, err := s.DB.Exec("UPDATE accounts SET last_synced_at=$1 WHERE id=$2", time.Now().UTC(), acc.id); err != nil {
 				log.Println("Error updating last_synced_at:", err)
 			}
 		}

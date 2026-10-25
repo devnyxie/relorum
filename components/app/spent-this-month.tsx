@@ -1,8 +1,6 @@
 import { AnimatedNumber } from "./animated-number";
-import { GLASS } from "./glass";
-import { Card, CardContent } from "@/components/ui/card";
-
-const cardStyle = { "--card-spacing": "1.5rem" } as React.CSSProperties;
+import { ApproxPrimary } from "./approx-primary";
+import { StatCard } from "./stat-card";
 
 // Total spent so far this month plus how it compares with the same number
 // of days into last month (server/expenses/summary.go's spend_change_percent).
@@ -10,21 +8,21 @@ export function SpentThisMonthCard({
   amount,
   changePercent,
   currency,
+  primaryRate,
 }: {
   amount: number;
   changePercent: number | null;
   currency: string;
+  primaryRate: number | null;
 }) {
   return (
-    <Card style={cardStyle} className={GLASS}>
-      <CardContent className="flex flex-col gap-1">
-        <span className="text-caption2 font-semibold uppercase tracking-wide text-faint">Spent this month</span>
+    <StatCard label="Spent this month">
         <span className="mt-1 text-display font-semibold tracking-tight tabular-nums text-foreground">
           <AnimatedNumber value={amount} currency={currency} />
         </span>
+        <ApproxPrimary amount={amount} currency={currency} rate={primaryRate} className="text-caption" />
         <Comparison changePercent={changePercent} />
-      </CardContent>
-    </Card>
+    </StatCard>
   );
 }
 

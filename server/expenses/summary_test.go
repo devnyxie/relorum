@@ -1,8 +1,8 @@
 package expenses
 
-// Integration test for computeExpensesSummary - the whole business
-// computation behind GET /bank/expenses/summary, exercised directly with
-// just a userID and a reference time. No echo.Context, no HTTP fixture:
+// Integration tests for computeView and computeMoney - the whole business
+// computation behind GET /bank/expenses/summary and GET /users/me/money,
+// exercised directly with a scope (or userID) and a reference time. No echo.Context, no HTTP fixture:
 // before Candidate 2 of the architecture review, nobody had ever tested
 // GetExpensesSummary as a whole, because the only way in was through the
 // full HTTP handler. It still needs a real Postgres (currentBalance,
@@ -12,13 +12,17 @@ package expenses
 // server/.env) and skips cleanly if it isn't reachable.
 
 import (
+	"context"
 	"database/sql"
+	"math"
 	"testing"
 	"time"
 
 	"github.com/devnyxie/relorum/fsq"
+	"github.com/devnyxie/relorum/fx"
 	"github.com/devnyxie/relorum/goals"
 	"github.com/devnyxie/relorum/payments"
+	"github.com/devnyxie/relorum/scope"
 	"github.com/google/uuid"
 )
 
@@ -35,11 +39,48 @@ func seedTransactionWithBalance(t *testing.T, db *sql.DB, accountID uuid.UUID, b
 	}
 }
 
-func TestComputeExpensesSummary_EndToEnd(t *testing.T) {
+func newTestService(db *sql.DB) *Service {
+	rates := fx.NewService(db)
+	return &Service{DB: db, Goals: &goals.Service{DB: db, FX: rates}, FSQ: fsq.NewService(db, false), Payments: payments.NewService(db), FX: rates}
+}
+
+func overview(t *testing.T, svc *Service, userID uuid.UUID, now time.Time) expensesView {
+	t.Helper()
+	sc, err := scope.All(svc.DB, userID)
+	if err != nil {
+		t.Fatalf("scope: %v", err)
+	}
+	view, err := svc.computeView(context.Background(), sc, now)
+	if err != nil {
+		t.Fatalf("computeView: %v", err)
+	}
+	return view
+}
+
+func bankView(t *testing.T, svc *Service, userID, accountID uuid.UUID, now time.Time) expensesView {
+	t.Helper()
+	var connectionID uuid.UUID
+	if err := svc.DB.QueryRow(`SELECT connection_id FROM accounts WHERE id=$1`, accountID).Scan(&connectionID); err != nil {
+		t.Fatal(err)
+	}
+	sc, err := scope.Bank(svc.DB, userID, connectionID)
+	if err != nil {
+		t.Fatalf("scope: %v", err)
+	}
+	view, err := svc.computeView(context.Background(), sc, now)
+	if err != nil {
+		t.Fatalf("computeView: %v", err)
+	}
+	return view
+}
+
+func near(a, b float64) bool { return math.Abs(a-b) < 0.01 }
+
+func TestComputeView_EndToEnd(t *testing.T) {
 	db := testDB(t)
 	userID := testUser(t, db)
 	accountID := testBankAccount(t, db, userID)
-	svc := &Service{DB: db, Goals: &goals.Service{DB: db}, FSQ: fsq.NewService(db, false), Payments: payments.NewService(db)}
+	svc := newTestService(db)
 
 	// "Now" is fixed (not time.Now()) so this test is fully deterministic:
 	// September 15, day 15 of a 30-day month.
@@ -50,114 +91,143 @@ func TestComputeExpensesSummary_EndToEnd(t *testing.T) {
 	seedTransactionWithBalance(t, db, accountID, time.Date(2026, 7, 10, 0, 0, 0, 0, time.UTC), 1200, "DBIT", "Groceries", 4800)
 	// prevPartialSpend window is [Aug 1, Aug 15) - only this one counts.
 	seedTransactionWithBalance(t, db, accountID, time.Date(2026, 8, 10, 0, 0, 0, 0, time.UTC), 900, "DBIT", "Groceries", 4600)
-	// After Aug 15, so excluded from prevPartialSpend but still becomes
-	// the "balance at month start" snapshot (latest before Sept 1).
 	seedTransactionWithBalance(t, db, accountID, time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC), 100, "DBIT", "Groceries", 4400)
 	// This month: 200 + 300 = 500 total, both Groceries.
 	seedTransactionWithBalance(t, db, accountID, time.Date(2026, 9, 5, 0, 0, 0, 0, time.UTC), 200, "DBIT", "Groceries", 4200)
 	seedTransactionWithBalance(t, db, accountID, time.Date(2026, 9, 12, 0, 0, 0, 0, time.UTC), 300, "DBIT", "Groceries", 3900)
 
-	summary, err := svc.computeExpensesSummary(userID, now)
-	if err != nil {
-		t.Fatalf("computeExpensesSummary: %v", err)
+	view := overview(t, svc, userID, now)
+	if !near(view.CurrentBalance, 3900) || !near(view.ThisMonthSpend, 500) {
+		t.Errorf("balance %.2f, spend %.2f; want 3900 and 500", view.CurrentBalance, view.ThisMonthSpend)
 	}
-
-	checks := []struct {
-		name string
-		got  float64
-		want float64
-	}{
-		{"CurrentBalance", summary.CurrentBalance, 3900},
-		{"ThisMonthSpend", summary.ThisMonthSpend, 500},
-		{"AvgMonthlySpend", summary.AvgMonthlySpend, 1000}, // median(1000, 1200, 1000)
-		{"GoalsReserve", summary.GoalsReserve, 0},
+	if view.Currency != "PLN" || view.Converted {
+		t.Errorf("Currency = %q converted=%v, want PLN, not converted", view.Currency, view.Converted)
 	}
-	for _, c := range checks {
-		if diff := c.got - c.want; diff > 0.01 || diff < -0.01 {
-			t.Errorf("%s = %.2f, want %.2f", c.name, c.got, c.want)
-		}
+	if view.MonthTransactionCount != 2 {
+		t.Errorf("MonthTransactionCount = %d, want 2 (both September transactions)", view.MonthTransactionCount)
 	}
-
-	if summary.Currency != "PLN" {
-		t.Errorf("Currency = %q, want PLN", summary.Currency)
-	}
-	if summary.MonthTransactionCount != 2 {
-		t.Errorf("MonthTransactionCount = %d, want 2 (both September transactions)", summary.MonthTransactionCount)
-	}
-	if !summary.HasTransactions {
+	if !view.HasTransactions {
 		t.Error("HasTransactions = false, want true")
 	}
-	if summary.SpendChangePct == nil {
+	if view.SpendChangePct == nil {
 		t.Error("SpendChangePct = nil, want a value (prevPartialSpend was 900 > 0)")
 	}
-	if len(summary.ByCategory) != 1 || summary.ByCategory[0].Category != "Groceries" || summary.ByCategory[0].Amount != "500.00" {
-		t.Errorf("ByCategory = %+v, want [{Groceries 500.00}]", summary.ByCategory)
+	if len(view.ByCategory) != 1 || view.ByCategory[0].Category != "Groceries" || view.ByCategory[0].Amount != "500.00" {
+		t.Errorf("ByCategory = %+v, want [{Groceries 500.00}]", view.ByCategory)
 	}
-	if len(summary.BalanceHistory) != 6 {
-		t.Errorf("BalanceHistory has %d points, want 6 (every seeded transaction)", len(summary.BalanceHistory))
+	if len(view.BalanceHistory) != 6 {
+		t.Errorf("BalanceHistory has %d points, want 6 (every seeded transaction)", len(view.BalanceHistory))
+	}
+
+	m, err := svc.computeMoney(context.Background(), userID, now)
+	if err != nil {
+		t.Fatalf("computeMoney: %v", err)
+	}
+	if !near(m.CurrentBalance, 3900) || m.GoalsReserve != 0 || m.Flexible == nil || !near(m.Flexible.TypicalMonthSpend, 1000) {
+		t.Errorf("money = %+v, want balance 3900, no reserve, typical month 1000 (median of 1000, 1200, 1000)", m)
 	}
 }
 
 // A new month before its first sync has zero transactions in range, but the
 // user obviously has bank data - the page must not read that as "not connected".
-func TestComputeExpensesSummary_EmptyCurrentMonthStillHasTransactions(t *testing.T) {
+func TestComputeView_EmptyCurrentMonthStillHasTransactions(t *testing.T) {
 	db := testDB(t)
 	userID := testUser(t, db)
 	accountID := testBankAccount(t, db, userID)
-	svc := &Service{DB: db, Goals: &goals.Service{DB: db}, FSQ: fsq.NewService(db, false), Payments: payments.NewService(db)}
+	svc := newTestService(db)
 
 	seedTransactionWithBalance(t, db, accountID, time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC), 50, "DBIT", "Groceries", 1000)
 
-	summary, err := svc.computeExpensesSummary(userID, time.Date(2026, 10, 3, 0, 0, 0, 0, time.UTC))
-	if err != nil {
-		t.Fatalf("computeExpensesSummary: %v", err)
-	}
-	if !summary.HasTransactions {
+	view := overview(t, svc, userID, time.Date(2026, 10, 3, 0, 0, 0, 0, time.UTC))
+	if !view.HasTransactions {
 		t.Error("HasTransactions = false, want true (a September transaction exists)")
 	}
-	if summary.MonthTransactionCount != 0 {
-		t.Errorf("MonthTransactionCount = %d, want 0", summary.MonthTransactionCount)
+	if view.MonthTransactionCount != 0 {
+		t.Errorf("MonthTransactionCount = %d, want 0", view.MonthTransactionCount)
 	}
-	if summary.Currency != "PLN" {
-		t.Errorf("Currency = %q, want PLN (must survive an empty month, else the UI falls back to USD)", summary.Currency)
+	if view.Currency != "PLN" {
+		t.Errorf("Currency = %q, want PLN (must survive an empty month, else the UI falls back to USD)", view.Currency)
 	}
 }
 
-func TestComputeExpensesSummary_LeavesOutAccountsInAnotherCurrency(t *testing.T) {
+// The Overview adds a EUR bank at each day's rate; that bank's own tab
+// stays in EUR; money (goals, Flexible) is the converted total.
+func TestComputeView_ConvertsOtherCurrenciesIntoTheOverview(t *testing.T) {
 	db := testDB(t)
 	userID := testUser(t, db)
 	plnAccount := testBankAccount(t, db, userID)
 	eurAccount := testBankAccount(t, db, userID)
-	if _, err := db.Exec(`UPDATE bank_accounts SET currency='EUR' WHERE id=$1`, eurAccount); err != nil {
+	if _, err := db.Exec(`UPDATE accounts SET currency='EUR' WHERE id=$1`, eurAccount); err != nil {
 		t.Fatal(err)
 	}
-	svc := &Service{DB: db, Goals: &goals.Service{DB: db}, FSQ: fsq.NewService(db, false), Payments: payments.NewService(db)}
+	svc := newTestService(db)
 	now := time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC)
 
 	seedTransactionWithBalance(t, db, plnAccount, time.Date(2026, 9, 5, 0, 0, 0, 0, time.UTC), 200, "DBIT", "Groceries", 1000)
 	if _, err := db.Exec(
 		`INSERT INTO bank_transactions
 		   (id, account_id, external_id, booking_date, amount, currency, credit_debit, category, balance_after_amount, balance_after_currency, created_at)
-		 VALUES ($1,$2,$3,'2026-09-06',50,'EUR','DBIT','Groceries',777,'EUR',now())`,
+		 VALUES ($1,$2,$3,'2026-09-07',50,'EUR','DBIT','Groceries',777,'EUR',now())`,
 		uuid.New(), eurAccount, uuid.New().String(),
 	); err != nil {
 		t.Fatal(err)
 	}
-
-	summary, err := svc.computeExpensesSummary(userID, now)
+	ctx := context.Background()
+	spendRate, err := svc.FX.Rate(ctx, "EUR", "PLN", time.Date(2026, 9, 7, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Skipf("no EUR/PLN rate synced for September 2026: %v", err)
+	}
+	todayRate, err := svc.FX.Rate(ctx, "EUR", "PLN", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if summary.Currency != "PLN" {
-		t.Errorf("Currency = %q, want the user's PLN", summary.Currency)
+
+	all := overview(t, svc, userID, now)
+	if all.Currency != "PLN" || !all.Converted || all.ExcludedAccounts != 0 {
+		t.Errorf("overview currency %q converted=%v excluded=%d, want PLN, converted, none excluded", all.Currency, all.Converted, all.ExcludedAccounts)
 	}
-	if summary.ExcludedAccounts != 1 {
-		t.Errorf("ExcludedAccounts = %d, want 1", summary.ExcludedAccounts)
+	if want := 200 + 50*spendRate.Value.InexactFloat64(); !near(all.ThisMonthSpend, want) {
+		t.Errorf("overview spend = %.2f, want %.2f (EUR at the 7 Sep rate)", all.ThisMonthSpend, want)
 	}
-	if summary.ThisMonthSpend != 200 {
-		t.Errorf("ThisMonthSpend = %v, want 200 (the EUR row must not be added)", summary.ThisMonthSpend)
+	if want := 1000 + 777*todayRate.Value.InexactFloat64(); !near(all.CurrentBalance, want) {
+		t.Errorf("overview balance = %.2f, want %.2f (EUR at today's rate)", all.CurrentBalance, want)
 	}
-	if summary.CurrentBalance != 1000 {
-		t.Errorf("CurrentBalance = %v, want 1000 (the EUR account must not be summed)", summary.CurrentBalance)
+
+	eur := bankView(t, svc, userID, eurAccount, now)
+	if eur.Currency != "EUR" || eur.Converted || !near(eur.ThisMonthSpend, 50) || !near(eur.CurrentBalance, 777) {
+		t.Errorf("EUR bank = %s %.2f spent, %.2f balance, converted=%v; want EUR 50 / 777 native", eur.Currency, eur.ThisMonthSpend, eur.CurrentBalance, eur.Converted)
+	}
+
+	m, err := svc.computeMoney(ctx, userID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !near(m.CurrentBalance, all.CurrentBalance) || m.Currency != "PLN" {
+		t.Errorf("money balance = %.2f %s, want the overview's %.2f PLN", m.CurrentBalance, m.Currency, all.CurrentBalance)
+	}
+}
+
+// A currency no rate source quotes can't be added: it's counted, not summed.
+func TestComputeView_ExcludesAnUnratedCurrency(t *testing.T) {
+	db := testDB(t)
+	userID := testUser(t, db)
+	plnAccount := testBankAccount(t, db, userID)
+	oddAccount := testBankAccount(t, db, userID)
+	if _, err := db.Exec(`INSERT INTO currencies (code, name, minor_units) VALUES ('QZX', 'QZX', 2) ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		db.Exec(`DELETE FROM bank_transactions WHERE account_id=$1`, oddAccount)
+		db.Exec(`DELETE FROM accounts WHERE id=$1`, oddAccount)
+		db.Exec(`DELETE FROM currencies WHERE code='QZX'`)
+	})
+	if _, err := db.Exec(`UPDATE accounts SET currency='QZX' WHERE id=$1`, oddAccount); err != nil {
+		t.Fatal(err)
+	}
+	seedTransactionWithBalance(t, db, plnAccount, time.Date(2026, 9, 5, 0, 0, 0, 0, time.UTC), 200, "DBIT", "Groceries", 1000)
+
+	view := overview(t, newTestService(db), userID, time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC))
+	if view.ExcludedAccounts != 1 || !near(view.CurrentBalance, 1000) {
+		t.Errorf("excluded=%d balance=%.2f, want 1 excluded and only the PLN 1000", view.ExcludedAccounts, view.CurrentBalance)
 	}
 }

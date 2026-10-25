@@ -99,11 +99,11 @@ func TestGetExpensesPage_DateSortFollowsLedgerOrderAcrossPages(t *testing.T) {
 
 // The reported bug end to end: same-day salary and Allegro rows, inserted
 // Allegro-first, must yield an 11 017,31 balance, and the history must end on it.
-func TestComputeExpensesSummary_SameDayOrderDecidesTheBalance(t *testing.T) {
+func TestComputeView_SameDayOrderDecidesTheBalance(t *testing.T) {
 	db := testDB(t)
 	userID := testUser(t, db)
 	accountID := testBankAccount(t, db, userID)
-	svc := &Service{DB: db, Goals: &goals.Service{DB: db}, FSQ: fsq.NewService(db, false), Payments: payments.NewService(db)}
+	svc := newTestService(db)
 
 	aug31 := time.Date(2026, 8, 31, 0, 0, 0, 0, time.UTC)
 	sep28 := time.Date(2026, 9, 28, 0, 0, 0, 0, time.UTC)
@@ -114,10 +114,7 @@ func TestComputeExpensesSummary_SameDayOrderDecidesTheBalance(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	summary, err := svc.computeExpensesSummary(userID, time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC))
-	if err != nil {
-		t.Fatal(err)
-	}
+	summary := overview(t, svc, userID, time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC))
 	if got := summary.CurrentBalance; got < 11017.30 || got > 11017.32 {
 		t.Fatalf("CurrentBalance = %.2f, want 11017.31", got)
 	}

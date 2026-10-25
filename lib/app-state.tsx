@@ -1,12 +1,13 @@
 "use client";
 
-import { createContext, useCallback, useContext, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { TODAY } from "./domain";
 import { useItems } from "./use-items";
 import { useGoals } from "./use-goals";
 import { useTags } from "./use-tags";
-import { useExpensesSummary } from "./use-expenses-summary";
+import { useMoney } from "./use-money";
 import { useBankStatus } from "./use-bank-status";
+import { useAccounts } from "./use-accounts";
 import { useCommandPalette } from "@/components/app/command-palette";
 
 export type ViewMode = "week" | "month" | "year";
@@ -14,8 +15,9 @@ export type ViewMode = "week" | "month" | "year";
 type AppState = ReturnType<typeof useItems> &
   ReturnType<typeof useTags> &
   ReturnType<typeof useGoals> &
-  ReturnType<typeof useExpensesSummary> &
-  ReturnType<typeof useBankStatus> & {
+  ReturnType<typeof useMoney> &
+  ReturnType<typeof useBankStatus> &
+  ReturnType<typeof useAccounts> & {
     cursor: Date;
     setCursor: (d: Date) => void;
     view: ViewMode;
@@ -67,15 +69,24 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     },
     [forgetIconOnItems, forgetIconOnGoals],
   );
-  const expensesSummaryState = useExpensesSummary(goalsState.goals);
-  const { refreshSummary } = expensesSummaryState;
+  const moneyState = useMoney(goalsState.goals);
+  const { refreshMoney } = moneyState;
   const { refreshItems } = itemsState;
-  // A sync brings new transactions and hands charges to items.
+  const accountsState = useAccounts({ onChanged: refreshMoney });
+  const { refreshAccounts } = accountsState;
+  // A sync brings new transactions, balances and charges for items.
   const onBankSynced = useCallback(() => {
-    refreshSummary();
+    refreshMoney();
     refreshItems();
-  }, [refreshSummary, refreshItems]);
+    refreshAccounts();
+  }, [refreshMoney, refreshItems, refreshAccounts]);
   const bankState = useBankStatus({ onSynced: onBankSynced });
+  // Connecting a bank adds accounts; a goal change moves what's set aside.
+  const { bankConnections } = bankState;
+  const { goals } = goalsState;
+  useEffect(() => {
+    refreshAccounts();
+  }, [bankConnections, goals, refreshAccounts]);
   const [cursor, setCursor] = useState<Date>(TODAY);
   const [view, setView] = useState<ViewMode>("month");
   const palette = useCommandPalette();
@@ -88,8 +99,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setTags,
         ...goalsState,
         forgetCustomIcon,
-        ...expensesSummaryState,
+        ...moneyState,
         ...bankState,
+        ...accountsState,
         cursor,
         setCursor,
         view,

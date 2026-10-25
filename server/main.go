@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/devnyxie/relorum/accounts"
 	"github.com/devnyxie/relorum/admin"
 	"github.com/devnyxie/relorum/auth"
 	"github.com/devnyxie/relorum/balance"
@@ -21,6 +22,7 @@ import (
 	"github.com/devnyxie/relorum/debug"
 	"github.com/devnyxie/relorum/expenses"
 	"github.com/devnyxie/relorum/fsq"
+	"github.com/devnyxie/relorum/fx"
 	"github.com/devnyxie/relorum/goals"
 	"github.com/devnyxie/relorum/mail"
 	"github.com/devnyxie/relorum/merchants"
@@ -50,9 +52,11 @@ type App struct {
 	Debug       *debug.Service
 	Waitlist    *waitlist.Service
 	Goals       *goals.Service
+	Accounts    *accounts.Service
 	Tags        *tags.Service
 	Merchants   *merchants.Service
 	FSQ         *fsq.Service
+	FX          *fx.Service
 	Payments    *payments.Service
 	Bank        *bank.Service
 	Expenses    *expenses.Service
@@ -124,7 +128,9 @@ func (a *App) init() error {
 	a.Admin = admin.NewService(db)
 	a.Debug = debug.NewService(db)
 	a.Waitlist = waitlist.NewService(db)
-	a.Goals = goals.NewService(db)
+	a.FX = fx.NewService(db)
+	a.Goals = goals.NewService(db, a.FX)
+	a.Accounts = accounts.NewService(db, a.FX)
 	a.Tags = tags.NewService(db)
 	a.Merchants = merchants.NewService(db)
 
@@ -142,7 +148,7 @@ func (a *App) init() error {
 	}
 	a.Bank = bank.NewService(db, eb, a.Merchants, a.FSQ, a.Payments, a.Debug)
 
-	a.Expenses = expenses.NewService(db, a.Goals, a.FSQ, a.Payments)
+	a.Expenses = expenses.NewService(db, a.Goals, a.FSQ, a.Payments, a.FX)
 	if err := a.Expenses.FailInterruptedRecategorizeRuns(); err != nil {
 		log.Printf("Clearing interrupted recategorize runs failed: %v", err)
 	}
@@ -209,6 +215,26 @@ func main() {
 
 	defer app.DB.Close()
 
+	// `go run . migrate` only applies migrations (init does) and exits.
+	if len(os.Args) > 1 && os.Args[1] == "migrate" {
+		return
+	}
+
+	// `go run . reseed-demo` rebuilds the demo accounts with history
+	// current to today, then exits - see resetDevData.
+	if len(os.Args) > 1 && os.Args[1] == "reseed-demo" {
+		if os.Getenv("SEED_DEV_DATA") != "true" {
+			log.Fatal("reseed-demo needs SEED_DEV_DATA=true - it never runs outside development")
+		}
+		if err := app.resetDevData(); err != nil {
+			log.Fatalf("Resetting demo accounts: %v", err)
+		}
+		if err := app.seedDevData(); err != nil {
+			log.Fatalf("Seeding demo accounts: %v", err)
+		}
+		return
+	}
+
 	e := echo.New()
 
 	// Cookies require an explicit origin - Echo panics at startup if
@@ -234,23 +260,31 @@ func main() {
 	e.GET("/auth/google/callback", app.User.GoogleCallback)
 	e.GET("/auth/github/start", app.User.GitHubStart)
 	e.GET("/auth/github/callback", app.User.GitHubCallback)
-	e.PATCH("/users/me/currency", app.Auth.RequireAuth(app.User.UpdateCurrency))
+	e.PATCH("/users/me/primary-currency", app.Auth.RequireAuth(app.User.UpdatePrimaryCurrency))
 	e.GET("/currencies", app.User.ListCurrencies)
 	e.PATCH("/users/me/timezone", app.Auth.RequireAuth(app.User.UpdateTimezone))
 	e.PATCH("/users/me/country", app.Auth.RequireAuth(app.User.UpdateCountry))
 	e.PATCH("/users/me/flexible-cushion", app.Auth.RequireAuth(app.User.UpdateFlexibleCushion))
 	e.PATCH("/users/me/last-seen-version", app.Auth.RequireAuth(app.User.UpdateLastSeenVersion))
+	e.POST("/users/me/setup/complete", app.Auth.RequireAuth(app.User.CompleteSetup))
+	e.GET("/users/me/accounts", app.Auth.RequireAuth(app.Accounts.GetAccounts))
+	e.POST("/users/me/accounts", app.Auth.RequireAuth(app.Accounts.CreateAccount))
+	e.PATCH("/users/me/accounts/:id", app.Auth.RequireAuth(app.Accounts.UpdateAccount))
+	e.PUT("/users/me/accounts/:id/balance", app.Auth.RequireAuth(app.Accounts.SetAccountBalance))
+	e.GET("/users/me/accounts/:id/balances", app.Auth.RequireAuth(app.Accounts.GetAccountBalances))
+	e.DELETE("/users/me/accounts/:id", app.Auth.RequireAuth(app.Accounts.DeleteAccount))
 	e.GET("/users/me/goals", app.Auth.RequireAuth(app.Goals.GetGoals))
 	e.POST("/users/me/goals", app.Auth.RequireAuth(app.Goals.CreateGoal))
 	e.PATCH("/users/me/goals/:id", app.Auth.RequireAuth(app.Goals.UpdateGoal))
 	e.DELETE("/users/me/goals/:id", app.Auth.RequireAuth(app.Goals.DeleteGoal))
 	e.POST("/users/me/goals/:id/contribute", app.Auth.RequireAuth(app.Goals.ContributeGoal))
-	e.PATCH("/users/me/goals/:id/progress", app.Auth.RequireAuth(app.Goals.AdjustGoalProgress))
+	e.PUT("/users/me/goals/:id/holdings", app.Auth.RequireAuth(app.Goals.SetGoalHoldings))
 	e.PUT("/users/me/goals/:id/schedule", app.Auth.RequireAuth(app.Goals.SetGoalSchedule))
 	e.POST("/users/me/goals/:id/schedule/pause", app.Auth.RequireAuth(app.Goals.PauseGoalSchedule))
 	e.POST("/users/me/goals/:id/complete", app.Auth.RequireAuth(app.Goals.CompleteGoal))
 	e.DELETE("/users/me/goals/:id/complete", app.Auth.RequireAuth(app.Goals.ReopenGoal))
 	e.PATCH("/users/me/categorization-opt-in", app.Auth.RequireAuth(app.User.UpdateCategorizationOptIn))
+	e.PATCH("/users/me/expenses-overview", app.Auth.RequireAuth(app.User.UpdateExpensesOverview))
 	e.GET("/users/me/security", app.Auth.RequireAuth(app.User.GetAccountSecurity))
 	e.PATCH("/users/me/profile", app.Auth.RequireAuth(app.User.UpdateProfile))
 	e.PUT("/users/me/password", app.Auth.RequireAuth(app.User.ChangePassword))
@@ -262,6 +296,7 @@ func main() {
 	e.GET("/bank/callback", app.Bank.BankCallback)
 	e.GET("/bank/status", app.Auth.RequireAuth(app.Bank.GetBankStatus))
 	e.DELETE("/bank/connections/:id", app.Auth.RequireAuth(app.Bank.DisconnectBank))
+	e.PATCH("/bank/connections/:id", app.Auth.RequireAuth(app.Bank.RenameBankConnection))
 	e.POST("/bank/sync", app.Auth.RequireAuth(app.Bank.StartSync))
 	e.POST("/bank/connections/:id/sync", app.Auth.RequireAuth(app.Bank.StartConnectionSync))
 	e.GET("/bank/sync/:id", app.Auth.RequireAuth(app.Bank.GetSyncRun))
@@ -272,6 +307,7 @@ func main() {
 	e.GET("/bank/expenses", app.Auth.RequireAuth(app.Expenses.GetExpensesPage))
 	e.GET("/bank/expenses/export", app.Auth.RequireAuth(app.Expenses.ExportExpenses))
 	e.GET("/bank/expenses/summary", app.Auth.RequireAuth(app.Expenses.GetExpensesSummary))
+	e.GET("/users/me/money", app.Auth.RequireAuth(app.Expenses.GetMoney))
 	e.POST("/bank/expenses/recategorize", app.Auth.RequireAuth(app.Expenses.StartRecategorize))
 	e.GET("/bank/expenses/recategorize/:id", app.Auth.RequireAuth(app.Expenses.GetRecategorizeRun))
 
@@ -291,6 +327,9 @@ func main() {
 	e.DELETE("/items/:id/rules/:ruleId", app.Auth.RequireAuth(app.removeItemRule))
 	e.POST("/items/:id/charges", app.Auth.RequireAuth(app.assignItemCharges))
 	e.POST("/items/:id/log", app.Auth.RequireAuth(app.logItemEvent))
+	e.POST("/items/:id/cancellation", app.Auth.RequireAuth(app.cancelSubscription))
+	e.DELETE("/items/:id/cancellation", app.Auth.RequireAuth(app.undoCancelSubscription))
+	e.POST("/items/:id/resubscribe", app.Auth.RequireAuth(app.resubscribe))
 	e.POST("/items/:id/extend", app.Auth.RequireAuth(app.extendItemInterval))
 	e.POST("/items/:id/backup", app.Auth.RequireAuth(app.addStockPurchase))
 	e.PATCH("/items/:id/backup", app.Auth.RequireAuth(app.adjustStockCount))
@@ -326,6 +365,9 @@ func main() {
 	e.GET("/admin/merchant-categories", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.Merchants.ListMerchantCategories)))
 	e.GET("/admin/merchant-categories/suggestions", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.Merchants.GetCorrectionSuggestions)))
 	e.GET("/admin/fsq-places/dry-run", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.FSQ.DryRunFSQMatches)))
+	e.GET("/admin/fx", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.FX.Status)))
+
+	app.FX.Start(ctx)
 
 	port := os.Getenv("PORT")
 	if port == "" {

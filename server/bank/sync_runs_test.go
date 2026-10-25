@@ -42,7 +42,7 @@ func testUser(t *testing.T, db *sql.DB) uuid.UUID {
 	t.Helper()
 	userID := uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO users (id, username, email, first_name, last_name, currency) VALUES ($1,$2,$3,'Sync','Test','PLN')`,
+		`INSERT INTO users (id, username, email, first_name, last_name, primary_currency) VALUES ($1,$2,$3,'Sync','Test','PLN')`,
 		userID, "sync-test-"+userID.String(), "sync-test-"+userID.String()+"@example.invalid",
 	); err != nil {
 		t.Fatalf("creating test user: %v", err)
@@ -63,7 +63,7 @@ func testAccount(t *testing.T, db *sql.DB, userID uuid.UUID, lastSynced *time.Ti
 		t.Fatalf("creating test connection: %v", err)
 	}
 	if _, err := db.Exec(
-		`INSERT INTO bank_accounts (id, connection_id, user_id, account_uid, last_synced_at, created_at) VALUES ($1,$2,$3,$4,$5,now())`,
+		`INSERT INTO accounts (kind, id, connection_id, user_id, account_uid, last_synced_at, currency, created_at) VALUES ('bank', $1,$2,$3,$4,$5,'PLN',now())`,
 		uuid.New(), connID, userID, uuid.NewString(), lastSynced,
 	); err != nil {
 		t.Fatalf("creating test account: %v", err)

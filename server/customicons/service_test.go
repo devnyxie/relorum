@@ -115,7 +115,7 @@ func testUser(t *testing.T, db *sql.DB) uuid.UUID {
 	t.Helper()
 	userID := uuid.New()
 	_, err := db.Exec(
-		`INSERT INTO users (id, username, email, first_name, last_name, currency) VALUES ($1,$2,$3,'CustomIcons','Test','PLN')`,
+		`INSERT INTO users (id, username, email, first_name, last_name, primary_currency) VALUES ($1,$2,$3,'CustomIcons','Test','PLN')`,
 		userID, "customicons-test-"+userID.String(), "customicons-test-"+userID.String()+"@example.invalid",
 	)
 	if err != nil {

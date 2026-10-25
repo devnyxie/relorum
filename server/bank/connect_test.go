@@ -19,7 +19,7 @@ func TestStoreSession_ReconnectMovesAccountAndKeepsHistory(t *testing.T) {
 		t.Fatalf("first storeSession: %v", err)
 	}
 	var accountID, firstConn uuid.UUID
-	if err := db.QueryRow(`SELECT id, connection_id FROM bank_accounts WHERE user_id=$1`, userID).Scan(&accountID, &firstConn); err != nil {
+	if err := db.QueryRow(`SELECT id, connection_id FROM accounts WHERE user_id=$1`, userID).Scan(&accountID, &firstConn); err != nil {
 		t.Fatalf("loading account: %v", err)
 	}
 	if _, err := db.Exec(
@@ -29,7 +29,7 @@ func TestStoreSession_ReconnectMovesAccountAndKeepsHistory(t *testing.T) {
 	); err != nil {
 		t.Fatalf("inserting transaction: %v", err)
 	}
-	if _, err := db.Exec(`UPDATE bank_accounts SET last_synced_at=now() WHERE id=$1`, accountID); err != nil {
+	if _, err := db.Exec(`UPDATE accounts SET last_synced_at=now() WHERE id=$1`, accountID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -44,7 +44,7 @@ func TestStoreSession_ReconnectMovesAccountAndKeepsHistory(t *testing.T) {
 	var accounts, connections, transactions int
 	var sameID bool
 	var lastSynced *time.Time
-	if err := db.QueryRow(`SELECT count(*), bool_and(id=$2), max(last_synced_at) FROM bank_accounts WHERE user_id=$1`, userID, accountID).
+	if err := db.QueryRow(`SELECT count(*), bool_and(id=$2), max(last_synced_at) FROM accounts WHERE user_id=$1`, userID, accountID).
 		Scan(&accounts, &sameID, &lastSynced); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestStoreSession_SecondBankAddsAlongside(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM bank_connections WHERE user_id=$1`, userID).Scan(&connections); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRow(`SELECT count(*) FROM bank_accounts WHERE user_id=$1`, userID).Scan(&accounts); err != nil {
+	if err := db.QueryRow(`SELECT count(*) FROM accounts WHERE user_id=$1`, userID).Scan(&accounts); err != nil {
 		t.Fatal(err)
 	}
 	if connections != 2 || accounts != 2 {

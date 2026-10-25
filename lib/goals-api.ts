@@ -4,17 +4,28 @@ const request = apiRequest;
 
 const jsonInit = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
+// Money set aside on (or, as an adjustment, taken back from) an account.
 export interface GoalContribution {
   id: string;
-  // Signed - an 'adjustment' row (see adjustGoalProgress) can be negative;
-  // a real manual/scheduled deposit never is (the server rejects a
-  // non-positive contribute request).
+  accountId: string;
+  // In the account's currency. Signed - an 'adjustment' (see
+  // setGoalHoldings) can be negative; a deposit never is.
   amount: string;
   occurredAt: string;
   source: "manual" | "scheduled" | "adjustment";
 }
 
+// What one account holds for a goal: amount in the account's currency,
+// inGoalCurrency at today's rate (null when no rate covers it).
+export interface GoalHolding {
+  accountId: string;
+  amount: string;
+  inGoalCurrency: string | null;
+}
+
 export interface GoalSchedule {
+  // The account each auto-save sets money aside on; amount is in its currency.
+  accountId: string;
   // Always a concrete, ready-to-display number when present - for "auto"
   // mode this is the server's live suggested pace (resolveScheduleAmount
   // in server/goals/goals.go), never a value this app computes itself.
@@ -28,6 +39,7 @@ export interface GoalSchedule {
 
 export interface GoalNextContribution {
   date: string;
+  accountId: string;
   amount: string;
 }
 
@@ -58,7 +70,13 @@ export interface Goal {
   schedule?: GoalSchedule;
   nextContribution?: GoalNextContribution;
   completed: boolean;
+  // Largest first.
+  holdings: GoalHolding[];
   contributions: GoalContribution[];
+  // Target, progress and pace are in currency, the goal's own; primaryRate
+  // converts to the primary currency at today's rate, null when unrated.
+  currency: string;
+  primaryRate: number | null;
 }
 
 export function getGoals(): Promise<Goal[]> {
@@ -77,12 +95,13 @@ export interface GoalIconInput {
 }
 
 export function createGoal(
-  input: { name: string; target?: number; targetDate?: string } & GoalIconInput,
+  input: { name: string; currency: string; target?: number; targetDate?: string } & GoalIconInput,
 ): Promise<Goal> {
   return request(
     "/users/me/goals",
     jsonInit("POST", {
       name: input.name,
+      currency: input.currency,
       iconKey: input.iconKey ?? null,
       customIconId: input.customIconId ?? null,
       target: input.target ?? null,
@@ -91,14 +110,17 @@ export function createGoal(
   );
 }
 
+// A new currency converts the target once at today's rate; the money set
+// aside stays as it is.
 export function updateGoal(
   id: string,
-  input: { name: string; target?: number; targetDate?: string } & GoalIconInput,
+  input: { name: string; currency?: string; target?: number; targetDate?: string } & GoalIconInput,
 ): Promise<Goal> {
   return request(
     `/users/me/goals/${id}`,
     jsonInit("PATCH", {
       name: input.name,
+      currency: input.currency ?? null,
       iconKey: input.iconKey ?? null,
       customIconId: input.customIconId ?? null,
       target: input.target ?? null,
@@ -111,50 +133,43 @@ export function deleteGoal(id: string): Promise<Goal[]> {
   return request(`/users/me/goals/${id}`, { method: "DELETE" });
 }
 
-// A manual deposit can't be undone once committed and this app can never
-// move real money to back it up, so a deposit that would reserve more
-// than the real current balance comes back as a confirmation prompt
-// instead of committing - see server/goals/goals.go's ContributeGoal.
-// Retry with force:true once the caller has shown that warning and the
-// user chose to continue anyway.
+// Setting aside more than an account has free comes back as a confirmation
+// naming those accounts instead of committing; retry with force once the
+// user has seen it - see server/goals/money.go's setAside.
 export interface NeedsConfirmation {
   needsConfirmation: true;
-  currentBalance: string;
-  resultingReserve: string;
+  accounts: { accountId: string; free: string; currency: string }[];
 }
 
-// A one-off manual deposit - adds one ledger row on top of whatever the
-// goal's schedule is doing, any number of times.
+// An amount set aside on an account: in the account's currency (amount),
+// or in the goal's (goalAmount), which the server converts at today's rate.
+export type AccountAmount = { accountId: string } & ({ amount: number } | { goalAmount: number });
+
+// A one-off deposit on one account.
 export function contributeGoal(
   id: string,
-  amount: number,
+  input: AccountAmount,
   force = false,
 ): Promise<Goal | NeedsConfirmation> {
-  return request(`/users/me/goals/${id}/contribute`, jsonInit("POST", { amount, force }));
+  return request(`/users/me/goals/${id}/contribute`, jsonInit("POST", { ...input, force }));
 }
 
-// Directly corrects a goal's total progress to `progress` (mirrors
-// items-api.ts's adjustStockCount) - the server inserts one signed ledger
-// row for just the difference, so a wrong total can be fixed without an
-// offsetting deposit that would misrepresent it as a real contribution.
-// Same over-balance confirmation flow as contributeGoal, and only on an
-// upward correction - see server/goals/goals.go's AdjustGoalProgress.
-export function adjustGoalProgress(
+// Sets what the goal holds on each named account (0 releases it); accounts
+// not named keep theirs. Each change is recorded as an adjustment.
+export function setGoalHoldings(
   id: string,
-  progress: number,
+  holdings: AccountAmount[],
   force = false,
 ): Promise<Goal | NeedsConfirmation> {
-  return request(`/users/me/goals/${id}/progress`, jsonInit("PATCH", { progress, force }));
+  return request(`/users/me/goals/${id}/holdings`, jsonInit("PUT", { holdings, force }));
 }
 
-// Upserts the goal's one recurring auto-save schedule. `amount` is
-// required for "fixed" and ignored (omit it) for "auto" - the server
-// derives auto's amount itself and rejects a fixed schedule with no
-// amount.
-export function setGoalSchedule(
-  id: string,
-  input: { mode: "fixed" | "auto"; amount?: number; dayOfMonth: number; active: boolean },
-): Promise<Goal> {
+// Upserts the goal's one recurring auto-save schedule. `amount`, in the
+// account's currency, is required for "fixed" and ignored (omit it) for
+// "auto" - the server derives auto's amount itself.
+export type ScheduleInput = { accountId: string; mode: "fixed" | "auto"; amount?: number; dayOfMonth: number; active: boolean };
+
+export function setGoalSchedule(id: string, input: ScheduleInput): Promise<Goal> {
   return request(`/users/me/goals/${id}/schedule`, jsonInit("PUT", input));
 }
 

@@ -18,8 +18,8 @@ func insertPaymentSeries(t *testing.T, db *sql.DB, userID uuid.UUID, category, c
 	seriesID := uuid.New()
 	today := time.Now().UTC().Format("2006-01-02")
 	if _, err := db.Exec(
-		`INSERT INTO payment_series (id, user_id, fingerprint, direction, currency, amount_mean, first_seen, last_seen, category, clean_name, status)
-		 VALUES ($1,$2,'TEST FINGERPRINT','DBIT','PLN',10.00,$3,$3,$4,$5,'categorized')`,
+		`INSERT INTO payment_series (id, user_id, fingerprint, direction, currency, amount_mean, first_seen, last_seen, category, clean_name, status, account_id)
+		 VALUES ($1,$2,'TEST FINGERPRINT','DBIT','PLN',10.00,$3,$3,$4,$5,'categorized', (SELECT id FROM accounts WHERE user_id=$2 ORDER BY created_at LIMIT 1))`,
 		seriesID, userID, today, category, cleanName,
 	); err != nil {
 		t.Fatalf("creating test payment series: %v", err)

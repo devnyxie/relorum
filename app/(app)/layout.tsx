@@ -1,22 +1,16 @@
 "use client";
 
-import { useEffect } from "react";
-import { MotionConfig } from "motion/react";
-import { usePathname, useRouter } from "next/navigation";
-import { AppStateProvider, useAppState } from "@/lib/app-state";
-import { AuthProvider, useAuth } from "@/lib/auth-context";
-import { useIsDesktop } from "@/lib/use-is-desktop";
-import { useRetained } from "@/lib/use-retained";
+import { usePathname } from "next/navigation";
+import { useAppState } from "@/lib/app-state";
+import type { AuthUser } from "@/lib/auth-api";
+import { useHasSidebar, useSidebarPreference } from "@/lib/app-sidebar";
 import { cn } from "@/lib/utils";
-import { Sidebar, type Page } from "@/components/app/sidebar";
+import { SidebarProvider } from "@/components/ui/sidebar";
+import { AppOverlays } from "@/components/app/app-overlays";
+import { AppProviders, RequireAuth } from "@/components/app/app-providers";
+import { AppSidebar, type Page } from "@/components/app/sidebar";
 import { BottomTabBar } from "@/components/app/bottom-tab-bar";
-import { AddItemModal } from "@/components/app/add-item/add-item-modal";
-import { NewGoalSheet } from "@/components/app/new-goal-sheet";
-import { GoalDetailSheet } from "@/components/app/goal-detail-sheet";
-import { ItemDetailDrawer } from "@/components/app/item-detail-drawer";
-import { LogEventModal } from "@/components/app/log-event-modal";
 import { CommandPalette } from "@/components/app/command-palette";
-import { DotMatrixLoader } from "@/components/ui/dot-matrix-loader";
 
 function pageForPathname(pathname: string): Page {
   if (pathname.startsWith("/calendar")) return "calendar";
@@ -27,146 +21,50 @@ function pageForPathname(pathname: string): Page {
   return "home";
 }
 
-// Renders Sidebar/AddItemModal/CommandPalette once, shared by every page
-// under this route group, so they stay mounted across client-side
-// navigation instead of remounting (and replaying entrance animations) on
-// every route change.
+// A new account goes through setup before it sees the app.
+function setupRedirect(user: AuthUser): string | null {
+  return user.setup_completed_at ? null : "/setup";
+}
+
+// Renders the sidebar/overlays/CommandPalette once, shared by every page under
+// this route group, so they stay mounted across client-side navigation
+// instead of remounting (and replaying entrance animations) on every route
+// change.
 function AppShell({ children }: { children: React.ReactNode }) {
-  const {
-    items,
-    routeItem,
-    openItem,
-    setFilter,
-    addOpen,
-    setAddOpen,
-    setPinned,
-    presetSeriesId,
-    closeAddItem,
-    logModalItemId,
-    setLogModalItemId,
-    logReplacement,
-    addItem,
-    cursor,
-    setCursor,
-    palette,
-    goals,
-    addGoalOpen,
-    viewingGoalId,
-    closeGoalForm,
-    createGoal,
-    updateGoal,
-    setGoalSchedule,
-    pauseGoalSchedule,
-    closeGoalDetail,
-    contributeGoal,
-    adjustGoalProgress,
-    completeGoal,
-    reopenGoal,
-    deleteGoal,
-  } = useAppState();
-  const viewedGoal = useRetained(goals.find((g) => g.id === viewingGoalId));
-  const loggedItem = useRetained(items.find((i) => i.id === logModalItemId));
+  const { items, routeItem, openItem, setPinned, setAddOpen, palette } = useAppState();
   const pathname = usePathname();
-  const router = useRouter();
   const currentPage = pageForPathname(pathname);
-  const isDesktop = useIsDesktop();
+  const hasSidebar = useHasSidebar();
+  const [sidebarOpen, setSidebarOpen] = useSidebarPreference();
 
-  // middleware.ts already redirects signed-out visitors to /marketing based
-  // on cookie *presence* (cheap, no DB round-trip at the edge) - this is
-  // the authoritative follow-up check, catching a cookie that's present
-  // but whose session has expired or been revoked server-side. Sent to
-  // /marketing rather than /signin to match that same default.
-  const { user, loading: authLoading } = useAuth();
-  useEffect(() => {
-    if (!authLoading && !user) router.replace("/marketing");
-  }, [authLoading, user, router]);
-
-  // Covers the initial session check, not just the redirect that follows
-  // it - without this the shell (sidebar, empty main area) flashed for a
-  // beat before either the real content or the redirect kicked in.
-  if (authLoading) {
-    return (
-      <div className="flex h-dvh w-full items-center justify-center bg-background text-muted-foreground">
-        <DotMatrixLoader size={32} />
-      </div>
-    );
-  }
-
-  // isDesktop is null for one tick until the media query resolves - default
-  // to the desktop row layout meanwhile rather than a blank shell, since
-  // most sessions load on desktop width anyway.
-  const nav = isDesktop === false ? (
-    <BottomTabBar currentPage={currentPage} />
-  ) : (
-    <Sidebar
-      items={items}
-      currentPage={currentPage}
-      activeItem={routeItem}
-      cursor={cursor}
-      onSelectDay={(d) => {
-        setCursor(d);
-        if (currentPage !== "calendar") router.push("/calendar");
-      }}
-      onAdd={() => setAddOpen(true)}
-      onOpenPalette={() => palette.setOpen(true)}
-      onUnpin={(id) => setPinned(id, false)}
-    />
-  );
-
+  // The provider wraps both layouts so crossing the breakpoint doesn't
+  // remount the page.
   return (
-    <div
+    <SidebarProvider
+      open={sidebarOpen}
+      onOpenChange={setSidebarOpen}
       data-vaul-drawer-wrapper
       className={cn(
-        "flex h-dvh w-full overflow-hidden bg-background text-foreground",
-        isDesktop === false ? "flex-col" : "flex-row",
+        "h-dvh min-h-0 overflow-hidden bg-background text-foreground",
+        hasSidebar ? "flex-row" : "flex-col",
       )}
     >
-      {isDesktop !== false && nav}
+      {hasSidebar && (
+        <AppSidebar
+          items={items}
+          currentPage={currentPage}
+          activeItem={routeItem}
+          onAdd={() => setAddOpen(true)}
+          onOpenPalette={() => palette.setOpen(true)}
+          onUnpin={(id) => setPinned(id, false)}
+        />
+      )}
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
 
-      <ItemDetailDrawer />
+      {!hasSidebar && <BottomTabBar currentPage={currentPage} />}
 
-      {isDesktop === false && nav}
-
-      <AddItemModal
-        open={addOpen}
-        onClose={closeAddItem}
-        onSave={addItem}
-        initialSeriesId={presetSeriesId}
-      />
-
-      <NewGoalSheet
-        open={addGoalOpen}
-        onClose={closeGoalForm}
-        onCreate={createGoal}
-        onSetSchedule={setGoalSchedule}
-      />
-
-      <GoalDetailSheet
-        open={viewingGoalId !== null}
-        goal={viewedGoal}
-        currency={user?.currency ?? ""}
-        onClose={closeGoalDetail}
-        onDeposit={contributeGoal}
-        onAdjustProgress={adjustGoalProgress}
-        onUpdate={updateGoal}
-        onSetSchedule={setGoalSchedule}
-        onPauseSchedule={pauseGoalSchedule}
-        onComplete={completeGoal}
-        onReopen={reopenGoal}
-        onDelete={deleteGoal}
-      />
-
-      <LogEventModal
-        open={logModalItemId !== null}
-        item={loggedItem}
-        onClose={() => setLogModalItemId(null)}
-        onSave={(occurredAt) => {
-          if (loggedItem) logReplacement(loggedItem.id, occurredAt);
-          setLogModalItemId(null);
-        }}
-      />
+      <AppOverlays />
 
       <CommandPalette
         items={items}
@@ -175,18 +73,16 @@ function AppShell({ children }: { children: React.ReactNode }) {
         onSelectItem={openItem}
         onAdd={() => setAddOpen(true)}
       />
-    </div>
+    </SidebarProvider>
   );
 }
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <AuthProvider>
-      <AppStateProvider>
-        <MotionConfig reducedMotion="user">
-          <AppShell>{children}</AppShell>
-        </MotionConfig>
-      </AppStateProvider>
-    </AuthProvider>
+    <AppProviders>
+      <RequireAuth redirectFor={setupRedirect}>
+        <AppShell>{children}</AppShell>
+      </RequireAuth>
+    </AppProviders>
   );
 }

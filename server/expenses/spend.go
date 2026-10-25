@@ -19,7 +19,9 @@ import (
 	"sort"
 	"time"
 
+	"github.com/devnyxie/relorum/fx"
 	"github.com/devnyxie/relorum/moneyfmt"
+	"github.com/devnyxie/relorum/scope"
 	"github.com/google/uuid"
 )
 
@@ -38,12 +40,14 @@ type spendLedger struct {
 }
 
 // fetchSpendLedger loads every transaction (any direction, any category)
-// for userID booked in [from, to), and resolves isInternalTransfer per
-// transaction against the user's own tracked accounts. Everything past
-// this point - eligibility, aggregation, statistics - is pure Go; this is
-// the only piece of the module that touches the database.
-func (s *Service) fetchSpendLedger(userID uuid.UUID, from, to time.Time) (spendLedger, error) {
-	ownIBANs, err := s.ownAccountIBANs(userID)
+// on the scope's accounts booked in [from, to), each amount converted into
+// the scope's currency at its booking date, and resolves isInternalTransfer
+// against all of the user's own accounts - a move to another bank of
+// theirs is still not spend. Everything past this point - eligibility,
+// aggregation, statistics - is pure Go; this is the only piece of the
+// module that touches the database.
+func (s *Service) fetchSpendLedger(sc scope.Scope, rates *fx.Table, from, to time.Time) (spendLedger, error) {
+	ownIBANs, err := s.ownAccountIBANs(sc)
 	if err != nil {
 		return spendLedger{}, err
 	}
@@ -52,10 +56,8 @@ func (s *Service) fetchSpendLedger(userID uuid.UUID, from, to time.Time) (spendL
 		`SELECT t.account_id, t.booking_date, COALESCE(t.category, 'Uncategorized'), t.amount,
 		        t.credit_debit, t.currency, t.debtor_iban, t.creditor_iban
 		 FROM bank_transactions t
-		 JOIN bank_accounts ba ON ba.id = t.account_id
-		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE bc.user_id = $1 AND (ba.currency IS NULL OR ba.currency = (SELECT currency FROM users WHERE id = $1)) AND t.booking_date >= $2::date AND t.booking_date < $3::date`,
-		userID, from.Format("2006-01-02"), to.Format("2006-01-02"),
+		 WHERE t.account_id = ANY($1::uuid[]) AND t.booking_date >= $2::date AND t.booking_date < $3::date`,
+		uuidStrings(sc.IDs()), from.Format("2006-01-02"), to.Format("2006-01-02"),
 	)
 	if err != nil {
 		return spendLedger{}, err
@@ -70,21 +72,28 @@ func (s *Service) fetchSpendLedger(userID uuid.UUID, from, to time.Time) (spendL
 			&tx.creditDebit, &tx.currency, &debtorIBAN, &creditorIBAN); err != nil {
 			return spendLedger{}, err
 		}
+		rate, ok := rates.Rate(tx.currency, sc.Currency, tx.bookingDate)
+		if !ok {
+			continue
+		}
+		tx.amount *= rate
+		tx.currency = sc.Currency
 		tx.isInternalTransfer = isInternalTransfer(tx.accountID, debtorIBAN, creditorIBAN, ownIBANs)
 		ledger.transactions = append(ledger.transactions, tx)
 	}
 	return ledger, rows.Err()
 }
 
-// ownAccountIBANs maps each of the user's own bank accounts to its IBAN
-// (accounts with no known IBAN are omitted - they can never be matched).
-func (s *Service) ownAccountIBANs(userID uuid.UUID) (map[uuid.UUID]string, error) {
+// ownAccountIBANs maps each of the user's own bank accounts - in any bank,
+// not only the scope's - to its IBAN (accounts with no known IBAN are
+// omitted - they can never be matched).
+func (s *Service) ownAccountIBANs(sc scope.Scope) (map[uuid.UUID]string, error) {
 	rows, err := s.DB.Query(
 		`SELECT ba.id, ba.iban
-		 FROM bank_accounts ba
+		 FROM accounts ba
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
 		 WHERE bc.user_id = $1 AND ba.iban IS NOT NULL`,
-		userID,
+		sc.UserID,
 	)
 	if err != nil {
 		return nil, err

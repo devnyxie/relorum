@@ -106,7 +106,7 @@ func TestResolveOAuthUser_ClaimsUnverifiedPasswordAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	userID, outcome, err := resolveOAuthUser(db, oauth.NewService(db), authSvc, "github", "gh-"+email, email, "Test", "User", "signin", "")
+	userID, outcome, err := resolveOAuthUser(db, oauth.NewService(db), authSvc, "github", "gh-"+email, email, "Test", "User", "signin", "", Region{})
 	if err != nil || outcome != oauthResolved || userID != squatter {
 		t.Fatalf("resolveOAuthUser = %v, %v, %v", userID, outcome, err)
 	}

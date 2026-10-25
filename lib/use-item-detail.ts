@@ -2,6 +2,7 @@
 
 import { useAppState } from "./app-state";
 import type { IconSelection } from "./icon-selection";
+import type { ShopSource } from "./items-api";
 import type { EditPayload } from "@/components/app/item-detail-shared";
 
 // Everything ItemDetailBody needs besides `onClose` - one place owning this
@@ -23,11 +24,15 @@ export type ItemDetailProps = {
   onRemoveHistoryEvent: (eventId: string) => void;
   onRemoveHistoryEvents: (eventIds: string[]) => void;
   onDelete: () => void;
-  onFollow: (source: { seriesId: string } | { merchantId: string }) => void;
+  onFollow: (source: { seriesId: string } | ShopSource) => void;
   onUnfollow: (ruleId: string) => void;
   onAddCharges: (transactionIds: string[]) => void;
   onSetIcon: (selection: IconSelection) => Promise<void>;
   onSetPinned: (pinned: boolean) => void;
+  // Lifecycle changes reject on failure; callers report them through lib/save.ts.
+  onCancelSubscription: (input: { cancelledOn: string; paidUntil: string; notes?: string }) => Promise<void>;
+  onUndoCancelSubscription: () => Promise<void>;
+  onResubscribe: (on: string) => Promise<void>;
 };
 
 export type ItemDetailResult =
@@ -53,6 +58,9 @@ export function useItemDetail(id: string): ItemDetailResult {
     setLogModalItemId,
     setIcon,
     setPinned,
+    cancelSubscription,
+    undoCancelSubscription,
+    resubscribe,
   } = useAppState();
 
   const item = items.find((i) => i.id === id);
@@ -77,5 +85,8 @@ export function useItemDetail(id: string): ItemDetailResult {
     onAddCharges: (transactionIds) => addCharges(item.id, transactionIds),
     onSetIcon: (selection) => setIcon(item.id, selection),
     onSetPinned: (pinned) => setPinned(item.id, pinned),
+    onCancelSubscription: (input) => cancelSubscription(item.id, input),
+    onUndoCancelSubscription: () => undoCancelSubscription(item.id),
+    onResubscribe: (on) => resubscribe(item.id, on),
   };
 }
