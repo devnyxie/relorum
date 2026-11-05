@@ -21,6 +21,9 @@ type flexibleInput struct {
 	billNames map[string]string
 	// today is the calendar day; known.Today trails it while sync lags.
 	today time.Time
+	// syncedAt is the scope's oldest bank sync; zero when none of its
+	// accounts sync (manual only, or not synced yet).
+	syncedAt time.Time
 }
 
 // flexibleKnown reads the scope's booked transactions in its currency,
@@ -41,6 +44,15 @@ func (s *Service) flexibleKnown(sc scope.Scope, rates *fx.Table, today time.Time
 	}
 	if k.Txns, err = s.flexibleTxns(sc, rates, today); err != nil {
 		return in, err
+	}
+	var synced sql.NullTime
+	if err := s.DB.QueryRow(
+		`SELECT min(last_synced_at) FROM accounts WHERE id = ANY($1::uuid[])`, uuidStrings(sc.IDs()),
+	).Scan(&synced); err != nil {
+		return in, err
+	}
+	if synced.Valid {
+		in.syncedAt = synced.Time
 	}
 	flexible.ClaimPay(k.Txns, k.Setup.Income)
 	// The projection starts where the bank data ends. Measured to today

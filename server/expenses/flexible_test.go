@@ -54,17 +54,34 @@ func TestComputeFlexible_NotEnoughHistory(t *testing.T) {
 	}
 }
 
-// Bank data stopped on Jul 5; payday Jul 10 has passed since, so the
-// balance it would start from is surely gone.
-func TestComputeFlexible_OutOfDateAfterAMissedPayday(t *testing.T) {
-	in := salariedInput(186, 4000, 9000, 3000, 150)
-	in.today = in.known.Today.AddDate(0, 0, 7)
-	if status, got := computeFlexible(in, 0, 7500, nil); status != flexibleOutOfDate || got != nil {
-		t.Fatalf("got %s %+v, want out_of_date", status, got)
+// Bank data ends Jul 5, payday is Jul 10. Whatever the sync, there is a
+// number: it's labelled with the last bank update only once that's over
+// two days old - a quiet account or pay not booked yet is no reason.
+func TestComputeFlexible_NumberWithStaleSyncLabel(t *testing.T) {
+	jul := func(d int) time.Time { return time.Date(2026, 7, d, 0, 0, 0, 0, time.UTC) }
+	cases := []struct {
+		name          string
+		today, synced time.Time
+		staleSince    time.Time
+	}{
+		{"payday, salary not booked yet", jul(10), jul(10).Add(9 * time.Hour), time.Time{}},
+		{"fresh sync, quiet days", jul(9), jul(9), time.Time{}},
+		{"sync two days old", jul(7), jul(5).Add(18 * time.Hour), time.Time{}},
+		{"sync three days old", jul(8), jul(5).Add(18 * time.Hour), jul(5)},
+		{"sync stopped before a passed payday", jul(14), jul(5), jul(5)},
+		{"accounts that don't sync", jul(14), time.Time{}, time.Time{}},
 	}
-	in.today = in.known.Today.AddDate(0, 0, 3)
-	if status, _ := computeFlexible(in, 0, 7500, nil); status != flexibleReady {
-		t.Fatalf("data three days behind, before payday: %s, want ready", status)
+	for _, c := range cases {
+		in := salariedInput(186, 4000, 9000, 3000, 150)
+		in.today, in.syncedAt = c.today, c.synced
+		status, got := computeFlexible(in, 0, 7500, nil)
+		if status != flexibleReady || got == nil {
+			t.Errorf("%s: %s, want a number", c.name, status)
+			continue
+		}
+		if !got.StaleSince.Equal(c.staleSince) {
+			t.Errorf("%s: stale since %v, want %v", c.name, got.StaleSince, c.staleSince)
+		}
 	}
 }
 

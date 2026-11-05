@@ -112,7 +112,6 @@ function Working({
   currency: string;
   onEditPayday: () => void;
 }) {
-  const behind = daysFromToday(flexible.as_of);
   const payIn = flexible.next_pay ? daysFromToday(flexible.next_pay) : null;
   return (
     <>
@@ -141,9 +140,9 @@ function Working({
           <dd className="tabular-nums text-foreground">about {formatPrice(parseFloat(flexible.daily_rate), currency)} a day</dd>
         </div>
       </dl>
-      {behind < -2 && (
+      {flexible.stale_since && (
         <p className="text-caption leading-relaxed text-muted-foreground">
-          Based on your bank data up to {weekdayDate(flexible.as_of)}. Days since then are counted at your usual spending.
+          Worked out from your last bank update on {weekdayDate(flexible.stale_since)}. Update your bank to see where you are now.
         </p>
       )}
     </>

@@ -240,9 +240,9 @@ export interface FlexibleSummary {
   bills_due: FlexibleBillDue[];
   daily_rate: string;
   days: number;
-  // The last day the bank data covers (YYYY-MM-DD); the projection starts
-  // there, so it trails today while a sync is behind.
-  as_of: string;
+  // The last bank update (YYYY-MM-DD) when it is over two days old - the
+  // number then describes that day, not today; null while fresh.
+  stale_since: string | null;
 }
 
 export interface FlexibleBillDue {
@@ -253,9 +253,8 @@ export interface FlexibleBillDue {
 }
 
 // needs_setup: no payday yet; not_enough_history: under a week of spending,
-// or pay with no schedule that hasn't come yet; out_of_date: the bank data
-// stops before a payday that has since passed.
-export type FlexibleStatus = "ready" | "needs_setup" | "not_enough_history" | "out_of_date";
+// or pay with no schedule that hasn't come yet.
+export type FlexibleStatus = "ready" | "needs_setup" | "not_enough_history";
 
 // One Expenses tab's figures: every bank (the Overview) or one bank's, in
 // that view's currency.

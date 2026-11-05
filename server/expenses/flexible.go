@@ -17,6 +17,10 @@ const (
 	autoCushionShare = 0.15
 
 	flexibleTrendDays = 30
+
+	// staleSyncDays: a bank update older than this is shown with the number;
+	// banks post a day or two late, so younger is normal.
+	staleSyncDays = 2
 )
 
 // flexibleStatus is whether Flexible has a number, and if not, why.
@@ -29,9 +33,6 @@ const (
 	// flexibleNotEnoughHistory: under a week of spending to go by, or pay
 	// with no schedule that hasn't come yet.
 	flexibleNotEnoughHistory flexibleStatus = "not_enough_history"
-	// flexibleOutOfDate: the bank data stops before a payday that has since
-	// passed, so the balance it starts from is surely gone.
-	flexibleOutOfDate flexibleStatus = "out_of_date"
 )
 
 // flexibleSummary is how much the user can move toward a goal or savings
@@ -41,9 +42,9 @@ const (
 // docs/flexible-bench.md.
 type flexibleSummary struct {
 	Projection flexible.Projection
-	// AsOf is the last day the bank data covers, where the projection
-	// starts (flexibleKnown).
-	AsOf         time.Time
+	// StaleSince is the last bank update when it is over staleSyncDays
+	// old, zero otherwise: the number then describes that day, not today.
+	StaleSince   time.Time
 	BillNames    map[string]string
 	GoalsReserve float64
 	Cushion      float64
@@ -72,9 +73,6 @@ func computeFlexible(in flexibleInput, goalsReserve, avgMonthlySpend float64, cu
 	if !ok {
 		return flexibleNotEnoughHistory, nil
 	}
-	if !p.NextPay.IsZero() && !p.NextPay.After(in.today) {
-		return flexibleOutOfDate, nil
-	}
 
 	autoCushion := autoCushionShare * avgMonthlySpend
 	cushion := autoCushion
@@ -85,7 +83,6 @@ func computeFlexible(in flexibleInput, goalsReserve, avgMonthlySpend float64, cu
 
 	out := &flexibleSummary{
 		Projection:        p,
-		AsOf:              in.known.Today,
 		BillNames:         in.billNames,
 		GoalsReserve:      goalsReserve,
 		Cushion:           cushion,
@@ -94,6 +91,9 @@ func computeFlexible(in flexibleInput, goalsReserve, avgMonthlySpend float64, cu
 		AutoCushionShare:  autoCushionShare,
 		CushionIsAuto:     isAuto,
 		ReadyNow:          max(0, p.Low-goalsReserve-cushion),
+	}
+	if synced := dateOnly(in.syncedAt); !in.syncedAt.IsZero() && synced.AddDate(0, 0, staleSyncDays).Before(in.today) {
+		out.StaleSince = synced
 	}
 	if prior, ok := flexible.Project(in.known.AsOf(in.known.Today.AddDate(0, 0, -flexibleTrendDays))); ok {
 		growth := p.Low - prior
@@ -154,9 +154,9 @@ type flexibleResponse struct {
 	BillsDue  []billDueResponse `json:"bills_due"`
 	DailyRate string            `json:"daily_rate"`
 	Days      int               `json:"days"`
-	// AsOf is the last day the bank data covers; the projection runs from
-	// there, so it's behind today while sync lags.
-	AsOf string `json:"as_of"`
+	// StaleSince is the last bank update (YYYY-MM-DD) when it is over
+	// staleSyncDays old; null while fresh.
+	StaleSince *string `json:"stale_since"`
 }
 
 type billDueResponse struct {
@@ -181,6 +181,11 @@ func newFlexibleResponse(f *flexibleSummary) *flexibleResponse {
 		d := p.NextPay.Format(time.DateOnly)
 		nextPay = &d
 	}
+	var staleSince *string
+	if !f.StaleSince.IsZero() {
+		d := f.StaleSince.Format(time.DateOnly)
+		staleSince = &d
+	}
 	bills := make([]billDueResponse, len(p.Bills))
 	for i, b := range p.Bills {
 		bills[i] = billDueResponse{ID: b.ID, Name: f.BillNames[b.ID], Amount: moneyfmt.FormatAmount(b.Amount), Due: b.Due.Format(time.DateOnly)}
@@ -200,6 +205,6 @@ func newFlexibleResponse(f *flexibleSummary) *flexibleResponse {
 		BillsDue:          bills,
 		DailyRate:         moneyfmt.FormatAmount(p.DailyRate),
 		Days:              p.Days,
-		AsOf:              f.AsOf.Format(time.DateOnly),
+		StaleSince:        staleSince,
 	}
 }

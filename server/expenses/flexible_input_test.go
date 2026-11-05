@@ -74,6 +74,13 @@ func TestFlexibleKnown_ReadsBillsPayAndBookedRows(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	fresher := testBankAccount(t, db, userID)
+	for acc, synced := range map[uuid.UUID]string{accountID: "2026-11-01 10:00", fresher: "2026-11-04 10:00"} {
+		if _, err := db.Exec(`UPDATE accounts SET last_synced_at=$1 WHERE id=$2`, synced, acc); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	sc, err := scope.All(db, userID)
 	if err != nil {
 		t.Fatal(err)
@@ -81,6 +88,9 @@ func TestFlexibleKnown_ReadsBillsPayAndBookedRows(t *testing.T) {
 	in, err := s.flexibleKnown(sc, fx.NewTable(nil), day(11, 5), 1234)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if want := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC); !in.syncedAt.Equal(want) {
+		t.Errorf("synced at %v, want the oldest account's %v", in.syncedAt, want)
 	}
 	k := in.known
 	// Data ends on Oct 28: the projection starts there, not on Nov 5, so

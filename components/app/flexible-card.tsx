@@ -1,12 +1,12 @@
 "use client";
 
 import { AnimatedNumber } from "./animated-number";
-import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FlexibleAllocationBar } from "./flexible-allocation-bar";
 import { StatBarRow, StatCard } from "./stat-card";
 import type { FlexibleStatus, FlexibleSummary } from "@/lib/bank-api";
+import { shortDate } from "@/lib/domain";
 
 // The whole card is the tap target for the details sheet - a phone has no
 // hover, so nothing about how the number is made can hide behind one.
@@ -31,19 +31,6 @@ export function FlexibleCard({
         </span>
         <Button size="sm" className="mt-3 self-start" onClick={onSetup}>
           Set up Flexible
-        </Button>
-      </StatCard>
-    );
-  }
-
-  if (status === "out_of_date") {
-    return (
-      <StatCard label="Flexible">
-        <span className="mt-1 text-footnote leading-relaxed text-muted-foreground">
-          Your bank data stops before your last payday. Sync your bank to see this again.
-        </span>
-        <Button size="sm" variant="outline" className="mt-3 self-start" nativeButton={false} render={<Link href="/settings/bank" />}>
-          Go to your bank
         </Button>
       </StatCard>
     );
@@ -78,7 +65,11 @@ export function FlexibleCard({
         <span className="mt-1 text-display font-semibold tracking-tight tabular-nums text-foreground">
           <AnimatedNumber value={parseFloat(flexible.ready_now)} currency={currency} />
         </span>
-        <span className="text-caption text-muted-foreground">Yours to save without running short</span>
+        <span className="text-caption text-muted-foreground">
+          {flexible.stale_since
+            ? `As of ${shortDate(flexible.stale_since)}, your last bank update`
+            : "Yours to save without running short"}
+        </span>
       </StatCard>
     </button>
   );
