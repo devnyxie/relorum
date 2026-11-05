@@ -150,6 +150,7 @@ type money struct {
 	PendingAmount    float64
 	GoalsReserve     float64
 	Flexible         *flexibleSummary
+	FlexibleStatus   flexibleStatus
 	Currency         string
 	Converted        bool
 	ExcludedAccounts int
@@ -184,10 +185,6 @@ func (s *Service) computeMoney(ctx context.Context, userID uuid.UUID, now time.T
 	if err != nil {
 		return money{}, fmt.Errorf("querying pending amount: %w", err)
 	}
-	history, err := balance.History(s.DB, sc, rates)
-	if err != nil {
-		return money{}, fmt.Errorf("querying balance history: %w", err)
-	}
 	ledger, err := s.fetchSpendLedger(sc, rates, w.avgStart, w.monthEnd)
 	if err != nil {
 		return money{}, fmt.Errorf("fetching spend ledger: %w", err)
@@ -205,16 +202,18 @@ func (s *Service) computeMoney(ctx context.Context, userID uuid.UUID, now time.T
 	if err != nil {
 		return money{}, fmt.Errorf("querying transactions: %w", err)
 	}
-	bills, err := s.rareBills(sc, rates, today)
+	in, err := s.flexibleKnown(sc, rates, today, currentBalance)
 	if err != nil {
-		return money{}, fmt.Errorf("querying rare bills: %w", err)
+		return money{}, fmt.Errorf("reading what Flexible knows: %w", err)
 	}
+	status, flex := computeFlexible(in, goalsReserve, avgMonthlySpend, customCushion.in(sc.Currency, rates, today))
 
 	return money{
 		CurrentBalance:   currentBalance,
 		PendingAmount:    pendingAmount,
 		GoalsReserve:     goalsReserve,
-		Flexible:         computeFlexible(history, bills, goalsReserve, avgMonthlySpend, customCushion.in(sc.Currency, rates, today), now),
+		Flexible:         flex,
+		FlexibleStatus:   status,
 		Currency:         sc.Currency,
 		Converted:        sc.Converted(),
 		ExcludedAccounts: len(sc.Excluded),

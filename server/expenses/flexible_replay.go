@@ -28,6 +28,7 @@ const (
 	payCycleToleranceDays = 3
 	// Bills on a longer cadence than this can fall outside a one-month replay.
 	rareBillMinIntervalDays = 45
+	hoursPerDay             = 24
 )
 
 // rareBill is a tracked payment that comes less often than monthly, so a

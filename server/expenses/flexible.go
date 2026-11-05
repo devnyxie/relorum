@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/devnyxie/relorum/balance"
+	"github.com/devnyxie/relorum/flexible"
 	"github.com/devnyxie/relorum/fx"
 	"github.com/devnyxie/relorum/moneyfmt"
 	"github.com/google/uuid"
@@ -16,18 +16,29 @@ const (
 	// typical month's spending stays in the account.
 	autoCushionShare = 0.15
 
-	flexibleTrendDays   = 30
-	minFlexibleTrendAge = 2 * flexibleTrendDays
-	hoursPerDay         = 24
+	flexibleTrendDays = 30
+)
+
+// flexibleStatus is whether Flexible has a number, and if not, why.
+type flexibleStatus string
+
+const (
+	flexibleReady flexibleStatus = "ready"
+	// flexibleNeedsSetup: no income in the setup, so no payday to project to.
+	flexibleNeedsSetup flexibleStatus = "needs_setup"
+	// flexibleNotEnoughHistory: under a week of spending to go by, or pay
+	// with no schedule that hasn't come yet.
+	flexibleNotEnoughHistory flexibleStatus = "not_enough_history"
 )
 
 // flexibleSummary is how much the user can move toward a goal or savings
-// without running short before payday: how low a typical recent month would
-// take the balance if it happened again from today (flexible_replay.go),
-// minus what goals hold and the safety cushion. Why this replaced the
-// 90-day low: docs/flexible-replay.md.
+// without running short before payday: the lowest the balance is projected
+// to go before the next pay (server/flexible), minus what goals hold and
+// the safety cushion. Why it's projected from the payday the user gave:
+// docs/flexible-bench.md.
 type flexibleSummary struct {
-	ProjectedLow float64
+	Projection   flexible.Projection
+	BillNames    map[string]string
 	GoalsReserve float64
 	Cushion      float64
 	// AutoCushion is what "Automatic" gives, always populated so the UI can
@@ -40,22 +51,20 @@ type flexibleSummary struct {
 	CushionIsAuto     bool
 	ReadyNow          float64
 	// MonthlyExtra compares the projected low with a month ago; nil until
-	// there's history enough for both.
+	// there was a projection a month ago.
 	MonthlyExtra  *float64
 	LowIsDropping bool
-	HistoryDays   int
 }
 
-// computeFlexible returns nil until there's history enough to replay (two
-// months). customCushion nil means automatic.
-func computeFlexible(history []balance.Point, bills []rareBill, goalsReserve, avgMonthlySpend float64, customCushion *float64, now time.Time) *flexibleSummary {
-	if len(history) < 2 {
-		return nil
+// computeFlexible has a summary only when ready. customCushion nil means
+// automatic.
+func computeFlexible(in flexibleInput, goalsReserve, avgMonthlySpend float64, customCushion *float64) (flexibleStatus, *flexibleSummary) {
+	if len(in.known.Setup.Income) == 0 {
+		return flexibleNeedsSetup, nil
 	}
-	ledger := newDailyLedger(history)
-	low, ok := ledger.floor(now, bills, avgMonthlySpend)
+	p, ok := flexible.Explain(in.known)
 	if !ok {
-		return nil
+		return flexibleNotEnoughHistory, nil
 	}
 
 	autoCushion := autoCushionShare * avgMonthlySpend
@@ -65,37 +74,24 @@ func computeFlexible(history []balance.Point, bills []rareBill, goalsReserve, av
 		cushion = *customCushion
 	}
 
-	readyNow := low - goalsReserve - cushion
-	if readyNow < 0 {
-		readyNow = 0
-	}
-
-	spanDays := int(history[len(history)-1].Date.Sub(history[0].Date).Hours() / hoursPerDay)
 	out := &flexibleSummary{
-		ProjectedLow:      low,
+		Projection:        p,
+		BillNames:         in.billNames,
 		GoalsReserve:      goalsReserve,
 		Cushion:           cushion,
 		AutoCushion:       autoCushion,
 		TypicalMonthSpend: avgMonthlySpend,
 		AutoCushionShare:  autoCushionShare,
 		CushionIsAuto:     isAuto,
-		ReadyNow:          readyNow,
-		HistoryDays:       spanDays,
+		ReadyNow:          max(0, p.Low-goalsReserve-cushion),
 	}
-
-	if spanDays >= minFlexibleTrendAge {
-		if prior, ok := ledger.floor(now.AddDate(0, 0, -flexibleTrendDays), bills, avgMonthlySpend); ok {
-			growth := low - prior
-			extra := 0.0
-			if growth > 0 {
-				extra = growth
-			} else if growth < 0 {
-				out.LowIsDropping = true
-			}
-			out.MonthlyExtra = &extra
-		}
+	if prior, ok := flexible.Project(in.known.AsOf(in.known.Today.AddDate(0, 0, -flexibleTrendDays))); ok {
+		growth := p.Low - prior
+		extra := max(0, growth)
+		out.LowIsDropping = growth < 0
+		out.MonthlyExtra = &extra
 	}
-	return out
+	return flexibleReady, out
 }
 
 // cushion is the amount the user chose to keep back, in the currency they
@@ -142,7 +138,19 @@ type flexibleResponse struct {
 	ReadyNow          string  `json:"ready_now"`
 	MonthlyExtra      *string `json:"monthly_extra"`
 	LowIsDropping     bool    `json:"low_is_dropping"`
-	HistoryDays       int     `json:"history_days"`
+	// The working: next pay (null when none is due within the horizon),
+	// the bills before it, and everyday spending over the days until then.
+	NextPay   *string           `json:"next_pay"`
+	BillsDue  []billDueResponse `json:"bills_due"`
+	DailyRate string            `json:"daily_rate"`
+	Days      int               `json:"days"`
+}
+
+type billDueResponse struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Amount string `json:"amount"`
+	Due    string `json:"due"`
 }
 
 func newFlexibleResponse(f *flexibleSummary) *flexibleResponse {
@@ -154,8 +162,18 @@ func newFlexibleResponse(f *flexibleSummary) *flexibleResponse {
 		formatted := moneyfmt.FormatAmount(*f.MonthlyExtra)
 		extra = &formatted
 	}
+	p := f.Projection
+	var nextPay *string
+	if !p.NextPay.IsZero() {
+		d := p.NextPay.Format(time.DateOnly)
+		nextPay = &d
+	}
+	bills := make([]billDueResponse, len(p.Bills))
+	for i, b := range p.Bills {
+		bills[i] = billDueResponse{ID: b.ID, Name: f.BillNames[b.ID], Amount: moneyfmt.FormatAmount(b.Amount), Due: b.Due.Format(time.DateOnly)}
+	}
 	return &flexibleResponse{
-		ProjectedLow:      moneyfmt.FormatAmount(f.ProjectedLow),
+		ProjectedLow:      moneyfmt.FormatAmount(p.Low),
 		GoalsReserve:      moneyfmt.FormatAmount(f.GoalsReserve),
 		Cushion:           moneyfmt.FormatAmount(f.Cushion),
 		AutoCushion:       moneyfmt.FormatAmount(f.AutoCushion),
@@ -165,6 +183,9 @@ func newFlexibleResponse(f *flexibleSummary) *flexibleResponse {
 		ReadyNow:          moneyfmt.FormatAmount(f.ReadyNow),
 		MonthlyExtra:      extra,
 		LowIsDropping:     f.LowIsDropping,
-		HistoryDays:       f.HistoryDays,
+		NextPay:           nextPay,
+		BillsDue:          bills,
+		DailyRate:         moneyfmt.FormatAmount(p.DailyRate),
+		Days:              p.Days,
 	}
 }

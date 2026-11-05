@@ -5,34 +5,68 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devnyxie/relorum/flexible"
 	"github.com/devnyxie/relorum/fx"
 )
 
-// The rules on top of the floor: history needed, the month-over-month trend,
-// goals and the cushion. Floor scenarios are in flexible_replay_test.go.
+// The rules on top of the projection (server/flexible): status, the
+// month-over-month trend, goals and the cushion.
+
+var flexStart = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// salariedInput is days of history: pay on the 10th, rent on the 20th,
+// spending a day, starting from open.
+func salariedInput(days int, open, pay, rent, daily float64) flexibleInput {
+	in := flexibleInput{billNames: map[string]string{"rent": "Rent"}}
+	k := &in.known
+	k.Setup.Income = []flexible.Income{{ID: "salary", Schedule: flexible.Schedule{Kind: flexible.Monthly, Day: 10}}}
+	k.Balance = open
+	for i := range days {
+		d := flexStart.AddDate(0, 0, i)
+		k.Txns = append(k.Txns, flexible.Txn{Date: d, Amount: -daily})
+		k.Balance -= daily
+		if d.Day() == 10 {
+			k.Txns = append(k.Txns, flexible.Txn{Date: d, Amount: pay, Income: "salary"})
+			k.Balance += pay
+		}
+		if d.Day() == 20 {
+			k.Txns = append(k.Txns, flexible.Txn{Date: d, Amount: -rent, Bill: "rent"})
+			k.Balance -= rent
+		}
+	}
+	k.Today = flexStart.AddDate(0, 0, days-1)
+	return in
+}
+
+func TestComputeFlexible_NeedsSetup(t *testing.T) {
+	in := salariedInput(90, 4000, 9000, 3000, 150)
+	in.known.Setup.Income = nil
+	if status, got := computeFlexible(in, 0, 7500, nil); status != flexibleNeedsSetup || got != nil {
+		t.Fatalf("got %s %+v, want needs_setup", status, got)
+	}
+}
 
 func TestComputeFlexible_NotEnoughHistory(t *testing.T) {
-	h := account{open: 4000, flows: salaried(9000, 3000, 150)}.history(45)
-	if got := computeFlexible(h, nil, 0, typicalSpend, nil, h[len(h)-1].Date); got != nil {
-		t.Fatalf("expected nil under two months of history, got %+v", got)
+	in := salariedInput(4, 4000, 9000, 3000, 150)
+	if status, got := computeFlexible(in, 0, 7500, nil); status != flexibleNotEnoughHistory || got != nil {
+		t.Fatalf("got %s %+v, want not_enough_history", status, got)
 	}
 }
 
 func TestComputeFlexible_ShortHistoryHasNoMonthlyExtra(t *testing.T) {
-	h := account{open: 4000, flows: salaried(9000, 3000, 150)}.history(75)
-	got := computeFlexible(h, nil, 0, typicalSpend, nil, h[len(h)-1].Date)
-	if got == nil {
-		t.Fatal("expected a result with 75 days of history")
+	status, got := computeFlexible(salariedInput(20, 4000, 9000, 3000, 150), 0, 7500, nil)
+	if status != flexibleReady {
+		t.Fatalf("status %s", status)
 	}
 	if got.MonthlyExtra != nil {
-		t.Fatalf("expected no monthly extra without a floor a month ago, got %.2f", *got.MonthlyExtra)
+		t.Fatalf("no projection a month ago, yet monthly extra %.2f", *got.MonthlyExtra)
 	}
 }
 
-// Grows 1,500 a month, so the projected low should rise by about that.
+// Grows 1,500 a month (9,000 − 3,000 − 30 × 150), so the low rises by about
+// that.
 func TestComputeFlexible_GrowingLowAddsMonthlyExtra(t *testing.T) {
-	h := account{open: 4000, flows: salaried(9000, 3000, 150)}.history(200)
-	got := computeFlexible(h, nil, 0, typicalSpend, nil, h[len(h)-1].Date)
+	_, got := computeFlexible(salariedInput(200, 4000, 9000, 3000, 150), 0, 7500, nil)
 	if got == nil || got.MonthlyExtra == nil {
 		t.Fatal("expected a monthly extra value")
 	}
@@ -42,38 +76,28 @@ func TestComputeFlexible_GrowingLowAddsMonthlyExtra(t *testing.T) {
 }
 
 func TestComputeFlexible_DroppingLowAddsNothing(t *testing.T) {
-	h := account{open: 30000, flows: salaried(9000, 3000, 250)}.history(200)
-	got := computeFlexible(h, nil, 0, 3000+30*250, nil, h[len(h)-1].Date)
+	_, got := computeFlexible(salariedInput(200, 30000, 9000, 3000, 250), 0, 10500, nil)
 	if got == nil || got.MonthlyExtra == nil {
 		t.Fatal("expected a monthly extra value")
 	}
-	if !got.LowIsDropping {
-		t.Fatal("expected LowIsDropping")
-	}
-	if *got.MonthlyExtra != 0 {
-		t.Fatalf("expected 0 extra when the low is dropping, got %.2f", *got.MonthlyExtra)
+	if !got.LowIsDropping || *got.MonthlyExtra != 0 {
+		t.Fatalf("expected dropping with 0 extra, got %v %.2f", got.LowIsDropping, *got.MonthlyExtra)
 	}
 }
 
 func TestComputeFlexible_GoalsLargerThanTheLowNeverNegative(t *testing.T) {
-	h := account{open: 4000, flows: salaried(9000, 3000, 150)}.history(200)
-	got := computeFlexible(h, nil, 1_000_000, typicalSpend, nil, h[len(h)-1].Date)
-	if got == nil {
-		t.Fatal("expected a result")
-	}
-	if got.ReadyNow != 0 {
-		t.Fatalf("ready now must clamp to 0, got %.2f", got.ReadyNow)
+	_, got := computeFlexible(salariedInput(200, 4000, 9000, 3000, 150), 1_000_000, 7500, nil)
+	if got == nil || got.ReadyNow != 0 {
+		t.Fatalf("ready now must clamp to 0, got %+v", got)
 	}
 }
 
 func TestComputeFlexible_CustomCushionOverridesAuto(t *testing.T) {
-	h := account{open: 4000, flows: salaried(9000, 3000, 150)}.history(200)
+	in := salariedInput(200, 4000, 9000, 3000, 150)
 	const avgMonthlySpend = 10000.0 // automatic cushion = 1,500
-	day := h[len(h)-1].Date
-
-	auto := computeFlexible(h, nil, 0, avgMonthlySpend, nil, day)
+	_, auto := computeFlexible(in, 0, avgMonthlySpend, nil)
 	zero := 0.0
-	custom := computeFlexible(h, nil, 0, avgMonthlySpend, &zero, day)
+	_, custom := computeFlexible(in, 0, avgMonthlySpend, &zero)
 	if auto == nil || custom == nil {
 		t.Fatal("expected results")
 	}
@@ -85,6 +109,25 @@ func TestComputeFlexible_CustomCushionOverridesAuto(t *testing.T) {
 	}
 	if math.Abs((custom.ReadyNow-auto.ReadyNow)-1500) > 0.01 {
 		t.Fatalf("zero cushion should free up exactly the automatic cushion, got %.2f", custom.ReadyNow-auto.ReadyNow)
+	}
+}
+
+func TestFlexibleResponse_ShowsTheWorking(t *testing.T) {
+	// Day 186 is Jul 5: rent on the 20th and pay on the 10th still ahead.
+	_, got := computeFlexible(salariedInput(186, 4000, 9000, 3000, 150), 0, 7500, nil)
+	r := newFlexibleResponse(got)
+	if r.NextPay == nil || *r.NextPay != "2026-07-10" {
+		t.Fatalf("next pay %v, want 2026-07-10", r.NextPay)
+	}
+	if len(r.BillsDue) != 0 || r.Days != 4 || r.DailyRate != "150.00" {
+		t.Errorf("bills %+v, days %d, rate %s", r.BillsDue, r.Days, r.DailyRate)
+	}
+
+	// Jul 12: rent on the 20th falls before pay on Aug 10.
+	_, got = computeFlexible(salariedInput(193, 4000, 9000, 3000, 150), 0, 7500, nil)
+	r = newFlexibleResponse(got)
+	if len(r.BillsDue) != 1 || r.BillsDue[0].Name != "Rent" || r.BillsDue[0].Due != "2026-07-20" || r.BillsDue[0].Amount != "3000.00" {
+		t.Errorf("bills due %+v, want Rent 3000.00 on 2026-07-20", r.BillsDue)
 	}
 }
 

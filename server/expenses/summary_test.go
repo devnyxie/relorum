@@ -18,9 +18,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devnyxie/relorum/flexible"
 	"github.com/devnyxie/relorum/fsq"
 	"github.com/devnyxie/relorum/fx"
 	"github.com/devnyxie/relorum/goals"
+	"github.com/devnyxie/relorum/income"
 	"github.com/devnyxie/relorum/payments"
 	"github.com/devnyxie/relorum/scope"
 	"github.com/google/uuid"
@@ -123,8 +125,20 @@ func TestComputeView_EndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("computeMoney: %v", err)
 	}
-	if !near(m.CurrentBalance, 3900) || m.GoalsReserve != 0 || m.Flexible == nil || !near(m.Flexible.TypicalMonthSpend, 1000) {
-		t.Errorf("money = %+v, want balance 3900, no reserve, typical month 1000 (median of 1000, 1200, 1000)", m)
+	if !near(m.CurrentBalance, 3900) || m.GoalsReserve != 0 || m.Flexible != nil || m.FlexibleStatus != flexibleNeedsSetup {
+		t.Errorf("money = %+v, want balance 3900, no reserve, Flexible waiting for a payday", m)
+	}
+
+	day := 10
+	if _, err := income.Save(db, userID, income.Source{Name: "Salary", Schedule: flexible.Monthly, DayOfMonth: &day}); err != nil {
+		t.Fatal(err)
+	}
+	m, err = svc.computeMoney(context.Background(), userID, now)
+	if err != nil {
+		t.Fatalf("computeMoney: %v", err)
+	}
+	if m.FlexibleStatus != flexibleReady || m.Flexible == nil || !near(m.Flexible.TypicalMonthSpend, 1000) {
+		t.Errorf("money = %+v, want Flexible ready with typical month 1000 (median of 1000, 1200, 1000)", m)
 	}
 }
 

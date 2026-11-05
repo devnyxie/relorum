@@ -1028,12 +1028,15 @@ type moneyResponse struct {
 	PendingAmount  string `json:"pending_amount"`
 	// GoalsReserve is the total across every non-completed goal (see
 	// server/goals) - per-goal detail lives in GET /users/me/goals.
-	GoalsReserve     string            `json:"goals_reserve"`
-	Flexible         *flexibleResponse `json:"flexible"`
-	Currency         string            `json:"currency"`
-	Converted        bool              `json:"converted"`
-	ExcludedAccounts int               `json:"excluded_accounts"`
-	HasTransactions  bool              `json:"has_transactions"`
+	GoalsReserve string            `json:"goals_reserve"`
+	Flexible     *flexibleResponse `json:"flexible"`
+	// FlexibleStatus says why Flexible is null: ready, needs_setup (no
+	// payday yet) or not_enough_history.
+	FlexibleStatus   flexibleStatus `json:"flexible_status"`
+	Currency         string         `json:"currency"`
+	Converted        bool           `json:"converted"`
+	ExcludedAccounts int            `json:"excluded_accounts"`
+	HasTransactions  bool           `json:"has_transactions"`
 }
 
 // GetMoney - GET /users/me/money - wrapped in requireAuth. What the user
@@ -1051,6 +1054,7 @@ func (s *Service) GetMoney(c *echo.Context) error {
 		PendingAmount:    moneyfmt.FormatAmount(m.PendingAmount),
 		GoalsReserve:     moneyfmt.FormatAmount(m.GoalsReserve),
 		Flexible:         newFlexibleResponse(m.Flexible),
+		FlexibleStatus:   m.FlexibleStatus,
 		Currency:         m.Currency,
 		Converted:        m.Converted,
 		ExcludedAccounts: m.ExcludedAccounts,

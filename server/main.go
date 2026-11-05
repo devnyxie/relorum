@@ -24,6 +24,7 @@ import (
 	"github.com/devnyxie/relorum/fsq"
 	"github.com/devnyxie/relorum/fx"
 	"github.com/devnyxie/relorum/goals"
+	"github.com/devnyxie/relorum/income"
 	"github.com/devnyxie/relorum/mail"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/devnyxie/relorum/oauth"
@@ -54,6 +55,7 @@ type App struct {
 	Goals       *goals.Service
 	Accounts    *accounts.Service
 	Tags        *tags.Service
+	Income      *income.Service
 	Merchants   *merchants.Service
 	FSQ         *fsq.Service
 	FX          *fx.Service
@@ -132,6 +134,7 @@ func (a *App) init() error {
 	a.Goals = goals.NewService(db, a.FX)
 	a.Accounts = accounts.NewService(db, a.FX)
 	a.Tags = tags.NewService(db)
+	a.Income = income.NewService(db)
 	a.Merchants = merchants.NewService(db)
 
 	fsqFallbackEnabled := os.Getenv("FSQ_FALLBACK_ENABLED") == "true"
@@ -265,6 +268,11 @@ func main() {
 	e.PATCH("/users/me/timezone", app.Auth.RequireAuth(app.User.UpdateTimezone))
 	e.PATCH("/users/me/country", app.Auth.RequireAuth(app.User.UpdateCountry))
 	e.PATCH("/users/me/flexible-cushion", app.Auth.RequireAuth(app.User.UpdateFlexibleCushion))
+	e.GET("/users/me/income-sources", app.Auth.RequireAuth(app.Income.GetIncomeSources))
+	e.GET("/users/me/income-sources/suggestions", app.Auth.RequireAuth(app.Income.GetIncomeSuggestions))
+	e.POST("/users/me/income-sources", app.Auth.RequireAuth(app.Income.CreateIncomeSource))
+	e.PUT("/users/me/income-sources/:id", app.Auth.RequireAuth(app.Income.UpdateIncomeSource))
+	e.DELETE("/users/me/income-sources/:id", app.Auth.RequireAuth(app.Income.DeleteIncomeSource))
 	e.PATCH("/users/me/last-seen-version", app.Auth.RequireAuth(app.User.UpdateLastSeenVersion))
 	e.POST("/users/me/setup/complete", app.Auth.RequireAuth(app.User.CompleteSetup))
 	e.GET("/users/me/accounts", app.Auth.RequireAuth(app.Accounts.GetAccounts))
