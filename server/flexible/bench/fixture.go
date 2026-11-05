@@ -17,6 +17,7 @@ import (
 //	# comment
 //	open,<balance before the first transaction>
 //	income,<id>,monthly,<day>,<weekend rule>
+//	bill,<id>,<interval days the user set, 0 none>,<1 if ended>
 //	<YYYY-MM-DD>,<signed amount>,<income:id | bill:id | empty>
 func LoadFixture(path string) (Scenario, error) {
 	f, err := os.Open(path)
@@ -54,6 +55,13 @@ func (s *Scenario) parse(f []string) error {
 			ID:       f[1],
 			Schedule: flexible.Schedule{Kind: flexible.Monthly, Day: day, Weekend: flexible.WeekendRule(f[4])},
 		})
+		return err
+	case "bill":
+		if len(f) != 4 {
+			return fmt.Errorf("want bill,<id>,<interval days>,<ended 0|1>")
+		}
+		interval, err := strconv.Atoi(f[2])
+		s.Setup.Bills = append(s.Setup.Bills, flexible.BillSetup{ID: f[1], IntervalDays: interval, Ended: f[3] == "1"})
 		return err
 	}
 	if len(f) != 3 {
