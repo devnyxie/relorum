@@ -41,7 +41,7 @@ func TestSuggest_RealSalaryAcrossRenamedPayer(t *testing.T) {
 	if s.FlexibleSchedule() != (flexible.Schedule{Kind: flexible.Monthly, Day: 28, Weekend: flexible.WeekendBefore}) {
 		t.Errorf("schedule %+v, want the 28th, Friday before", s.FlexibleSchedule())
 	}
-	if len(s.SeriesIDs) != 2 || s.PaidCount != 5 || s.LastPaid != "2026-10-28" {
+	if len(s.SeriesIDs) != 2 || s.PaidCount != 5 || s.LastPaid != "2026-10-28" || s.Name != "Salary" || s.Payer != "Example Employer Polska" {
 		t.Errorf("series %v, paid %d, last %s", s.SeriesIDs, s.PaidCount, s.LastPaid)
 	}
 	if s.TypicalAmount != 8875.87 {

@@ -9,21 +9,25 @@ import { DAY_OPTIONS, ordinal } from "@/lib/goal-pace";
 import { useFinePointer } from "@/lib/use-fine-pointer";
 import { cn } from "@/lib/utils";
 
-// A recurring day of the month (1-28, so it exists every month). With a
-// mouse it's a grid of days; on touch the native select opens the system
-// wheel - same split as DateField.
+// A recurring day of the month, 1-28 by default so it exists every month.
+// With a mouse it's a grid of days; on touch the native select opens the
+// system wheel - same split as DateField.
 export function DayOfMonthField({
   value,
   onChange,
   ariaLabel,
   id,
   className,
+  days = DAY_OPTIONS,
+  hint = "Up to the 28th, so it lands in every month.",
 }: {
   value: number;
   onChange: (day: number) => void;
   ariaLabel: string;
   id?: string;
   className?: string;
+  days?: number[];
+  hint?: string;
 }) {
   const finePointer = useFinePointer();
   const [open, setOpen] = useState(false);
@@ -38,7 +42,7 @@ export function DayOfMonthField({
         className={className}
         data-base-ui-swipe-ignore
       >
-        {DAY_OPTIONS.map((d) => (
+        {days.map((d) => (
           <NativeSelectOption key={d} value={d}>
             {ordinal(d)} of the month
           </NativeSelectOption>
@@ -55,7 +59,7 @@ export function DayOfMonthField({
       </PopoverTrigger>
       <PopoverContent className="w-auto p-2">
         <div role="radiogroup" aria-label={ariaLabel} className="grid grid-cols-7 gap-1">
-          {DAY_OPTIONS.map((d) => (
+          {days.map((d) => (
             <button
               key={d}
               type="button"
@@ -76,7 +80,7 @@ export function DayOfMonthField({
           ))}
         </div>
         <p className="mt-2 max-w-60 px-1 text-caption text-muted-foreground">
-          Up to the 28th, so it lands in every month.
+          {hint}
         </p>
       </PopoverContent>
     </Popover>

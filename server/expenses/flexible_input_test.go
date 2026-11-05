@@ -83,7 +83,9 @@ func TestFlexibleKnown_ReadsBillsPayAndBookedRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	k := in.known
-	if k.Balance != 1234 || !k.Today.Equal(day(11, 5)) || len(k.Setup.Income) != 1 {
+	// Data ends on Oct 28: the projection starts there, not on Nov 5, so
+	// the unsynced days aren't read as days without spending.
+	if k.Balance != 1234 || !k.Today.Equal(day(10, 28)) || len(k.Setup.Income) != 1 {
 		t.Fatalf("known %+v", k)
 	}
 	if len(k.Txns) != 4 {

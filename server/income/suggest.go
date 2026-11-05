@@ -19,9 +19,17 @@ const (
 	matchDays = 5
 )
 
+// defaultName is what a confirmed suggestion is called until the user
+// renames it. Payer is shown beside it instead of naming it: bank text
+// ("EXAMPLE EMPLOYER SP. Z O.O. UL.") makes a poor name.
+const defaultName = "Salary"
+
 // Suggestion is a likely income, pre-filled for the user to confirm.
 type Suggestion struct {
 	Source
+	// Payer is who it comes from, as the bank or a known merchant names
+	// them.
+	Payer         string  `json:"payer"`
 	TypicalAmount float64 `json:"typical_amount"`
 	Currency      string  `json:"currency"`
 	LastPaid      string  `json:"last_paid"`
@@ -92,7 +100,8 @@ func suggest(credits []credit) []Suggestion {
 		slices.SortFunc(pay, func(a, b credit) int { return a.date.Compare(b.date) })
 		latest := pay[len(pay)-1]
 		s := Suggestion{
-			Source:        Source{Name: latest.payer, SeriesIDs: members},
+			Source:        Source{Name: defaultName, SeriesIDs: members},
+			Payer:         latest.payer,
 			TypicalAmount: math.Round(medianAmount(pay[max(0, len(pay)-3):])*100) / 100,
 			Currency:      latest.currency,
 			LastPaid:      latest.date.Format(time.DateOnly),

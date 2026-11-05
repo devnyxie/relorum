@@ -19,6 +19,8 @@ const flexibleHistoryDays = 200
 type flexibleInput struct {
 	known     flexible.Known
 	billNames map[string]string
+	// today is the calendar day; known.Today trails it while sync lags.
+	today time.Time
 }
 
 // flexibleKnown reads the scope's booked transactions in its currency,
@@ -26,7 +28,7 @@ type flexibleInput struct {
 // pay from the user's income setup. currentBalance is the scope's balance
 // today (balance.Current).
 func (s *Service) flexibleKnown(sc scope.Scope, rates *fx.Table, today time.Time, currentBalance float64) (flexibleInput, error) {
-	in := flexibleInput{billNames: map[string]string{}}
+	in := flexibleInput{billNames: map[string]string{}, today: dateOnly(today)}
 	k := &in.known
 	k.Today, k.Balance = dateOnly(today), currentBalance
 
@@ -41,6 +43,13 @@ func (s *Service) flexibleKnown(sc scope.Scope, rates *fx.Table, today time.Time
 		return in, err
 	}
 	flexible.ClaimPay(k.Txns, k.Setup.Income)
+	// The projection starts where the bank data ends. Measured to today
+	// while sync lags, unsynced days would read as days without spending
+	// and bills not yet seen as stopped - both promising too much. Days
+	// with nothing booked at all cost a day or two of caution, no more.
+	if n := len(k.Txns); n > 0 && k.Txns[n-1].Date.Before(k.Today) {
+		k.Today = k.Txns[n-1].Date
+	}
 	return in, nil
 }
 

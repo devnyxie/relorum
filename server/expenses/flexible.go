@@ -29,6 +29,9 @@ const (
 	// flexibleNotEnoughHistory: under a week of spending to go by, or pay
 	// with no schedule that hasn't come yet.
 	flexibleNotEnoughHistory flexibleStatus = "not_enough_history"
+	// flexibleOutOfDate: the bank data stops before a payday that has since
+	// passed, so the balance it starts from is surely gone.
+	flexibleOutOfDate flexibleStatus = "out_of_date"
 )
 
 // flexibleSummary is how much the user can move toward a goal or savings
@@ -37,7 +40,10 @@ const (
 // the safety cushion. Why it's projected from the payday the user gave:
 // docs/flexible-bench.md.
 type flexibleSummary struct {
-	Projection   flexible.Projection
+	Projection flexible.Projection
+	// AsOf is the last day the bank data covers, where the projection
+	// starts (flexibleKnown).
+	AsOf         time.Time
 	BillNames    map[string]string
 	GoalsReserve float64
 	Cushion      float64
@@ -66,6 +72,9 @@ func computeFlexible(in flexibleInput, goalsReserve, avgMonthlySpend float64, cu
 	if !ok {
 		return flexibleNotEnoughHistory, nil
 	}
+	if !p.NextPay.IsZero() && !p.NextPay.After(in.today) {
+		return flexibleOutOfDate, nil
+	}
 
 	autoCushion := autoCushionShare * avgMonthlySpend
 	cushion := autoCushion
@@ -76,6 +85,7 @@ func computeFlexible(in flexibleInput, goalsReserve, avgMonthlySpend float64, cu
 
 	out := &flexibleSummary{
 		Projection:        p,
+		AsOf:              in.known.Today,
 		BillNames:         in.billNames,
 		GoalsReserve:      goalsReserve,
 		Cushion:           cushion,
@@ -144,6 +154,9 @@ type flexibleResponse struct {
 	BillsDue  []billDueResponse `json:"bills_due"`
 	DailyRate string            `json:"daily_rate"`
 	Days      int               `json:"days"`
+	// AsOf is the last day the bank data covers; the projection runs from
+	// there, so it's behind today while sync lags.
+	AsOf string `json:"as_of"`
 }
 
 type billDueResponse struct {
@@ -187,5 +200,6 @@ func newFlexibleResponse(f *flexibleSummary) *flexibleResponse {
 		BillsDue:          bills,
 		DailyRate:         moneyfmt.FormatAmount(p.DailyRate),
 		Days:              p.Days,
+		AsOf:              f.AsOf.Format(time.DateOnly),
 	}
 }

@@ -35,6 +35,7 @@ func salariedInput(days int, open, pay, rent, daily float64) flexibleInput {
 		}
 	}
 	k.Today = flexStart.AddDate(0, 0, days-1)
+	in.today = k.Today
 	return in
 }
 
@@ -50,6 +51,20 @@ func TestComputeFlexible_NotEnoughHistory(t *testing.T) {
 	in := salariedInput(4, 4000, 9000, 3000, 150)
 	if status, got := computeFlexible(in, 0, 7500, nil); status != flexibleNotEnoughHistory || got != nil {
 		t.Fatalf("got %s %+v, want not_enough_history", status, got)
+	}
+}
+
+// Bank data stopped on Jul 5; payday Jul 10 has passed since, so the
+// balance it would start from is surely gone.
+func TestComputeFlexible_OutOfDateAfterAMissedPayday(t *testing.T) {
+	in := salariedInput(186, 4000, 9000, 3000, 150)
+	in.today = in.known.Today.AddDate(0, 0, 7)
+	if status, got := computeFlexible(in, 0, 7500, nil); status != flexibleOutOfDate || got != nil {
+		t.Fatalf("got %s %+v, want out_of_date", status, got)
+	}
+	in.today = in.known.Today.AddDate(0, 0, 3)
+	if status, _ := computeFlexible(in, 0, 7500, nil); status != flexibleReady {
+		t.Fatalf("data three days behind, before payday: %s, want ready", status)
 	}
 }
 

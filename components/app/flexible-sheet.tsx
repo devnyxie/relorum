@@ -6,7 +6,8 @@ import { FlexibleAllocationBar } from "./flexible-allocation-bar";
 import { DetailSheet } from "@/components/app/detail-sheet";
 import { SheetToolbar, useScrolled } from "@/components/app/sheet-toolbar";
 import type { FlexibleSummary } from "@/lib/bank-api";
-import { formatPrice } from "@/lib/domain";
+import { Button } from "@/components/ui/button";
+import { formatPrice, shortDate } from "@/lib/domain";
 
 export function FlexibleSheet({
   open,
@@ -14,12 +15,14 @@ export function FlexibleSheet({
   currency,
   onClose,
   onCushionSaved,
+  onEditPayday,
 }: {
   open: boolean;
   flexible: FlexibleSummary;
   currency: string;
   onClose: () => void;
   onCushionSaved: () => Promise<void> | void;
+  onEditPayday: () => void;
 }) {
   const low = parseFloat(flexible.projected_low);
   const goals = parseFloat(flexible.goals_reserve);
@@ -53,10 +56,12 @@ export function FlexibleSheet({
           <section className="flex flex-col gap-3">
             <h3 className="text-subhead font-semibold text-foreground">How we got here</h3>
             <p className="text-footnote leading-relaxed text-muted-foreground">
-              If a typical recent month happens again, your balance bottoms out around{" "}
-              <span className="font-medium text-foreground">{formatPrice(low, currency)}</span> before payday.
+              {flexible.next_pay ? "Before your next pay" : "Over the next few weeks"}, your balance is expected to bottom
+              out around <span className="font-medium text-foreground">{formatPrice(low, currency)}</span>, with room for
+              a busier stretch than usual.
               {fullyHeldBack && " Everything is already set aside."}
             </p>
+            <Working flexible={flexible} currency={currency} onEditPayday={onEditPayday} />
             <FlexibleAllocationBar flexible={flexible} className="h-3" />
             <div className="flex flex-col gap-2 text-footnote">
               {goals > 0 && (
@@ -94,6 +99,70 @@ export function FlexibleSheet({
       </div>
     </DetailSheet>
   );
+}
+
+// What the low is made of: when pay comes, the bills before it, and what
+// everyday spending usually costs a day.
+function Working({
+  flexible,
+  currency,
+  onEditPayday,
+}: {
+  flexible: FlexibleSummary;
+  currency: string;
+  onEditPayday: () => void;
+}) {
+  const behind = daysFromToday(flexible.as_of);
+  const payIn = flexible.next_pay ? daysFromToday(flexible.next_pay) : null;
+  return (
+    <>
+      <dl className="flex flex-col divide-y divide-border/60 rounded-lg bg-muted/50 text-footnote *:px-3 *:py-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <dt className="text-muted-foreground">Next pay</dt>
+          <dd className="flex items-center gap-2 text-foreground">
+            {flexible.next_pay
+              ? `${weekdayDate(flexible.next_pay)}${payIn !== null && payIn > 0 ? ` · ${daysAway(payIn)}` : ""}`
+              : "None due soon"}
+            <Button size="xs" variant="ghost" onClick={onEditPayday}>
+              Change
+            </Button>
+          </dd>
+        </div>
+        {flexible.bills_due.map((bill) => (
+          <div key={`${bill.id}-${bill.due}`} className="flex items-center justify-between gap-3">
+            <dt className="min-w-0 truncate text-muted-foreground">
+              {bill.name || "Bill"} · {shortDate(bill.due)}
+            </dt>
+            <dd className="shrink-0 tabular-nums text-foreground">{formatPrice(parseFloat(bill.amount), currency)}</dd>
+          </div>
+        ))}
+        <div className="flex items-center justify-between gap-3">
+          <dt className="text-muted-foreground">Everyday spending</dt>
+          <dd className="tabular-nums text-foreground">about {formatPrice(parseFloat(flexible.daily_rate), currency)} a day</dd>
+        </div>
+      </dl>
+      {behind < -2 && (
+        <p className="text-caption leading-relaxed text-muted-foreground">
+          Based on your bank data up to {weekdayDate(flexible.as_of)}. Days since then are counted at your usual spending.
+        </p>
+      )}
+    </>
+  );
+}
+
+// Whole days from today to iso: negative in the past.
+function daysFromToday(iso: string): number {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.round((new Date(`${iso}T00:00:00`).getTime() - today.getTime()) / 86_400_000);
+}
+
+function weekdayDate(iso: string): string {
+  return new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+
+function daysAway(n: number): string {
+  return n === 1 ? "tomorrow" : `in ${n} days`;
 }
 
 function LegendRow({ color, label, value }: { color: string; label: string; value: string }) {

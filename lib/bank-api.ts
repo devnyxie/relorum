@@ -214,11 +214,11 @@ export interface BalancePoint {
   balance: string;
 }
 
-// How much the user can move toward a goal or savings without running short.
-// null on the summary until there are two months of history.
+// How much the user can move toward a goal or savings without running short
+// before payday. null unless Money.flexible_status is "ready".
 export interface FlexibleSummary {
-  // How low a typical recent month would take the balance, starting today
-  // (docs/flexible-replay.md).
+  // The lowest the balance is projected to go before the next pay
+  // (server/flexible, docs/flexible-bench.md).
   projected_low: string;
   goals_reserve: string;
   cushion: string;
@@ -234,8 +234,28 @@ export interface FlexibleSummary {
   // projected low from a month ago to compare against.
   monthly_extra: string | null;
   low_is_dropping: boolean;
-  history_days: number;
+  // The working: next pay (YYYY-MM-DD; null when none is due within the next
+  // weeks), the bills before it, and everyday spending a day over days.
+  next_pay: string | null;
+  bills_due: FlexibleBillDue[];
+  daily_rate: string;
+  days: number;
+  // The last day the bank data covers (YYYY-MM-DD); the projection starts
+  // there, so it trails today while a sync is behind.
+  as_of: string;
 }
+
+export interface FlexibleBillDue {
+  id: string;
+  name: string;
+  amount: string;
+  due: string;
+}
+
+// needs_setup: no payday yet; not_enough_history: under a week of spending,
+// or pay with no schedule that hasn't come yet; out_of_date: the bank data
+// stops before a payday that has since passed.
+export type FlexibleStatus = "ready" | "needs_setup" | "not_enough_history" | "out_of_date";
 
 // One Expenses tab's figures: every bank (the Overview) or one bank's, in
 // that view's currency.
@@ -284,6 +304,7 @@ export interface Money {
   // Total across every non-completed goal (see lib/goals-api.ts).
   goals_reserve: string;
   flexible: FlexibleSummary | null;
+  flexible_status: FlexibleStatus;
   currency: string;
   converted: boolean;
   excluded_accounts: number;

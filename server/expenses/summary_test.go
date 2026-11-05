@@ -129,7 +129,8 @@ func TestComputeView_EndToEnd(t *testing.T) {
 		t.Errorf("money = %+v, want balance 3900, no reserve, Flexible waiting for a payday", m)
 	}
 
-	day := 10
+	// Payday still ahead of both the data (Sep 12) and today (Sep 15).
+	day := 28
 	if _, err := income.Save(db, userID, income.Source{Name: "Salary", Schedule: flexible.Monthly, DayOfMonth: &day}); err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { useAppState } from "@/lib/app-state";
 import { useBankConnectResult } from "@/lib/use-bank-connect-result";
 import { AddAnotherBank, BankPicker } from "@/components/app/bank-picker";
+import { IncomeSetup } from "@/components/app/income-setup";
 import { LoadError } from "@/components/app/load-error";
 import { recategorizeWithProgress } from "@/components/app/recategorize-progress";
 import { Button } from "@/components/ui/button";
@@ -43,6 +44,7 @@ export function BankSection() {
             <AddAnotherBank />
           </SettingsSection>
           <OtherAccountsSection />
+          <IncomeSetup />
           <RecurringPaymentsSection />
           <RecentTransactionsSection />
           <MaintenanceSection />

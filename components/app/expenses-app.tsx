@@ -13,6 +13,7 @@ import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription, EmptyCont
 import { ChartCard } from "@/components/app/items-insights";
 import { FlexibleCard } from "@/components/app/flexible-card";
 import { FlexibleSheet } from "@/components/app/flexible-sheet";
+import { FlexibleSetupSheet } from "@/components/app/flexible-setup-sheet";
 import { SpentThisMonthCard } from "@/components/app/spent-this-month";
 import { BalanceCard } from "@/components/app/balance-card";
 import { GoalsWidget } from "@/components/app/goals-widget";
@@ -89,6 +90,7 @@ function currencyNote(summary: ExpensesSummary): string {
 export function ExpensesApp() {
   const { user } = useAuth();
   const currency = usePrimaryCurrency();
+  const [paydayOpen, setPaydayOpen] = useState(false);
   const [flexibleOpen, setFlexibleOpen] = useState(false);
   const { goals, openAddGoal, openGoalDetail, money, refreshMoney, bankConnections, accounts } = useAppState();
   const flexible = money?.flexible ?? null;
@@ -286,8 +288,10 @@ export function ExpensesApp() {
           <ExpensesTabs tabs={tabs} active={activeTab} onChange={selectTab} />
         )}
         {activeManual ? (
+                    status={money?.flexible_status ?? "not_enough_history"}
           <ManualAccountView account={activeManual} activation={chartActivation} />
         ) : pageLoading ? (
+                    onSetup={() => setPaydayOpen(true)}
           <ExpensesSpinner />
         ) : summaryFailed && summary === null ? (
           <LoadError title="Couldn't load your expenses" onRetry={refreshSummary} className="py-16" />
@@ -309,8 +313,13 @@ export function ExpensesApp() {
                 <BalanceCard
                   balance={parseFloat(summary.current_balance)}
                   pending={parseFloat(summary.pending_amount)}
+                onEditPayday={() => {
+                  setFlexibleOpen(false);
+                  setPaydayOpen(true);
+                }}
                   goals={parseFloat(summary.goals_reserve)}
                   currency={summary.currency}
+            <FlexibleSetupSheet open={paydayOpen} onClose={() => setPaydayOpen(false)} />
                   primaryRate={summary.primary_rate}
                   breakdown={isOverview ? overviewBreakdown : undefined}
                 />
