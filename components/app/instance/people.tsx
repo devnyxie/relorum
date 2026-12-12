@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonAvatar } from "@/components/app/person-avatar";
 import { useCallback, useEffect, useState } from "react";
 import { Check, Copy, Link2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -88,6 +89,7 @@ export function InstancePeople() {
           members.map((m) => (
             <SettingsRow
               key={m.id}
+              leading={<PersonAvatar person={m} />}
               label={`${m.first_name} ${m.last_name}`.trim()}
               description={`${m.email} · ${m.role === "owner" ? "Owner" : `Joined ${day(m.created_at)}`}`}
             >

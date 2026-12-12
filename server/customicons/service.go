@@ -3,6 +3,7 @@ package customicons
 import (
 	"database/sql"
 	"errors"
+	"github.com/devnyxie/relorum/images"
 	"log"
 	"net/http"
 	"time"
@@ -15,6 +16,9 @@ import (
 type Service struct {
 	DB *sql.DB
 }
+
+// maxIconDim caps a stored icon's longer side.
+const maxIconDim = 256
 
 func NewService(db *sql.DB) *Service {
 	return &Service{DB: db}
@@ -34,12 +38,12 @@ type customIconResponse struct {
 func (s *Service) Upload(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 
-	c.Request().Body = http.MaxBytesReader(c.Response(), c.Request().Body, MaxUploadBytes)
+	c.Request().Body = http.MaxBytesReader(c.Response(), c.Request().Body, images.MaxUploadBytes)
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
 		return c.JSON(400, "a file is required")
 	}
-	if fileHeader.Size > MaxUploadBytes {
+	if fileHeader.Size > images.MaxUploadBytes {
 		return c.JSON(400, "file too large (max 8MB)")
 	}
 	f, err := fileHeader.Open()
@@ -48,7 +52,8 @@ func (s *Service) Upload(c *echo.Context) error {
 	}
 	defer f.Close()
 
-	pngBytes, width, height, err := DecodeAndResize(f)
+	// Contain, not cover: ItemIcon shows it object-contain in its own chip.
+	pngBytes, width, height, err := images.Fit(f, maxIconDim)
 	if err != nil {
 		return c.JSON(400, "unsupported or invalid image file - upload a PNG, JPEG, or WebP")
 	}

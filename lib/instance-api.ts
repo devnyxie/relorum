@@ -61,6 +61,7 @@ export interface Member {
   email: string;
   role: "owner" | "member";
   created_at: string;
+  avatar_updated_at: string | null;
 }
 
 export const listInvites = () => apiRequest<Invite[]>("/instance/invites");

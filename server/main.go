@@ -15,6 +15,7 @@ import (
 	"github.com/devnyxie/relorum/accounts"
 	"github.com/devnyxie/relorum/admin"
 	"github.com/devnyxie/relorum/auth"
+	"github.com/devnyxie/relorum/avatars"
 	"github.com/devnyxie/relorum/balance"
 	"github.com/devnyxie/relorum/bank"
 	"github.com/devnyxie/relorum/customicons"
@@ -23,9 +24,9 @@ import (
 	"github.com/devnyxie/relorum/expenses"
 	"github.com/devnyxie/relorum/fsq"
 	"github.com/devnyxie/relorum/fx"
-	"github.com/devnyxie/relorum/instance"
 	"github.com/devnyxie/relorum/goals"
 	"github.com/devnyxie/relorum/income"
+	"github.com/devnyxie/relorum/instance"
 	"github.com/devnyxie/relorum/mail"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/devnyxie/relorum/oauth"
@@ -60,6 +61,7 @@ type App struct {
 	Bank        *bank.Service
 	Expenses    *expenses.Service
 	CustomIcons *customicons.Service
+	Avatars     *avatars.Service
 }
 
 func getDatabaseUrl() (string, error) {
@@ -154,6 +156,7 @@ func (a *App) init() error {
 	}
 
 	a.CustomIcons = customicons.NewService(db)
+	a.Avatars = avatars.NewService(db)
 
 	// Un-gated every boot, unlike AutoLoadFSQPlacesIfEmpty's "only if
 	// empty" - must reflect merchants/seed.go's current contents after
@@ -218,7 +221,6 @@ func main() {
 	// loopback addresses, which is where those proxies live.
 	e.IPExtractor = echo.ExtractIPFromXFFHeader()
 
-
 	// For container health checks: up, and the database answers.
 	e.GET("/healthz", func(c *echo.Context) error {
 		if err := app.DB.PingContext(c.Request().Context()); err != nil {
@@ -281,6 +283,11 @@ func main() {
 	e.GET("/users/me/security", app.Auth.RequireAuth(app.User.GetAccountSecurity))
 	e.PATCH("/users/me/profile", app.Auth.RequireAuth(app.User.UpdateProfile))
 	e.PUT("/users/me/password", app.Auth.RequireAuth(app.User.ChangePassword))
+	e.PUT("/users/me/avatar", app.Auth.RequireAuth(app.Avatars.Upload))
+	e.DELETE("/users/me/avatar", app.Auth.RequireAuth(app.Avatars.Delete))
+	e.GET("/users/:id/avatar", app.Auth.RequireAuth(app.Avatars.Serve))
+	e.POST("/users/me/email", app.Auth.RequireAuth(app.User.ChangeEmail))
+	e.POST("/users/me/email/confirm", app.Auth.RequireAuth(app.User.ConfirmEmailChange))
 	e.DELETE("/users/me/logins/:provider", app.Auth.RequireAuth(app.User.UnlinkLogin))
 	e.DELETE("/users/me", app.Auth.RequireAuth(app.deleteAccount))
 

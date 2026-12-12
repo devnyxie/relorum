@@ -170,11 +170,16 @@ type Person struct {
 	Email     string    `json:"email"`
 	Role      Role      `json:"role"`
 	CreatedAt time.Time `json:"created_at"`
+	// When their profile picture last changed; nil without one.
+	AvatarUpdatedAt *time.Time `json:"avatar_updated_at"`
 }
 
 // ListMembers - GET /instance/members (owner).
 func (s *Service) ListMembers(c *echo.Context) error {
-	rows, err := s.DB.Query(`SELECT id, first_name, last_name, email, role, created_at FROM users ORDER BY role, created_at`)
+	rows, err := s.DB.Query(
+		`SELECT u.id, u.first_name, u.last_name, u.email, u.role, u.created_at, a.updated_at
+		 FROM users u LEFT JOIN user_avatars a ON a.user_id = u.id
+		 ORDER BY u.role, u.created_at`)
 	if err != nil {
 		log.Println("Error listing members:", err)
 		return c.JSON(500, "internal server error")
@@ -183,7 +188,7 @@ func (s *Service) ListMembers(c *echo.Context) error {
 	out := []Person{}
 	for rows.Next() {
 		var m Person
-		if err := rows.Scan(&m.ID, &m.FirstName, &m.LastName, &m.Email, &m.Role, &m.CreatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.FirstName, &m.LastName, &m.Email, &m.Role, &m.CreatedAt, &m.AvatarUpdatedAt); err != nil {
 			log.Println("Error scanning member:", err)
 			return c.JSON(500, "internal server error")
 		}

@@ -22,6 +22,8 @@ type codePurpose string
 const (
 	purposeVerifyEmail   codePurpose = "verify_email"
 	purposeResetPassword codePurpose = "reset_password"
+	// The code goes to the new address and the row remembers it.
+	purposeChangeEmail codePurpose = "change_email"
 )
 
 // errMailDisabled: the instance has no SMTP server, so no code can be sent.
@@ -54,9 +56,13 @@ func newCode() (string, error) {
 	return fmt.Sprintf("%06d", n.Int64()), nil
 }
 
-// issueCode emails a fresh code, replacing any earlier one for the same
-// purpose. Rate-limited per user so it can't be used to spam an inbox.
+// issueCode emails a fresh code to email, replacing any earlier one for the
+// same purpose. Rate-limited per user so it can't be used to spam an inbox.
 func (s *Service) issueCode(ctx context.Context, userID uuid.UUID, email string, purpose codePurpose) error {
+	var target sql.NullString
+	if purpose == purposeChangeEmail {
+		target = sql.NullString{String: email, Valid: true}
+	}
 	if s.Mail == nil {
 		return errMailDisabled
 	}
@@ -89,8 +95,8 @@ func (s *Service) issueCode(ctx context.Context, userID uuid.UUID, email string,
 		return err
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO email_codes (id, user_id, purpose, code_hash, expires_at) VALUES ($1, $2, $3, $4, $5)`,
-		uuid.New(), userID, purpose, hashCode(userID, purpose, code), time.Now().Add(codeTTL),
+		`INSERT INTO email_codes (id, user_id, purpose, code_hash, expires_at, email) VALUES ($1, $2, $3, $4, $5, $6)`,
+		uuid.New(), userID, purpose, hashCode(userID, purpose, code), time.Now().Add(codeTTL), target,
 	); err != nil {
 		return err
 	}
@@ -103,49 +109,60 @@ func (s *Service) issueCode(ctx context.Context, userID uuid.UUID, email string,
 // consumeCode accepts the latest live code for this purpose once. Every
 // wrong guess counts; after maxCodeAttempts the code is dead.
 func (s *Service) consumeCode(ctx context.Context, userID uuid.UUID, purpose codePurpose, code string) error {
+	_, err := s.consumeCodeFor(ctx, userID, purpose, code)
+	return err
+}
+
+// consumeCodeFor is consumeCode that also returns the address the code was
+// sent to, for purposes that record one.
+func (s *Service) consumeCodeFor(ctx context.Context, userID uuid.UUID, purpose codePurpose, code string) (string, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer tx.Rollback()
 
 	var id uuid.UUID
 	var stored string
 	var attempts int
+	var target sql.NullString
 	err = tx.QueryRowContext(ctx,
-		`SELECT id, code_hash, attempts FROM email_codes
+		`SELECT id, code_hash, attempts, email FROM email_codes
 		 WHERE user_id=$1 AND purpose=$2 AND consumed_at IS NULL AND expires_at > now()
 		 ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
 		userID, purpose,
-	).Scan(&id, &stored, &attempts)
+	).Scan(&id, &stored, &attempts, &target)
 	if errors.Is(err, sql.ErrNoRows) {
-		return errCodeInvalid
+		return "", errCodeInvalid
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	if attempts >= maxCodeAttempts {
-		return errCodeInvalid
+		return "", errCodeInvalid
 	}
 	if subtle.ConstantTimeCompare([]byte(stored), []byte(hashCode(userID, purpose, code))) != 1 {
 		if _, err := tx.ExecContext(ctx, `UPDATE email_codes SET attempts=attempts+1 WHERE id=$1`, id); err != nil {
-			return err
+			return "", err
 		}
 		if err := tx.Commit(); err != nil {
-			return err
+			return "", err
 		}
-		return errCodeInvalid
+		return "", errCodeInvalid
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE email_codes SET consumed_at=now() WHERE id=$1`, id); err != nil {
-		return err
+		return "", err
 	}
-	return tx.Commit()
+	return target.String, tx.Commit()
 }
 
 func codeMessage(to string, purpose codePurpose, code string) mail.Message {
 	subject, lead := "Your Relorum code", "Here's your code to finish signing up for Relorum:"
-	if purpose == purposeResetPassword {
+	switch purpose {
+	case purposeResetPassword:
 		subject, lead = "Reset your Relorum password", "Here's your code to reset your Relorum password:"
+	case purposeChangeEmail:
+		subject, lead = "Confirm your new Relorum email", "Here's your code to make this your Relorum email:"
 	}
 	tail := "It works for 10 minutes. If you didn't ask for it, you can ignore this email."
 	return mail.Message{

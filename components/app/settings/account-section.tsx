@@ -20,6 +20,8 @@ import { Button } from "@/components/ui/button";
 import { NameFields } from "../name-fields";
 import { SettingsRow, SettingsSection } from "./settings-list";
 import { ChangePasswordDialog } from "./change-password-dialog";
+import { ChangeEmailDialog } from "./change-email-dialog";
+import { AvatarRow } from "./avatar-row";
 import { DeleteAccountDialog } from "./delete-account-dialog";
 import { PROVIDERS, ReauthDialog } from "./reauth";
 import { useInstanceStatus } from "@/lib/instance-api";
@@ -52,7 +54,13 @@ export function AccountSection() {
 
   return (
     <div className="flex flex-col gap-8">
-      <ProfileGroup firstName={user.first_name} lastName={user.last_name} email={user.email} createdAt={user.created_at} />
+      <ProfileGroup
+        firstName={user.first_name}
+        lastName={user.last_name}
+        email={user.email}
+        createdAt={user.created_at}
+        security={security}
+      />
       <SignInGroup security={security} onChanged={loadSecurity} />
       <DeleteGroup email={user.email} security={security} />
     </div>
@@ -64,18 +72,30 @@ function ProfileGroup({
   lastName,
   email,
   createdAt,
+  security,
 }: {
   firstName: string;
   lastName: string;
   email: string;
   createdAt: string;
+  security: AccountSecurity | null;
 }) {
+  const [emailOpen, setEmailOpen] = useState(false);
   return (
     <SettingsSection title="Profile" description={`Member since ${formatDate(createdAt)}.`}>
+      <AvatarRow />
       <NameFields firstName={firstName} lastName={lastName} />
-      <SettingsRow label="Email" description="Changing your email isn't available yet.">
-        <span className="truncate text-footnote text-muted-foreground">{email}</span>
+      <SettingsRow label="Email" description={email}>
+        <Button variant="outline" size="sm" disabled={security === null} onClick={() => setEmailOpen(true)}>
+          Change
+        </Button>
       </SettingsRow>
+      <ChangeEmailDialog
+        open={emailOpen}
+        hasPassword={security?.has_password ?? false}
+        providers={security?.logins.map((l) => l.provider) ?? []}
+        onOpenChange={setEmailOpen}
+      />
     </SettingsSection>
   );
 }

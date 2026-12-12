@@ -16,9 +16,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { IconTooltip } from "@/components/ui/tooltip";
 import { useReleaseNotes } from "./release-notes";
+import { PersonAvatar } from "@/components/app/person-avatar";
 
 const ACCENT_BUTTON =
   "bg-accent text-accent-foreground transition-colors hover:bg-accent/90 active:bg-accent";
@@ -131,10 +131,6 @@ export function NavRow({
   );
 }
 
-function initials(first: string, last: string, email: string): string {
-  const letters = `${first.trim().charAt(0)}${last.trim().charAt(0)}`;
-  return (letters || email.charAt(0)).toUpperCase();
-}
 
 export function UserAvatar({
   size,
@@ -145,18 +141,7 @@ export function UserAvatar({
 }) {
   const { user } = useAuth();
   if (!user) return null;
-  return (
-    <Avatar size={size} className={className}>
-      <AvatarFallback
-        className={cn(
-          "font-medium",
-          size === "lg" ? "text-callout" : "text-caption",
-        )}
-      >
-        {initials(user.first_name, user.last_name, user.email)}
-      </AvatarFallback>
-    </Avatar>
-  );
+  return <PersonAvatar person={user} size={size} className={className} />;
 }
 
 // The account, the changelog and signing out behind the user's avatar.

@@ -25,6 +25,8 @@ export interface AuthUser {
   // null until the setup wizard (/setup) is finished or skipped.
   setup_completed_at: string | null;
   created_at: string;
+  // When the profile picture last changed; null without one.
+  avatar_updated_at: string | null;
 }
 
 export interface Preferences {
@@ -232,6 +234,27 @@ export function updateProfile(input: { first_name: string; last_name: string }):
 // when the account has no password yet.
 export function changePassword(input: { current_password: string; new_password: string }): Promise<void> {
   return apiRequest("/users/me/password", { method: "PUT", body: JSON.stringify(input) });
+}
+
+// Keeps the picture's centered square.
+export function uploadAvatar(file: File): Promise<{ avatar_updated_at: string }> {
+  const form = new FormData();
+  form.append("file", file);
+  return apiRequest("/users/me/avatar", { method: "PUT", body: form });
+}
+
+export function deleteAvatar(): Promise<void> {
+  return apiRequest("/users/me/avatar", { method: "DELETE" });
+}
+
+// With email set up, a code goes to the new address and `pending` names it;
+// without, the change is made at once and `user` is the result.
+export function changeEmail(input: { email: string; password: string }): Promise<{ pending?: string; user?: AuthUser }> {
+  return apiRequest("/users/me/email", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function confirmEmailChange(code: string): Promise<AuthUser> {
+  return apiRequest("/users/me/email/confirm", { method: "POST", body: JSON.stringify({ code }) });
 }
 
 // The server answers "reauth_required" when the session isn't recent enough

@@ -72,14 +72,17 @@ type User struct {
 	// nil until the setup wizard is finished or skipped.
 	SetupCompletedAt *time.Time `json:"setup_completed_at"`
 	CreatedAt        time.Time  `json:"created_at"`
+	// When the profile picture last changed; nil without one. Part of its URL.
+	AvatarUpdatedAt *time.Time `json:"avatar_updated_at"`
 }
 
-const userColumns = "id, first_name, last_name, email, role, primary_currency, country, timezone, " + preferenceColumns + ", last_seen_version, setup_completed_at, created_at"
+const userColumns = "id, first_name, last_name, email, role, primary_currency, country, timezone, " + preferenceColumns + ", last_seen_version, setup_completed_at, created_at, " +
+	"(SELECT updated_at FROM user_avatars WHERE user_avatars.user_id = users.id)"
 
 func (u *User) scanTargets() []any {
 	targets := []any{&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.Role, &u.PrimaryCurrency, &u.Country, &u.Timezone}
 	targets = append(targets, u.Preferences.scanTargets()...)
-	return append(targets, &u.LastSeenVersion, &u.SetupCompletedAt, &u.CreatedAt)
+	return append(targets, &u.LastSeenVersion, &u.SetupCompletedAt, &u.CreatedAt, &u.AvatarUpdatedAt)
 }
 
 var releaseVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)

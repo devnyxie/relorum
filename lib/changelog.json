@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.0.4",
+    "date": "2026-12-12",
+    "title": "Profile pictures and email changes",
+    "highlights": [
+      "Add a profile picture in Settings › Account; it shows in the navigation and the People list",
+      "Change your email in Settings › Account, confirmed with a code sent to the new address"
+    ]
+  },
+  {
     "version": "1.0.3",
     "date": "2026-12-12",
     "title": "Sign-in fix after moving domains",

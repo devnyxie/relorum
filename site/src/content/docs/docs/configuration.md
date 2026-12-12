@@ -34,6 +34,16 @@ Optional. With email, new accounts confirm their address and forgotten
 passwords are reset by email. Without it, accounts are usable right away,
 and passwords are reset with the [`reset-password` command](../commands/).
 
+Changing an account's email (Settings › Account) follows the same split:
+
+- **With email**, a code goes to the new address and nothing changes until
+  it's entered there. The old address then gets a notice of the change.
+- **Without email**, the new address is saved straight away, because there's
+  no way to prove it. Your password, or a recent sign-in, is still required.
+
+Sign-in with Google or GitHub keeps working after a change: those logins
+are tied to the provider account, not to the email address.
+
 Any SMTP server works: your mail provider's, or a transactional service.
 
 | Setting | Meaning |
@@ -46,6 +56,7 @@ Any SMTP server works: your mail provider's, or a transactional service.
 ## Sign in with Google or GitHub
 
 Optional. Each is offered on the sign-in page once both its values are set.
+[Sign in with Google or GitHub](../sign-in/) walks through creating them.
 
 | Setting | Where it comes from |
 | --- | --- |

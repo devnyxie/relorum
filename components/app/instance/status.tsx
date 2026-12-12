@@ -29,14 +29,14 @@ const FEATURES: { key: keyof Status["features"]; label: string; on: string; off:
     label: "Sign in with Google",
     on: "Offered on the sign-in page.",
     off: "Not offered.",
-    doc: "configuration#sign-in-with-google-or-github",
+    doc: "sign-in#google",
   },
   {
     key: "github",
     label: "Sign in with GitHub",
     on: "Offered on the sign-in page.",
     off: "Not offered.",
-    doc: "configuration#sign-in-with-google-or-github",
+    doc: "sign-in#github",
   },
 ];
 

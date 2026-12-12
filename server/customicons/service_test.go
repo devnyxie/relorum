@@ -56,7 +56,7 @@ func testUser(t *testing.T, db *sql.DB) uuid.UUID {
 }
 
 // testPNGUpload builds a minimal multipart/form-data request body with a
-// tiny real PNG under field "file", so DecodeAndResize has something valid
+// tiny real PNG under field "file", so images.Fit has something valid
 // to decode.
 func testPNGUpload(t *testing.T) (contentType string, body *bytes.Buffer) {
 	t.Helper()

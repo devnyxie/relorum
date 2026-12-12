@@ -22,7 +22,7 @@ export default defineConfig({
         },
         {
           label: "Running it",
-          items: ["docs/configuration", "docs/updating", "docs/backups", "docs/https", "docs/troubleshooting"],
+          items: ["docs/configuration", "docs/sign-in", "docs/updating", "docs/backups", "docs/https", "docs/troubleshooting"],
         },
         {
           label: "Reference",
