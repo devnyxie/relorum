@@ -1,6 +1,5 @@
 // Package payments is the recurring-payment clustering engine
-// (payment_series) plus its HTTP API. See docs/ideas/pattern-recognizer.md
-// for the full design.
+// (payment_series) plus its HTTP API.
 package payments
 
 import (

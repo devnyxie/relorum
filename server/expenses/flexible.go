@@ -38,8 +38,8 @@ const (
 // flexibleSummary is how much the user can move toward a goal or savings
 // without running short before payday: the lowest the balance is projected
 // to go before the next pay (server/flexible), minus what goals hold and
-// the safety cushion. Why it's projected from the payday the user gave:
-// docs/flexible-bench.md.
+// the safety cushion. It's projected from the payday the user gave: that
+// beat every inferred pay cycle in the flexible/bench backtests.
 type flexibleSummary struct {
 	Projection flexible.Projection
 	// StaleSince is the last bank update when it is over staleSyncDays

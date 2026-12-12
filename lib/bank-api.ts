@@ -221,7 +221,7 @@ export interface BalancePoint {
 // before payday. null unless Money.flexible_status is "ready".
 export interface FlexibleSummary {
   // The lowest the balance is projected to go before the next pay
-  // (server/flexible, docs/flexible-bench.md).
+  // (server/flexible).
   projected_low: string;
   goals_reserve: string;
   cushion: string;
@@ -432,7 +432,7 @@ export async function reportTransaction(id: string, report: TransactionReport): 
   return res.json();
 }
 
-// See docs/ideas/pattern-recognizer.md and server/payment_series_api.go.
+// See server/payments.
 export interface PaymentSeries {
   id: string;
   displayName: string;

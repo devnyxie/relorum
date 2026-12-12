@@ -16,7 +16,7 @@ Relorum tracks recurring "items" a person owns or pays for — subscriptions, ob
 
 ## Positioning
 
-"Your money at a glance, without opening your bank's app. Self-hosted, and it maintains itself." Pillars: Glance (fast, installable, the everyday questions on one screen), Runs itself (scheduled bank reads, categorization, recurring detection, FX), Things that run out (physical recurring items, not only subscriptions), Yours (own Postgres, no telemetry). Full reasoning in docs/open-source-plan.md.
+"Your money at a glance, without opening your bank's app. Self-hosted, and it maintains itself." Pillars: Glance (fast, installable, the everyday questions on one screen), Runs itself (scheduled bank reads, categorization, recurring detection, FX), Things that run out (physical recurring items, not only subscriptions), Yours (own Postgres, no telemetry).
 
 ## Operating Context
 

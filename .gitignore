@@ -29,7 +29,10 @@ scripts/thesvg-icons-manifest.json
 
 # Other
 *.pem
-CLAUDE.md
+# Local notes and agent instructions, kept out of the repo
+/CLAUDE.md
+/AGENTS.md
+/docs/
 .tsbuildinfo
 *.parquet
 client_secret_*.json

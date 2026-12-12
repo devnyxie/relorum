@@ -180,9 +180,9 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	{Pattern: "SPOTIFY", Category: "Entertainment", CleanName: "Spotify"},
 	{Pattern: "STEAM", Category: "Entertainment", CleanName: "Steam"},
 	{Pattern: "GAMING", Category: "Entertainment", CleanName: ""},
-	// Aggregator, not a merchant - Google Play froßnts payment for many
-	// unrelated apps/subscriptions at different price points. See Generic
-	// field doc above and docs/payment-categorization-limits.md.
+	// Aggregator, not a merchant - Google Play fronts payment for many
+	// unrelated apps/subscriptions at different price points. See the
+	// Generic field doc above.
 	{Pattern: "GOOGLE PLAY", Category: "Entertainment", CleanName: "Google Play", Generic: true},
 
 	// Universal Entertainment Places
@@ -239,9 +239,8 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	// Other - genuinely unidentified spend, or a mechanism (a fee, cash
 	// handling) rather than a purchase or a transfer.
 	{Pattern: "TRANSAKCJA EFX", Category: "Other", CleanName: "Currency exchange", Priority: 5},
-	// Autopay Transfers (BLIK) - opaque rail, not a merchant. See Generic
-	// field doc above and docs/payment-categorization-limits.md ("generic
-	// Autopay bank-transfer channel").
+	// Autopay Transfers (BLIK) - opaque rail, not a merchant. See the
+	// Generic field doc above.
 	{Pattern: "AUTOPAY", Category: "Other", CleanName: "Autopay (BLIK)", Generic: true},
 
 	// ATM cash withdrawal/deposit and card currency-conversion fees carry no

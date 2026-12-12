@@ -2,10 +2,8 @@ package fsq
 
 import "testing"
 
-// Real transaction shapes pulled from the dev DB during investigation of
-// why these three stayed Uncategorized - see
-// docs/payment-categorization-limits.md-style analysis in the plan this
-// fix came from. knownLocalities below is a small stand-in for the real
+// Transaction shapes from investigating why these three stayed
+// Uncategorized. knownLocalities below is a small stand-in for the real
 // ~10k-row set extractCity is normally called with.
 
 func TestExtractCity_RealTransactionShapes(t *testing.T) {

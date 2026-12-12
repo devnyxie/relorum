@@ -14,7 +14,7 @@ import (
 // fsqAmbiguityMargin: a second candidate within this margin of the winner
 // makes the match ambiguous - safe to use for category (both share it),
 // not for renaming clean_merchant_name (could assert the wrong specific
-// business). Not deeply tuned - see docs/ideas/foursquare-places-categorization.md.
+// business). Not deeply tuned.
 const fsqAmbiguityMargin = 0.05
 
 // fsqWordSimThreshold gates how confident a word_similarity() match must

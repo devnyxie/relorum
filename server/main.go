@@ -304,8 +304,7 @@ func main() {
 	e.POST("/bank/expenses/recategorize", app.Auth.RequireAuth(app.Expenses.StartRecategorize))
 	e.GET("/bank/expenses/recategorize/:id", app.Auth.RequireAuth(app.Expenses.GetRecategorizeRun))
 
-	// See docs/ideas/pattern-recognizer.md - server/payments (clustering
-	// engine + these handlers).
+	// server/payments: the recurring-payment clustering engine and its handlers.
 	e.GET("/payment-series", app.Auth.RequireAuth(app.Payments.GetPaymentSeries))
 	e.POST("/payment-series/dismiss", app.Auth.RequireAuth(app.Payments.DismissPaymentSeriesBatch))
 	e.POST("/payment-series/:id/dismiss", app.Auth.RequireAuth(app.Payments.DismissPaymentSeries))

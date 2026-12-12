@@ -12,8 +12,7 @@ import {
 } from "./bank-api";
 import { useAppState } from "./app-state";
 
-// The "we noticed a recurring payment" feed (docs/ideas/pattern-recognizer.md)
-// and its resolutions - shared by every view of it. "Track" opens the global
+// The "we noticed a recurring payment" feed and its resolutions - shared by every view of it. "Track" opens the global
 // AddItemModal (openAddItemFor), never a second modal; "categorize" rewrites
 // the series' Expenses category/name retroactively.
 export function usePaymentSeriesSuggestions(refreshSignal: number) {

@@ -4,8 +4,7 @@
 -- open-sourced Places dataset (Apache 2.0, "FSQ OS Places"), imported by
 -- the maintainer-run scripts in server/db/fsq_import/ - never populated by
 -- the running server itself. It exists to give categorize.go's Foursquare
--- fallback (see server/places_lookup.go and
--- docs/ideas/foursquare-places-categorization.md) a free, local, no-rate-
+-- fallback (see server/fsq/places_lookup.go) a free, local, no-rate-
 -- limit lookup for merchant name + city -> category, instead of calling
 -- Foursquare's metered hosted API per transaction.
 --

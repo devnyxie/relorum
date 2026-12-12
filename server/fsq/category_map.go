@@ -43,9 +43,8 @@ var fsqCategoryLevel2Overrides = map[string]string{
 // "Office"/"Business Service"/"Business Center" sub-buckets, cover any
 // company's back office (bank, ad agency, utility biller, ...) with no
 // signal distinguishing a real service merchant from one that just has an
-// office. EXPERIMENTAL: not yet validated against real dry-run data - see
-// docs/payment-categorization-limits.md discussion of the Tauron->Services
-// false positive this is meant to close.
+// office. EXPERIMENTAL: not yet validated against real dry-run data; meant
+// to close the Tauron->Services false positive.
 var fsqCategoryUnmapped = map[string]bool{
 	"Business and Professional Services":                    true,
 	"Business and Professional Services > Office":           true,

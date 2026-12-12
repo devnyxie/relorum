@@ -5,7 +5,7 @@
 -- (server/payment_series.go), not recomputed live per request. Every
 -- consumer (the item-linking picker, per-user categorization overrides, the
 -- proactive suggestion feed) reads this table instead of independently
--- re-deriving grouping with its own rule. See docs/ideas/pattern-recognizer.md.
+-- re-deriving grouping with its own rule.
 --
 -- direction/currency/fingerprint together pin identity; amount_mean is a
 -- running mean (Welford's algorithm, not a stored list of amounts) so a
