@@ -22,14 +22,30 @@ money.example.com {
 }
 ```
 
-## Cloudflare Tunnel or Tailscale
+## Cloudflare Tunnel
 
-No open ports and no static IP needed:
+No open ports and no static IP needed, for a domain on Cloudflare. With
+[cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/)
+running on the same machine, add a rule above the catch-all in its
+`config.yml`:
 
-- [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/)
-  publishes Relorum at a domain on Cloudflare.
-- [Tailscale](https://tailscale.com) keeps it private to your own devices;
-  `tailscale serve --bg 3000` gives it an HTTPS address on your tailnet.
+```yaml
+ingress:
+  - hostname: money.example.com
+    service: http://localhost:3000
+  - service: http_status:404
+```
+
+Then create the DNS record (`cloudflared tunnel route dns <tunnel>
+money.example.com`, or a proxied CNAME to `<tunnel-id>.cfargotunnel.com`)
+and restart cloudflared. Set `PORT=127.0.0.1:3000` in `.env` so the app is
+reachable only through the tunnel.
+
+## Tailscale
+
+[Tailscale](https://tailscale.com) keeps Relorum private to your own
+devices: `tailscale serve --bg 3000` gives it an HTTPS address on your
+tailnet.
 
 ## Other reverse proxies
 

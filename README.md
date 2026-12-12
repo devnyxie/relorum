@@ -21,7 +21,7 @@ there, what's coming out this month, and what's about to run out.
 
 Relorum works with banks in the EU and EEA that Enable Banking supports.
 Connecting them needs a free Enable Banking account for personal use; the
-[setup guide](https://devnyxie.github.io/relorum/docs/enable-banking/) walks through it
+[setup guide](https://relorum.com/docs/enable-banking/) walks through it
 in about 20 minutes.
 
 ## Self-hosting

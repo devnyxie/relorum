@@ -1,11 +1,11 @@
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 
-// Published to GitHub Pages; SITE and BASE let a fork or custom domain
-// publish elsewhere without editing this file.
+// Published to GitHub Pages at relorum.com; SITE and BASE let a fork
+// publish elsewhere (e.g. SITE=https://you.github.io BASE=/relorum).
 export default defineConfig({
-  site: process.env.SITE ?? "https://devnyxie.github.io",
-  base: process.env.BASE ?? "/relorum",
+  site: process.env.SITE ?? "https://relorum.com",
+  base: process.env.BASE ?? "/",
   integrations: [
     starlight({
       title: "Relorum",
