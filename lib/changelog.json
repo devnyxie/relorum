@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.0.1",
+    "date": "2026-12-12",
+    "title": "Pick your navigation again",
+    "highlights": [
+      "Settings › Preferences › Navigation brings back the choice of sidebar, top bar, dock, rail, drawer or breadcrumbs, per device"
+    ]
+  },
+  {
     "version": "1.0.0",
     "date": "2026-12-12",
     "title": "Relorum is yours to run",

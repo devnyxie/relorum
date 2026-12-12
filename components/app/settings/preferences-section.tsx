@@ -7,6 +7,7 @@ import { updatePreferences, type Preferences } from "@/lib/auth-api";
 import { saveWithFeedback } from "@/lib/save";
 import { Switch } from "@/components/ui/switch";
 import { RegionalSection } from "./regional-section";
+import { NavigationSection } from "./navigation-section";
 import { SettingsRow, SettingsSection } from "./settings-list";
 
 export function PreferencesSection() {
@@ -41,6 +42,7 @@ export function PreferencesSection() {
   return (
     <div className="flex flex-col gap-8">
       <RegionalSection />
+      <NavigationSection />
       {bankConnections.length >= 2 && (
         <SettingsSection title="Expenses">
           <SettingsRow
