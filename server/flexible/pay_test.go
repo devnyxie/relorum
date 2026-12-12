@@ -54,15 +54,15 @@ func TestInferSchedule(t *testing.T) {
 }
 
 func TestClaimPay(t *testing.T) {
-	salary := Income{ID: "salary", Series: []string{"Example Employer"}, Schedule: Schedule{Kind: Monthly, Day: 28, Weekend: WeekendBefore}}
+	salary := Income{ID: "salary", Series: []string{"employer"}, Schedule: Schedule{Kind: Monthly, Day: 28, Weekend: WeekendBefore}}
 	txns := []Txn{
-		{Date: date(2026, 8, 28), Amount: 9306.87, Series: "Example Employer"},
-		{Date: date(2026, 9, 28), Amount: 8875.87, Series: "Example Employer"},
+		{Date: date(2026, 8, 28), Amount: 9306.87, Series: "employer"},
+		{Date: date(2026, 9, 28), Amount: 8875.87, Series: "employer"},
 		// Same employer, an expense refund: too small to be pay.
-		{Date: date(2026, 9, 30), Amount: 500, Series: "Example Employer"},
+		{Date: date(2026, 9, 30), Amount: 500, Series: "employer"},
 		{Date: date(2026, 10, 2), Amount: -40},
 		// The bank renamed the payer: a new series, on the due date.
-		{Date: date(2026, 10, 28), Amount: 8069.87, Series: "Example Employer-16a"},
+		{Date: date(2026, 10, 28), Amount: 8069.87, Series: "employer-16a"},
 		// A big credit nowhere near payday is not pay.
 		{Date: date(2026, 10, 12), Amount: 6000, Series: "friend"},
 	}

@@ -1,6 +1,8 @@
 package bench
 
 import (
+	"errors"
+	"io/fs"
 	"math"
 	"reflect"
 	"testing"
@@ -96,7 +98,10 @@ func TestMetrics_OracleIsPerfectAndGreedIsCaught(t *testing.T) {
 }
 
 func TestFixture_RealAccountIsConsistent(t *testing.T) {
-	s, err := LoadFixture("testdata/real-account.csv")
+	s, err := LoadFixture("testdata/private/real-account.csv")
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Skip("recorded histories stay out of the repo (testdata/private)")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

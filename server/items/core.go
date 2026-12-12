@@ -232,7 +232,7 @@ func IsStockType(t string) bool {
 
 // EventKindForType maps an item type to the item_events.kind value its real
 // "cycle" log represents (see 00004_tracked_items.sql's kind CHECK).
-// Exported: also called from server/devseed.go's seed data.
+// Exported: also called from the demo seeder (server/demo).
 func EventKindForType(itemType string) string {
 	switch itemType {
 	case "subscription":

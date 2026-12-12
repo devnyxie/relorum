@@ -35,3 +35,9 @@ CLAUDE.md
 client_secret_*.json
 .mcp.json
 tsconfig.tsbuildinfo
+
+# Personal data - recorded account histories for the Flexible bench, DB dumps
+server/flexible/bench/testdata/private/
+*.dump
+*.bak-*
+server/jinsei-loop

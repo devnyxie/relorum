@@ -22,7 +22,7 @@ func TestSuggest_RealSalaryAcrossRenamedPayer(t *testing.T) {
 	plain, withSuffix, cashback := uuid.MustParse("00000000-0000-0000-0000-00000000000a"),
 		uuid.MustParse("00000000-0000-0000-0000-00000000000b"), uuid.MustParse("00000000-0000-0000-0000-00000000000c")
 	pay := func(id uuid.UUID, d time.Time, amount float64) credit {
-		return credit{series: id, date: d, amount: amount, currency: "PLN", payer: "Example Employer Polska"}
+		return credit{series: id, date: d, amount: amount, currency: "PLN", payer: "Northwind"}
 	}
 	got := suggest([]credit{
 		pay(withSuffix, day(2026, 6, 26), 17399.26),
@@ -41,7 +41,7 @@ func TestSuggest_RealSalaryAcrossRenamedPayer(t *testing.T) {
 	if s.FlexibleSchedule() != (flexible.Schedule{Kind: flexible.Monthly, Day: 28, Weekend: flexible.WeekendBefore}) {
 		t.Errorf("schedule %+v, want the 28th, Friday before", s.FlexibleSchedule())
 	}
-	if len(s.SeriesIDs) != 2 || s.PaidCount != 5 || s.LastPaid != "2026-10-28" || s.Name != "Salary" || s.Payer != "Example Employer Polska" {
+	if len(s.SeriesIDs) != 2 || s.PaidCount != 5 || s.LastPaid != "2026-10-28" || s.Name != "Salary" || s.Payer != "Northwind" {
 		t.Errorf("series %v, paid %d, last %s", s.SeriesIDs, s.PaidCount, s.LastPaid)
 	}
 	if s.TypicalAmount != 8875.87 {

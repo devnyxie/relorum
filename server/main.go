@@ -20,6 +20,7 @@ import (
 	"github.com/devnyxie/relorum/config"
 	"github.com/devnyxie/relorum/customicons"
 	"github.com/devnyxie/relorum/debug"
+	"github.com/devnyxie/relorum/demo"
 	"github.com/devnyxie/relorum/expenses"
 	"github.com/devnyxie/relorum/fsq"
 	"github.com/devnyxie/relorum/fx"
@@ -41,7 +42,7 @@ import (
 )
 
 // App composes every domain package's service and holds the process-wide
-// DB handle - items.go and devseed.go both run raw SQL directly against
+// DB handle - items.go and the demo seeder both run raw SQL directly against
 // App.DB, so that field stays here rather than moving behind a package
 // boundary.
 type App struct {
@@ -191,15 +192,19 @@ func (a *App) init() error {
 	// itself isn't available.
 	a.FSQ.AutoLoadFSQPlacesIfEmpty()
 
-	// Dev-only, idempotent (see server/devseed.go). Never set in
-	// production's env - absence is the safety gate.
+	// Dev-only, idempotent. Never set in production's env - absence is the
+	// safety gate.
 	if os.Getenv("SEED_DEV_DATA") == "true" {
-		if err := a.seedDevData(); err != nil {
+		if err := a.demoSeeder().Seed(); err != nil {
 			log.Printf("Dev data seed failed: %v", err)
 		}
 	}
 
 	return nil
+}
+
+func (a *App) demoSeeder() demo.Seeder {
+	return demo.Seeder{DB: a.DB, Bank: a.Bank}
 }
 
 func main() {
@@ -224,15 +229,15 @@ func main() {
 	}
 
 	// `go run . reseed-demo` rebuilds the demo accounts with history
-	// current to today, then exits - see resetDevData.
+	// current to today, then exits.
 	if len(os.Args) > 1 && os.Args[1] == "reseed-demo" {
 		if os.Getenv("SEED_DEV_DATA") != "true" {
 			log.Fatal("reseed-demo needs SEED_DEV_DATA=true - it never runs outside development")
 		}
-		if err := app.resetDevData(); err != nil {
+		if err := app.demoSeeder().Reset(); err != nil {
 			log.Fatalf("Resetting demo accounts: %v", err)
 		}
-		if err := app.seedDevData(); err != nil {
+		if err := app.demoSeeder().Seed(); err != nil {
 			log.Fatalf("Seeding demo accounts: %v", err)
 		}
 		return

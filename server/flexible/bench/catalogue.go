@@ -16,7 +16,7 @@ const (
 var catalogueStart = time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC)
 
 // shape is one kind of account. Each is the sort of history that broke an
-// earlier Flexible (docs/flexible-replay.md, docs/safe-to-spend-redesign.md)
+// earlier Flexible (the replay and safe-to-spend models)
 // or that real users have: build fills the builder and returns the opening
 // balance.
 type shape struct {

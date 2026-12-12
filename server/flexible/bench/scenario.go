@@ -5,7 +5,7 @@
 // the estimator sees only what was booked through that day, and its answer
 // is checked against the real answer - the lowest the balance went before
 // money next came in. Scenarios are synthetic account shapes (catalogue.go)
-// and anonymised real histories (testdata/).
+// and recorded real histories (testdata/private, never committed).
 package bench
 
 import (

@@ -62,19 +62,19 @@ func TestCategorizeWithFallback_RealTransactionShapes(t *testing.T) {
 			// app's existing category_map.go rules, not of this fix.
 			name:         "PayU-gateway-prefixed domain resolves via FSQ",
 			counterparty: "PayU*rossmann.pl",
-			description:  "DOP. MC 000000******0000 PŁATNOŚĆ KARTĄ 51.23 PLN  PayU*rossmann.pl Lodz TRANSAKCJA KARTĄ",
+			description:  "DOP. MC 400000******0000 PŁATNOŚĆ KARTĄ 51.23 PLN  PayU*rossmann.pl Lodz TRANSAKCJA KARTĄ",
 			wantCategory: "Shopping",
 		},
 		{
 			name:         "www-prefixed domain with corrupted city resolves via FSQ",
 			counterparty: "www.helios.pl",
-			description:  "DOP. MC 000000******0000 PŁATNOŚĆ KARTĄ 24.40 PLN  www.helios.pl L\x7fłdz TRANSAKCJA KARTĄ",
+			description:  "DOP. MC 400000******0000 PŁATNOŚĆ KARTĄ 24.40 PLN  www.helios.pl L\x7fłdz TRANSAKCJA KARTĄ",
 			wantCategory: "Entertainment",
 		},
 		{
 			name:         "OLX resolves via seed pattern, no physical FSQ presence",
 			counterparty: "olx.pl",
-			description:  "DOP. MC 000000******0000 PŁATNOŚĆ KARTĄ 4.94 PLN  olx.pl POZNAN TRANSAKCJA KARTĄ",
+			description:  "DOP. MC 400000******0000 PŁATNOŚĆ KARTĄ 4.94 PLN  olx.pl POZNAN TRANSAKCJA KARTĄ",
 			wantCategory: "Shopping",
 		},
 	}

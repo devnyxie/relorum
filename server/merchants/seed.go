@@ -154,8 +154,8 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	// the same "office resolves to FSQ Services" failure mode as Tauron,
 	// on the user's explicit call to accept that tradeoff. Short/common
 	// tokens (PGE, ENEA, UPC, PZU, INEA) are WholeWord-guarded - "PGE" alone
-	// would otherwise match inside "Example Employer POLSKA", a real payer in this
-	// account's data. Legal-entity names used where the consumer brand name
+	// would otherwise match inside an unrelated name (a salary payer
+	// such as "...PGEMINI..."). Legal-entity names used where the consumer brand name
 	// (e.g. "Plus") would be too collision-prone to seed blind. Verify the
 	// exact CleanName/pattern against the real transaction text the first
 	// time one of these actually appears, same as Tauron was confirmed.

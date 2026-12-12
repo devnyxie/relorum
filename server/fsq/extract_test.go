@@ -21,14 +21,14 @@ func TestExtractCity_RealTransactionShapes(t *testing.T) {
 		{
 			name:         "PayU-prefixed domain, clean city",
 			counterparty: "PayU*rossmann.pl",
-			description:  "DOP. MC 000000******0000 PŁATNOŚĆ KARTĄ 51.23 PLN  PayU*rossmann.pl Lodz TRANSAKCJA KARTĄ",
+			description:  "DOP. MC 400000******0000 PŁATNOŚĆ KARTĄ 51.23 PLN  PayU*rossmann.pl Lodz TRANSAKCJA KARTĄ",
 			wantCity:     "LODZ",
 			wantOK:       true,
 		},
 		{
 			name:         "bare domain, clean city",
 			counterparty: "olx.pl",
-			description:  "DOP. MC 000000******0000 PŁATNOŚĆ KARTĄ 4.94 PLN  olx.pl POZNAN TRANSAKCJA KARTĄ",
+			description:  "DOP. MC 400000******0000 PŁATNOŚĆ KARTĄ 4.94 PLN  olx.pl POZNAN TRANSAKCJA KARTĄ",
 			wantCity:     "POZNAN",
 			wantOK:       true,
 		},
@@ -38,7 +38,7 @@ func TestExtractCity_RealTransactionShapes(t *testing.T) {
 			// Only resolves via matchKnownLocality's fuzzy fallback.
 			name:         "www-prefixed domain, corrupted city byte",
 			counterparty: "www.helios.pl",
-			description:  "DOP. MC 000000******0000 PŁATNOŚĆ KARTĄ 24.40 PLN  www.helios.pl L\x7fłdz TRANSAKCJA KARTĄ",
+			description:  "DOP. MC 400000******0000 PŁATNOŚĆ KARTĄ 24.40 PLN  www.helios.pl L\x7fłdz TRANSAKCJA KARTĄ",
 			wantCity:     "LODZ",
 			wantOK:       true,
 		},

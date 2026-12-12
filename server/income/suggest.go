@@ -21,7 +21,7 @@ const (
 
 // defaultName is what a confirmed suggestion is called until the user
 // renames it. Payer is shown beside it instead of naming it: bank text
-// ("EXAMPLE EMPLOYER SP. Z O.O. UL.") makes a poor name.
+// ("NORTHWIND SP. Z O.O. UL.") makes a poor name.
 const defaultName = "Salary"
 
 // Suggestion is a likely income, pre-filled for the user to confirm.
