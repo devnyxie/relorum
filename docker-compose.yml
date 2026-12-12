@@ -1,7 +1,6 @@
 # Relorum, self-hosted. Copy .env.example to .env, fill it in, then:
 #   docker compose up -d
 # Updating: docker compose pull && docker compose up -d (migrations run on start).
-name: relorum
 
 services:
   web:
