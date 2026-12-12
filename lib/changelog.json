@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.0.3",
+    "date": "2026-12-12",
+    "title": "Sign-in fix after moving domains",
+    "highlights": [
+      "Signing in works when the browser still holds a session cookie from an earlier address"
+    ]
+  },
+  {
     "version": "1.0.2",
     "date": "2026-12-12",
     "title": "Two navigation layouts, smoother sidebar",

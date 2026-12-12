@@ -63,9 +63,9 @@ type User struct {
 	// NOT NULL, defaults to "PL" for new users (see
 	// server/db/migrations/00001_users.sql) - always present, never a real
 	// "do we know yet" nil.
-	Country     string      `json:"country"`
-	Timezone    string      `json:"timezone"`
-	Preferences Preferences `json:"preferences"`
+	Country     string        `json:"country"`
+	Timezone    string        `json:"timezone"`
+	Preferences Preferences   `json:"preferences"`
 	Role        instance.Role `json:"role"`
 	// The release whose notes were last dismissed (see lib/changelog.ts).
 	LastSeenVersion *string `json:"last_seen_version"`

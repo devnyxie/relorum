@@ -98,18 +98,35 @@ func (s *Service) SessionAge(c *echo.Context) (time.Duration, error) {
 	return age, err
 }
 
+// session finds the request's live session. A browser can send several
+// cookies named "session" (one scoped to a parent domain by an earlier
+// setup, say), so each is tried rather than only the first.
+func (s *Service) session(c *echo.Context) (token string, userID uuid.UUID, createdAt time.Time, err error) {
+	for _, cookie := range c.Cookies() {
+		if cookie.Name != sessionCookieName || cookie.Value == "" {
+			continue
+		}
+		err = s.DB.QueryRow(
+			"SELECT user_id, created_at FROM sessions WHERE token_hash=$1 AND expires_at > now()", hashToken(cookie.Value),
+		).Scan(&userID, &createdAt)
+		if err == nil {
+			return cookie.Value, userID, createdAt, nil
+		}
+	}
+	return "", uuid.UUID{}, time.Time{}, errors.New("no live session")
+}
+
+// SessionToken is the request's live session token, or "" without one.
+func (s *Service) SessionToken(c *echo.Context) string {
+	token, _, _, _ := s.session(c)
+	return token
+}
+
 // CurrentSession resolves the request's session outside RequireAuth (a
 // top-level navigation like an OAuth start): its user and how old it is.
 func (s *Service) CurrentSession(c *echo.Context) (uuid.UUID, time.Duration, error) {
-	cookie, err := c.Cookie(sessionCookieName)
-	if err != nil || cookie.Value == "" {
-		return uuid.UUID{}, 0, errors.New("no session cookie")
-	}
-	var userID uuid.UUID
-	var createdAt time.Time
-	if err := s.DB.QueryRow(
-		"SELECT user_id, created_at FROM sessions WHERE token_hash=$1 AND expires_at > now()", hashToken(cookie.Value),
-	).Scan(&userID, &createdAt); err != nil {
+	_, userID, createdAt, err := s.session(c)
+	if err != nil {
 		return uuid.UUID{}, 0, err
 	}
 	return userID, time.Since(createdAt), nil
@@ -124,10 +141,7 @@ func (s *Service) DeleteAllSessions(userID uuid.UUID) error {
 // DeleteOtherSessions signs the user out everywhere but this request's
 // session - after a password change.
 func (s *Service) DeleteOtherSessions(c *echo.Context, userID uuid.UUID) error {
-	keep := ""
-	if cookie, err := c.Cookie(sessionCookieName); err == nil {
-		keep = hashToken(cookie.Value)
-	}
+	keep := hashToken(s.SessionToken(c))
 	_, err := s.DB.Exec("DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2", userID, keep)
 	return err
 }
@@ -138,15 +152,7 @@ func (s *Service) DeleteOtherSessions(c *echo.Context, userID uuid.UUID) error {
 // need a signed-in user.
 func (s *Service) RequireAuth(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
-		cookie, err := c.Cookie(sessionCookieName)
-		if err != nil || cookie.Value == "" {
-			return c.JSON(401, "not signed in")
-		}
-		var userID uuid.UUID
-		err = s.DB.QueryRow(
-			"SELECT user_id FROM sessions WHERE token_hash=$1 AND expires_at > now()",
-			hashToken(cookie.Value),
-		).Scan(&userID)
+		_, userID, _, err := s.session(c)
 		if err != nil {
 			return c.JSON(401, "not signed in")
 		}

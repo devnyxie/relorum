@@ -174,8 +174,8 @@ func (s *Service) Reauthenticate(c *echo.Context) error {
 		}
 		return reauthError(c, err)
 	}
-	if cookie, err := c.Cookie(auth.CookieName()); err == nil {
-		_ = s.Auth.DeleteSession(cookie.Value)
+	if token := s.Auth.SessionToken(c); token != "" {
+		_ = s.Auth.DeleteSession(token)
 	}
 	token, err := s.Auth.CreateSession(userID)
 	if err != nil {

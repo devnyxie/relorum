@@ -54,10 +54,10 @@ func createUser(db *sql.DB, firstName, lastName, email string, passwordHash sql.
 }
 
 type signupRequest struct {
-	FirstName  string `json:"first_name"`
-	LastName   string `json:"last_name"`
-	Email      string `json:"email"`
-	Password   string `json:"password"`
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+	Email     string `json:"email"`
+	Password  string `json:"password"`
 	// Required once the instance has an owner.
 	Invite string `json:"invite"`
 	// Optional, from the browser: the account starts in the visitor's own
@@ -203,8 +203,8 @@ func (s *Service) startSession(c *echo.Context, u User) error {
 }
 
 func (s *Service) Logout(c *echo.Context) error {
-	if cookie, err := c.Cookie(auth.CookieName()); err == nil && cookie.Value != "" {
-		_ = s.Auth.DeleteSession(cookie.Value)
+	if token := s.Auth.SessionToken(c); token != "" {
+		_ = s.Auth.DeleteSession(token)
 	}
 	c.SetCookie(auth.SessionCookie("", -1))
 	return c.JSON(200, map[string]string{"status": "signed out"})

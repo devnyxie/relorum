@@ -8,8 +8,8 @@ import (
 
 	"github.com/devnyxie/relorum/auth"
 	"github.com/devnyxie/relorum/config"
-	"github.com/devnyxie/relorum/instance"
 	"github.com/devnyxie/relorum/emailaddr"
+	"github.com/devnyxie/relorum/instance"
 	"github.com/devnyxie/relorum/oauth"
 	"github.com/devnyxie/relorum/redirect"
 	"github.com/google/uuid"
@@ -65,10 +65,10 @@ func (s *Service) oauthStart(c *echo.Context, provider oauth.Provider) error {
 		flow = "signin"
 	}
 	req := oauth.LoginRequest{
-		Provider:   provider.Name(),
-		Flow:       flow,
-		Invite:     c.QueryParam("invite"),
-		ReturnTo:   redirect.SafePath(c.QueryParam("return_to")),
+		Provider: provider.Name(),
+		Flow:     flow,
+		Invite:   c.QueryParam("invite"),
+		ReturnTo: redirect.SafePath(c.QueryParam("return_to")),
 	}
 	if flow == "signup" {
 		req.Currency, req.Timezone, req.Country = c.QueryParam("currency"), c.QueryParam("timezone"), c.QueryParam("country")
