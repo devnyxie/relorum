@@ -36,6 +36,7 @@ type EnableBankingClient struct {
 	PrivateKey *rsa.PrivateKey
 	BaseURL    string
 	HTTPClient *http.Client
+	psu        *PSU
 }
 
 func NewEnableBankingClientFromEnv() (*EnableBankingClient, error) {
@@ -111,6 +112,24 @@ func (c *EnableBankingClient) authToken() (string, error) {
 
 // do returns the raw response body alongside decoding it into out, so
 // callers that need the exact raw shape (see server/debug) can get it.
+// PSU identifies the account holder behind a read they asked for. Banks
+// don't count such reads toward the daily unattended limit.
+type PSU struct {
+	IP        string
+	UserAgent string
+}
+
+// ForPSU is a client whose requests are made on the account holder's
+// behalf; nil psu means unattended.
+func (c *EnableBankingClient) ForPSU(psu *PSU) *EnableBankingClient {
+	if c == nil {
+		return nil
+	}
+	clone := *c
+	clone.psu = psu
+	return &clone
+}
+
 func (c *EnableBankingClient) do(method, path string, body any, out any) ([]byte, error) {
 	var reqBody io.Reader
 	if body != nil {
@@ -132,6 +151,10 @@ func (c *EnableBankingClient) do(method, path string, body any, out any) ([]byte
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Content-Type", "application/json")
+	if c.psu != nil {
+		req.Header.Set("Psu-Ip-Address", c.psu.IP)
+		req.Header.Set("Psu-User-Agent", c.psu.UserAgent)
+	}
 
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {

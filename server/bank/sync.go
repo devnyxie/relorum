@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -28,25 +27,6 @@ const RecentTransactionsDays = 90
 // case a transaction was still pending at that point - the unique
 // (account_id, external_id) constraint makes re-fetching a no-op.
 const syncOverlapDays = 3
-
-// syncCooldown is the minimum time between triggered syncs, to avoid
-// burning through the bank's PSD2 rate limit from repeated manual clicks.
-// Bypassed for an account that's never synced (see syncCooldownStatus).
-// Disabled in local dev via DISABLE_BANK_SYNC_COOLDOWN.
-const syncCooldown = 24 * time.Hour
-
-// syncCooldownStatus returns when the next sync is allowed, or nil if one
-// can be started right now. lastStarted is the latest run's start.
-func syncCooldownStatus(lastStarted sql.NullTime, hasUnsyncedAccount bool) *time.Time {
-	if os.Getenv("DISABLE_BANK_SYNC_COOLDOWN") == "true" || hasUnsyncedAccount || !lastStarted.Valid {
-		return nil
-	}
-	next := lastStarted.Time.Add(syncCooldown)
-	if !time.Now().Before(next) {
-		return nil
-	}
-	return &next
-}
 
 type syncCounts struct {
 	NewTransactions int
@@ -90,7 +70,7 @@ func transactionExternalID(t Transaction) string {
 // under one of the user's active bank connections and stores them. A non-empty
 // failure says why the sync didn't fully succeed; counts cover whatever was
 // stored before it.
-func (s *Service) syncAccounts(userID, connID uuid.UUID) (counts syncCounts, failure syncFailure) {
+func (s *Service) syncAccounts(eb *EnableBankingClient, userID, connID uuid.UUID) (counts syncCounts, failure syncFailure) {
 	rows, err := s.DB.Query(
 		`SELECT ba.id, ba.account_uid, ba.last_synced_at FROM accounts ba
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
@@ -147,7 +127,7 @@ func (s *Service) syncAccounts(userID, connID uuid.UUID) (counts syncCounts, fai
 		touched := touchedDays{}
 		continuationKey := ""
 		for page := 0; page < 20; page++ {
-			txs, next, raw, err := s.EB.GetTransactionsPage(acc.uid, dateFrom, continuationKey)
+			txs, next, raw, err := eb.GetTransactionsPage(acc.uid, dateFrom, continuationKey)
 			if len(raw) > 0 {
 				// Saved even on error/decode failure - that's when the raw
 				// response matters most.
@@ -308,7 +288,7 @@ func (s *Service) syncAccounts(userID, connID uuid.UUID) (counts syncCounts, fai
 		// local data reflects Enable Banking as of this time," so a
 		// balance-fetch failure must block that advance too, even when
 		// transactions themselves succeeded.
-		balances, _, err := s.EB.GetAccountBalances(acc.uid)
+		balances, _, err := eb.GetAccountBalances(acc.uid)
 		if err != nil {
 			log.Println("Error fetching balances:", err)
 			accountFailed = true

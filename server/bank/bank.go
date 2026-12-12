@@ -170,7 +170,7 @@ func (s *Service) BankCallback(c *echo.Context) error {
 	}
 	// The first sync belongs to the connection, not to whichever page the
 	// browser lands on - it starts here, once, and the page just follows it.
-	if _, _, err := s.startSync(userID, connID); err != nil {
+	if _, _, err := s.startSync(userID, connID, TriggerConnect, requestPSU(c)); err != nil {
 		log.Println("Error starting first bank sync:", err)
 	}
 
@@ -267,9 +267,13 @@ func (s *Service) GetBankStatus(c *echo.Context) error {
 	canSyncAny := false
 	for i := range connections {
 		connID := connections[i].ID
-		_, next, err := s.syncEligibility(userID, connID)
+		_, nextAt, err := s.syncEligibility(userID, connID, TriggerManual)
 		if err != nil {
 			log.Println("Error checking bank sync eligibility:", err)
+		}
+		var next *time.Time
+		if nextAt.After(time.Now()) {
+			next = &nextAt
 		}
 		run, err := s.latestSyncRun(userID, &connID)
 		if err != nil {

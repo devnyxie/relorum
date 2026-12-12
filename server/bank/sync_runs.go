@@ -15,6 +15,7 @@ import (
 type syncRun struct {
 	ID              uuid.UUID    `json:"id"`
 	ConnectionID    *uuid.UUID   `json:"connection_id"`
+	Trigger         Trigger      `json:"trigger"`
 	Status          string       `json:"status"`
 	Failure         *syncFailure `json:"failure"`
 	NewTransactions int          `json:"new_transactions"`
@@ -23,11 +24,11 @@ type syncRun struct {
 	FinishedAt      *time.Time   `json:"finished_at"`
 }
 
-const syncRunColumns = `id, connection_id, status, failure, new_transactions, recategorized, started_at, finished_at`
+const syncRunColumns = `id, connection_id, trigger, status, failure, new_transactions, recategorized, started_at, finished_at`
 
 func scanSyncRun(row *sql.Row) (syncRun, error) {
 	var r syncRun
-	err := row.Scan(&r.ID, &r.ConnectionID, &r.Status, &r.Failure, &r.NewTransactions, &r.Recategorized, &r.StartedAt, &r.FinishedAt)
+	err := row.Scan(&r.ID, &r.ConnectionID, &r.Trigger, &r.Status, &r.Failure, &r.NewTransactions, &r.Recategorized, &r.StartedAt, &r.FinishedAt)
 	return r, err
 }
 
@@ -37,10 +38,10 @@ type errSyncCoolingDown struct{ next time.Time }
 
 func (e errSyncCoolingDown) Error() string { return "bank sync is cooling down" }
 
-// syncEligibility decides whether a connection may start a sync: whether it
-// has anything to sync, and whether its daily cooldown applies. A legacy run
-// (no connection - it synced every bank) counts toward every bank's cooldown.
-func (s *Service) syncEligibility(userID, connID uuid.UUID) (accounts int, nextSyncAt *time.Time, err error) {
+// syncEligibility decides whether a connection may start a sync with this
+// trigger: whether it has anything to sync, and when the policy next allows
+// it. A legacy run (no connection: it synced every bank) counts for each.
+func (s *Service) syncEligibility(userID, connID uuid.UUID, trigger Trigger) (accounts int, nextAt time.Time, err error) {
 	var hasUnsynced bool
 	if err := s.DB.QueryRow(
 		`SELECT count(*), COALESCE(bool_or(ba.last_synced_at IS NULL), false)
@@ -48,16 +49,30 @@ func (s *Service) syncEligibility(userID, connID uuid.UUID) (accounts int, nextS
 		 WHERE bc.id = $1 AND bc.user_id = $2 AND bc.status = 'active'`,
 		connID, userID,
 	).Scan(&accounts, &hasUnsynced); err != nil {
-		return 0, nil, err
+		return 0, time.Time{}, err
 	}
-	var lastStarted sql.NullTime
-	if err := s.DB.QueryRow(
-		`SELECT max(started_at) FROM bank_sync_runs
-		 WHERE user_id = $1 AND (connection_id = $2 OR connection_id IS NULL)`, userID, connID,
-	).Scan(&lastStarted); err != nil {
-		return 0, nil, err
+	rows, err := s.DB.Query(
+		`SELECT trigger, started_at, failure IS NOT DISTINCT FROM 'rate_limited' FROM bank_sync_runs
+		 WHERE user_id = $1 AND (connection_id = $2 OR connection_id IS NULL)
+		   AND started_at > now() - interval '24 hours'
+		 ORDER BY started_at DESC`, userID, connID,
+	)
+	if err != nil {
+		return 0, time.Time{}, err
 	}
-	return accounts, syncCooldownStatus(lastStarted, hasUnsynced), nil
+	defer rows.Close()
+	var recent []pastRun
+	for rows.Next() {
+		var r pastRun
+		if err := rows.Scan(&r.Trigger, &r.StartedAt, &r.RateLimited); err != nil {
+			return 0, time.Time{}, err
+		}
+		recent = append(recent, r)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, time.Time{}, err
+	}
+	return accounts, nextSyncAt(trigger, recent, hasUnsynced, time.Now()), nil
 }
 
 func (s *Service) runningSync(connID uuid.UUID) (syncRun, error) {
@@ -66,31 +81,32 @@ func (s *Service) runningSync(connID uuid.UUID) (syncRun, error) {
 	))
 }
 
-// startSync starts a background sync of one connection, or returns the one
-// already running - so the connect callback and a click never sync twice.
-func (s *Service) startSync(userID, connID uuid.UUID) (run syncRun, started bool, err error) {
+// claimSync records a new run for one connection if the policy allows it,
+// or returns the one already running - so the connect callback, a click and
+// the scheduler never sync the same bank twice.
+func (s *Service) claimSync(userID, connID uuid.UUID, trigger Trigger) (run syncRun, started bool, err error) {
 	if run, err := s.runningSync(connID); err == nil {
 		return run, false, nil
 	} else if err != sql.ErrNoRows {
 		return syncRun{}, false, err
 	}
 
-	accounts, nextSyncAt, err := s.syncEligibility(userID, connID)
+	accounts, nextAt, err := s.syncEligibility(userID, connID, trigger)
 	if err != nil {
 		return syncRun{}, false, err
 	}
 	if accounts == 0 {
 		return syncRun{}, false, errNoBankAccounts
 	}
-	if nextSyncAt != nil {
-		return syncRun{}, false, errSyncCoolingDown{next: *nextSyncAt}
+	if nextAt.After(time.Now()) {
+		return syncRun{}, false, errSyncCoolingDown{next: nextAt}
 	}
 
 	run, err = scanSyncRun(s.DB.QueryRow(
-		`INSERT INTO bank_sync_runs (user_id, connection_id) VALUES ($1, $2)
+		`INSERT INTO bank_sync_runs (user_id, connection_id, trigger) VALUES ($1, $2, $3)
 		 ON CONFLICT (connection_id) WHERE status = 'running' DO NOTHING
 		 RETURNING `+syncRunColumns,
-		userID, connID,
+		userID, connID, trigger,
 	))
 	if err == sql.ErrNoRows {
 		run, err = s.runningSync(connID)
@@ -99,14 +115,23 @@ func (s *Service) startSync(userID, connID uuid.UUID) (run syncRun, started bool
 	if err != nil {
 		return syncRun{}, false, err
 	}
-	go s.runSync(run.ID, userID, connID)
 	return run, true, nil
+}
+
+// startSync claims a run and syncs in the background. psu is set when the
+// account holder is here.
+func (s *Service) startSync(userID, connID uuid.UUID, trigger Trigger, psu *PSU) (syncRun, bool, error) {
+	run, started, err := s.claimSync(userID, connID, trigger)
+	if started {
+		go s.runSync(s.EB.ForPSU(psu), run.ID, userID, connID)
+	}
+	return run, started, err
 }
 
 // startSyncAll starts every connection that may sync now, returning the runs
 // started or already running. With none, the soonest cooldown (or "no
 // accounts") explains why.
-func (s *Service) startSyncAll(userID uuid.UUID) ([]syncRun, error) {
+func (s *Service) startSyncAll(userID uuid.UUID, trigger Trigger, psu *PSU) ([]syncRun, error) {
 	connIDs, err := s.activeConnectionIDs(userID)
 	if err != nil {
 		return nil, err
@@ -114,7 +139,7 @@ func (s *Service) startSyncAll(userID uuid.UUID) ([]syncRun, error) {
 	runs := []syncRun{}
 	var soonest *errSyncCoolingDown
 	for _, connID := range connIDs {
-		run, _, err := s.startSync(userID, connID)
+		run, _, err := s.startSync(userID, connID, trigger, psu)
 		var coolingDown errSyncCoolingDown
 		switch {
 		case err == nil:
@@ -156,7 +181,7 @@ func (s *Service) activeConnectionIDs(userID uuid.UUID) ([]uuid.UUID, error) {
 	return ids, rows.Err()
 }
 
-func (s *Service) runSync(runID, userID, connID uuid.UUID) {
+func (s *Service) runSync(eb *EnableBankingClient, runID, userID, connID uuid.UUID) {
 	finish := func(counts syncCounts, failure syncFailure) {
 		status, failureCol := "succeeded", sql.NullString{}
 		if failure != "" {
@@ -186,7 +211,7 @@ func (s *Service) runSync(runID, userID, connID uuid.UUID) {
 		return
 	}
 	defer unlock()
-	finish(s.syncAccounts(userID, connID))
+	finish(s.syncAccounts(eb, userID, connID))
 }
 
 func (s *Service) lockUserSync(userID uuid.UUID) (func(), error) {
@@ -235,7 +260,7 @@ func syncStartError(c *echo.Context, err error) error {
 	case errors.As(err, &coolingDown):
 		return c.JSON(429, map[string]any{
 			"error":        "sync_rate_limited",
-			"message":      "Your bank can be synced once a day - try again later.",
+			"message":      "Your bank was read a moment ago - try again later.",
 			"next_sync_at": coolingDown.next.UTC().Format(time.RFC3339),
 		})
 	}
@@ -243,13 +268,29 @@ func syncStartError(c *echo.Context, err error) error {
 	return c.JSON(500, "internal server error")
 }
 
-// StartSync - POST /bank/sync - wrapped in requireAuth. Starts every bank
-// that may sync now; returns their runs - poll each via GET /bank/sync/:id.
+// requestPSU is the account holder making this request. The IP comes from
+// Echo's IPExtractor, which only trusts forwarding headers from the proxies
+// in front of the API.
+func requestPSU(c *echo.Context) *PSU {
+	return &PSU{IP: c.RealIP(), UserAgent: c.Request().UserAgent()}
+}
+
+// userTrigger reads ?reason=app_open; anything else is a click.
+func userTrigger(c *echo.Context) Trigger {
+	if c.QueryParam("reason") == string(TriggerAppOpen) {
+		return TriggerAppOpen
+	}
+	return TriggerManual
+}
+
+// StartSync - POST /bank/sync[?reason=app_open] - wrapped in requireAuth.
+// Starts every bank that may sync now; returns their runs - poll each via
+// GET /bank/sync/:id.
 func (s *Service) StartSync(c *echo.Context) error {
 	if s.EB == nil {
 		return c.JSON(503, "bank sync is not configured")
 	}
-	runs, err := s.startSyncAll(auth.UserIDFromContext(c))
+	runs, err := s.startSyncAll(auth.UserIDFromContext(c), userTrigger(c), requestPSU(c))
 	if err != nil {
 		return syncStartError(c, err)
 	}
@@ -266,7 +307,7 @@ func (s *Service) StartConnectionSync(c *echo.Context) error {
 	if err != nil {
 		return c.JSON(400, "invalid connection id")
 	}
-	run, started, err := s.startSync(auth.UserIDFromContext(c), connID)
+	run, started, err := s.startSync(auth.UserIDFromContext(c), connID, userTrigger(c), requestPSU(c))
 	if err != nil {
 		return syncStartError(c, err)
 	}

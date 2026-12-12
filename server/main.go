@@ -224,6 +224,10 @@ func main() {
 	}
 
 	e := echo.New()
+	// The API sits behind the web app's /api proxy (and often a reverse
+	// proxy too); forwarded client IPs are only trusted from private and
+	// loopback addresses, which is where those proxies live.
+	e.IPExtractor = echo.ExtractIPFromXFFHeader()
 
 	// Cookies require an explicit origin - Echo panics at startup if
 	// AllowOrigins contains "*" together with AllowCredentials: true.
@@ -365,6 +369,9 @@ func main() {
 	e.GET("/admin/fx", owner(app.FX.Status))
 
 	app.FX.Start(ctx)
+	if os.Getenv("BANK_SYNC_BACKGROUND") != "off" {
+		go app.Bank.RunScheduler(ctx)
+	}
 
 	port := os.Getenv("PORT")
 	if port == "" {

@@ -83,6 +83,25 @@ export function useBankStatus({ onSynced }: { onSynced: () => void }) {
     if (bankSync?.run?.status === "running") follow(bankSync.run);
   }, [bankConnections, bankSync, follow]);
 
+  // Opening the app (or coming back to it) refreshes banks the server
+  // considers stale; nothing to say when none are.
+  const refreshStale = useCallback(async () => {
+    try {
+      await Promise.all((await startBankSync("app_open")).map(follow));
+    } catch {
+      // Up to date, rate-limited or no bank: all fine to ignore here.
+    }
+  }, [follow]);
+
+  const hasBank = bankState === "connected";
+  useEffect(() => {
+    if (!hasBank) return;
+    refreshStale();
+    const onVisible = () => document.visibilityState === "visible" && refreshStale();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [hasBank, refreshStale]);
+
   const reportStartError = (err: unknown) =>
     toast.error(err instanceof Error ? err.message : "Sync failed", { id: "bank-sync-start" });
 

@@ -35,6 +35,8 @@ export interface BankSyncRun {
   id: string;
   // null only on runs from before per-bank sync (they covered every bank).
   connection_id: string | null;
+  // Nobody asked for scheduled and app_open runs, so they finish quietly.
+  trigger: "connect" | "manual" | "app_open" | "scheduled";
   status: "running" | "succeeded" | "failed";
   failure: BankSyncFailure | null;
   new_transactions: number;
@@ -136,9 +138,10 @@ async function postSync<T>(path: string): Promise<T> {
   return res.json();
 }
 
-// Starts every bank that may sync now.
-export function startBankSync(): Promise<BankSyncRun[]> {
-  return postSync("/bank/sync");
+// Starts every bank that may sync now. "app_open" asks only for stale
+// banks; the server decides what's stale.
+export function startBankSync(reason?: "app_open"): Promise<BankSyncRun[]> {
+  return postSync(reason ? `/bank/sync?reason=${reason}` : "/bank/sync");
 }
 
 export function startBankConnectionSync(connectionId: string): Promise<BankSyncRun> {

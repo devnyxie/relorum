@@ -25,6 +25,7 @@ function resultMessage(run: BankSyncRun): string {
 // syncing at once each keep their own. Resolves with the finished run, or
 // null if it couldn't be followed.
 export async function followBankSync(run: BankSyncRun, bankName?: string): Promise<BankSyncRun | null> {
+  if (run.trigger === "scheduled" || run.trigger === "app_open") return followRun(run, getBankSyncRun);
   const TOAST_ID = `bank-sync-${run.id}`;
   const prefix = bankName ? `${bankName}: ` : "";
   if (run.status === "running") {
