@@ -189,6 +189,8 @@ type ASPSP struct {
 	Logo    string `json:"logo"`
 	BIC     string `json:"bic"`
 	Beta    bool   `json:"beta"`
+	// Seconds; the longest consent this bank grants.
+	MaximumConsentValidity int `json:"maximum_consent_validity"`
 }
 
 type listASPSPsResponse struct {
@@ -270,6 +272,9 @@ type SessionAccount struct {
 type Session struct {
 	SessionID string           `json:"session_id"`
 	Accounts  []SessionAccount `json:"accounts"`
+	Access    struct {
+		ValidUntil time.Time `json:"valid_until"`
+	} `json:"access"`
 }
 
 // CreateSession exchanges the one-time `code` from the consent redirect for

@@ -36,10 +36,26 @@ func NewService(db *sql.DB, eb *EnableBankingClient, merchantsSvc *merchants.Ser
 	return &Service{DB: db, EB: eb, Merchants: merchantsSvc, FSQ: fsqSvc, Payments: paymentsSvc, Debug: debugSvc}
 }
 
-// consentDays is how long we ask the bank to keep the connection alive -
-// PSD2 typically caps this around 90 days; the ASPSP just returns a
-// shorter validated value if so.
-const consentDays = 90
+// How long a connection lasts before it must be renewed: as long as the
+// bank allows, up to 180 days; 90 when its limit is unknown.
+const (
+	maxConsent     = 180 * 24 * time.Hour
+	defaultConsent = 90 * 24 * time.Hour
+)
+
+func (s *Service) consentDuration(aspspName, aspspCountry string) time.Duration {
+	aspsps, err := s.EB.ListASPSPs(aspspCountry)
+	if err != nil {
+		log.Println("Error looking up the bank's consent limit:", err)
+		return defaultConsent
+	}
+	for _, a := range aspsps {
+		if a.Name == aspspName && a.MaximumConsentValidity > 0 {
+			return min(time.Duration(a.MaximumConsentValidity)*time.Second, maxConsent)
+		}
+	}
+	return defaultConsent
+}
 
 // ListBankASPSPs - GET /bank/aspsps?country=AT. Enable Banking's live
 // directory for that market (see ASPSPsFor), so the frontend gets the
@@ -100,7 +116,7 @@ func (s *Service) ConnectBank(c *echo.Context) error {
 	}
 
 	redirectURL := config.APIURL() + "/bank/callback"
-	validUntil := time.Now().AddDate(0, 0, consentDays)
+	validUntil := time.Now().Add(s.consentDuration(req.ASPSPName, req.ASPSPCountry))
 	authURL, err := s.EB.StartAuth(req.ASPSPName, req.ASPSPCountry, redirectURL, state.String(), validUntil)
 	if err != nil {
 		log.Println("Error starting Enable Banking auth:", err)

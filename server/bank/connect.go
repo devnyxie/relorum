@@ -39,10 +39,14 @@ func (s *Service) storeSession(userID uuid.UUID, aspspName, aspspCountry string,
 
 	connID := uuid.New()
 	now := time.Now().UTC()
+	validUntil := session.Access.ValidUntil
+	if validUntil.IsZero() {
+		validUntil = now.Add(defaultConsent)
+	}
 	if _, err := tx.Exec(
 		`INSERT INTO bank_connections (id, user_id, aspsp_name, aspsp_country, session_id, status, valid_until, created_at)
 		 VALUES ($1, $2, $3, $4, $5, 'active', $6, $7)`,
-		connID, userID, aspspName, aspspCountry, session.SessionID, now.AddDate(0, 0, consentDays), now,
+		connID, userID, aspspName, aspspCountry, session.SessionID, validUntil.UTC(), now,
 	); err != nil {
 		return uuid.Nil, err
 	}
