@@ -17,7 +17,6 @@ import (
 	"github.com/devnyxie/relorum/auth"
 	"github.com/devnyxie/relorum/balance"
 	"github.com/devnyxie/relorum/bank"
-	"github.com/devnyxie/relorum/config"
 	"github.com/devnyxie/relorum/customicons"
 	schema "github.com/devnyxie/relorum/db"
 	"github.com/devnyxie/relorum/debug"
@@ -30,14 +29,12 @@ import (
 	"github.com/devnyxie/relorum/mail"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/devnyxie/relorum/oauth"
-	"github.com/devnyxie/relorum/objectstore"
 	"github.com/devnyxie/relorum/payments"
 	"github.com/devnyxie/relorum/tags"
 	"github.com/devnyxie/relorum/user"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"
 	"github.com/labstack/echo/v5"
-	"github.com/labstack/echo/v5/middleware"
 )
 
 // App composes every domain package's service and holds the process-wide
@@ -91,7 +88,6 @@ func (a *App) init() error {
 	if err != nil {
 		return err
 	}
-	fmt.Println("connected...")
 
 	if err := schema.Migrate(db); err != nil {
 		db.Close()
@@ -157,21 +153,7 @@ func (a *App) init() error {
 		log.Printf("Clearing interrupted bank sync runs failed: %v", err)
 	}
 
-	// Optional: custom icon uploads only work once MinIO is configured (see
-	// server/.env.example, docker-compose.yml's minio service). Its absence
-	// shouldn't stop the rest of the app from booting - customicons'
-	// handlers return 503 until it's set. Declaring `store` as the
-	// customicons.Store interface (not *objectstore.MinioStore) before the
-	// assignment matters: a nil *MinioStore boxed into a non-nil Store
-	// interface value would not compare equal to nil, silently defeating
-	// every handler's `if s.Store == nil` guard.
-	var store customicons.Store
-	if minioStore, err := objectstore.NewMinioStoreFromEnv("custom-icons"); err != nil {
-		log.Printf("Object storage disabled (custom icon uploads unavailable): %v", err)
-	} else {
-		store = minioStore
-	}
-	a.CustomIcons = customicons.NewService(db, store)
+	a.CustomIcons = customicons.NewService(db)
 
 	// Un-gated every boot, unlike AutoLoadFSQPlacesIfEmpty's "only if
 	// empty" - must reflect merchants/seed.go's current contents after
@@ -204,14 +186,21 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "version":
+			fmt.Println(version)
+			return
+		case "help", "-h", "--help":
+			fmt.Println(usage)
+			return
+		}
+	}
+
 	app := &App{}
-
-	err := app.init()
-
-	if err != nil {
+	if err := app.init(); err != nil {
 		log.Printf("Failed to initialize app: %v", err)
 		os.Exit(1)
-
 	}
 
 	defer app.DB.Close()
@@ -229,13 +218,14 @@ func main() {
 	// loopback addresses, which is where those proxies live.
 	e.IPExtractor = echo.ExtractIPFromXFFHeader()
 
-	// Cookies require an explicit origin - Echo panics at startup if
-	// AllowOrigins contains "*" together with AllowCredentials: true.
-	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
-		AllowOrigins:     config.AllowedOrigins(),
-		AllowCredentials: true,
-	}))
 
+	// For container health checks: up, and the database answers.
+	e.GET("/healthz", func(c *echo.Context) error {
+		if err := app.DB.PingContext(c.Request().Context()); err != nil {
+			return c.String(503, "database unreachable")
+		}
+		return c.String(200, "ok")
+	})
 	e.GET("/instance", app.Instance.Status)
 	e.GET("/instance/invites/preview", app.Instance.PreviewInvite)
 	owner := func(h echo.HandlerFunc) echo.HandlerFunc { return app.Auth.RequireAuth(app.Instance.RequireOwner(h)) }

@@ -1,29 +1,15 @@
 package customicons_test
 
-// Unlike items_test.go's integration tests (real dev Postgres, skip if
-// unreachable), these run against the in-memory Store fake below - no
-// MinIO container needed. That's the payoff of customicons owning its own
-// narrow Store interface instead of depending on *minio.Client directly:
-// Upload/ServeImage/Delete's actual logic (decode, resize, key-by-id,
-// ownership scoping) is unit-testable in isolation. DB access still needs
-// real Postgres, so these still call testDB/testUser from items_test.go's
-// package - but customicons_test only needs a *sql.DB, not the items
-// package's domain logic, so there's no import cycle.
-
 import (
 	"bytes"
-	"context"
 	"database/sql"
-	"fmt"
 	"github.com/devnyxie/relorum/internal/testdb"
 	"image"
 	"image/color"
 	"image/png"
-	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"testing"
 
 	"github.com/devnyxie/relorum/customicons"
@@ -43,48 +29,6 @@ func newAuthedContext(req *http.Request, rec *httptest.ResponseRecorder, userID 
 	c := echo.NewContext(req, rec, echo.New())
 	c.Set("userID", userID)
 	return c
-}
-
-// fakeStore is an in-memory customicons.Store - the second adapter that
-// makes the Store interface a real seam rather than a hypothetical one.
-type fakeStore struct {
-	mu      sync.Mutex
-	objects map[string][]byte
-}
-
-func newFakeStore() *fakeStore {
-	return &fakeStore{objects: map[string][]byte{}}
-}
-
-func (s *fakeStore) Put(ctx context.Context, key string, data []byte, contentType string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.objects[key] = append([]byte(nil), data...)
-	return nil
-}
-
-func (s *fakeStore) Get(ctx context.Context, key string) (io.ReadCloser, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	data, ok := s.objects[key]
-	if !ok {
-		return nil, fmt.Errorf("object %q not found", key)
-	}
-	return io.NopCloser(bytes.NewReader(data)), nil
-}
-
-func (s *fakeStore) Delete(ctx context.Context, key string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.objects, key)
-	return nil
-}
-
-func (s *fakeStore) has(key string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, ok := s.objects[key]
-	return ok
 }
 
 func testDB(t *testing.T) *sql.DB {
@@ -145,8 +89,7 @@ func testPNGUpload(t *testing.T) (contentType string, body *bytes.Buffer) {
 func TestUpload_ResizesStoresAndReturnsMetadata(t *testing.T) {
 	db := testDB(t)
 	userID := testUser(t, db)
-	store := newFakeStore()
-	svc := customicons.NewService(db, store)
+	svc := customicons.NewService(db)
 
 	contentType, body := testPNGUpload(t)
 	req := httptest.NewRequest("POST", "/custom-icons", body)
@@ -169,12 +112,12 @@ func TestUpload_ResizesStoresAndReturnsMetadata(t *testing.T) {
 		t.Fatalf("expected 1 custom_icons row, got %d", count)
 	}
 
-	var id uuid.UUID
-	if err := db.QueryRow(`SELECT id FROM custom_icons WHERE user_id=$1`, userID).Scan(&id); err != nil {
-		t.Fatalf("querying inserted row id: %v", err)
+	var stored []byte
+	if err := db.QueryRow(`SELECT png FROM custom_icons WHERE user_id=$1`, userID).Scan(&stored); err != nil {
+		t.Fatalf("querying stored image: %v", err)
 	}
-	if !store.has(id.String() + ".png") {
-		t.Fatalf("expected object %q in fake store", id.String()+".png")
+	if _, err := png.Decode(bytes.NewReader(stored)); err != nil {
+		t.Fatalf("stored image isn't a PNG: %v", err)
 	}
 }
 
@@ -182,18 +125,14 @@ func TestServeImage_404sForAnotherUsersIcon(t *testing.T) {
 	db := testDB(t)
 	ownerID := testUser(t, db)
 	otherID := testUser(t, db)
-	store := newFakeStore()
-	svc := customicons.NewService(db, store)
+	svc := customicons.NewService(db)
 
 	id := uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO custom_icons (id, user_id, width, height, created_at) VALUES ($1,$2,10,10,now())`,
+		`INSERT INTO custom_icons (id, user_id, width, height, png, created_at) VALUES ($1,$2,10,10,'fake-png-bytes',now())`,
 		id, ownerID,
 	); err != nil {
 		t.Fatalf("inserting test custom_icons row: %v", err)
-	}
-	if err := store.Put(context.Background(), id.String()+".png", []byte("fake-png-bytes"), "image/png"); err != nil {
-		t.Fatalf("seeding fake store: %v", err)
 	}
 
 	req := httptest.NewRequest("GET", "/custom-icons/"+id.String()+"/image", nil)
@@ -209,21 +148,17 @@ func TestServeImage_404sForAnotherUsersIcon(t *testing.T) {
 	}
 }
 
-func TestDelete_RemovesObjectAndRow(t *testing.T) {
+func TestDelete_RemovesTheIcon(t *testing.T) {
 	db := testDB(t)
 	userID := testUser(t, db)
-	store := newFakeStore()
-	svc := customicons.NewService(db, store)
+	svc := customicons.NewService(db)
 
 	id := uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO custom_icons (id, user_id, width, height, created_at) VALUES ($1,$2,10,10,now())`,
+		`INSERT INTO custom_icons (id, user_id, width, height, png, created_at) VALUES ($1,$2,10,10,'fake-png-bytes',now())`,
 		id, userID,
 	); err != nil {
 		t.Fatalf("inserting test custom_icons row: %v", err)
-	}
-	if err := store.Put(context.Background(), id.String()+".png", []byte("fake-png-bytes"), "image/png"); err != nil {
-		t.Fatalf("seeding fake store: %v", err)
 	}
 
 	req := httptest.NewRequest("DELETE", "/custom-icons/"+id.String(), nil)
@@ -236,9 +171,6 @@ func TestDelete_RemovesObjectAndRow(t *testing.T) {
 	}
 	if rec.Code != 200 {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
-	}
-	if store.has(id.String() + ".png") {
-		t.Fatalf("expected object to be removed from store")
 	}
 	var count int
 	if err := db.QueryRow(`SELECT count(*) FROM custom_icons WHERE id=$1`, id).Scan(&count); err != nil {

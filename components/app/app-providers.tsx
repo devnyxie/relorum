@@ -20,7 +20,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   );
 }
 
-// middleware.ts already redirects signed-out visitors to /marketing based on
+// proxy.ts already redirects signed-out visitors to /signin based on
 // cookie *presence* (cheap, no DB round-trip at the edge) - this is the
 // authoritative follow-up, catching a cookie whose session has expired or
 // been revoked. redirectFor sends a signed-in user elsewhere (e.g. /setup);
@@ -34,7 +34,7 @@ export function RequireAuth({
 }) {
   const { user, loading } = useAuth();
   const router = useRouter();
-  const target = loading ? null : user ? (redirectFor?.(user) ?? null) : "/marketing";
+  const target = loading ? null : user ? (redirectFor?.(user) ?? null) : "/signin";
 
   useEffect(() => {
     if (target) router.replace(target);

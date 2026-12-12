@@ -1,8 +1,8 @@
 package customicons
 
 import (
-	"context"
 	"database/sql"
+	"errors"
 	"log"
 	"net/http"
 	"time"
@@ -12,25 +12,12 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-// Service is customicons' DB-backed HTTP handlers, following the same
-// Service-over-DB shape as server/merchants. Store may be nil (object
-// storage not configured, e.g. MinIO env vars unset - see
-// server/objectstore) - every handler below checks it first and returns
-// 503, same pattern as server/bank's nil-EB-client guard.
 type Service struct {
-	DB    *sql.DB
-	Store Store
+	DB *sql.DB
 }
 
-func NewService(db *sql.DB, store Store) *Service {
-	return &Service{DB: db, Store: store}
-}
-
-// objectKey derives the storage key deterministically from id - no
-// separate object-key column needed, since output is always a re-encoded
-// PNG (see resize.go).
-func objectKey(id uuid.UUID) string {
-	return id.String() + ".png"
+func NewService(db *sql.DB) *Service {
+	return &Service{DB: db}
 }
 
 type customIconResponse struct {
@@ -45,9 +32,6 @@ type customIconResponse struct {
 // that id via PATCH /items/:id/icon) - same shape as trackPaymentSeries
 // being separate from plain item creation.
 func (s *Service) Upload(c *echo.Context) error {
-	if s.Store == nil {
-		return c.JSON(503, "custom icon uploads are not configured")
-	}
 	userID := auth.UserIDFromContext(c)
 
 	c.Request().Body = http.MaxBytesReader(c.Response(), c.Request().Body, MaxUploadBytes)
@@ -73,30 +57,23 @@ func (s *Service) Upload(c *echo.Context) error {
 	if err != nil {
 		return c.JSON(500, "internal server error")
 	}
-	ctx := c.Request().Context()
-	if err := s.Store.Put(ctx, objectKey(id), pngBytes, "image/png"); err != nil {
-		return c.JSON(500, "internal server error")
-	}
-
 	createdAt := time.Now().UTC()
 	if _, err := s.DB.Exec(
-		`INSERT INTO custom_icons (id, user_id, width, height, created_at) VALUES ($1,$2,$3,$4,$5)`,
-		id, userID, width, height, createdAt,
+		`INSERT INTO custom_icons (id, user_id, width, height, png, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
+		id, userID, width, height, pngBytes, createdAt,
 	); err != nil {
-		_ = s.Store.Delete(ctx, objectKey(id)) // best-effort: don't leave an orphaned object behind
+		log.Println("Error storing custom icon:", err)
 		return c.JSON(500, "internal server error")
 	}
 	return c.JSON(200, customIconResponse{ID: id, Width: width, Height: height, CreatedAt: createdAt})
 }
 
-// List - GET /custom-icons, wrapped in requireAuth. Metadata only (no
-// object-storage call) - the picker's "Your icons" grid fetches actual
-// bytes per tile via ServeImage's <img src>, same as any other image
-// gallery.
+// List - GET /custom-icons, wrapped in requireAuth. Metadata only - the
+// picker's grid fetches each image via ServeImage's <img src>.
 func (s *Service) List(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 	rows, err := s.DB.Query(
-		`SELECT id, width, height, created_at FROM custom_icons WHERE user_id=$1 ORDER BY created_at DESC`,
+		`SELECT id, width, height, created_at FROM custom_icons WHERE user_id=$1 AND png IS NOT NULL ORDER BY created_at DESC`,
 		userID,
 	)
 	if err != nil {
@@ -123,9 +100,6 @@ func (s *Service) List(c *echo.Context) error {
 // - Cache-Control is "private" (not "public"), since access is gated by an
 // auth cookie, not a shared/CDN-cacheable public asset.
 func (s *Service) ServeImage(c *echo.Context) error {
-	if s.Store == nil {
-		return c.JSON(503, "custom icon uploads are not configured")
-	}
 	userID := auth.UserIDFromContext(c)
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -137,25 +111,18 @@ func (s *Service) ServeImage(c *echo.Context) error {
 		return c.NoContent(304)
 	}
 
-	var exists bool
-	if err := s.DB.QueryRow(
-		`SELECT EXISTS(SELECT 1 FROM custom_icons WHERE id=$1 AND user_id=$2)`, id, userID,
-	).Scan(&exists); err != nil {
-		return c.JSON(500, "internal server error")
-	}
-	if !exists {
+	var png []byte
+	err = s.DB.QueryRow(`SELECT png FROM custom_icons WHERE id=$1 AND user_id=$2 AND png IS NOT NULL`, id, userID).Scan(&png)
+	if errors.Is(err, sql.ErrNoRows) {
 		return c.JSON(404, "not found")
 	}
-
-	obj, err := s.Store.Get(c.Request().Context(), objectKey(id))
 	if err != nil {
 		return c.JSON(500, "internal server error")
 	}
-	defer obj.Close()
 
 	c.Response().Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	c.Response().Header().Set("ETag", etag)
-	return c.Stream(200, "image/png", obj)
+	return c.Blob(200, "image/png", png)
 }
 
 // Delete - DELETE /custom-icons/:id, wrapped in requireAuth. Any
@@ -164,9 +131,6 @@ func (s *Service) ServeImage(c *echo.Context) error {
 // precedent as binding_merchant_id (00012), no app-level
 // block-while-in-use guard needed at this app's scale.
 func (s *Service) Delete(c *echo.Context) error {
-	if s.Store == nil {
-		return c.JSON(503, "custom icon uploads are not configured")
-	}
 	userID := auth.UserIDFromContext(c)
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -180,40 +144,5 @@ func (s *Service) Delete(c *echo.Context) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return c.JSON(404, "not found")
 	}
-	if err := s.Store.Delete(c.Request().Context(), objectKey(id)); err != nil {
-		return c.JSON(500, "internal server error")
-	}
 	return c.JSON(200, map[string]string{"status": "deleted"})
-}
-
-// IDsForUser lists the user's icons - read before their account is deleted
-// (the rows cascade away) so DeleteObjects can clear storage after.
-func (s *Service) IDsForUser(userID uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := s.DB.Query(`SELECT id FROM custom_icons WHERE user_id=$1`, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
-}
-
-// DeleteObjects removes stored images whose rows are already gone.
-// Best-effort: an orphaned object is harmless, a failed delete isn't fatal.
-func (s *Service) DeleteObjects(ctx context.Context, ids []uuid.UUID) {
-	if s.Store == nil {
-		return
-	}
-	for _, id := range ids {
-		if err := s.Store.Delete(ctx, objectKey(id)); err != nil {
-			log.Println("Error deleting custom icon object:", err)
-		}
-	}
 }

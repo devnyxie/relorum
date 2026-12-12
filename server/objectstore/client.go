@@ -1,6 +1,5 @@
-// Package objectstore is the MinIO-backed adapter satisfying
-// customicons.Store - infra-level, mirroring server/bank's "external
-// client, gracefully optional" shape rather than business logic.
+// Package objectstore reads icons uploaded before they moved into Postgres,
+// for `relorum import-minio-icons`. Remove once no instance needs it.
 package objectstore
 
 import (
@@ -14,9 +13,7 @@ import (
 	"github.com/minio/minio-go/v7/pkg/credentials"
 )
 
-// MinioStore adapts a *minio.Client to customicons.Store, with the bucket
-// name baked in at construction so callers never see bucket names or
-// MinIO's PutObjectOptions/GetObjectOptions/RemoveObjectOptions shapes.
+// MinioStore is one bucket.
 type MinioStore struct {
 	client *minio.Client
 	bucket string

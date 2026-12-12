@@ -41,3 +41,6 @@ server/flexible/bench/testdata/private/
 *.dump
 *.bak-*
 server/jinsei-loop
+
+# Self-hosting secrets (docker-compose.yml)
+secrets/

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"log"
 
@@ -30,7 +29,7 @@ func (a *App) deleteAccount(c *echo.Context) error {
 		log.Println("Error confirming account deletion:", err)
 		return c.JSON(500, "internal server error")
 	}
-	if err := a.removeAccount(c.Request().Context(), userIDFromContext(c)); err != nil {
+	if err := a.removeAccount(userIDFromContext(c)); err != nil {
 		log.Println("Error deleting account:", err)
 		return c.JSON(500, "internal server error")
 	}
@@ -53,26 +52,19 @@ func (a *App) removeMember(c *echo.Context) error {
 		log.Println("Error checking member:", err)
 		return c.JSON(500, "internal server error")
 	}
-	if err := a.removeAccount(c.Request().Context(), id); err != nil {
+	if err := a.removeAccount(id); err != nil {
 		log.Println("Error removing member:", err)
 		return c.JSON(500, "internal server error")
 	}
 	return c.NoContent(204)
 }
 
-// removeAccount spans packages, so it lives here: revoke bank consents, then
-// delete the user (every owned row cascades), then clear stored icon images.
-func (a *App) removeAccount(ctx context.Context, userID uuid.UUID) error {
-	iconIDs, err := a.CustomIcons.IDsForUser(userID)
-	if err != nil {
-		return err
-	}
+// removeAccount spans packages, so it lives here: revoke bank consents at the
+// banks, then delete the user - everything they own cascades.
+func (a *App) removeAccount(userID uuid.UUID) error {
 	if err := a.Bank.RevokeAllForUser(userID); err != nil {
 		log.Println("Error revoking bank consents:", err)
 	}
-	if _, err := a.DB.Exec(`DELETE FROM users WHERE id=$1`, userID); err != nil {
-		return err
-	}
-	a.CustomIcons.DeleteObjects(ctx, iconIDs)
-	return nil
+	_, err := a.DB.Exec(`DELETE FROM users WHERE id=$1`, userID)
+	return err
 }

@@ -1,0 +1,19 @@
+# Postgres for local development (make db). Matches server/.env.example.
+name: relorum-dev
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_USER: relorum
+      POSTGRES_PASSWORD: relorum
+      POSTGRES_DB: relorum
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./server/db/dev-init.sql:/docker-entrypoint-initdb.d/dev-init.sql:ro
+
+volumes:
+  db:

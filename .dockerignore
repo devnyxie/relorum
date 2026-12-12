@@ -1,0 +1,10 @@
+.git
+.next
+node_modules
+public/icons
+server
+site
+docs
+*.pem
+*.dump
+.env*

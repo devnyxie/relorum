@@ -13,8 +13,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
-	"os"
-	"strings"
 	"time"
 
 	"github.com/devnyxie/relorum/config"
@@ -32,17 +30,6 @@ type Service struct {
 
 func NewService(db *sql.DB) *Service {
 	return &Service{DB: db}
-}
-
-// CookieDomain is empty for local dev (host-only cookie, works over plain
-// http://localhost) and ".relorum.com" in production, so the cookie set
-// by api.relorum.com is also sent back on requests to relorum.com.
-func CookieDomain() string {
-	return os.Getenv("COOKIE_DOMAIN")
-}
-
-func CookieSecure() bool {
-	return strings.HasPrefix(config.APIPublicURL(), "https://")
 }
 
 func newSessionToken() (string, error) {
@@ -68,9 +55,8 @@ func SessionCookie(token string, maxAge int) *http.Cookie {
 		Name:     sessionCookieName,
 		Value:    token,
 		Path:     "/",
-		Domain:   CookieDomain(),
 		HttpOnly: true,
-		Secure:   CookieSecure(),
+		Secure:   config.Secure(),
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   maxAge,
 	}

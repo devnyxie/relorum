@@ -3,13 +3,8 @@ import { AdminMerchantCategories } from "./merchant-categories";
 import { AdminReportedTransactions } from "./reported-transactions";
 import { AdminExchangeRates } from "./exchange-rates";
 import { AdminDataExport } from "./data-export";
-import { AdminItemPageMockups } from "./item-page-mockups";
-import { AdminCategoryWidgetPreview } from "./category-widget-preview";
-import { AdminMarketingPageMockups } from "./marketing-page-mockups";
-import { AdminNavigationLayouts } from "./navigation-layouts";
 
-// Settings > Admin's tabs, each its own route under /settings/admin. Admin
-// runs the live product; Development holds design previews that never save.
+// Settings > Admin's tabs, each its own route under /settings/admin.
 export const ADMIN_GROUPS = [
   {
     label: "Admin",
@@ -18,15 +13,6 @@ export const ADMIN_GROUPS = [
       { slug: "reported-transactions", label: "Reported transactions", Content: AdminReportedTransactions },
       { slug: "exchange-rates", label: "Exchange rates", Content: AdminExchangeRates },
       { slug: "data-export", label: "Data export", Content: AdminDataExport },
-    ],
-  },
-  {
-    label: "Development",
-    tabs: [
-      { slug: "navigation", label: "Navigation", Content: AdminNavigationLayouts },
-      { slug: "item-page", label: "Item page", Content: AdminItemPageMockups },
-      { slug: "category-widget", label: "Category widget", Content: AdminCategoryWidgetPreview },
-      { slug: "marketing-page", label: "Marketing page", Content: AdminMarketingPageMockups },
     ],
   },
 ] as const satisfies readonly {

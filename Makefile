@@ -1,14 +1,15 @@
 .DEFAULT_GOAL := help
 
-COMPOSE := $(shell command -v docker-compose >/dev/null 2>&1 && echo docker-compose || echo docker compose)
 API := cd server &&
+DEV_DB := docker compose -f compose.dev.yml
+TEST_DB ?= postgres://relorum:relorum@localhost:5432/relorum_test?sslmode=disable
 
-.PHONY: help dev web api db db-stop db-reset install check test lint build stop
+.PHONY: help dev web api db db-stop db-reset install check test build images stop
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
 
-dev: db ## Postgres + MinIO, then API (live reload) and web together; Ctrl-C stops both
+dev: db ## Postgres, then API (live reload) and web together; Ctrl-C stops both
 	@trap 'kill 0' INT TERM EXIT; \
 	($(API) air) & \
 	pnpm dev & \
@@ -20,32 +21,33 @@ web: ## Next.js dev server only
 api: db ## API only (live reload)
 	$(API) air
 
-db: ## Start Postgres and MinIO
-	$(API) $(COMPOSE) up -d
+db: ## Start the development Postgres
+	$(DEV_DB) up -d --wait
 
-db-stop: ## Stop Postgres and MinIO (data kept)
-	$(API) $(COMPOSE) down
+db-stop: ## Stop it (data kept)
+	$(DEV_DB) down
 
-db-reset: ## Stop Postgres and MinIO and delete their data
-	$(API) $(COMPOSE) down -v
+db-reset: ## Stop it and delete its data
+	$(DEV_DB) down -v
 
 install: ## Install frontend dependencies
 	pnpm install
 
-check: ## Typecheck, UI rules, go vet, go test
+check: ## Typecheck, lint, unit tests, go vet, go tests
 	pnpm exec tsc --noEmit
-	pnpm check:ui
-	$(API) go vet ./...
-	$(API) go test ./...
-
-test: ## Go tests
-	$(API) go test ./...
-
-lint: ## ESLint
 	pnpm lint
+	pnpm test
+	$(API) go vet ./...
+	$(MAKE) test
+
+test: ## Go tests, against the relorum_test database only
+	$(API) TEST_DATABASE_URL="$(TEST_DB)" go test ./...
 
 build: ## Production build of the web app
 	pnpm build
+
+images: ## Build both Docker images locally
+	docker compose build
 
 stop: ## Kill anything left on the dev ports (3000 web, 8090 API)
 	-lsof -ti:3000,8090 -sTCP:LISTEN | xargs kill

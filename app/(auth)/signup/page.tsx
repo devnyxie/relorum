@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { needsVerification, resendVerification, signup, verifyEmail } from "@/lib/auth-api";
 import { authErrorMessage, authHref, oauthErrorMessage } from "@/lib/auth-errors";
 import { EMAIL_MAX_LENGTH, NAME_MAX_LENGTH, isPlausibleEmail } from "@/lib/account-fields";
-import { PASSWORD_RULES, isAcceptablePassword } from "@/lib/password-policy";
+import { isAcceptablePassword } from "@/lib/password-policy";
 import { AuthField, AuthHeading, FormError } from "@/components/auth/auth-field";
 import { NewPasswordFields } from "@/components/auth/new-password-fields";
 import { OAuthButtons, OrDivider, enabledProviders } from "@/components/auth/oauth-buttons";

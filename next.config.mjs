@@ -13,13 +13,11 @@ const nextConfig = {
   env: {
     NEXT_PUBLIC_APP_VERSION: pkg.version,
   },
-  typescript: {
-    ignoreBuildErrors: true,
-  },
   images: {
     unoptimized: true,
   },
-  allowedDevOrigins: ['192.168.0.83'],
+  // Dev server reachable from other devices too, e.g. DEV_ORIGINS=192.168.1.20
+  allowedDevOrigins: process.env.DEV_ORIGINS?.split(",") ?? [],
   async redirects() {
     return [
       { source: "/items", destination: "/tracked", permanent: false },

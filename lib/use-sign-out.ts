@@ -14,7 +14,7 @@ export function useSignOut() {
     setSigningOut(true);
     try {
       await logout();
-      router.push("/marketing");
+      router.push("/signin");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to sign out");
       setSigningOut(false);

@@ -1,8 +1,6 @@
-// Package config holds process-wide, env-derived URLs with no other
-// dependencies - split out on its own (rather than living in bank or auth,
-// which both need it) so main.go's CORS setup, auth's cookie-security check,
-// and bank's OAuth callback construction can all import it without any of
-// the three needing to depend on each other for it.
+// Package config is the one setting every part of the server shares: the
+// address people open Relorum at. The web app serves the API under /api on
+// that same origin, so there is nothing else to configure.
 package config
 
 import (
@@ -10,38 +8,22 @@ import (
 	"strings"
 )
 
-// FrontendURL is where the browser should be sent for a user-facing
-// redirect (bank consent denial/error/success, etc) - always the single
-// canonical origin, even when AllowedOrigins() lists more than one.
-func FrontendURL() string {
-	if u := os.Getenv("FRONTEND_URL"); u != "" {
+// PublicURL is where people open this Relorum, without a trailing slash -
+// e.g. https://money.example.com. Bank and sign-in providers redirect back
+// to it, so it must be exactly what's registered with them.
+func PublicURL() string {
+	if u := strings.TrimRight(os.Getenv("PUBLIC_URL"), "/"); u != "" {
 		return u
 	}
 	return "http://localhost:3000"
 }
 
-// AllowedOrigins is the CORS allow-list (main.go). Comma-separated so a
-// dev box can serve both http://localhost:3000 (desktop) and a LAN IP
-// (phone/tablet on the same network) at once; defaults to FrontendURL()
-// alone when unset.
-func AllowedOrigins() []string {
-	raw := os.Getenv("ALLOWED_ORIGINS")
-	if raw == "" {
-		return []string{FrontendURL()}
-	}
-	origins := strings.Split(raw, ",")
-	for i, o := range origins {
-		origins[i] = strings.TrimSpace(o)
-	}
-	return origins
+// APIURL is the API as the browser and redirect-based providers reach it.
+func APIURL() string {
+	return PublicURL() + "/api"
 }
 
-// APIPublicURL is this server's own publicly reachable base URL - used to
-// build the Enable Banking OAuth callback URL, and to decide whether the
-// session cookie needs Secure set (see server/auth's cookieSecure).
-func APIPublicURL() string {
-	if u := os.Getenv("API_PUBLIC_URL"); u != "" {
-		return u
-	}
-	return "http://localhost:8090"
+// Secure: cookies need the Secure flag whenever the public address is HTTPS.
+func Secure() bool {
+	return strings.HasPrefix(PublicURL(), "https://")
 }

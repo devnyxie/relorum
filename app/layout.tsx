@@ -1,4 +1,3 @@
-import { Analytics } from "@vercel/analytics/next";
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
@@ -12,9 +11,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Relorum",
-  description:
-    "A calm personal life tracker for the recurring things: consumables, subscriptions, durables and obligations.",
-  generator: "v0.app",
+  description: "Your money at a glance, without opening your bank's app.",
   icons: {
     icon: "/icon.svg",
     apple: "/apple-icon.png",
@@ -47,7 +44,6 @@ export default function RootLayout({
       <body className="bg-background font-sans antialiased">
         {children}
         <Toaster theme="dark" position="bottom-center" offset={{ bottom: "var(--floating-bottom)" }} mobileOffset={{ bottom: "var(--floating-bottom)" }} />
-        {/* {process.env.NODE_ENV === "production" && <Analytics />} */}
       </body>
     </html>
   );

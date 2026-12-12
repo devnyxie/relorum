@@ -83,14 +83,13 @@ Needs a decision before this stops being ad hoc.
 
 ## Optional: Linux DuckDB container for local testing
 
-`docker-compose.yml` has a profiled `duckdb` service (Debian + DuckDB CLI)
+`compose.yml` here has a `duckdb` service (Debian + DuckDB CLI)
 for ruling out host-specific weirdness - but per the known issue above, it
 hits the same hang as this Mac, so it doesn't currently help with a real
 extract. Useful mainly to confirm "yes, still hangs here too":
 
 ```bash
-docker-compose --profile tools build duckdb
-docker-compose --profile tools run --rm -T duckdb < server/db/fsq_import/extract.sql
+docker compose -f server/db/fsq_import/compose.yml run --rm -T duckdb < server/db/fsq_import/extract.sql
 ```
 
 ## Notes

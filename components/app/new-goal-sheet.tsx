@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
 import { MoneyAddon } from "./money-addon";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { useAuth, usePrimaryCurrency } from "@/lib/auth-context";
+import { usePrimaryCurrency } from "@/lib/auth-context";
 import { currencyAffix, formatPrice, fromISO, toISO } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import type { ScheduleMode } from "@/lib/goal-pace";
@@ -56,7 +56,6 @@ export function NewGoalSheet({
   onCreate: (input: { name: string; currency: string; target?: number; targetDate?: string } & GoalIconInput) => Promise<Goal>;
   onSetSchedule: (id: string, input: ScheduleInput) => Promise<Goal>;
 }) {
-  const { user } = useAuth();
   const primary = usePrimaryCurrency();
   const { accounts } = useAppState();
   const usable = accounts.filter((a) => !a.excluded);

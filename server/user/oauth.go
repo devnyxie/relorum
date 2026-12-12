@@ -17,7 +17,7 @@ import (
 )
 
 func oauthRedirectURI(provider string) string {
-	return config.APIPublicURL() + "/auth/" + provider + "/callback"
+	return config.APIURL() + "/auth/" + provider + "/callback"
 }
 
 // GoogleStart - GET /auth/google/start?flow=signup|signin&invite=...
@@ -76,10 +76,10 @@ func (s *Service) oauthStart(c *echo.Context, provider oauth.Provider) error {
 	if flow == "link" {
 		userID, age, err := s.Auth.CurrentSession(c)
 		if err != nil {
-			return c.Redirect(http.StatusFound, config.FrontendURL()+"/signin")
+			return c.Redirect(http.StatusFound, config.PublicURL()+"/signin")
 		}
 		if age > RecentSignIn {
-			return c.Redirect(http.StatusFound, config.FrontendURL()+accountSettingsPath+"?error=reauth_required&provider="+provider.Name())
+			return c.Redirect(http.StatusFound, config.PublicURL()+accountSettingsPath+"?error=reauth_required&provider="+provider.Name())
 		}
 		req.UserID = uuid.NullUUID{UUID: userID, Valid: true}
 	}
@@ -87,7 +87,7 @@ func (s *Service) oauthStart(c *echo.Context, provider oauth.Provider) error {
 	state, err := s.OAuth.CreateLoginRequest(req)
 	if err != nil {
 		log.Println("Error creating oauth login request:", err)
-		return c.Redirect(http.StatusFound, config.FrontendURL()+"/signin?error=oauth_error")
+		return c.Redirect(http.StatusFound, config.PublicURL()+"/signin?error=oauth_error")
 	}
 
 	return c.Redirect(http.StatusFound, provider.AuthURL(oauthRedirectURI(provider.Name()), state.String()))
@@ -101,7 +101,7 @@ func (s *Service) oauthStart(c *echo.Context, provider oauth.Provider) error {
 // directly in oauth_test.go.
 func (s *Service) oauthCallback(c *echo.Context, provider oauth.Provider) error {
 	redirect := func(path string) error {
-		return c.Redirect(http.StatusFound, config.FrontendURL()+path)
+		return c.Redirect(http.StatusFound, config.PublicURL()+path)
 	}
 	failSignin := func() error { return redirect("/signin?error=oauth_failed") }
 

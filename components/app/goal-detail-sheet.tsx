@@ -82,7 +82,6 @@ export function GoalDetailSheet({
       {goal && (
         <GoalDetailBody
           goal={goal}
-          primaryCurrency={currency}
           onClose={onClose}
           onDeposit={onDeposit}
           onSetHoldings={onSetHoldings}
@@ -238,7 +237,6 @@ function DepositField({
 
 function GoalDetailBody({
   goal,
-  primaryCurrency,
   onClose,
   onDeposit,
   onSetHoldings,
@@ -251,7 +249,6 @@ function GoalDetailBody({
 }: {
   goal: Goal;
   // Balance and reserve are in it; the goal's own amounts in goal.currency.
-  primaryCurrency: string;
   onClose: () => void;
   onDeposit: (id: string, input: DepositInput, force?: boolean) => Promise<Goal | NeedsConfirmation>;
   onSetHoldings: (id: string, holdings: HoldingsInput, force?: boolean) => Promise<Goal | NeedsConfirmation>;

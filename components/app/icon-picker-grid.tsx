@@ -151,7 +151,7 @@ export function IconPickerGrid({
         }}
         type="button"
         tabIndex={activePos === flatIndex ? 0 : -1}
-        aria-selected={current}
+        aria-pressed={current}
         aria-label={cellLabel(cell)}
         disabled={cell.kind === "upload" && cell.busy}
         onFocus={() => setActivePos(flatIndex)}

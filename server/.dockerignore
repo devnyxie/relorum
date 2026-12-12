@@ -1,5 +1,6 @@
+.env*
+*.pem
 tmp
-data
-relorum
-.env
-.git
+jinsei-loop
+db/fsq_import/*.parquet
+flexible/bench/testdata/private

@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 export function BrandMark({ className }: { className?: string }) {
   return (
     <Link
-      href="/marketing"
+      href="/"
       className={cn("flex w-fit items-center gap-2 rounded-md text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50", className)}
     >
       <img src="/icon-light.svg" alt="" className="size-6" />
@@ -15,23 +15,7 @@ export function BrandMark({ className }: { className?: string }) {
   );
 }
 
-export function LegalLinks({ className }: { className?: string }) {
-  return (
-    <nav aria-label="Legal" className={cn("flex items-center gap-5 text-caption text-muted-foreground", className)}>
-      <Link href="/legal/terms" className="transition-colors hover:text-foreground">
-        Terms
-      </Link>
-      <Link href="/legal/privacy" className="transition-colors hover:text-foreground">
-        Privacy
-      </Link>
-      <a href="mailto:hello@relorum.com" className="transition-colors hover:text-foreground">
-        hello@relorum.com
-      </a>
-    </nav>
-  );
-}
-
-// The form half of a split layout: brand on top, form centered, legal below.
+// The form half of a split layout: brand on top, form centered.
 export function FormColumn({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
     <div className={cn("flex flex-1 flex-col px-6 pt-8 pb-6 sm:px-10 lg:min-h-dvh lg:px-16", className)}>
@@ -39,7 +23,6 @@ export function FormColumn({ children, className }: { children: React.ReactNode;
       <div className="flex flex-1 items-center py-12">
         <div className="mx-auto w-full max-w-[380px] lg:mx-0 xl:ml-[8%]">{children}</div>
       </div>
-      <LegalLinks />
     </div>
   );
 }

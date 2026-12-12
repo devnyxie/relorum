@@ -99,7 +99,7 @@ func (s *Service) ConnectBank(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 
-	redirectURL := config.APIPublicURL() + "/bank/callback"
+	redirectURL := config.APIURL() + "/bank/callback"
 	validUntil := time.Now().AddDate(0, 0, consentDays)
 	authURL, err := s.EB.StartAuth(req.ASPSPName, req.ASPSPCountry, redirectURL, state.String(), validUntil)
 	if err != nil {
@@ -134,7 +134,7 @@ func (s *Service) BankCallback(c *echo.Context) error {
 		found = err == nil
 	}
 	back := func(result string) error {
-		return c.Redirect(http.StatusFound, config.FrontendURL()+callbackDestination(returnTo.String, result))
+		return c.Redirect(http.StatusFound, config.PublicURL()+callbackDestination(returnTo.String, result))
 	}
 
 	if c.QueryParam("error") != "" {

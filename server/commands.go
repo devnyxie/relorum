@@ -1,12 +1,16 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/devnyxie/relorum/demo"
 	"github.com/devnyxie/relorum/instance"
+	"github.com/devnyxie/relorum/objectstore"
+	"github.com/google/uuid"
 )
 
 // version is stamped at build time (-ldflags "-X main.version=1.2.3").
@@ -20,6 +24,7 @@ With no command, migrates the database and serves the API.
   set-owner <email>       hand the instance to this account
   reset-password <email>  give this account a new random password
   reseed-demo             rebuild the demo accounts (SEED_DEV_DATA=true only)
+  import-minio-icons      copy uploaded icons from MinIO (MINIO_* env) into the database
   version                 print the version`
 
 // runCommand runs a one-off administrative command instead of the server.
@@ -33,9 +38,6 @@ func (a *App) runCommand(name string, args []string) error {
 	}
 	switch name {
 	case "migrate":
-		return nil
-	case "version":
-		fmt.Println(version)
 		return nil
 	case "set-owner":
 		email, err := arg()
@@ -67,6 +69,8 @@ func (a *App) runCommand(name string, args []string) error {
 			return fmt.Errorf("resetting demo accounts: %w", err)
 		}
 		return seeder.Seed()
+	case "import-minio-icons":
+		return a.importMinioIcons()
 	default:
 		return errors.New(usage)
 	}
@@ -74,4 +78,48 @@ func (a *App) runCommand(name string, args []string) error {
 
 func (a *App) demoSeeder() demo.Seeder {
 	return demo.Seeder{DB: a.DB, Bank: a.Bank}
+}
+
+// importMinioIcons moves icons uploaded before they lived in Postgres. Safe
+// to run again: only icons still without an image are fetched.
+func (a *App) importMinioIcons() error {
+	store, err := objectstore.NewMinioStoreFromEnv("custom-icons")
+	if err != nil {
+		return err
+	}
+	rows, err := a.DB.Query(`SELECT id FROM custom_icons WHERE png IS NULL`)
+	if err != nil {
+		return err
+	}
+	var ids []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	ctx := context.Background()
+	copied := 0
+	for _, id := range ids {
+		obj, err := store.Get(ctx, id.String()+".png")
+		if err != nil {
+			fmt.Printf("skipping %s: %v\n", id, err)
+			continue
+		}
+		data, err := io.ReadAll(obj)
+		obj.Close()
+		if err != nil {
+			fmt.Printf("skipping %s: %v\n", id, err)
+			continue
+		}
+		if _, err := a.DB.Exec(`UPDATE custom_icons SET png = $1 WHERE id = $2`, data, id); err != nil {
+			return err
+		}
+		copied++
+	}
+	fmt.Printf("Copied %d of %d icons.\n", copied, len(ids))
+	return nil
 }

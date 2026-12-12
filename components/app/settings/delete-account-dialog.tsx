@@ -77,7 +77,7 @@ function DeleteForm({
     try {
       await deleteAccount({ email: typedEmail.trim(), password });
       await refresh();
-      router.replace("/marketing");
+      router.replace("/signin");
     } catch (err) {
       const message = err instanceof Error ? err.message : "Couldn't delete your account";
       if (message === REAUTH_REQUIRED) setNeedsReauth(true);
