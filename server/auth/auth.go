@@ -172,12 +172,3 @@ func (s *Service) RequireAuth(next echo.HandlerFunc) echo.HandlerFunc {
 func UserIDFromContext(c *echo.Context) uuid.UUID {
 	return c.Get("userID").(uuid.UUID)
 }
-
-// IsAdminEmail compares against ADMIN_EMAIL - a single shared-secret env
-// var, not a users.is_admin column, since there's no broader role system
-// yet. Lives here rather than server/admin because server/user's Me/
-// Signup/Login also need it, and user must not depend on admin.
-func IsAdminEmail(email string) bool {
-	adminEmail := strings.TrimSpace(os.Getenv("ADMIN_EMAIL"))
-	return adminEmail != "" && strings.EqualFold(strings.TrimSpace(email), adminEmail)
-}

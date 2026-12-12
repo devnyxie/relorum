@@ -17,7 +17,7 @@ export function useAppNav() {
   const currentPage = pageForPathname(pathname);
   const tracked = useTrackedGroup(items, currentPage);
 
-  const settings: SettingsLink[] = settingsSectionsFor(!!user?.is_admin).map((section) => {
+  const settings: SettingsLink[] = settingsSectionsFor(user?.role === "owner").map((section) => {
     const href = settingsHref(section.slug);
     return { ...section, href, active: pathname.startsWith(href) };
   });

@@ -8,6 +8,7 @@ import (
 
 	"github.com/devnyxie/relorum/auth"
 	"github.com/devnyxie/relorum/config"
+	"github.com/devnyxie/relorum/instance"
 	"github.com/devnyxie/relorum/emailaddr"
 	"github.com/devnyxie/relorum/oauth"
 	"github.com/devnyxie/relorum/redirect"
@@ -19,7 +20,7 @@ func oauthRedirectURI(provider string) string {
 	return config.APIPublicURL() + "/auth/" + provider + "/callback"
 }
 
-// GoogleStart - GET /auth/google/start?flow=signup|signin&invite_code=...
+// GoogleStart - GET /auth/google/start?flow=signup|signin&invite=...
 func (s *Service) GoogleStart(c *echo.Context) error {
 	if s.Google == nil {
 		return c.JSON(503, "Google sign-in is not configured")
@@ -35,7 +36,7 @@ func (s *Service) GoogleCallback(c *echo.Context) error {
 	return s.oauthCallback(c, s.Google)
 }
 
-// GitHubStart - GET /auth/github/start?flow=signup|signin&invite_code=...
+// GitHubStart - GET /auth/github/start?flow=signup|signin&invite=...
 func (s *Service) GitHubStart(c *echo.Context) error {
 	if s.GitHub == nil {
 		return c.JSON(503, "GitHub sign-in is not configured")
@@ -66,7 +67,7 @@ func (s *Service) oauthStart(c *echo.Context, provider oauth.Provider) error {
 	req := oauth.LoginRequest{
 		Provider:   provider.Name(),
 		Flow:       flow,
-		InviteCode: c.QueryParam("invite_code"),
+		Invite:     c.QueryParam("invite"),
 		ReturnTo:   redirect.SafePath(c.QueryParam("return_to")),
 	}
 	if flow == "signup" {
@@ -153,7 +154,7 @@ func (s *Service) oauthCallback(c *echo.Context, provider oauth.Provider) error 
 		return failSignin()
 	}
 
-	userID, outcome, err := resolveOAuthUser(s.DB, s.OAuth, s.Auth, provider.Name(), info.Subject, email, info.GivenName, info.FamilyName, req.Flow, req.InviteCode, Region{Currency: req.Currency, Timezone: req.Timezone, Country: req.Country})
+	userID, outcome, err := resolveOAuthUser(s.DB, s.OAuth, s.Auth, provider.Name(), info.Subject, email, info.GivenName, info.FamilyName, req.Flow, req.Invite, Region{Currency: req.Currency, Timezone: req.Timezone, Country: req.Country})
 	if err != nil {
 		log.Printf("Error resolving %s account: %v", provider.Name(), err)
 		return failSignin()
@@ -233,7 +234,7 @@ const (
 // email must already be lower-cased, trimmed, and confirmed verified by
 // the provider before calling this - an unverified email is never a safe
 // key to link accounts on.
-func resolveOAuthUser(db *sql.DB, oauthSvc *oauth.Service, authSvc *auth.Service, provider, subject, email, firstName, lastName, flow, inviteCode string, region Region) (uuid.UUID, oauthOutcome, error) {
+func resolveOAuthUser(db *sql.DB, oauthSvc *oauth.Service, authSvc *auth.Service, provider, subject, email, firstName, lastName, flow, invite string, region Region) (uuid.UUID, oauthOutcome, error) {
 	userID, linked, err := oauthSvc.FindLinkedUser(provider, subject)
 	if err != nil {
 		return uuid.UUID{}, 0, err
@@ -261,11 +262,11 @@ func resolveOAuthUser(db *sql.DB, oauthSvc *oauth.Service, authSvc *auth.Service
 		if flow != "signup" {
 			return uuid.UUID{}, oauthNoAccount, nil
 		}
-		if !inviteCodeMatches(inviteCode) {
+		firstName, lastName = providerNames(firstName, lastName, email)
+		userID, err = createUser(db, firstName, lastName, email, sql.NullString{}, true, invite)
+		if errors.Is(err, instance.ErrInviteRequired) {
 			return uuid.UUID{}, oauthInviteRequired, nil
 		}
-		firstName, lastName = providerNames(firstName, lastName, email)
-		userID, _, err = createUser(db, firstName, lastName, email, sql.NullString{}, true)
 		if errors.Is(err, ErrEmailTaken) {
 			// Lost a race against a concurrent signup for this email
 			// between the SELECT above and here - re-resolve rather than

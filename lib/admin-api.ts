@@ -5,18 +5,6 @@ import type { ReportReason } from "./bank-api";
 // server/merchant_categories.go) - all gated server-side by requireAdmin,
 // not just requireAuth. Only used from components under app/admin/.
 
-export interface WaitlistEntry {
-  id: string;
-  email: string;
-  created_at: string;
-}
-
-export async function listWaitlist(): Promise<WaitlistEntry[]> {
-  const res = await fetch(apiUrl("/admin/waitlist"), { credentials: "include" });
-  if (!res.ok) throw new Error("failed to load waitlist");
-  return res.json();
-}
-
 export interface ReportedTransaction {
   id: string;
   reporter_email: string;

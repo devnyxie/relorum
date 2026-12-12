@@ -6,9 +6,8 @@ package goals
 import (
 	"context"
 	"database/sql"
-	"fmt"
+	"github.com/devnyxie/relorum/internal/testdb"
 	"math"
-	"os"
 	"testing"
 	"time"
 
@@ -17,25 +16,11 @@ import (
 	"github.com/devnyxie/relorum/scope"
 	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/joho/godotenv"
 )
 
 func testDB(t *testing.T) *sql.DB {
 	t.Helper()
-	_ = godotenv.Load("../.env")
-	u, pass := os.Getenv("POSTGRES_USER"), os.Getenv("POSTGRES_PASSWORD")
-	port, name, host := os.Getenv("POSTGRES_PORT"), os.Getenv("POSTGRES_DB"), os.Getenv("POSTGRES_HOST")
-	if u == "" || pass == "" || port == "" || name == "" || host == "" {
-		t.Skip("Postgres connection env vars not set (see server/.env) - skipping integration test")
-	}
-	db, err := sql.Open("pgx", fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable", u, pass, host, port, name))
-	if err != nil {
-		t.Fatalf("sql.Open: %v", err)
-	}
-	if err := db.Ping(); err != nil {
-		t.Skipf("Postgres not reachable - skipping integration test (%v)", err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := testdb.Open(t)
 	return db
 }
 
@@ -50,8 +35,8 @@ func newFixture(t *testing.T) fixture {
 	db := testDB(t)
 	userID := uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO users (id, username, email, first_name, last_name, primary_currency) VALUES ($1,$2,$3,'Goals','Test','PLN')`,
-		userID, "goals-test-"+userID.String(), "goals-test-"+userID.String()+"@example.invalid",
+		`INSERT INTO users (id, email, first_name, last_name, primary_currency) VALUES ($1,$2,'Goals','Test','PLN')`,
+		userID, "goals-test-"+userID.String()+"@example.invalid",
 	); err != nil {
 		t.Fatalf("creating test user: %v", err)
 	}

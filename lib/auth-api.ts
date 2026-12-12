@@ -8,7 +8,6 @@ export interface AuthUser {
   id: string;
   first_name: string;
   last_name: string;
-  username: string;
   email: string;
   // What totals add up in; every amount keeps its own currency.
   primary_currency: string;
@@ -19,7 +18,8 @@ export interface AuthUser {
   // IANA zone ("Europe/Berlin"): month boundaries and "today" follow it.
   timezone: string;
   preferences: Preferences;
-  is_admin: boolean;
+  // The owner runs this instance and invites everyone else.
+  role: "owner" | "member";
   // The release whose notes were last dismissed (see lib/changelog.ts).
   last_seen_version: string | null;
   // null until the setup wizard (/setup) is finished or skipped.
@@ -63,14 +63,14 @@ export function signup(input: {
   lastName: string;
   email: string;
   password: string;
-  inviteCode: string;
+  invite?: string;
 }): Promise<AuthUser | VerificationRequired> {
   return postJSON("/auth/signup", {
     first_name: input.firstName,
     last_name: input.lastName,
     email: input.email,
     password: input.password,
-    invite_code: input.inviteCode,
+    invite: input.invite,
     ...signupRegion(),
   });
 }
@@ -107,10 +107,10 @@ export type OAuthProvider = "google" | "github";
 export function oauthStartURL(
   provider: OAuthProvider,
   flow: "signup" | "signin" | "link",
-  options: { inviteCode?: string; returnTo?: string } = {},
+  options: { invite?: string; returnTo?: string } = {},
 ): string {
   const params = new URLSearchParams({ flow });
-  if (options.inviteCode) params.set("invite_code", options.inviteCode);
+  if (options.invite) params.set("invite", options.invite);
   if (options.returnTo) params.set("return_to", options.returnTo);
   if (flow === "signup") {
     for (const [key, value] of Object.entries(signupRegion())) if (value) params.set(key, value);

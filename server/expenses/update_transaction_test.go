@@ -9,10 +9,9 @@ package expenses
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
+	"github.com/devnyxie/relorum/internal/testdb"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -20,30 +19,12 @@ import (
 	"github.com/devnyxie/relorum/payments"
 	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/joho/godotenv"
 	"github.com/labstack/echo/v5"
 )
 
 func updateTxTestDB(t *testing.T) *sql.DB {
 	t.Helper()
-	_ = godotenv.Load("../.env")
-	user := os.Getenv("POSTGRES_USER")
-	pass := os.Getenv("POSTGRES_PASSWORD")
-	port := os.Getenv("POSTGRES_PORT")
-	name := os.Getenv("POSTGRES_DB")
-	host := os.Getenv("POSTGRES_HOST")
-	if user == "" || pass == "" || port == "" || name == "" || host == "" {
-		t.Skip("Postgres connection env vars not set (see server/.env) - skipping integration test")
-	}
-	dsn := fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable", user, pass, host, port, name)
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatalf("sql.Open: %v", err)
-	}
-	if err := db.Ping(); err != nil {
-		t.Skipf("Postgres not reachable at %s:%s - skipping integration test (%v)", host, port, err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := testdb.Open(t)
 	return db
 }
 
@@ -54,8 +35,8 @@ func updateTxFixture(t *testing.T, db *sql.DB) (userID, accountID uuid.UUID) {
 	t.Helper()
 	userID = uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO users (id, username, email, first_name, last_name, primary_currency) VALUES ($1,$2,$3,'UpdateTx','Test','PLN')`,
-		userID, "update-tx-test-"+userID.String(), "update-tx-test-"+userID.String()+"@example.invalid",
+		`INSERT INTO users (id, email, first_name, last_name, primary_currency) VALUES ($1,$2,'UpdateTx','Test','PLN')`,
+		userID, "update-tx-test-"+userID.String()+"@example.invalid",
 	); err != nil {
 		t.Fatalf("creating test user: %v", err)
 	}

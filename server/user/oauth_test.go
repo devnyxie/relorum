@@ -9,43 +9,27 @@ package user
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
-	"os"
+	"github.com/devnyxie/relorum/instance"
+	"github.com/devnyxie/relorum/internal/testdb"
 	"testing"
 
 	"github.com/devnyxie/relorum/auth"
 	"github.com/devnyxie/relorum/oauth"
 	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/joho/godotenv"
 )
 
 func testDB(t *testing.T) *sql.DB {
 	t.Helper()
-	_ = godotenv.Load("../.env")
-	user := os.Getenv("POSTGRES_USER")
-	pass := os.Getenv("POSTGRES_PASSWORD")
-	port := os.Getenv("POSTGRES_PORT")
-	name := os.Getenv("POSTGRES_DB")
-	host := os.Getenv("POSTGRES_HOST")
-	if user == "" || pass == "" || port == "" || name == "" || host == "" {
-		t.Skip("Postgres connection env vars not set (see server/.env) - skipping integration test")
-	}
-	dsn := fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable", user, pass, host, port, name)
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatalf("sql.Open: %v", err)
-	}
-	if err := db.Ping(); err != nil {
-		t.Skip("Postgres not reachable - skipping integration test")
-	}
-	t.Cleanup(func() { db.Close() })
+	db := testdb.Open(t)
 	return db
 }
 
 func testPasswordUser(t *testing.T, db *sql.DB, email string) uuid.UUID {
 	t.Helper()
-	id, _, err := createUser(db, "Test", "User", email, sql.NullString{String: "x", Valid: true}, true)
+	id, err := createUser(db, "Test", "User", email, sql.NullString{String: "x", Valid: true}, true, testInvite(t, db))
 	if err != nil {
 		t.Fatalf("createUser: %v", err)
 	}
@@ -55,6 +39,27 @@ func testPasswordUser(t *testing.T, db *sql.DB, email string) uuid.UUID {
 		}
 	})
 	return id
+}
+
+// testInvite makes sure the test instance has an owner and returns a fresh
+// invite to it.
+func testInvite(t *testing.T, db *sql.DB) string {
+	t.Helper()
+	var owner uuid.UUID
+	err := db.QueryRow(`SELECT id FROM users WHERE role = 'owner'`).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		owner = uuid.New()
+		_, err = db.Exec(`INSERT INTO users (id, email, first_name, last_name, role, created_at) VALUES ($1, $2, 'Test', 'Owner', 'owner', now())`,
+			owner, "owner-"+owner.String()+"@example.com")
+	}
+	if err != nil {
+		t.Fatalf("test owner: %v", err)
+	}
+	token, _, err := instance.CreateInvite(db, owner, "test", 1)
+	if err != nil {
+		t.Fatalf("CreateInvite: %v", err)
+	}
+	return token
 }
 
 func uniqueEmail(t *testing.T) string {
@@ -92,12 +97,11 @@ func TestResolveOAuthUser_SignInWithNoExistingAccount_ReturnsNoAccount(t *testin
 }
 
 func TestResolveOAuthUser_SignUpWithWrongInviteCode_ReturnsInviteRequired(t *testing.T) {
-	t.Setenv("INVITE_CODE", "correct-code")
 	db := testDB(t)
 	oauthSvc := oauth.NewService(db)
 	email := uniqueEmail(t)
 
-	_, outcome, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", "gh-"+email, email, "Test", "User", "signup", "wrong-code", Region{})
+	_, outcome, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", "gh-"+email, email, "Test", "User", "signup", "not-an-invite", Region{})
 	if err != nil {
 		t.Fatalf("resolveOAuthUser: %v", err)
 	}
@@ -107,13 +111,12 @@ func TestResolveOAuthUser_SignUpWithWrongInviteCode_ReturnsInviteRequired(t *tes
 }
 
 func TestResolveOAuthUser_SignUpWithValidInvite_CreatesAndLinksAccount(t *testing.T) {
-	t.Setenv("INVITE_CODE", "correct-code")
 	db := testDB(t)
 	oauthSvc := oauth.NewService(db)
 	email := uniqueEmail(t)
 	subject := "gh-" + email
 
-	userID, outcome, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", subject, email, "Ada", "Lovelace", "signup", "correct-code", Region{})
+	userID, outcome, err := resolveOAuthUser(db, oauthSvc, auth.NewService(db), "github", subject, email, "Ada", "Lovelace", "signup", testInvite(t, db), Region{})
 	if err != nil {
 		t.Fatalf("resolveOAuthUser: %v", err)
 	}
@@ -136,12 +139,11 @@ func TestResolveOAuthUser_SignUpWithValidInvite_CreatesAndLinksAccount(t *testin
 }
 
 func TestResolveOAuthUser_SignUp_StartsInTheBrowsersRegion(t *testing.T) {
-	t.Setenv("INVITE_CODE", "correct-code")
 	db := testDB(t)
 	email := uniqueEmail(t)
 
 	region := Region{Currency: "PLN", Timezone: "Europe/Warsaw", Country: "XX"}
-	userID, _, err := resolveOAuthUser(db, oauth.NewService(db), auth.NewService(db), "github", "gh-"+email, email, "Ada", "Lovelace", "signup", "correct-code", region)
+	userID, _, err := resolveOAuthUser(db, oauth.NewService(db), auth.NewService(db), "github", "gh-"+email, email, "Ada", "Lovelace", "signup", testInvite(t, db), region)
 	if err != nil {
 		t.Fatalf("resolveOAuthUser: %v", err)
 	}

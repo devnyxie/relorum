@@ -33,7 +33,7 @@ func NewService(db *sql.DB) *Service {
 type LoginRequest struct {
 	Provider   string
 	Flow       string // "signup", "signin" or "link" - see ConsumeLoginRequest
-	InviteCode string
+	Invite     string
 	// The signed-in user adding this provider (flow "link" only).
 	UserID uuid.NullUUID
 	// A frontend path to land on instead of the home page.
@@ -48,9 +48,9 @@ func (s *Service) CreateLoginRequest(req LoginRequest) (uuid.UUID, error) {
 		return uuid.UUID{}, err
 	}
 	_, err = s.DB.Exec(
-		`INSERT INTO oauth_login_requests (state, provider, flow, invite_code, user_id, return_to, currency, timezone, country, created_at)
+		`INSERT INTO oauth_login_requests (state, provider, flow, invite, user_id, return_to, currency, timezone, country, created_at)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		state, req.Provider, req.Flow, nullIfEmpty(req.InviteCode), req.UserID, nullIfEmpty(req.ReturnTo),
+		state, req.Provider, req.Flow, nullIfEmpty(req.Invite), req.UserID, nullIfEmpty(req.ReturnTo),
 		nullIfEmpty(req.Currency), nullIfEmpty(req.Timezone), nullIfEmpty(req.Country), time.Now().UTC(),
 	)
 	if err != nil {
@@ -64,16 +64,16 @@ func (s *Service) CreateLoginRequest(req LoginRequest) (uuid.UUID, error) {
 // the caller should treat identically (never leak which).
 func (s *Service) ConsumeLoginRequest(state uuid.UUID) (LoginRequest, error) {
 	var req LoginRequest
-	var inviteCode, returnTo, currency, timezone, country sql.NullString
+	var invite, returnTo, currency, timezone, country sql.NullString
 	var createdAt time.Time
 	err := s.DB.QueryRow(
-		"SELECT provider, flow, invite_code, user_id, return_to, currency, timezone, country, created_at FROM oauth_login_requests WHERE state=$1",
+		"SELECT provider, flow, invite, user_id, return_to, currency, timezone, country, created_at FROM oauth_login_requests WHERE state=$1",
 		state,
-	).Scan(&req.Provider, &req.Flow, &inviteCode, &req.UserID, &returnTo, &currency, &timezone, &country, &createdAt)
+	).Scan(&req.Provider, &req.Flow, &invite, &req.UserID, &returnTo, &currency, &timezone, &country, &createdAt)
 	if err != nil {
 		return LoginRequest{}, fmt.Errorf("unknown oauth state: %w", err)
 	}
-	req.InviteCode = inviteCode.String
+	req.Invite = invite.String
 	req.ReturnTo = returnTo.String
 	req.Currency, req.Timezone, req.Country = currency.String, timezone.String, country.String
 

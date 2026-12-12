@@ -11,6 +11,7 @@ import { authErrorMessage, authHref } from "@/lib/auth-errors";
 import { isAcceptablePassword } from "@/lib/password-policy";
 import { EMAIL_MAX_LENGTH, isPlausibleEmail } from "@/lib/account-fields";
 import { AuthField, AuthHeading } from "@/components/auth/auth-field";
+import { useInstanceStatus } from "@/lib/instance-api";
 import { CodeStep } from "@/components/auth/code-step";
 import { NewPasswordFields } from "@/components/auth/new-password-fields";
 
@@ -25,6 +26,7 @@ export default function ForgotPasswordPage() {
 // Also how an account that only ever signed in with Google or GitHub gets
 // back in if that login is gone: the code sets a first password.
 function ForgotPasswordForm() {
+  const instance = useInstanceStatus();
   const router = useRouter();
   const [email, setEmail] = useState(useSearchParams().get("email") ?? "");
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -82,6 +84,20 @@ function ForgotPasswordForm() {
           />
         </CodeStep>
       </>
+    );
+  }
+
+  if (instance && !instance.features.mail) {
+    return (
+      <AuthHeading
+        title="Reset your password"
+        description={
+          <>
+            This Relorum can&apos;t send email, so its owner resets passwords from the server:{" "}
+            <code className="rounded bg-muted px-1 py-0.5 text-footnote">relorum reset-password {email.trim() || "you@example.com"}</code>
+          </>
+        }
+      />
     );
   }
 

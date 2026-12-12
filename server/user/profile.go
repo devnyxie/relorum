@@ -79,7 +79,6 @@ func (s *Service) UpdateProfile(c *echo.Context) error {
 		log.Println("Error updating profile:", err)
 		return c.JSON(500, "internal server error")
 	}
-	u.IsAdmin = auth.IsAdminEmail(u.Email)
 	return c.JSON(200, u)
 }
 

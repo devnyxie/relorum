@@ -18,7 +18,7 @@ export default function AdminLayout({
 }) {
   const { user } = useAuth();
   const inFrame = useNavSettingsSidebar();
-  if (!user?.is_admin) notFound();
+  if (user?.role !== "owner") notFound();
 
   if (inFrame) {
     return (

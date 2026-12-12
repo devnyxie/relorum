@@ -7,34 +7,20 @@ package fsq_test
 
 import (
 	"database/sql"
-	"fmt"
-	"os"
+	"github.com/devnyxie/relorum/internal/testdb"
 	"testing"
 
 	"github.com/devnyxie/relorum/fsq"
 	"github.com/devnyxie/relorum/merchants"
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/joho/godotenv"
 )
 
 func testDB(t *testing.T) *sql.DB {
 	t.Helper()
-	_ = godotenv.Load("../.env")
-	user := os.Getenv("POSTGRES_USER")
-	pass := os.Getenv("POSTGRES_PASSWORD")
-	port := os.Getenv("POSTGRES_PORT")
-	name := os.Getenv("POSTGRES_DB")
-	host := os.Getenv("POSTGRES_HOST")
-	if user == "" || pass == "" || port == "" || name == "" || host == "" {
-		t.Skip("Postgres connection env vars not set (see server/.env) - skipping integration test")
-	}
-	dsn := fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable", user, pass, host, port, name)
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatalf("sql.Open: %v", err)
-	}
-	if err := db.Ping(); err != nil {
-		t.Skip("Postgres not reachable - skipping integration test")
+	db := testdb.Open(t)
+	var loaded bool
+	if err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM fsq_places)`).Scan(&loaded); err != nil || !loaded {
+		t.Skip("fsq_places not loaded - skipping (see server/db/fsq_import)")
 	}
 	return db
 }

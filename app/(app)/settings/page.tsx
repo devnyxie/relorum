@@ -15,7 +15,7 @@ export default function Page() {
   const { user } = useAuth();
   const isDesktop = useIsDesktop();
   const router = useRouter();
-  const sections = settingsSectionsFor(!!user?.is_admin);
+  const sections = settingsSectionsFor(user?.role === "owner");
 
   useEffect(() => {
     if (isDesktop) router.replace(settingsHref(sections[0].slug));

@@ -1,7 +1,7 @@
 // Package user is the account domain: the User type, signup/login/logout/
 // me, and profile settings (primary currency, country, categorization opt-in).
 // Depends on server/auth for session primitives (CreateSession,
-// SessionCookie, UserIDFromContext, IsAdminEmail) - never the other way
+// SessionCookie, UserIDFromContext) - never the other way
 // around, which is what keeps auth<->user acyclic (auth has no notion of
 // the User type at all).
 package user
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/devnyxie/relorum/auth"
+	"github.com/devnyxie/relorum/instance"
 	"github.com/devnyxie/relorum/mail"
 	"github.com/devnyxie/relorum/oauth"
 	"github.com/google/uuid"
@@ -28,7 +29,8 @@ type Service struct {
 	// oauth.go) 503 in that case, same pattern as server/bank's EB client.
 	Google *oauth.GoogleClient
 	GitHub *oauth.GitHubClient
-	// Delivers verification and recovery codes (server/user/email_codes.go).
+	// Delivers verification and recovery codes (server/user/email_codes.go);
+	// nil when the instance has no mail set up.
 	Mail mail.Mailer
 }
 
@@ -55,7 +57,6 @@ type User struct {
 	ID        uuid.UUID `json:"id"`
 	FirstName string    `json:"first_name"`
 	LastName  string    `json:"last_name"`
-	Username  string    `json:"username"`
 	Email     string    `json:"email"`
 	// PrimaryCurrency is the one totals add up in (see currency.go).
 	PrimaryCurrency string `json:"primary_currency"`
@@ -65,7 +66,7 @@ type User struct {
 	Country     string      `json:"country"`
 	Timezone    string      `json:"timezone"`
 	Preferences Preferences `json:"preferences"`
-	IsAdmin     bool        `json:"is_admin"`
+	Role        instance.Role `json:"role"`
 	// The release whose notes were last dismissed (see lib/changelog.ts).
 	LastSeenVersion *string `json:"last_seen_version"`
 	// nil until the setup wizard is finished or skipped.
@@ -73,24 +74,10 @@ type User struct {
 	CreatedAt        time.Time  `json:"created_at"`
 }
 
-func (s *Service) GetUser(c *echo.Context) error {
-	id := c.Param("id")
-	var u User
-	err := s.DB.QueryRow("SELECT "+userColumns+" FROM users WHERE id=$1", id).Scan(u.scanTargets()...)
-	if err == sql.ErrNoRows {
-		return c.JSON(404, "user not found")
-	}
-	if err != nil {
-		log.Println("Error querying user:", err)
-		return c.JSON(500, "Internal Server Error")
-	}
-	return c.JSON(200, u)
-}
-
-const userColumns = "id, first_name, last_name, username, email, primary_currency, country, timezone, " + preferenceColumns + ", last_seen_version, setup_completed_at, created_at"
+const userColumns = "id, first_name, last_name, email, role, primary_currency, country, timezone, " + preferenceColumns + ", last_seen_version, setup_completed_at, created_at"
 
 func (u *User) scanTargets() []any {
-	targets := []any{&u.ID, &u.FirstName, &u.LastName, &u.Username, &u.Email, &u.PrimaryCurrency, &u.Country, &u.Timezone}
+	targets := []any{&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.Role, &u.PrimaryCurrency, &u.Country, &u.Timezone}
 	targets = append(targets, u.Preferences.scanTargets()...)
 	return append(targets, &u.LastSeenVersion, &u.SetupCompletedAt, &u.CreatedAt)
 }

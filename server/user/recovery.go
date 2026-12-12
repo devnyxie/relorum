@@ -1,13 +1,16 @@
 package user
 
 import (
+	"crypto/rand"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"log"
 	"strings"
 
 	"github.com/devnyxie/relorum/auth"
 	"github.com/devnyxie/relorum/emailaddr"
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -91,6 +94,10 @@ func (s *Service) ForgotPassword(c *echo.Context) error {
 	email, err := emailaddr.Parse(req.Email)
 	if err != nil {
 		return c.JSON(400, err.Error())
+	}
+	if s.Mail == nil {
+		// Answered before the lookup: whether the account exists stays private.
+		return sentResponse(c, errMailDisabled)
 	}
 	u, _, err := s.userByEmail(email)
 	if err == nil {
@@ -232,6 +239,36 @@ func sentResponse(c *echo.Context, err error) error {
 	if err == nil || errors.Is(err, sql.ErrNoRows) || errors.Is(err, errCodeTooSoon) {
 		return c.NoContent(204)
 	}
+	if errors.Is(err, errMailDisabled) {
+		return c.JSON(503, "email isn't set up on this instance: ask its owner to reset your password")
+	}
 	log.Println("Error sending code:", err)
 	return c.JSON(500, "internal server error")
+}
+
+// ResetPasswordOffline gives the account a new random password and signs it
+// out everywhere - `relorum reset-password`, for instances without email.
+func (s *Service) ResetPasswordOffline(email string) (string, error) {
+	email = emailaddr.Normalize(email)
+	b := make([]byte, 12)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	password := base64.RawURLEncoding.EncodeToString(b)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return "", err
+	}
+	var id uuid.UUID
+	err = s.DB.QueryRow(
+		`UPDATE users SET password_hash=$1, email_verified_at=COALESCE(email_verified_at, now()) WHERE email=$2 RETURNING id`,
+		string(hash), email,
+	).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", errors.New("no account with that email")
+	}
+	if err != nil {
+		return "", err
+	}
+	return password, s.Auth.DeleteAllSessions(id)
 }

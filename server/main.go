@@ -19,11 +19,12 @@ import (
 	"github.com/devnyxie/relorum/bank"
 	"github.com/devnyxie/relorum/config"
 	"github.com/devnyxie/relorum/customicons"
+	schema "github.com/devnyxie/relorum/db"
 	"github.com/devnyxie/relorum/debug"
-	"github.com/devnyxie/relorum/demo"
 	"github.com/devnyxie/relorum/expenses"
 	"github.com/devnyxie/relorum/fsq"
 	"github.com/devnyxie/relorum/fx"
+	"github.com/devnyxie/relorum/instance"
 	"github.com/devnyxie/relorum/goals"
 	"github.com/devnyxie/relorum/income"
 	"github.com/devnyxie/relorum/mail"
@@ -33,12 +34,10 @@ import (
 	"github.com/devnyxie/relorum/payments"
 	"github.com/devnyxie/relorum/tags"
 	"github.com/devnyxie/relorum/user"
-	"github.com/devnyxie/relorum/waitlist"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
-	"github.com/pressly/goose/v3"
 )
 
 // App composes every domain package's service and holds the process-wide
@@ -52,7 +51,7 @@ type App struct {
 	User        *user.Service
 	Admin       *admin.Service
 	Debug       *debug.Service
-	Waitlist    *waitlist.Service
+	Instance    *instance.Service
 	Goals       *goals.Service
 	Accounts    *accounts.Service
 	Tags        *tags.Service
@@ -94,12 +93,7 @@ func (a *App) init() error {
 	}
 	fmt.Println("connected...")
 
-	if err := goose.SetDialect("postgres"); err != nil {
-		db.Close()
-		return err
-	}
-
-	if err := goose.Up(db, "db/migrations"); err != nil {
+	if err := schema.Migrate(db); err != nil {
 		db.Close()
 		return err
 	}
@@ -127,10 +121,10 @@ func (a *App) init() error {
 	if err != nil {
 		log.Printf("GitHub sign-in disabled: %v", err)
 	}
-	a.User = user.NewService(db, a.Auth, a.OAuth, google, github, mail.FromEnv())
+	mailer := mail.FromEnv()
+	a.User = user.NewService(db, a.Auth, a.OAuth, google, github, mailer)
 	a.Admin = admin.NewService(db)
 	a.Debug = debug.NewService(db)
-	a.Waitlist = waitlist.NewService(db)
 	a.FX = fx.NewService(db)
 	a.Goals = goals.NewService(db, a.FX)
 	a.Accounts = accounts.NewService(db, a.FX)
@@ -151,6 +145,9 @@ func (a *App) init() error {
 		log.Printf("Bank sync disabled: %v", err)
 	}
 	a.Bank = bank.NewService(db, eb, a.Merchants, a.FSQ, a.Payments, a.Debug)
+	a.Instance = &instance.Service{DB: db, Version: version, Features: instance.Features{
+		Bank: eb != nil, Mail: mailer != nil, Google: google != nil, GitHub: github != nil,
+	}}
 
 	a.Expenses = expenses.NewService(db, a.Goals, a.FSQ, a.Payments, a.FX)
 	if err := a.Expenses.FailInterruptedRecategorizeRuns(); err != nil {
@@ -203,10 +200,6 @@ func (a *App) init() error {
 	return nil
 }
 
-func (a *App) demoSeeder() demo.Seeder {
-	return demo.Seeder{DB: a.DB, Bank: a.Bank}
-}
-
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -223,22 +216,9 @@ func main() {
 
 	defer app.DB.Close()
 
-	// `go run . migrate` only applies migrations (init does) and exits.
-	if len(os.Args) > 1 && os.Args[1] == "migrate" {
-		return
-	}
-
-	// `go run . reseed-demo` rebuilds the demo accounts with history
-	// current to today, then exits.
-	if len(os.Args) > 1 && os.Args[1] == "reseed-demo" {
-		if os.Getenv("SEED_DEV_DATA") != "true" {
-			log.Fatal("reseed-demo needs SEED_DEV_DATA=true - it never runs outside development")
-		}
-		if err := app.demoSeeder().Reset(); err != nil {
-			log.Fatalf("Resetting demo accounts: %v", err)
-		}
-		if err := app.demoSeeder().Seed(); err != nil {
-			log.Fatalf("Seeding demo accounts: %v", err)
+	if len(os.Args) > 1 {
+		if err := app.runCommand(os.Args[1], os.Args[2:]); err != nil {
+			log.Fatal(err)
 		}
 		return
 	}
@@ -252,8 +232,14 @@ func main() {
 		AllowCredentials: true,
 	}))
 
-	e.GET("/users/:id", app.User.GetUser)
-	e.POST("/waitlist", app.Waitlist.CreateEntry)
+	e.GET("/instance", app.Instance.Status)
+	e.GET("/instance/invites/preview", app.Instance.PreviewInvite)
+	owner := func(h echo.HandlerFunc) echo.HandlerFunc { return app.Auth.RequireAuth(app.Instance.RequireOwner(h)) }
+	e.GET("/instance/invites", owner(app.Instance.ListInvites))
+	e.POST("/instance/invites", owner(app.Instance.HandleCreateInvite))
+	e.DELETE("/instance/invites/:id", owner(app.Instance.RevokeInvite))
+	e.GET("/instance/members", owner(app.Instance.ListMembers))
+	e.DELETE("/instance/members/:id", owner(app.removeMember))
 
 	e.POST("/auth/signup", app.User.Signup)
 	e.POST("/auth/login", app.User.Login)
@@ -366,19 +352,17 @@ func main() {
 	e.GET("/custom-icons/:id/image", app.Auth.RequireAuth(app.CustomIcons.ServeImage))
 	e.DELETE("/custom-icons/:id", app.Auth.RequireAuth(app.CustomIcons.Delete))
 
-	// Admin panel - gated by ADMIN_EMAIL (auth.IsAdminEmail), since these
-	// routes touch data across every user, not just the caller's own.
+	// Owner-only: these routes touch data across every account.
 	// Merchant categories are read-only; the pattern list lives in
 	// server/merchants/seed.go, edited via pull request.
-	e.GET("/admin/waitlist", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.Admin.ListWaitlist)))
-	e.GET("/admin/reported-transactions", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.Admin.ListReportedTransactions)))
-	e.DELETE("/admin/reported-transactions/:id", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.Admin.DismissReportedTransaction)))
-	e.GET("/admin/debug/:kind", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.Debug.Get)))
-	e.GET("/admin/debug/export", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.Bank.ExportEnableBanking)))
-	e.GET("/admin/merchant-categories", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.Merchants.ListMerchantCategories)))
-	e.GET("/admin/merchant-categories/suggestions", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.Merchants.GetCorrectionSuggestions)))
-	e.GET("/admin/fsq-places/dry-run", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.FSQ.DryRunFSQMatches)))
-	e.GET("/admin/fx", app.Auth.RequireAuth(app.Admin.RequireAdmin(app.FX.Status)))
+	e.GET("/admin/reported-transactions", owner(app.Admin.ListReportedTransactions))
+	e.DELETE("/admin/reported-transactions/:id", owner(app.Admin.DismissReportedTransaction))
+	e.GET("/admin/debug/:kind", owner(app.Debug.Get))
+	e.GET("/admin/debug/export", owner(app.Bank.ExportEnableBanking))
+	e.GET("/admin/merchant-categories", owner(app.Merchants.ListMerchantCategories))
+	e.GET("/admin/merchant-categories/suggestions", owner(app.Merchants.GetCorrectionSuggestions))
+	e.GET("/admin/fsq-places/dry-run", owner(app.FSQ.DryRunFSQMatches))
+	e.GET("/admin/fx", owner(app.FX.Status))
 
 	app.FX.Start(ctx)
 

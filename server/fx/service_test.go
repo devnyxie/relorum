@@ -4,33 +4,18 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"os"
+	"github.com/devnyxie/relorum/internal/testdb"
 	"testing"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/joho/godotenv"
 	"github.com/shopspring/decimal"
 )
 
-// testDB is the dev database with rates already synced (the API keeps
-// them current); tests here read them and never write fake rates.
+// testDB has a rate for every currency on every recent day (see testdb).
 func testDB(t *testing.T) *sql.DB {
 	t.Helper()
-	_ = godotenv.Load("../.env")
-	user, pass, host, port, name := os.Getenv("POSTGRES_USER"), os.Getenv("POSTGRES_PASSWORD"), os.Getenv("POSTGRES_HOST"), os.Getenv("POSTGRES_PORT"), os.Getenv("POSTGRES_DB")
-	if user == "" || pass == "" || host == "" || port == "" || name == "" {
-		t.Skip("Postgres connection env vars not set (see server/.env)")
-	}
-	db, err := sql.Open("pgx", fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable", user, pass, host, port, name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Ping(); err != nil {
-		t.Skipf("Postgres not reachable: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := testdb.Open(t)
 	var days int
 	if err := db.QueryRow(`SELECT count(DISTINCT day) FROM fx_daily`).Scan(&days); err != nil || days < 30 {
 		t.Skip("fx_daily not synced yet")

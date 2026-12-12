@@ -3,15 +3,13 @@ package income
 import (
 	"database/sql"
 	"errors"
-	"fmt"
-	"os"
+	"github.com/devnyxie/relorum/internal/testdb"
 	"testing"
 	"time"
 
 	"github.com/devnyxie/relorum/flexible"
 	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/joho/godotenv"
 )
 
 func day(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
@@ -78,17 +76,7 @@ func TestSource_Validate(t *testing.T) {
 
 func testDB(t *testing.T) *sql.DB {
 	t.Helper()
-	_ = godotenv.Load("../.env")
-	dsn := fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable",
-		os.Getenv("POSTGRES_USER"), os.Getenv("POSTGRES_PASSWORD"), os.Getenv("POSTGRES_HOST"), os.Getenv("POSTGRES_PORT"), os.Getenv("POSTGRES_DB"))
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Ping(); err != nil {
-		t.Skipf("Postgres not reachable - skipping integration test (%v)", err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := testdb.Open(t)
 	return db
 }
 
@@ -96,8 +84,8 @@ func testUser(t *testing.T, db *sql.DB) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO users (id, username, email, first_name, last_name, primary_currency) VALUES ($1,$2,$3,'Income','Test','PLN')`,
-		id, "income-test-"+id.String(), "income-test-"+id.String()+"@example.invalid",
+		`INSERT INTO users (id, email, first_name, last_name, primary_currency) VALUES ($1,$2,'Income','Test','PLN')`,
+		id, "income-test-"+id.String()+"@example.invalid",
 	); err != nil {
 		t.Fatal(err)
 	}

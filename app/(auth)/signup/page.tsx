@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useRef, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
@@ -12,7 +12,8 @@ import { EMAIL_MAX_LENGTH, NAME_MAX_LENGTH, isPlausibleEmail } from "@/lib/accou
 import { PASSWORD_RULES, isAcceptablePassword } from "@/lib/password-policy";
 import { AuthField, AuthHeading, FormError } from "@/components/auth/auth-field";
 import { NewPasswordFields } from "@/components/auth/new-password-fields";
-import { OAuthButtons, OrDivider } from "@/components/auth/oauth-buttons";
+import { OAuthButtons, OrDivider, enabledProviders } from "@/components/auth/oauth-buttons";
+import { previewInvite, useInstanceStatus } from "@/lib/instance-api";
 import { CodeStep } from "@/components/auth/code-step";
 
 export default function SignUpPage() {
@@ -25,12 +26,46 @@ export default function SignUpPage() {
 
 const INPUT = "h-10";
 
+// Who may sign up: the first visitor (who will own the instance), or
+// someone holding an invite link.
+type Admission =
+  | { kind: "loading" }
+  | { kind: "owner" }
+  | { kind: "invited"; invitedBy: string }
+  | { kind: "closed"; reason: "none" | "invalid" };
+
+function useAdmission(invite: string): Admission {
+  const instance = useInstanceStatus();
+  const [preview, setPreview] = useState<{ invitedBy: string } | "invalid" | null>(null);
+
+  useEffect(() => {
+    if (!invite) return;
+    let live = true;
+    previewInvite(invite).then(
+      (p) => live && setPreview({ invitedBy: p.invited_by }),
+      () => live && setPreview("invalid"),
+    );
+    return () => {
+      live = false;
+    };
+  }, [invite]);
+
+  if (!instance) return { kind: "loading" };
+  if (instance.needs_owner) return { kind: "owner" };
+  if (!invite) return { kind: "closed", reason: "none" };
+  if (!preview) return { kind: "loading" };
+  if (preview === "invalid") return { kind: "closed", reason: "invalid" };
+  return { kind: "invited", invitedBy: preview.invitedBy };
+}
+
 function SignUpForm() {
   const router = useRouter();
   const params = useSearchParams();
   const formRef = useRef<HTMLFormElement>(null);
-  const inviteRef = useRef<HTMLInputElement>(null);
-  const [inviteCode, setInviteCode] = useState(params.get("invite") ?? "");
+  const invite = params.get("invite") ?? "";
+  const admission = useAdmission(invite);
+  const instance = useInstanceStatus();
+  const providers = enabledProviders(instance?.features);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState(params.get("email") ?? "");
@@ -38,24 +73,16 @@ function SignUpForm() {
   const [confirm, setConfirm] = useState("");
   const [emailTouched, setEmailTouched] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const [inviteRequested, setInviteRequested] = useState(false);
-  const [inviteRejected, setInviteRejected] = useState(params.get("error") === "oauth_invite_required");
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState<string | null>(() => {
     const code = params.get("error");
-    return code && code !== "oauth_invite_required" ? oauthErrorMessage(code) : null;
+    return code ? oauthErrorMessage(code) : null;
   });
   const [verifying, setVerifying] = useState<string | null>(null);
 
-  const hasInvite = inviteCode.trim() !== "";
   const hasName = firstName.trim() !== "";
   const emailValid = isPlausibleEmail(email);
   const passwordOk = isAcceptablePassword(password, confirm, email);
-  const inviteError = inviteRejected
-    ? "That invite code isn't valid."
-    : (submitted || inviteRequested) && !hasInvite
-      ? "Enter your invite code"
-      : null;
   const nameError = submitted && !hasName ? "Enter your first name" : null;
   const emailError =
     (submitted || emailTouched) && !emailValid ? (email.trim() ? "Enter a valid email address" : "Enter your email") : null;
@@ -67,7 +94,7 @@ function SignUpForm() {
     e.preventDefault();
     setSubmitted(true);
     setFormError(null);
-    if (!hasInvite || !hasName || !emailValid || !passwordOk) {
+    if (!hasName || !emailValid || !passwordOk) {
       focusFirstInvalid();
       return;
     }
@@ -78,18 +105,12 @@ function SignUpForm() {
         lastName: lastName.trim(),
         email: email.trim(),
         password,
-        inviteCode: inviteCode.trim(),
+        invite: invite || undefined,
       });
       if (needsVerification(result)) setVerifying(result.email);
       else router.push("/");
     } catch (err) {
-      const message = authErrorMessage(err, "Couldn't create your account. Try again.");
-      if (err instanceof Error && err.message === "invalid invite code") {
-        setInviteRejected(true);
-        focusFirstInvalid();
-      } else {
-        setFormError(message);
-      }
+      setFormError(authErrorMessage(err, "Couldn't create your account. Try again."));
     } finally {
       setLoading(false);
     }
@@ -113,55 +134,45 @@ function SignUpForm() {
     );
   }
 
-  return (
-    <>
+  if (admission.kind === "loading") return null;
+
+  if (admission.kind === "closed") {
+    return (
       <AuthHeading
-        title="Create your account"
+        title={admission.reason === "invalid" ? "This invite link doesn't work" : "Relorum is invite-only"}
         description={
           <>
-            Already have one?{" "}
+            {admission.reason === "invalid"
+              ? "It has expired or was already used. Ask for a new one."
+              : "Accounts on this Relorum are made from invite links. Ask whoever runs it for one."}{" "}
             <Link href={authHref("/signin", { email })} className="font-medium text-foreground underline-offset-4 hover:underline">
               Sign in
             </Link>
           </>
         }
       />
+    );
+  }
+
+  const owner = admission.kind === "owner";
+  return (
+    <>
+      <AuthHeading
+        title={owner ? "Set up your Relorum" : "Create your account"}
+        description={
+          owner
+            ? "Create the owner account. You'll run this instance and can invite others later."
+            : `${admission.invitedBy} invited you to their Relorum.`
+        }
+      />
       {formError && <div className="mb-6"><FormError>{formError}</FormError></div>}
       <form ref={formRef} onSubmit={handleSubmit} method="post" noValidate className="flex flex-col gap-4">
-        <AuthField label="Invite code" error={inviteError} hint="Relorum is invite-only while in early access.">
-          {({ id, describedBy, invalid }) => (
-            <Input
-              ref={inviteRef}
-              id={id}
-              name="invite_code"
-              required
-              autoFocus={!hasInvite}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              aria-describedby={describedBy}
-              aria-invalid={invalid}
-              value={inviteCode}
-              onChange={(e) => {
-                setInviteCode(e.target.value);
-                setInviteRejected(false);
-                setFormError(null);
-              }}
-              className={INPUT}
-            />
-          )}
-        </AuthField>
-        <OAuthButtons
-          flow="signup"
-          inviteCode={inviteCode}
-          canStart={() => {
-            setInviteRequested(true);
-            if (hasInvite) return true;
-            inviteRef.current?.focus();
-            return false;
-          }}
-        />
-        <OrDivider>or with email</OrDivider>
+        {providers.length > 0 && (
+          <>
+            <OAuthButtons flow="signup" invite={invite || undefined} providers={providers} />
+            <OrDivider>or with email</OrDivider>
+          </>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <AuthField label="First name" error={nameError}>
             {({ id, describedBy, invalid }) => (
@@ -169,7 +180,7 @@ function SignUpForm() {
                 id={id}
                 name="first_name"
                 required
-                autoFocus={hasInvite}
+                autoFocus
                 autoComplete="given-name"
                 maxLength={NAME_MAX_LENGTH}
                 aria-describedby={describedBy}
@@ -231,19 +242,8 @@ function SignUpForm() {
         />
         <Button type="submit" disabled={loading} className="mt-2 h-10 justify-center pointer-coarse:h-11">
           {loading && <Loader2 className="size-3.5 animate-spin" />}
-          Create account
+          {owner ? "Create owner account" : "Create account"}
         </Button>
-        <p className="text-caption text-pretty text-muted-foreground">
-          By creating an account you agree to the{" "}
-          <Link href="/legal/terms" className="underline underline-offset-2 hover:text-foreground">
-            Terms
-          </Link>{" "}
-          and{" "}
-          <Link href="/legal/privacy" className="underline underline-offset-2 hover:text-foreground">
-            Privacy Policy
-          </Link>
-          .
-        </p>
       </form>
     </>
   );

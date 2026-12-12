@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useRef, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
@@ -12,7 +12,8 @@ import { EMAIL_MAX_LENGTH, isPlausibleEmail } from "@/lib/account-fields";
 import { rememberLogin } from "@/lib/last-login";
 import { AuthField, AuthHeading, FormError } from "@/components/auth/auth-field";
 import { PasswordInput } from "@/components/auth/password-input";
-import { OAuthButtons, OrDivider } from "@/components/auth/oauth-buttons";
+import { OAuthButtons, OrDivider, enabledProviders } from "@/components/auth/oauth-buttons";
+import { useInstanceStatus } from "@/lib/instance-api";
 import { CodeStep } from "@/components/auth/code-step";
 
 export default function SignInPage() {
@@ -37,6 +38,13 @@ function SignInForm() {
   });
   // Set when the account still has to prove its email.
   const [verifying, setVerifying] = useState<string | null>(null);
+  const instance = useInstanceStatus();
+  const providers = enabledProviders(instance?.features);
+
+  // A fresh instance has nobody to sign in as: its owner signs up first.
+  useEffect(() => {
+    if (instance?.needs_owner) router.replace("/signup");
+  }, [instance, router]);
 
   const emailValid = isPlausibleEmail(email);
   const emailError = submitted && !emailValid ? (email.trim() ? "Enter a valid email address" : "Enter your email") : null;
@@ -84,18 +92,15 @@ function SignInForm() {
     <>
       <AuthHeading
         title="Sign in to Relorum"
-        description={
-          <>
-            New here?{" "}
-            <Link href={authHref("/signup", { email })} className="font-medium text-foreground underline-offset-4 hover:underline">
-              Create an account
-            </Link>
-          </>
-        }
+        description="New here? Ask whoever runs this Relorum for an invite link."
       />
       {formError && <div className="mb-6"><FormError>{formError}</FormError></div>}
-      <OAuthButtons flow="signin" />
-      <OrDivider>or with email</OrDivider>
+      {providers.length > 0 && (
+        <>
+          <OAuthButtons flow="signin" providers={providers} />
+          <OrDivider>or with email</OrDivider>
+        </>
+      )}
       <form ref={formRef} onSubmit={handleSubmit} method="post" noValidate className="flex flex-col gap-4">
         <AuthField label="Email" error={emailError}>
           {({ id, describedBy, invalid }) => (

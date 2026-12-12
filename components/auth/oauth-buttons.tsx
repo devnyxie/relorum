@@ -14,15 +14,15 @@ const PROVIDERS: { id: OAuthProvider; label: string; Icon: typeof SiGoogle }[] =
 
 // Navigates on click rather than rendering an href: the API origin can depend
 // on window.location (see lib/api-config.ts), which doesn't exist during SSR.
-// `canStart` lets the page stop a flow it knows will bounce (no invite code).
+// Only the providers this instance has configured are offered.
 export function OAuthButtons({
   flow,
-  inviteCode,
-  canStart,
+  invite,
+  providers,
 }: {
   flow: "signup" | "signin";
-  inviteCode?: string;
-  canStart?: () => boolean;
+  invite?: string;
+  providers: OAuthProvider[];
 }) {
   const [pending, setPending] = useState<OAuthProvider | null>(null);
   const [lastUsed, setLastUsed] = useState<LoginMethod | null>(null);
@@ -36,15 +36,14 @@ export function OAuthButtons({
   }, [flow]);
 
   function start(provider: OAuthProvider) {
-    if (canStart && !canStart()) return;
     setPending(provider);
     rememberLogin(provider);
-    window.location.assign(oauthStartURL(provider, flow, { inviteCode: inviteCode?.trim() }));
+    window.location.assign(oauthStartURL(provider, flow, { invite }));
   }
 
   return (
-    <div className="grid grid-cols-2 gap-2.5">
-      {PROVIDERS.map(({ id, label, Icon }) => (
+    <div className={providers.length > 1 ? "grid grid-cols-2 gap-2.5" : "grid gap-2.5"}>
+      {PROVIDERS.filter((p) => providers.includes(p.id)).map(({ id, label, Icon }) => (
         <Button
           key={id}
           type="button"
@@ -64,6 +63,11 @@ export function OAuthButtons({
       ))}
     </div>
   );
+}
+
+export function enabledProviders(features: { google: boolean; github: boolean } | undefined): OAuthProvider[] {
+  if (!features) return [];
+  return PROVIDERS.map((p) => p.id).filter((id) => features[id]);
 }
 
 export function OrDivider({ children = "or" }: { children?: React.ReactNode }) {

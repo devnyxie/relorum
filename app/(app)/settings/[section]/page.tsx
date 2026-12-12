@@ -24,7 +24,7 @@ export default function Page() {
   const { user } = useAuth();
   const section = SETTINGS_SECTIONS.find((s) => s.slug === slug);
   const Content = SECTION_CONTENT[slug];
-  if (!section || !Content || (section.adminOnly && !user?.is_admin)) notFound();
+  if (!section || !Content || (section.adminOnly && user?.role !== "owner")) notFound();
 
   return (
     <SettingsPage title={section.label}>

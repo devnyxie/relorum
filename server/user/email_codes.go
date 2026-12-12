@@ -24,6 +24,9 @@ const (
 	purposeResetPassword codePurpose = "reset_password"
 )
 
+// errMailDisabled: the instance has no SMTP server, so no code can be sent.
+var errMailDisabled = errors.New("email is not set up on this instance")
+
 const (
 	codeTTL         = 10 * time.Minute
 	maxCodeAttempts = 5
@@ -54,6 +57,9 @@ func newCode() (string, error) {
 // issueCode emails a fresh code, replacing any earlier one for the same
 // purpose. Rate-limited per user so it can't be used to spam an inbox.
 func (s *Service) issueCode(ctx context.Context, userID uuid.UUID, email string, purpose codePurpose) error {
+	if s.Mail == nil {
+		return errMailDisabled
+	}
 	var recent int
 	var last sql.NullTime
 	if err := s.DB.QueryRowContext(ctx,

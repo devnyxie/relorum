@@ -1,5 +1,4 @@
 import type { ComponentType } from "react";
-import { AdminWaitlist } from "./waitlist";
 import { AdminMerchantCategories } from "./merchant-categories";
 import { AdminReportedTransactions } from "./reported-transactions";
 import { AdminExchangeRates } from "./exchange-rates";
@@ -15,7 +14,6 @@ export const ADMIN_GROUPS = [
   {
     label: "Admin",
     tabs: [
-      { slug: "waitlist", label: "Waitlist", Content: AdminWaitlist },
       { slug: "merchant-categories", label: "Merchant categories", Content: AdminMerchantCategories },
       { slug: "reported-transactions", label: "Reported transactions", Content: AdminReportedTransactions },
       { slug: "exchange-rates", label: "Exchange rates", Content: AdminExchangeRates },

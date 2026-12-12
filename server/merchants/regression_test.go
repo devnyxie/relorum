@@ -8,36 +8,18 @@ package merchants_test
 
 import (
 	"database/sql"
-	"fmt"
+	"github.com/devnyxie/relorum/internal/testdb"
 	"os"
 	"testing"
 
 	"github.com/devnyxie/relorum/fsq"
 	"github.com/devnyxie/relorum/merchants"
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/joho/godotenv"
 )
 
 func testDB(t *testing.T) *sql.DB {
 	t.Helper()
-	_ = godotenv.Load("../.env")
-	user := os.Getenv("POSTGRES_USER")
-	pass := os.Getenv("POSTGRES_PASSWORD")
-	port := os.Getenv("POSTGRES_PORT")
-	name := os.Getenv("POSTGRES_DB")
-	host := os.Getenv("POSTGRES_HOST")
-	if user == "" || pass == "" || port == "" || name == "" || host == "" {
-		t.Skip("Postgres connection env vars not set (see server/.env) - skipping integration test")
-	}
-	dsn := fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable", user, pass, host, port, name)
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatalf("sql.Open: %v", err)
-	}
-	if err := db.Ping(); err != nil {
-		t.Skip("Postgres not reachable - skipping integration test")
-	}
-	return db
+	return testdb.Open(t)
 }
 
 // TestEligibleMerchantPatternsExcludeCategoryWords guards the exact bug
@@ -80,7 +62,7 @@ func TestMerchantsCatalogMatchesSeed(t *testing.T) {
 
 	type row struct {
 		cleanName, category string
-		generic              bool
+		generic             bool
 	}
 	dbRows := map[string]row{}
 	for rows.Next() {

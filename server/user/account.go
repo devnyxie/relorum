@@ -1,20 +1,15 @@
 package user
 
 import (
-	"crypto/rand"
-	"crypto/subtle"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
-	"os"
-	"strings"
 	"time"
 
 	"github.com/devnyxie/relorum/auth"
 	"github.com/devnyxie/relorum/emailaddr"
+	"github.com/devnyxie/relorum/instance"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/labstack/echo/v5"
@@ -27,79 +22,35 @@ import (
 // server/user/oauth.go).
 var ErrEmailTaken = errors.New("email already registered")
 
-// createUser is the row-insert shared by password signup and OAuth
-// signup: generate an id, derive a username from the email with
-// collision-retry, insert. passwordHash is NULL for an OAuth-only
-// account - Login already treats a NULL hash as "can't password login"
-// via the sql.NullString check below. emailVerified is true when a
-// provider vouched for the address; a password signup proves it by code.
-func createUser(db *sql.DB, firstName, lastName, email string, passwordHash sql.NullString, emailVerified bool) (uuid.UUID, string, error) {
-	id, err := uuid.NewRandom()
+// createUser inserts the account and gives it its place in the instance
+// (owner or invited member) in one transaction. passwordHash is NULL for an
+// OAuth-only account. emailVerified is true when a provider vouched for the
+// address or the instance can't send mail to prove it.
+func createUser(db *sql.DB, firstName, lastName, email string, passwordHash sql.NullString, emailVerified bool, inviteToken string) (uuid.UUID, error) {
+	tx, err := db.Begin()
 	if err != nil {
-		return uuid.UUID{}, "", err
+		return uuid.Nil, err
 	}
+	defer tx.Rollback()
 
+	id := uuid.New()
 	now := time.Now().UTC()
-	verifiedAt := sql.NullTime{Time: now, Valid: emailVerified}
-	base := deriveUsername(email)
-	username := base
-	for attempt := 0; ; attempt++ {
-		_, err = db.Exec(
-			`INSERT INTO users (id, username, email, first_name, last_name, password_hash, email_verified_at, created_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-			id, username, email, firstName, lastName, passwordHash, verifiedAt, now,
-		)
-		if err == nil {
-			return id, username, nil
-		}
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			if strings.Contains(pgErr.ConstraintName, "email") {
-				return uuid.UUID{}, "", ErrEmailTaken
-			}
-			if attempt >= 5 {
-				return uuid.UUID{}, "", fmt.Errorf("too many username collisions")
-			}
-			suffix, sErr := randomSuffix()
-			if sErr != nil {
-				return uuid.UUID{}, "", sErr
-			}
-			username = base + "-" + suffix
-			continue
-		}
-		return uuid.UUID{}, "", err
+	_, err = tx.Exec(
+		`INSERT INTO users (id, email, first_name, last_name, password_hash, email_verified_at, created_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		id, email, firstName, lastName, passwordHash, sql.NullTime{Time: now, Valid: emailVerified}, now,
+	)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return uuid.Nil, ErrEmailTaken
 	}
-}
-
-// deriveUsername turns an email local-part into a username - username has
-// no user-facing purpose today (it's an existing NOT NULL column nothing
-// displays), so it's derived rather than collected at signup.
-func deriveUsername(email string) string {
-	local := email
-	if i := strings.Index(email, "@"); i >= 0 {
-		local = email[:i]
+	if err != nil {
+		return uuid.Nil, err
 	}
-	var b strings.Builder
-	for _, r := range local {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-			b.WriteRune(r)
-		case r >= 'A' && r <= 'Z':
-			b.WriteRune(r + 32)
-		}
+	if _, err := instance.Join(tx, id, inviteToken); err != nil {
+		return uuid.Nil, err
 	}
-	if b.Len() == 0 {
-		return "user"
-	}
-	return b.String()
-}
-
-func randomSuffix() (string, error) {
-	b := make([]byte, 4)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b), nil
+	return id, tx.Commit()
 }
 
 type signupRequest struct {
@@ -107,7 +58,8 @@ type signupRequest struct {
 	LastName   string `json:"last_name"`
 	Email      string `json:"email"`
 	Password   string `json:"password"`
-	InviteCode string `json:"invite_code"`
+	// Required once the instance has an owner.
+	Invite string `json:"invite"`
 	// Optional, from the browser: the account starts in the visitor's own
 	// currency and time zone instead of a server-side guess.
 	Currency string `json:"currency"`
@@ -123,10 +75,6 @@ func (s *Service) Signup(c *echo.Context) error {
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&req); err != nil {
 		return c.JSON(400, "invalid JSON body")
-	}
-
-	if !inviteCodeMatches(req.InviteCode) {
-		return c.JSON(403, "invalid invite code")
 	}
 
 	firstName, lastName, err := parseNames(req.FirstName, req.LastName)
@@ -147,7 +95,8 @@ func (s *Service) Signup(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 
-	id, _, err := createUser(s.DB, firstName, lastName, email, sql.NullString{String: string(hash), Valid: true}, false)
+	verified := s.Mail == nil
+	id, err := createUser(s.DB, firstName, lastName, email, sql.NullString{String: string(hash), Valid: true}, verified, req.Invite)
 	if errors.Is(err, ErrEmailTaken) {
 		// Nobody has proven an unverified signup's address, so signing up
 		// again just replaces its details; the code still goes to the inbox.
@@ -160,6 +109,9 @@ func (s *Service) Signup(c *echo.Context) error {
 			return c.JSON(409, "email already registered")
 		}
 	}
+	if errors.Is(err, instance.ErrInviteRequired) {
+		return c.JSON(403, "this instance only accepts new accounts through an invite link")
+	}
 	if err != nil {
 		log.Println("Error creating user:", err)
 		return c.JSON(500, "internal server error")
@@ -168,17 +120,19 @@ func (s *Service) Signup(c *echo.Context) error {
 		log.Println("Error applying signup region:", err)
 	}
 
+	if verified {
+		u, err := s.userByID(id)
+		if err != nil {
+			log.Println("Error loading new user:", err)
+			return c.JSON(500, "internal server error")
+		}
+		return s.startSession(c, u)
+	}
 	// No session until the address is proven (POST /auth/verify-email).
 	if err := s.issueCode(c.Request().Context(), id, email, purposeVerifyEmail); err != nil {
 		log.Println("Error sending verification code:", err)
 	}
 	return c.JSON(202, verificationRequired(email))
-}
-
-// inviteCodeMatches gates every new account; no INVITE_CODE means nobody gets in.
-func inviteCodeMatches(code string) bool {
-	want := os.Getenv("INVITE_CODE")
-	return want != "" && subtle.ConstantTimeCompare([]byte(strings.TrimSpace(code)), []byte(want)) == 1
 }
 
 // The response for a password account that still has to enter its code.
@@ -219,6 +173,15 @@ func (s *Service) Login(c *echo.Context) error {
 	if bcrypt.CompareHashAndPassword([]byte(hash.String), []byte(req.Password)) != nil {
 		return c.JSON(401, "invalid email or password")
 	}
+	if !verified && s.Mail == nil {
+		// Mail was switched off after this account signed up: the code can
+		// never arrive, and the password is proof enough.
+		if _, err := s.DB.Exec(`UPDATE users SET email_verified_at=now() WHERE id=$1`, u.ID); err != nil {
+			log.Println("Error verifying account:", err)
+			return c.JSON(500, "internal server error")
+		}
+		verified = true
+	}
 	if !verified {
 		if err := s.issueCode(c.Request().Context(), u.ID, u.Email, purposeVerifyEmail); err != nil && !errors.Is(err, errCodeTooSoon) {
 			log.Println("Error sending verification code:", err)
@@ -236,7 +199,6 @@ func (s *Service) startSession(c *echo.Context, u User) error {
 		return c.JSON(500, "internal server error")
 	}
 	c.SetCookie(auth.SessionCookie(token, int(auth.SessionDuration.Seconds())))
-	u.IsAdmin = auth.IsAdminEmail(u.Email)
 	return c.JSON(200, u)
 }
 
@@ -248,14 +210,17 @@ func (s *Service) Logout(c *echo.Context) error {
 	return c.JSON(200, map[string]string{"status": "signed out"})
 }
 
-func (s *Service) Me(c *echo.Context) error {
-	userID := auth.UserIDFromContext(c)
+func (s *Service) userByID(id uuid.UUID) (User, error) {
 	var u User
-	err := s.DB.QueryRow("SELECT "+userColumns+" FROM users WHERE id=$1", userID).Scan(u.scanTargets()...)
+	err := s.DB.QueryRow("SELECT "+userColumns+" FROM users WHERE id=$1", id).Scan(u.scanTargets()...)
+	return u, err
+}
+
+func (s *Service) Me(c *echo.Context) error {
+	u, err := s.userByID(auth.UserIDFromContext(c))
 	if err != nil {
 		log.Println("Error loading current user:", err)
 		return c.JSON(500, "internal server error")
 	}
-	u.IsAdmin = auth.IsAdminEmail(u.Email)
 	return c.JSON(200, u)
 }

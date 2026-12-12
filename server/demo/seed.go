@@ -22,7 +22,7 @@ import (
 const Password = "devpassword123"
 
 type account struct {
-	username, email, firstName, lastName, country, currency, timezone string
+	slug, email, firstName, lastName, country, currency, timezone string
 	banks                                                             []demoBank
 }
 
@@ -74,7 +74,7 @@ func (s Seeder) Reset() error {
 
 func (s Seeder) seedAccount(a account) error {
 	var exists bool
-	if err := s.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM users WHERE username=$1 OR email=$2)`, a.username, a.email).Scan(&exists); err != nil {
+	if err := s.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM users WHERE email=$1)`, a.email).Scan(&exists); err != nil {
 		return err
 	}
 	if exists {
@@ -87,9 +87,12 @@ func (s Seeder) seedAccount(a account) error {
 		return err
 	}
 	now := time.Now().UTC()
+	// On a fresh development database the first demo account runs it, so
+	// the owner's pages are reachable without signing up.
 	if _, err := s.DB.Exec(
-		`INSERT INTO users (id, username, email, first_name, last_name, password_hash, country, primary_currency, timezone, created_at, setup_completed_at, email_verified_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-		userID, a.username, a.email, a.firstName, a.lastName, string(hash), a.country, a.currency, a.timezone, now, now, now,
+		`INSERT INTO users (id, email, first_name, last_name, password_hash, country, primary_currency, timezone, created_at, setup_completed_at, email_verified_at, role)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, CASE WHEN EXISTS (SELECT 1 FROM users WHERE role = 'owner') THEN 'member' ELSE 'owner' END::user_role)`,
+		userID, a.email, a.firstName, a.lastName, string(hash), a.country, a.currency, a.timezone, now, now, now,
 	); err != nil {
 		return err
 	}
@@ -114,7 +117,7 @@ func (s Seeder) seedBank(userID uuid.UUID, a account, i int, b demoBank) error {
 	now := time.Now().UTC()
 	if _, err := s.DB.Exec(
 		`INSERT INTO bank_connections (id, user_id, aspsp_name, custom_name, aspsp_country, session_id, status, created_at) VALUES ($1,$2,$3,NULLIF($4, ''),$5,$6,'active',$7)`,
-		connID, userID, b.name, b.customName, b.country, fmt.Sprintf("demo-session-%s-%d", a.username, i), now,
+		connID, userID, b.name, b.customName, b.country, fmt.Sprintf("demo-session-%s-%d", a.slug, i), now,
 	); err != nil {
 		return err
 	}
@@ -124,7 +127,7 @@ func (s Seeder) seedBank(userID uuid.UUID, a account, i int, b demoBank) error {
 	}
 	if _, err := s.DB.Exec(
 		`INSERT INTO accounts (kind, id, connection_id, user_id, account_uid, iban, name, currency, color, created_at) VALUES ('bank', $1,$2,$3,$4,$5,'Main Account',$6,$7,$8)`,
-		accID, connID, userID, fmt.Sprintf("demo-account-%s-%d", a.username, i), b.iban, b.currency, color, now,
+		accID, connID, userID, fmt.Sprintf("demo-account-%s-%d", a.slug, i), b.iban, b.currency, color, now,
 	); err != nil {
 		return err
 	}
