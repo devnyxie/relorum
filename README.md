@@ -1,42 +1,55 @@
-# [relorum.com](https://relorum.com)
+# Relorum
 
-- Tracks every recurring expense — not just subscriptions, but everyday stuff too (soap, filters, skincare, your pan — everything runs out eventually)
-- Log an item once, and the app learns how long it lasted; repeat a few times and it learns your real usage rate - that usage rate powers "you're about to run out" notifications
+**Your money at a glance, without opening your bank's app.**
 
-## Ideas
+Relorum is a self-hosted money dashboard for you and the people you live with.
+It reads your bank accounts through Open Banking (PSD2, via
+[Enable Banking](https://enablebanking.com)), keeps itself up to date in the
+background, and answers the everyday questions in one look: how much is
+there, what's coming out this month, and what's about to run out.
 
-- **Background work** — a nightly job needs no averaging (stats are already fresh); it just scans predicted dates against today and decides who to notify. It's the only part of the system that needs a clock instead of an event, since "today is within N days of a predicted date" can go true from time passing alone
+- **Glance.** Balances across banks and currencies, upcoming bills and what's
+  left to spend, on one screen that loads in under a second. Installable on
+  your phone.
+- **Runs itself.** Banks are read up to four times a day, as PSD2 allows.
+  Transactions are categorized, recurring payments are recognized, and
+  exchange rates fetch themselves.
+- **Things that run out.** Subscriptions and bills, plus the physical stuff
+  (filters, contact lenses, coffee), predicted from your own history.
+- **Yours.** Your data stays in your Postgres. No accounts with us, no
+  analytics, no subscription.
 
-- **MCP server (free feature)** — expose expenses to an AI agent via MCP so it can:
-  - Review spending and flag anomalies or price hikes
-  - Suggest concrete ways to save money (downgrade tiers, switch providers, consolidate overlapping tools)
-  - Detect unused subscriptions (e.g. no matching usage logged) and cancel them on request
-  - Answer natural-language questions like "what am I paying for that I don't use?"
-  - Let a user's own AI summarize a receipt or statement and call the MCP server to add/update items directly — no manual entry needed
-  - Scope MCP tokens tightly (add/update only, not full read/export) — a leaked add-only token is an annoyance, a leaked full-access token is an incident
+Relorum works with banks in the EU and EEA that Enable Banking supports.
+Connecting them needs a free Enable Banking account for personal use; the
+[setup guide](site/src/content/docs/docs/enable-banking.mdx) walks through it
+in about 20 minutes.
 
-- **Bank sync (Enable Banking)** — connect to the user's bank via Open Banking (PSD2) so subscriptions get logged automatically, no manual entry. Covers recurring subscriptions only, not consumables — good for bootstrapping a new account, not a replacement for manual logging. Separate, opt-in feature for later
-  - Free tier gets a slow refresh cadence (e.g. weekly); paid gets on-demand/daily sync
-  - Check whether a given bank's API already returns spend categories (Erste does this) — could skip building our own categorization logic for those banks
-  - Cache verified recipients/merchants (known subscriptions, stores) so we're not re-checking payee names every sync; needs a per-bank regex + merchant DB since payment description formats vary a lot by bank
+## Self-hosting
 
-## Subscription
+You need Docker with Compose, and an address to reach it at (a domain behind
+HTTPS, or `http://localhost:3000` to try it).
 
-Free tier or $4.99/month — keep it simple.
+```bash
+mkdir relorum && cd relorum
+curl -fsSLO https://raw.githubusercontent.com/devnyxie/relorum/main/docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/devnyxie/relorum/main/.env.example -o .env
+# set PUBLIC_URL and POSTGRES_PASSWORD in .env
+docker compose up -d
+```
 
-- MCP access is free on both tiers
-- Bank sync exists on both tiers, gated by sync frequency (rare/free vs frequent/paid) rather than access
-- Idea: cap free-tier history retention (e.g. rolling 30-60 days) instead of gating features outright
-- Idea: an annual price alongside monthly, since that's the actual retention lever competitors like Monarch lean on
+Open `PUBLIC_URL` and create the first account: it owns the instance and can
+invite others from Settings.
 
-## Setup
+Updating is `docker compose pull && docker compose up -d`; the database is
+migrated on start. Back up by dumping Postgres:
 
-- **Backend** — see [server/README.md](server/README.md) (Postgres via Colima, migrations).
-- **Merchant places data (FSQ)** — the server auto-loads `server/db/fsq_import/fsq_places_pl.parquet` into `fsq_places` on first boot against an empty table; it never calls Foursquare itself at runtime. Extracting that parquet file from Foursquare's dataset is its own multi-step process (currently only reliable from a Linux box, not this Mac) — see [server/db/fsq_import/README.md](server/db/fsq_import/README.md).
-- **Brand icons (thesvg)** — item icons pull from [glincker/thesvg](https://github.com/glincker/thesvg). One-time/occasional setup:
-  1. `scripts/pull-icons.sh` — sparse-clones thesvg's icons into `public/icons/` (gitignored, only new folders are added, existing ones are left alone) and saves its raw manifest to `scripts/thesvg-icons-manifest.json`.
-  2. `node scripts/build-icon-manifest.mjs` — derives the two committed, app-facing manifests from that raw pull (`lib/generated/icon-render-hints.json` for eager per-row rendering, `lib/generated/icon-catalog.json` for the lazy-loaded icon picker). Re-run this after step 1 whenever new icons are pulled.
+```bash
+docker compose exec db pg_dump -U relorum relorum > relorum-$(date +%F).sql
+```
 
-## Useful links
+Every setting is described in [.env.example](.env.example). Forgot a password
+and no email configured? `docker compose exec api relorum reset-password you@example.com`.
 
-- [dbdiagram.io](https://dbdiagram.io/d/6a47fa4c36d348d12063d8dc)
+## Development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).

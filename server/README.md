@@ -1,17 +1,13 @@
 ### Database
 
-```bash
-brew install colima docker
-colima start
-make start
-```
+`make db` (repository root) starts Postgres from `compose.dev.yml`.
 
 ### Migrations (goose)
 
 Migrations live in `db/migrations/`, each file has a `-- +goose Up` and `-- +goose Down` section. Goose tracks which ones have run in a `goose_db_version` table it creates in the database itself, so `up` only ever applies what's new. This will allow us to change the schema over time without losing data, and to roll back a bad migration if needed.
 
 ```bash
-export GOOSE_DRIVER=postgres && export GOOSE_DBSTRING="postgres://username:password@localhost:5432/default?sslmode=disable"
+export GOOSE_DRIVER=postgres && export GOOSE_DBSTRING="postgres://relorum:relorum@localhost:5432/relorum?sslmode=disable"
 # apply all pending migrations
 goose -dir db/migrations up
 # create a new empty migration file
@@ -22,13 +18,7 @@ goose -dir db/migrations status
 goose -dir db/migrations down
 ```
 
-Migrations are ran on startup in `server/main.go`:
-
-```go
-if err := goose.Up(db, "db/migrations"); err != nil {
-    log.Fatalf("failed to run migrations: %v", err)
-}
-```
+Migrations are embedded in the binary (`db/db.go`) and applied on every start, so an update needs no separate step.
 
 Each migration needs both directions because goose (and most migration tools) treat them as a pair:
 

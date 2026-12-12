@@ -8,7 +8,7 @@ web
 
 ## Users
 
-Currently the founder, tracking their own recurring items day to day (dogfooding, pre-launch). The app also has a public marketing site, signup/signin, and a waitlist admin page for onboarding outside users later, but Overview and other in-app surfaces are being designed for solo personal use for now, not yet tuned for a wider audience.
+People who self-host Relorum for themselves and their household: one owner runs the instance and invites the others. They want a quick, reliable look at their money without the bank's app, and a setup they don't have to babysit. Open source; no hosted service.
 
 ## Product Purpose
 
@@ -16,13 +16,13 @@ Relorum tracks recurring "items" a person owns or pays for — subscriptions, ob
 
 ## Positioning
 
-Unlike typical subscription trackers (digital-only, manually entered), Relorum also tracks physical recurring purchases (consumables, durables) with real stock counts, and can auto-link items to real bank transactions (via Enable Banking import) so recurrence, price, and history derive from actual payments instead of manual logging. Merchant identification is pattern-based first (server/merchants), with a Foursquare Places lookup (server/fsq) as a fallback categorizer for transactions the patterns miss.
+"Your money at a glance, without opening your bank's app. Self-hosted, and it maintains itself." Pillars: Glance (fast, installable, the everyday questions on one screen), Runs itself (scheduled bank reads, categorization, recurring detection, FX), Things that run out (physical recurring items, not only subscriptions), Yours (own Postgres, no telemetry). Full reasoning in docs/open-source-plan.md.
 
 ## Operating Context
 
 The in-app shell (behind auth) has a persistent left sidebar (brand, primary nav, category filters, search/add) plus a main content area and a right-hand item detail panel. Overview has shipped and now owns `/` (components/app/overview-app.tsx, overview-view.tsx); the old separate Home and Items pages/routes are gone — `/items` and `/overview` now redirect to `/` to keep old links working, and the old home-command-center.tsx component was removed. Current primary nav: Overview, Calendar, Expenses, Settings. Overview merges the old Home spend snapshot (stat tiles, "due soon" list, spend trend chart) with the old Items full list and by-type/cadence/category breakdown charts into one side-by-side view.
 
-A separate `/admin` area (not part of the in-app shell/nav above) holds operator-only tooling, not end-user surfaces: waitlist management, read-only merchant-categorization review (rules live in server/merchant_categories_seed.go, changed via PR, not from the panel), reported-transaction dismissal, and dev-only debug/export downloads.
+Settings > Admin is visible to the instance owner only: read-only merchant-categorization review (rules change via PR), reported-transaction dismissal, exchange rates, and data export.
 
 ## Capabilities and Constraints
 
@@ -46,7 +46,8 @@ No user research, testimonials, or usage metrics on hand — do not fabricate an
 - Recurrence and money are the two things a returning user checks first — surface both without requiring a click.
 - Physical and digital recurring items are first-class equals; layouts must not visually favor subscriptions over consumables/durables.
 - Manual logging is a fallback, not the primary interaction, for bank-linked/bound items — the UI should read as "this updates itself" for those.
-- Personal, daily-use tool for now: prioritize scanability and low friction over persuasive/marketing framing.
+- Personal, daily-use tool: prioritize scanability and low friction over persuasive framing.
+- Self-hosters are not operators: anything that would need routine attention (syncing, rates, consent renewal) either runs itself or tells the user exactly what to do.
 
 ## Accessibility & Inclusion
 
