@@ -1,3 +1,4 @@
+import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 // A settings page's unit: a heading over one card - the app's own card
@@ -60,6 +61,16 @@ export function SettingsRow({
         </div>
       </div>
       {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
+    </div>
+  );
+}
+
+// A row holding the place of rows still loading.
+export function SettingsLoading() {
+  return (
+    <div className="flex items-center gap-2 text-footnote text-muted-foreground">
+      <Loader2 className="size-3.5 animate-spin" />
+      Loading…
     </div>
   );
 }

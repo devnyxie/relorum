@@ -500,3 +500,18 @@ export async function categorizePaymentSeries(
   });
   if (!res.ok) throw new Error("failed to categorize");
 }
+
+// The caller's connected accounts, transactions and balances as one JSON
+// file, from this instance's database (see server/bank/export.go).
+export async function downloadBankExport(): Promise<void> {
+  const res = await fetch(apiUrl("/me/export/bank"), { credentials: "include" });
+  if (!res.ok) throw new Error("failed to export bank data");
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `relorum-bank-export-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}

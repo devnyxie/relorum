@@ -6,7 +6,9 @@ import {
   Landmark,
   Tags,
   ImageUp,
-  ShieldCheck,
+  Server,
+  Database,
+  Info,
   Radar,
   CalendarDays,
   Receipt,
@@ -50,22 +52,24 @@ export type SettingsSection = {
   label: string;
   description: string;
   icon: LucideIcon;
-  adminOnly?: boolean;
+  ownerOnly?: boolean;
 };
 
 // Each is its own page under /settings - listed by the sidebar's Settings
 // group and, at phone width, by the /settings index.
 export const SETTINGS_SECTIONS: SettingsSection[] = [
   { slug: "account", label: "Account", description: "Name, sign-in, delete account", icon: User },
+  { slug: "preferences", label: "Preferences", description: "Currency, region, categorization", icon: SlidersHorizontal },
   { slug: "bank", label: "Banks & accounts", description: "Connected banks, cash and other accounts", icon: Landmark },
   { slug: "tags", label: "Tags", description: "Your tags and their colors", icon: Tags },
   { slug: "icons", label: "Icons", description: "Icons you've uploaded", icon: ImageUp },
-  { slug: "preferences", label: "Preferences", description: "Currency, region, categorization", icon: SlidersHorizontal },
-  { slug: "admin", label: "Admin", description: "Admin tools and design previews", icon: ShieldCheck, adminOnly: true },
+  { slug: "data", label: "Data", description: "Export what's yours", icon: Database },
+  { slug: "instance", label: "Instance", description: "People, invites, services, version", icon: Server, ownerOnly: true },
+  { slug: "about", label: "About", description: "Version, docs, source code", icon: Info },
 ];
 
-export function settingsSectionsFor(isAdmin: boolean): SettingsSection[] {
-  return SETTINGS_SECTIONS.filter((s) => !s.adminOnly || isAdmin);
+export function settingsSectionsFor(isOwner: boolean): SettingsSection[] {
+  return SETTINGS_SECTIONS.filter((s) => !s.ownerOnly || isOwner);
 }
 
 export function settingsHref(slug: string): string {

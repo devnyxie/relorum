@@ -54,7 +54,7 @@ export function PreferencesSection() {
       <SettingsSection title="Categorization">
         <SettingsRow
           label="Share my category corrections"
-          description="Shares the merchant name and category you pick when you correct a transaction - never amounts - to improve auto-categorization."
+          description="When you correct a transaction's category, the merchant name and the category you picked - never amounts - are shown to whoever runs this Relorum, so they can improve its rules."
         >
           {toggle("share_categorization_corrections", "Share my category corrections")}
         </SettingsRow>

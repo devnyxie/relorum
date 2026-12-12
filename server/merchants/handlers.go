@@ -21,36 +21,8 @@ func NewService(db *sql.DB) *Service {
 	return &Service{DB: db}
 }
 
-// These endpoints are read-only, purely informational: what's currently
-// live (seed.go), and what repeated corrections suggest adding next.
-
-type merchantCategoryResponse struct {
-	Pattern     string  `json:"pattern"`
-	Category    string  `json:"category"`
-	CleanName   *string `json:"clean_name"`
-	Priority    int     `json:"priority"`
-	CreditDebit *string `json:"credit_debit"`
-}
-
-// ListMerchantCategories - GET /admin/merchant-categories - wrapped in
-// requireAuth + requireAdmin. Same order as LoadMerchantPatterns
-// (priority DESC, then longest pattern first) so row order communicates
-// real match precedence.
-func (svc *Service) ListMerchantCategories(c *echo.Context) error {
-	patterns := LoadMerchantPatterns()
-	categories := make([]merchantCategoryResponse, len(patterns))
-	for i, p := range patterns {
-		m := merchantCategoryResponse{Pattern: p.Pattern, Category: p.Category, Priority: p.Priority}
-		if p.CleanName.Valid {
-			m.CleanName = &p.CleanName.String
-		}
-		if p.CreditDebit.Valid {
-			m.CreditDebit = &p.CreditDebit.String
-		}
-		categories[i] = m
-	}
-	return c.JSON(200, categories)
-}
+// Read-only and informational: what repeated corrections suggest adding to
+// the rules in seed.go.
 
 type correctionSuggestion struct {
 	CounterpartyName  string    `json:"counterparty_name"`
@@ -61,8 +33,7 @@ type correctionSuggestion struct {
 	SuggestedPattern  string    `json:"suggested_pattern"`
 }
 
-// GET /admin/merchant-categories/suggestions - wrapped in requireAuth +
-// requireAdmin. Groups category_corrections across every user and drops
+// GET /admin/merchant-categories/suggestions, owner only. Groups category_corrections across every user and drops
 // any group already covered by an existing pattern (checked by running
 // the real Categorize()). Purely informational, for the next seed.go PR -
 // nothing here acts on it automatically.

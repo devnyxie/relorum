@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { Sparkles, X } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SidebarMenuButton, useSidebar } from "@/components/ui/sidebar";
 import { APP_VERSION, CHANGELOG } from "@/lib/changelog";
@@ -81,13 +80,12 @@ export function SidebarReleaseNotes() {
           type="button"
           onClick={notes.show}
           aria-label={notes.unseen ? `Relorum ${APP_VERSION}, new updates` : `Relorum ${APP_VERSION}, what's new`}
-          className="flex w-full items-center justify-between whitespace-nowrap rounded-md px-2 py-1.5 text-caption text-faint transition-colors hover:bg-sidebar-accent hover:text-muted-foreground"
+          className="flex w-full items-center whitespace-nowrap rounded-md px-2 py-1.5 text-caption text-faint transition-colors hover:bg-sidebar-accent hover:text-muted-foreground"
         >
           <span className="flex items-center gap-1.5 tabular-nums">
             Relorum {APP_VERSION}
             {notes.unseen && <span aria-hidden className="size-1.5 rounded-full bg-accent" />}
           </span>
-          <Badge variant="accent">Early access</Badge>
         </button>
       )}
     </>

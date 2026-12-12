@@ -349,11 +349,10 @@ func main() {
 	// Owner-only: these routes touch data across every account.
 	// Merchant categories are read-only; the pattern list lives in
 	// server/merchants/seed.go, edited via pull request.
+	e.GET("/me/export/bank", app.Auth.RequireAuth(app.Bank.ExportEnableBanking))
 	e.GET("/admin/reported-transactions", owner(app.Admin.ListReportedTransactions))
 	e.DELETE("/admin/reported-transactions/:id", owner(app.Admin.DismissReportedTransaction))
 	e.GET("/admin/debug/:kind", owner(app.Debug.Get))
-	e.GET("/admin/debug/export", owner(app.Bank.ExportEnableBanking))
-	e.GET("/admin/merchant-categories", owner(app.Merchants.ListMerchantCategories))
 	e.GET("/admin/merchant-categories/suggestions", owner(app.Merchants.GetCorrectionSuggestions))
 	e.GET("/admin/fsq-places/dry-run", owner(app.FSQ.DryRunFSQMatches))
 	e.GET("/admin/fx", owner(app.FX.Status))

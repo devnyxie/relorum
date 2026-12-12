@@ -25,8 +25,7 @@ type exportAccount struct {
 	Balances     []AccountBalance `json:"balances"`
 }
 
-// ExportEnableBanking - GET /admin/debug/export - wrapped in
-// requireAuth(requireAdmin(...)). Bundles each of the caller's connected
+// ExportEnableBanking - GET /me/export/bank. Bundles each of the caller's connected
 // accounts' info + full transaction history + current balances into one
 // file, entirely from this app's own database - it reflects each
 // account's own last_synced_at, not a live Enable Banking snapshot (see

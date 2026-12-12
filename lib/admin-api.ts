@@ -34,44 +34,6 @@ export async function dismissReportedTransaction(id: string): Promise<void> {
   if (!res.ok) throw new Error("failed to dismiss report");
 }
 
-// Bundles each of the caller's connected accounts' info + full transaction
-// history + current balances into one file, entirely from this app's own
-// database - each account's data is only as fresh as its own
-// last_synced_at (included in the export), not a live Enable Banking pull
-// (see server/bank/export.go).
-export async function downloadEnableBankingExport(): Promise<void> {
-  const res = await fetch(apiUrl("/admin/debug/export"), { credentials: "include" });
-  if (!res.ok) throw new Error("failed to export bank data");
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "enable-banking-export.json";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
-
-// Merchant categorization patterns are defined in
-// server/merchant_categories_seed.go - a plain Go slice edited via pull
-// request, not a live-writable database table. These two calls are
-// read-only, purely informational.
-
-export interface MerchantCategory {
-  pattern: string;
-  category: string;
-  clean_name: string | null;
-  priority: number;
-  credit_debit: "CRDT" | "DBIT" | null;
-}
-
-export async function listMerchantCategories(): Promise<MerchantCategory[]> {
-  const res = await fetch(apiUrl("/admin/merchant-categories"), { credentials: "include" });
-  if (!res.ok) throw new Error("failed to load merchant categories");
-  return res.json();
-}
-
 export interface CorrectionSuggestion {
   counterparty_name: string;
   category: string;

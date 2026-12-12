@@ -10,6 +10,8 @@ import { PreferencesSection } from "@/components/app/settings/preferences-sectio
 import { TagsSection } from "@/components/app/settings/tags-section";
 import { IconsSection } from "@/components/app/settings/icons-section";
 import { BankSection } from "@/components/app/settings/bank/bank-section";
+import { DataSection } from "@/components/app/settings/data-section";
+import { AboutSection } from "@/components/app/settings/about-section";
 
 const SECTION_CONTENT: Record<string, React.ComponentType> = {
   account: AccountSection,
@@ -17,6 +19,8 @@ const SECTION_CONTENT: Record<string, React.ComponentType> = {
   bank: BankSection,
   tags: TagsSection,
   icons: IconsSection,
+  data: DataSection,
+  about: AboutSection,
 };
 
 export default function Page() {
@@ -24,7 +28,7 @@ export default function Page() {
   const { user } = useAuth();
   const section = SETTINGS_SECTIONS.find((s) => s.slug === slug);
   const Content = SECTION_CONTENT[slug];
-  if (!section || !Content || (section.adminOnly && user?.role !== "owner")) notFound();
+  if (!section || !Content || (section.ownerOnly && user?.role !== "owner")) notFound();
 
   return (
     <SettingsPage title={section.label}>
