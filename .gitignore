@@ -44,3 +44,6 @@ server/jinsei-loop
 
 # Self-hosting secrets (docker-compose.yml)
 secrets/
+
+# Local tool settings
+.claude/settings.local.json
