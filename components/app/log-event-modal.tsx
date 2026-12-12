@@ -45,7 +45,7 @@ function LogEventForm({
   const todayISO = toISO(new Date());
   const [date, setDate] = useState(todayISO);
   const action = LOG_ACTION_LABELS[item.type];
-  const dateValid = date.length > 0 && date <= todayISO && date >= item.lastLogged;
+  const dateValid = date.length > 0 && date <= todayISO && (item.lastLogged === null || date >= item.lastLogged);
 
   return (
     <>
@@ -64,7 +64,7 @@ function LogEventForm({
             id="log-date"
             ariaLabel="Date"
             value={date}
-            min={item.lastLogged}
+            min={item.lastLogged ?? undefined}
             max={todayISO}
             onChange={setDate}
           />

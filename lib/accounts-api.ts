@@ -1,4 +1,5 @@
 import { apiRequest } from "./api-config";
+import { paletteVar, type PaletteColor } from "./palette";
 
 const jsonInit = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
@@ -21,6 +22,8 @@ export interface Account {
   setAside: string;
   // No exchange rate covers currency, so totals leave it out.
   excluded: boolean;
+  // Its own colour wherever it shows; the user can change it.
+  color: PaletteColor;
 }
 
 // Every mutation answers with the whole list.
@@ -57,13 +60,13 @@ export function accountLabel(account: Account, all: Account[]): string {
   return account.numberTail ? `${bank} •••• ${account.numberTail}` : `${bank} · ${account.name || account.currency}`;
 }
 
-// One color per account, the same in every goal: by its place in the list
-// (Banks & accounts order), from the Apple system palette.
-const ACCOUNT_COLORS = ["var(--goals)", "var(--tag-cyan)", "var(--tag-purple)", "var(--tag-mint)", "var(--tag-pink)", "var(--tag-orange)"];
-
 export function accountColor(accountId: string, all: Account[]): string {
-  const i = all.findIndex((a) => a.id === accountId);
-  return i < 0 ? "var(--muted-foreground)" : ACCOUNT_COLORS[i % ACCOUNT_COLORS.length];
+  const account = all.find((a) => a.id === accountId);
+  return account ? paletteVar(account.color) : "var(--muted-foreground)";
+}
+
+export function setAccountColor(id: string, color: PaletteColor): Promise<Account[]> {
+  return apiRequest(`/users/me/accounts/${id}/color`, jsonInit("PUT", { color }));
 }
 
 // A manual account's balance as stated on a day; newest first.

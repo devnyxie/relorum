@@ -86,6 +86,6 @@ func (a *App) resubscribe(c *echo.Context) error {
 		return c.JSON(400, "on can't be in the future")
 	}
 	return a.mutateItem(c, userID, itemID, func(q items.Querier) error {
-		return items.Resubscribe(q, userID, itemID, on, today)
+		return items.Resubscribe(q, userID, itemID, on)
 	})
 }

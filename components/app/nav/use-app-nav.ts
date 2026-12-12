@@ -1,0 +1,36 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+import { useAppState } from "@/lib/app-state";
+import { useAuth } from "@/lib/auth-context";
+import { pageForPathname, settingsHref, settingsSectionsFor, type SettingsSection } from "@/lib/nav-items";
+import { useTrackedGroup } from "@/lib/tracked-sidebar";
+
+export type SettingsLink = SettingsSection & { href: string; active: boolean };
+
+// Everything a navigation layout shows or does, so every layout offers the
+// same destinations and actions and only their arrangement differs.
+export function useAppNav() {
+  const { items, routeItem, setPinned, setAddOpen, palette } = useAppState();
+  const { user } = useAuth();
+  const pathname = usePathname();
+  const currentPage = pageForPathname(pathname);
+  const tracked = useTrackedGroup(items, currentPage);
+
+  const settings: SettingsLink[] = settingsSectionsFor(!!user?.is_admin).map((section) => {
+    const href = settingsHref(section.slug);
+    return { ...section, href, active: pathname.startsWith(href) };
+  });
+
+  return {
+    currentPage,
+    activeItem: routeItem,
+    tracked,
+    settings,
+    openAdd: () => setAddOpen(true),
+    openPalette: () => palette.setOpen(true),
+    unpin: (id: string) => setPinned(id, false),
+  };
+}
+
+export type AppNav = ReturnType<typeof useAppNav>;

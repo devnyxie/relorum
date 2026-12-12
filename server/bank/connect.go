@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/devnyxie/relorum/fx"
+	"github.com/devnyxie/relorum/palette"
 	"github.com/google/uuid"
 )
 
@@ -134,10 +135,14 @@ func attachAccount(tx *sql.Tx, userID, connID uuid.UUID, acc SessionAccount, inf
 			return nil
 		}
 	}
-	_, err := tx.Exec(
-		`INSERT INTO accounts (kind, id, connection_id, user_id, account_uid, identification_hash, iban, name, currency, info, created_at)
-		 VALUES ('bank', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		uuid.New(), connID, userID, acc.UID, hash, iban, acc.Name, acc.Currency, info, now,
+	color, err := palette.Accounts.Next(tx, userID)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(
+		`INSERT INTO accounts (kind, id, connection_id, user_id, account_uid, identification_hash, iban, name, currency, info, color, created_at)
+		 VALUES ('bank', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		uuid.New(), connID, userID, acc.UID, hash, iban, acc.Name, acc.Currency, info, color, now,
 	)
 	return err
 }

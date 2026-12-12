@@ -8,7 +8,7 @@ import { type Item, type ItemType, TYPE_META, formatPrice } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { ItemIcon } from "./item-icon";
 import { ItemLink } from "./item-link";
-import { EstimatedBadge } from "./item-detail-shared";
+import { EstimatedBadge } from "./estimated-badge";
 import { DueChip } from "./due-chip";
 import { formatInterval } from "@/lib/interval";
 

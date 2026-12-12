@@ -1,3 +1,5 @@
+import type { PaletteColor } from "./palette";
+
 export type ItemType = "consumable" | "subscription" | "durable" | "obligation";
 
 export type EventKind = "purchase" | "consumed" | "replacement" | "renewal" | "payment" | "adjustment";
@@ -75,7 +77,7 @@ export interface Item {
   // server/items.go's currentStockCount/enrichItems). Always 0 for
   // subscription/obligation.
   stockCount: number;
-  lastLogged: string; // ISO yyyy-mm-dd
+  lastLogged: string | null; // ISO yyyy-mm-dd; null for a bill or subscription with nothing paid yet
   // null once a subscription is cancelled: nothing more is expected.
   predictedNext: string | null; // ISO yyyy-mm-dd
   lifecycle: Lifecycle;
@@ -157,26 +159,15 @@ export const TYPE_META: Record<
   },
 };
 
-// Tag colours are keys into Apple's system palette (the --tag-* tokens in
-// globals.css). The server stores the key, so a tag follows light and dark
-// mode instead of carrying one fixed hex value.
-export const TAG_COLORS = [
-  "blue", "orange", "green", "pink", "purple", "teal", "yellow",
-  "indigo", "red", "mint", "cyan", "brown", "gray",
-] as const;
-export type TagColor = (typeof TAG_COLORS)[number];
-
 export interface Tag {
   id: string;
   name: string;
-  color: TagColor;
+  color: PaletteColor;
 }
 
 export interface TagWithCount extends Tag {
   itemCount: number;
 }
-
-export const tagColorVar = (color: TagColor) => `var(--tag-${color})`;
 
 // Offered while someone has no tags of their own; a tag only exists once used.
 export const SUGGESTED_TAGS = ["Household", "Health", "Digital", "Home", "Finance", "Transport", "Car", "Shared", "Business"];
@@ -473,12 +464,11 @@ export function primaryMonthly(item: Item): number {
   return inPrimary(item, monthlyEquivalent(item)) ?? 0;
 }
 
+// Overdue items count: they're still to pay.
 export function dueWithinDays(items: Item[], days: number): number {
-  return items.filter((i) => {
-    if (!i.showInPlanning || i.predictedNext === null) return false;
-    const n = diffDays(fromISO(i.predictedNext), TODAY);
-    return n >= 0 && n <= days;
-  }).length;
+  return items.filter(
+    (i) => i.showInPlanning && i.predictedNext !== null && diffDays(fromISO(i.predictedNext), TODAY) <= days,
+  ).length;
 }
 
 export interface MonthlySpend {
@@ -597,6 +587,17 @@ export function missedCharge(item: Item): boolean {
 
 // A bank-fed item the bank still charges, so deleting it here doesn't stop
 // the payments. Returns the latest charge, or null.
+// Money an entry stands for: anything priced except a stock correction, in
+// the item's own currency (a consumable's price rides on its "Used" entry).
+export function isSpendEvent(e: HistoryEvent, currency: string): boolean {
+  return e.price != null && e.kind !== "adjustment" && e.currency === currency;
+}
+
+// The newest entry that cost money - history is newest first.
+export function lastSpend(item: Item): HistoryEvent | undefined {
+  return item.history.find((e) => isSpendEvent(e, item.currency));
+}
+
 export function stillCharged(item: Item): HistoryEvent | null {
   if (!isBankFed(item) || item.lifecycle !== "active") return null;
   const latest = item.history.find((e) => e.fromBank);
@@ -699,10 +700,14 @@ export function isStockType(item: Item): boolean {
 // with nothing logged yet. Derived purely from lastLogged + the stored
 // range - there's no separate mutable "current stock" value to keep in
 // sync, same pattern as predictedNext/relativeLabel already use.
+function daysSinceLogged(item: Item, today: Date): number {
+  return item.lastLogged ? diffDays(today, fromISO(item.lastLogged)) : 0;
+}
+
 export function stockPhase(item: Item, today: Date = TODAY): StockPhase {
   const min = item.intervalMinDays ?? 0;
   const max = item.intervalMaxDays ?? 0;
-  const elapsed = diffDays(today, fromISO(item.lastLogged));
+  const elapsed = daysSinceLogged(item, today);
   if (elapsed <= min) return "full";
   if (elapsed > max) return "overrun";
   return "draining";
@@ -711,7 +716,7 @@ export function stockPhase(item: Item, today: Date = TODAY): StockPhase {
 export function stockPercent(item: Item, today: Date = TODAY): number {
   const min = item.intervalMinDays ?? 0;
   const max = item.intervalMaxDays ?? 0;
-  const elapsed = diffDays(today, fromISO(item.lastLogged));
+  const elapsed = daysSinceLogged(item, today);
   if (elapsed <= min) return 100;
   if (elapsed >= max) return 0;
   const span = max - min;
@@ -724,8 +729,7 @@ export function stockPercent(item: Item, today: Date = TODAY): number {
 // by 3 days").
 export function stockDaysLeft(item: Item, today: Date = TODAY): number {
   const max = item.intervalMaxDays ?? 0;
-  const elapsed = diffDays(today, fromISO(item.lastLogged));
-  return max - elapsed;
+  return max - daysSinceLogged(item, today);
 }
 
 // All occurrences (predicted-next + logged history) that land on `date`.
@@ -751,11 +755,10 @@ export function occurrencesOn(items: Item[], date: Date): Occurrence[] {
   return out;
 }
 
-// The next N upcoming predicted items, sorted by date (today onward).
+// The next N items to pay, by due date: overdue ones first.
 export function upcoming(items: Item[], n: number): Item[] {
   return items
     .filter((i): i is Item & { predictedNext: string } => i.showInPlanning && i.predictedNext !== null)
-    .filter((i) => diffDays(fromISO(i.predictedNext), TODAY) >= 0)
     .sort((a, b) => fromISO(a.predictedNext).getTime() - fromISO(b.predictedNext).getTime())
     .slice(0, n);
 }

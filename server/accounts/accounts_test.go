@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/devnyxie/relorum/fx"
@@ -55,7 +56,7 @@ func bankAccount(t *testing.T, db *sql.DB, userID uuid.UUID) uuid.UUID {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(
-		`INSERT INTO accounts (kind, id, connection_id, user_id, account_uid, name, currency, created_at) VALUES ('bank',$1,$2,$3,$4,'Main','PLN',now())`,
+		`INSERT INTO accounts (kind, color, id, connection_id, user_id, account_uid, name, currency, created_at) VALUES ('bank', 'blue', $1,$2,$3,$4,'Main','PLN',now())`,
 		accountID, connID, userID, uuid.NewString(),
 	); err != nil {
 		t.Fatal(err)
@@ -166,27 +167,112 @@ func TestCreateValidates(t *testing.T) {
 	}
 }
 
-// An account holding goal money can't be deleted out from under the goal.
-func TestDeleteKeepsGoalMoney(t *testing.T) {
+// An account can't be deleted while a goal holds money on it or an active
+// auto-save pays into it; history that nets to zero doesn't hold it back.
+func TestDeleteWithGoals(t *testing.T) {
+	cases := []struct {
+		name         string
+		contribs     []float64
+		schedule     string // "", "active" or "paused"
+		wantRefusal  string
+		wantSetAside string
+	}{
+		{name: "holds money", contribs: []float64{40}, wantRefusal: "Trip holds 40.00 PLN on Cash", wantSetAside: "40.00"},
+		{name: "moved off", contribs: []float64{250, -250}},
+		{name: "active auto-save", schedule: "active", wantRefusal: "Auto-save for Trip goes into Cash"},
+		{name: "paused auto-save", schedule: "paused"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			db := testDB(t)
+			svc := NewService(db, fx.NewService(db))
+			userID := testUser(t, db)
+			cash, err := svc.Create(userID, "Cash", "PLN", 300)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wallet, err := svc.Create(userID, "Wallet", "PLN", 300)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var goalID uuid.UUID
+			if err := db.QueryRow(`INSERT INTO goals (user_id, name, currency) VALUES ($1,'Trip','PLN') RETURNING id`, userID).Scan(&goalID); err != nil {
+				t.Fatal(err)
+			}
+			for _, amount := range c.contribs {
+				if _, err := db.Exec(`INSERT INTO goal_contributions (goal_id, account_id, amount, source) VALUES ($1,$2,$3,'manual')`, goalID, cash, amount); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Money elsewhere must survive the delete untouched.
+			if _, err := db.Exec(`INSERT INTO goal_contributions (goal_id, account_id, amount, source) VALUES ($1,$2,250,'adjustment')`, goalID, wallet); err != nil {
+				t.Fatal(err)
+			}
+			if c.schedule != "" {
+				if _, err := db.Exec(
+					`INSERT INTO goal_schedules (goal_id, account_id, amount, mode, day_of_month, active) VALUES ($1,$2,10,'fixed',1,$3)`,
+					goalID, cash, c.schedule == "active",
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			err = svc.Delete(userID, cash)
+			list, _ := svc.List(context.Background(), userID)
+			if c.wantRefusal != "" {
+				if !errors.Is(err, errInUse) || !strings.Contains(err.Error(), c.wantRefusal) {
+					t.Fatalf("err = %v, want refusal containing %q", err, c.wantRefusal)
+				}
+				if c.wantSetAside != "" {
+					if got := find(t, list, cash); got.SetAside != c.wantSetAside {
+						t.Fatalf("set aside = %q, want %s", got.SetAside, c.wantSetAside)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(list) != 1 {
+				t.Fatalf("after delete = %+v, want only Wallet", list)
+			}
+			if got := find(t, list, wallet); got.SetAside != "250.00" {
+				t.Fatalf("wallet set aside = %q, want 250.00", got.SetAside)
+			}
+		})
+	}
+}
+
+// New accounts take distinct palette colours; any of the user's accounts can
+// be recoloured, only to a palette colour.
+func TestAccountColors(t *testing.T) {
 	db := testDB(t)
 	svc := NewService(db, fx.NewService(db))
 	userID := testUser(t, db)
-	cash, err := svc.Create(userID, "Cash", "PLN", 100)
+	first, err := svc.Create(userID, "Cash", "PLN", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var goalID uuid.UUID
-	if err := db.QueryRow(`INSERT INTO goals (user_id, name, currency) VALUES ($1,'Trip','PLN') RETURNING id`, userID).Scan(&goalID); err != nil {
+	second, err := svc.Create(userID, "Jar", "PLN", 1)
+	if err != nil {
 		t.Fatal(err)
-	}
-	if _, err := db.Exec(`INSERT INTO goal_contributions (goal_id, account_id, amount, source) VALUES ($1,$2,40,'manual')`, goalID, cash); err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.Delete(userID, cash); !errors.Is(err, errBacksGoal) {
-		t.Fatalf("err = %v, want errBacksGoal", err)
 	}
 	list, _ := svc.List(context.Background(), userID)
-	if got := find(t, list, cash); got.SetAside != "40.00" {
-		t.Fatalf("set aside = %q, want 40.00", got.SetAside)
+	a, b := find(t, list, first), find(t, list, second)
+	if a.Color == "" || a.Color == b.Color {
+		t.Fatalf("colours = %q, %q; want two different palette colours", a.Color, b.Color)
+	}
+	if err := svc.SetColor(userID, first, "mint"); err != nil {
+		t.Fatal(err)
+	}
+	list, _ = svc.List(context.Background(), userID)
+	if got := find(t, list, first).Color; got != "mint" {
+		t.Fatalf("after recolour = %q, want mint", got)
+	}
+	if err := svc.SetColor(userID, first, "magenta"); !errors.Is(err, errColor) {
+		t.Fatalf("unknown colour: err = %v, want errColor", err)
+	}
+	if err := svc.SetColor(testUser(t, db), first, "mint"); !errors.Is(err, errNotFound) {
+		t.Fatalf("another user's account: err = %v, want errNotFound", err)
 	}
 }

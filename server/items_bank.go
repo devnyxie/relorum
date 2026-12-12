@@ -120,7 +120,7 @@ func (a *App) assignItemCharges(c *echo.Context) error {
 		return c.JSON(400, "transactionIds is required")
 	}
 	return a.mutateItem(c, userID, itemID, func(q items.Querier) error {
-		return items.AssignCharges(q, userID, itemID, req.TransactionIDs, a.userToday(userID))
+		return items.AssignCharges(q, userID, itemID, req.TransactionIDs)
 	})
 }
 

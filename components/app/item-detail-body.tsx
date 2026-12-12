@@ -1,36 +1,36 @@
 "use client";
 
-import { useState } from "react";
-import { TYPE_META } from "@/lib/domain";
+import { useEffect, useId, useState } from "react";
+import type { BankPick } from "@/lib/bank-picks";
 import type { ItemDetailProps } from "@/lib/use-item-detail";
 import { saveWithFeedback } from "@/lib/save";
 import { cn } from "@/lib/utils";
-import { ItemIcon } from "./item-icon";
+import { AddFromBankModal } from "./add-from-bank-modal";
+import { DetailSection } from "./detail-layout";
 import { IconPickerModal } from "./icon-picker-modal";
-import { ItemBankSection } from "./item-bank-section";
+import { useDeleteItem } from "./item-delete";
 import { ItemDetailHeader } from "./item-detail-header";
+import { ItemDetails } from "./item-details";
+import { buildEditPayload } from "./item-edit-payload";
+import { AddStockForm, type HeadingActions, StandardHeading, TouchHeading } from "./item-heading";
+import { ItemHistory } from "./item-history";
+import { ItemMetrics } from "./item-metrics";
+import { CancelledBanner, ItemNotices, resumeSubscription } from "./item-notices";
+import { ItemNotesField } from "./item-notes-field";
 import { useScrolled } from "./sheet-toolbar";
-import { ItemHistoryTimeline } from "./item-history-timeline";
-import { ItemPageEditor } from "./item-page-editor";
-import { AutosaveText } from "./autosave-field";
-import { ItemTagsField } from "./item-tags-field";
-import { SettingsSection } from "./settings/settings-list";
-import { DetailIdentity, DetailTypeLabel } from "./detail-layout";
-import { CancelSubscriptionDialog, SubscriptionLifecycleNotices } from "./subscription-lifecycle";
-import {
-  ItemHero,
-  ItemQuickActions,
-  ItemScheduleSection,
-  ItemStockOverrunPrompt,
-  buildEditPayload,
-} from "./item-detail-shared";
+import { CancelSubscriptionDialog } from "./subscription-lifecycle";
 
 export type ItemDetailVariant = "sheet" | "page";
 
-// The item's full detail, rendered identically in the drawer and on the
-// standalone /tracked/[id] page (the deep link), on the shared detail layout
-// (detail-layout.tsx). Every property is inline-editable where it's shown -
-// there is no separate edit mode.
+// Round thumb-sized actions only where there's a thumb and little room; a
+// mouse gets the compact heading even in the narrow drawer.
+const TOUCH_NARROW = "hidden pointer-coarse:@max-3xl:block";
+const OTHERWISE = "pointer-coarse:@max-3xl:hidden";
+
+// The item's detail, in the drawer and on its own page (/tracked/[id]). One
+// layout that follows the space it's given (a size container), not the
+// window (see TOUCH_NARROW for the heading). Below: notices, two
+// headline cards, details, notes, history. Everything edits in place.
 export function ItemDetailBody({
   item,
   variant,
@@ -58,15 +58,48 @@ export function ItemDetailBody({
   onClose?: () => void;
   onOpenFull?: () => void;
 }) {
-  const meta = TYPE_META[item.type];
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
+  const [bankPickerOpen, setBankPickerOpen] = useState(false);
+  const [addingStock, setAddingStock] = useState(false);
   // Open with the paid-until date to suggest, or undefined for the default.
   const [cancelling, setCancelling] = useState<{ paidUntil?: string } | null>(null);
   const { scrolled, onScroll } = useScrolled();
-  const isSheet = variant === "sheet";
+  const { requestDelete, dialog: deleteDialog } = useDeleteItem(item, onDelete);
+  const notesId = useId();
+  const cancelled = item.lifecycle !== "active";
+
+  // A half-filled restock shouldn't follow the drawer to another item.
+  useEffect(() => setAddingStock(false), [item.id]);
+
+  const resume = () => resumeSubscription(item, onUndoCancelSubscription, onResubscribe);
+
+  const actions: HeadingActions = {
+    onLog,
+    onRestock: () => setAddingStock(true),
+    onMarkCancelled: () => setCancelling({}),
+    onResume: resume,
+    onLinkBank: () => setBankPickerOpen(true),
+    onNote: () => {
+      const field = document.getElementById(notesId);
+      field?.scrollIntoView({ behavior: "smooth", block: "center" });
+      field?.focus({ preventScroll: true });
+    },
+    onDelete: requestDelete,
+    onPickIcon: () => setIconPickerOpen(true),
+    onEdit,
+  };
+
+  const pickFromBank = (pick: BankPick) => {
+    if (pick.kind === "bill") onFollow({ seriesId: pick.bill.seriesId });
+    else if (pick.kind === "shop") onFollow({ merchantId: pick.payee.merchantId!, accountId: pick.payee.account?.id });
+    else onAddCharges(pick.charges.map((c) => c.transactionId));
+  };
+
+  // A cancelled item's numbers and record step back; its notes don't.
+  const quiet = cn("flex flex-col gap-7 transition-[opacity,filter]", cancelled && "opacity-55 saturate-0");
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col overflow-y-auto" onScroll={onScroll}>
+    <div className="@container flex min-w-0 flex-1 flex-col overflow-y-auto" onScroll={onScroll}>
       <ItemDetailHeader
         item={item}
         variant={variant}
@@ -75,86 +108,67 @@ export function ItemDetailBody({
         onOpenFull={onOpenFull}
         onDelete={onDelete}
         onSetPinned={onSetPinned}
-        onSetPlanning={(planningVisibility) => onEdit(buildEditPayload(item, { planningVisibility }))}
       />
-      <div
-        className={cn(
-          "mx-auto flex w-full flex-col",
-          isSheet ? "max-w-xl gap-7 px-5 pb-8 pt-2 md:px-8" : "max-w-4xl gap-8 px-6 pb-10 pt-8 md:px-16 md:pb-14",
-        )}
-      >
-        <DetailIdentity
-          size={variant}
-          icon={
-            <button
-              type="button"
-              onClick={() => setIconPickerOpen(true)}
-              aria-label="Choose icon"
-              className={cn("block transition-transform active:scale-95", isSheet ? "rounded-xl" : "rounded-2xl")}
-            >
-              <ItemIcon item={item} size={isSheet ? "lg" : "xl"} />
-            </button>
-          }
-          name={
-            <AutosaveText
-              value={item.name}
-              onSave={(name) => onEdit(buildEditPayload(item, { name }))}
-              ariaLabel="Item name"
-              appearance="plain"
-              className={cn("truncate font-semibold tracking-tight text-foreground", isSheet ? "text-title2" : "text-4xl")}
-            />
-          }
-          meta={
-            <>
-              <DetailTypeLabel label={meta.label} color={meta.colorVar} />
-              <ItemTagsField item={item} />
-            </>
-          }
-        />
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-7 px-4 pb-10 pt-4 @3xl:px-8 @3xl:pt-8">
+        <div className={TOUCH_NARROW}>
+          <TouchHeading item={item} actions={actions} />
+        </div>
+        <div className={OTHERWISE}>
+          <StandardHeading item={item} actions={actions} />
+        </div>
 
-        <ItemHero item={item} onEdit={onEdit} />
-
-        {item.type === "subscription" && (
-          <SubscriptionLifecycleNotices
+        {addingStock && (
+          <AddStockForm
             item={item}
-            onMarkCancelled={(paidUntil) => setCancelling({ paidUntil })}
-            onUndoCancel={onUndoCancelSubscription}
-            onResubscribe={onResubscribe}
-            onRemoveCharge={onRemoveHistoryEvent}
+            onSave={(quantity, price) => {
+              onAddStock(quantity, price);
+              setAddingStock(false);
+            }}
+            onCancel={() => setAddingStock(false)}
           />
         )}
 
-        <ItemStockOverrunPrompt item={item} onExtend={onExtend} onLog={onLog} />
-
-        <ItemQuickActions
+        <CancelledBanner item={item} onResume={resume} actionClassName={OTHERWISE} />
+        <ItemNotices
           item={item}
+          onMarkCancelled={(paidUntil) => setCancelling({ paidUntil })}
+          onResubscribe={onResubscribe}
+          onRemoveCharge={onRemoveHistoryEvent}
+          onExtend={onExtend}
           onLog={onLog}
-          onAddStock={onAddStock}
-          onMarkCancelled={() => setCancelling({})}
         />
 
-        <ItemScheduleSection item={item} onEdit={onEdit} onAdjustStockCount={onAdjustStockCount} />
+        <div className={quiet}>
+          <ItemMetrics item={item} onEdit={onEdit} />
+          <ItemDetails
+            item={item}
+            onEdit={onEdit}
+            onAdjustStockCount={onAdjustStockCount}
+            onLinkBank={() => setBankPickerOpen(true)}
+            onUnfollow={onUnfollow}
+          />
+        </div>
 
-        <SettingsSection title="Source">
-          <ItemBankSection item={item} onFollow={onFollow} onUnfollow={onUnfollow} onAddCharges={onAddCharges} />
-        </SettingsSection>
-
-        <SettingsSection title="Notes">
-          <ItemPageEditor
-            page={item.page}
+        <DetailSection title="Notes">
+          <ItemNotesField
+            id={notesId}
+            notes={item.page}
             onSave={(page) => onEdit(buildEditPayload(item, { page: page || undefined }))}
           />
-        </SettingsSection>
+        </DetailSection>
 
-        <SettingsSection title="History">
-          <ItemHistoryTimeline
+        <div className={quiet}>
+          <ItemHistory
             item={item}
-            onEditHistoryEvent={onEditHistoryEvent}
-            onRemoveHistoryEvent={onRemoveHistoryEvent}
-            onRemoveHistoryEvents={onRemoveHistoryEvents}
+            onLog={onLog}
+            onEditEvent={onEditHistoryEvent}
+            onRemoveEvent={onRemoveHistoryEvent}
+            onRemoveEvents={onRemoveHistoryEvents}
           />
-        </SettingsSection>
+        </div>
       </div>
+
+      {deleteDialog}
       {item.type === "subscription" && (
         <CancelSubscriptionDialog
           open={cancelling !== null}
@@ -164,6 +178,7 @@ export function ItemDetailBody({
           onClose={() => setCancelling(null)}
         />
       )}
+      <AddFromBankModal item={item} open={bankPickerOpen} onClose={() => setBankPickerOpen(false)} onPick={pickFromBank} />
       <IconPickerModal
         name={item.name}
         open={iconPickerOpen}

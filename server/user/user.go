@@ -62,11 +62,10 @@ type User struct {
 	// NOT NULL, defaults to "PL" for new users (see
 	// server/db/migrations/00001_users.sql) - always present, never a real
 	// "do we know yet" nil.
-	Country                        string `json:"country"`
-	Timezone                       string `json:"timezone"`
-	ShareCategorizationCorrections bool   `json:"share_categorization_corrections"`
-	ShowExpensesOverview           bool   `json:"show_expenses_overview"`
-	IsAdmin                        bool   `json:"is_admin"`
+	Country     string      `json:"country"`
+	Timezone    string      `json:"timezone"`
+	Preferences Preferences `json:"preferences"`
+	IsAdmin     bool        `json:"is_admin"`
 	// The release whose notes were last dismissed (see lib/changelog.ts).
 	LastSeenVersion *string `json:"last_seen_version"`
 	// nil until the setup wizard is finished or skipped.
@@ -88,10 +87,12 @@ func (s *Service) GetUser(c *echo.Context) error {
 	return c.JSON(200, u)
 }
 
-const userColumns = "id, first_name, last_name, username, email, primary_currency, country, timezone, share_categorization_corrections, show_expenses_overview, last_seen_version, setup_completed_at, created_at"
+const userColumns = "id, first_name, last_name, username, email, primary_currency, country, timezone, " + preferenceColumns + ", last_seen_version, setup_completed_at, created_at"
 
 func (u *User) scanTargets() []any {
-	return []any{&u.ID, &u.FirstName, &u.LastName, &u.Username, &u.Email, &u.PrimaryCurrency, &u.Country, &u.Timezone, &u.ShareCategorizationCorrections, &u.ShowExpensesOverview, &u.LastSeenVersion, &u.SetupCompletedAt, &u.CreatedAt}
+	targets := []any{&u.ID, &u.FirstName, &u.LastName, &u.Username, &u.Email, &u.PrimaryCurrency, &u.Country, &u.Timezone}
+	targets = append(targets, u.Preferences.scanTargets()...)
+	return append(targets, &u.LastSeenVersion, &u.SetupCompletedAt, &u.CreatedAt)
 }
 
 var releaseVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
@@ -153,8 +154,8 @@ type updateCountryRequest struct {
 
 // UpdateCountry - PATCH /users/me/country - wrapped in requireAuth.
 // Independent of currency (used to be conflated into one "Country" select
-// that actually only touched currency). Also feeds items.go's userToday
-// for fixed-cadence predicted_next roll-forward.
+// that actually only touched currency). Also feeds items.go's userToday,
+// the "today" items are due or overdue against.
 func (s *Service) UpdateCountry(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 	var req updateCountryRequest
@@ -169,28 +170,4 @@ func (s *Service) UpdateCountry(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 	return c.JSON(200, map[string]string{"country": req.Country})
-}
-
-type updateCategorizationOptInRequest struct {
-	ShareCategorizationCorrections bool `json:"share_categorization_corrections"`
-}
-
-// UpdateCategorizationOptIn - PATCH /users/me/categorization-opt-in -
-// wrapped in requireAuth. Gates whether a manual category correction also
-// gets recorded into category_corrections for review - never affects
-// whether the correction itself saves.
-func (s *Service) UpdateCategorizationOptIn(c *echo.Context) error {
-	userID := auth.UserIDFromContext(c)
-	var req updateCategorizationOptInRequest
-	if err := c.Bind(&req); err != nil {
-		return c.JSON(400, "invalid request body")
-	}
-	if _, err := s.DB.Exec(
-		"UPDATE users SET share_categorization_corrections=$1 WHERE id=$2",
-		req.ShareCategorizationCorrections, userID,
-	); err != nil {
-		log.Println("Error updating categorization opt-in:", err)
-		return c.JSON(500, "internal server error")
-	}
-	return c.JSON(200, map[string]bool{"share_categorization_corrections": req.ShareCategorizationCorrections})
 }

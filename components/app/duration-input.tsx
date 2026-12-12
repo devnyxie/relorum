@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { bestUnit, daysToUnit, unitToDays, type IntervalUnit } from "@/lib/interval";
+import { bestRangeUnit, bestUnit, daysToUnit, unitToDays, type IntervalUnit } from "@/lib/interval";
 import { numericInput } from "@/lib/numeric-input";
 
 const UNITS: IntervalUnit[] = ["days", "weeks", "months"];
@@ -72,8 +72,9 @@ export function DurationRangeInput({
   maxLabel: string;
 }) {
   const [unit, setUnit] = useState<IntervalUnit>(() => {
-    const n = parseFloat(max);
-    return Number.isNaN(n) ? "days" : bestUnit(n);
+    const lo = parseFloat(min);
+    const hi = parseFloat(max);
+    return Number.isNaN(lo) || Number.isNaN(hi) ? "days" : bestRangeUnit(lo, hi);
   });
 
   function emit(next: { min: string; max: string }) {

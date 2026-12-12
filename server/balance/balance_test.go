@@ -72,8 +72,8 @@ func testAccount(t *testing.T, db *sql.DB, userID uuid.UUID) uuid.UUID {
 	}
 	accountID := uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO accounts (kind, id, connection_id, user_id, account_uid, currency, created_at)
-		 VALUES ('bank', $1,$2,$3,$4,'PLN',now())`,
+		`INSERT INTO accounts (kind, color, id, connection_id, user_id, account_uid, currency, created_at)
+		 VALUES ('bank', 'blue', $1,$2,$3,$4,'PLN',now())`,
 		accountID, connID, userID, uuid.New().String(),
 	); err != nil {
 		t.Fatalf("creating bank account: %v", err)
@@ -353,7 +353,7 @@ func TestCurrent_IncludesManualAccount(t *testing.T) {
 	seed(t, db, acc, "2026-09-01", 100, 100, "")
 	cash := uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO accounts (kind, id, user_id, name, currency, created_at) VALUES ('manual', $1, $2, 'Cash', 'PLN', now())`,
+		`INSERT INTO accounts (kind, color, id, user_id, name, currency, created_at) VALUES ('manual', 'blue', $1, $2, 'Cash', 'PLN', now())`,
 		cash, userID,
 	); err != nil {
 		t.Fatal(err)

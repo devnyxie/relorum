@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { Plus } from "lucide-react";
-import { type Item, type Tag, type TagColor, formatWholePrice, tagColorVar, tagSummaries } from "@/lib/domain";
+import { type Item, type Tag, formatWholePrice, tagSummaries } from "@/lib/domain";
+import { type PaletteColor, paletteVar } from "@/lib/palette";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TagCreateForm } from "./tag-edit-form";
@@ -25,7 +26,7 @@ export function TagFilterBar({
   currency: string;
   filter: string | null;
   onFilter: (filter: string | null) => void;
-  onCreateTag: (name: string, color?: TagColor) => Promise<boolean>;
+  onCreateTag: (name: string, color?: PaletteColor) => Promise<boolean>;
 }) {
   const summaries = tagSummaries(items, currency);
   const options: { key: string | null; label: string; color?: string }[] =
@@ -36,7 +37,7 @@ export function TagFilterBar({
           // Biggest monthly cost first; unused tags (no total yet) last.
           ...tags
             .toSorted((a, b) => (summaries.get(b.id)?.monthly ?? -1) - (summaries.get(a.id)?.monthly ?? -1))
-            .map((t) => ({ key: t.id, label: t.name, color: tagColorVar(t.color) })),
+            .map((t) => ({ key: t.id, label: t.name, color: paletteVar(t.color) })),
         ];
 
   return (
@@ -75,7 +76,7 @@ export function TagFilterBar({
   );
 }
 
-function NewTagChip({ onCreate }: { onCreate: (name: string, color?: TagColor) => Promise<boolean> }) {
+function NewTagChip({ onCreate }: { onCreate: (name: string, color?: PaletteColor) => Promise<boolean> }) {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>

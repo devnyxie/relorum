@@ -101,7 +101,7 @@ export function GoalDetailSheet({
 // updateGoal is a full-replace PATCH (goals-api.ts), not per-field - every
 // inline editor below reconstructs the goal's current full field set with
 // just its own field(s) overridden, through this one helper, mirroring
-// item-detail-shared.tsx's own buildEditPayload for the exact same reason.
+// item-edit-payload.ts's buildEditPayload for the exact same reason.
 function buildGoalEditPayload(
   goal: Goal,
   overrides: Partial<{

@@ -84,7 +84,7 @@ func TestCadenceLogEvent_OncePerCycleAppliesToObligationToo(t *testing.T) {
 	// anchor itself, no seed event is created (see CadenceCreate) - so the
 	// item starts with eventCount==0, exercising that carve-out too.
 	future := today.AddDate(0, 0, 10)
-	itemID, err := items.CadenceCreate(db, userID, "obligation", "Rent", "PLN", sql.NullString{}, &price, 30, future, today, "auto")
+	itemID, err := items.CadenceCreate(db, userID, "obligation", "Rent", "PLN", sql.NullString{}, &price, 30, future, "auto")
 	if err != nil {
 		t.Fatalf("CadenceCreate: %v", err)
 	}
@@ -264,7 +264,7 @@ func TestDeleteMany_OnlyTheCallersItems(t *testing.T) {
 	today := time.Now().UTC().Truncate(24 * time.Hour)
 	price := 10.0
 	create := func(userID uuid.UUID, name string) uuid.UUID {
-		id, err := items.CadenceCreate(db, userID, "subscription", name, "PLN", sql.NullString{}, &price, 30, today, today, "auto")
+		id, err := items.CadenceCreate(db, userID, "subscription", name, "PLN", sql.NullString{}, &price, 30, today, "auto")
 		if err != nil {
 			t.Fatalf("CadenceCreate: %v", err)
 		}

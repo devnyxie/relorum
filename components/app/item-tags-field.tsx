@@ -15,7 +15,7 @@ import { TagEditForm } from "./tag-edit-form";
 // An item's tags as chips, with one popover to toggle, find, create and edit
 // them. Every toggle saves straight away, like the other inline edits on the
 // item page.
-export function ItemTagsField({ item }: { item: Item }) {
+export function ItemTagsField({ item, className }: { item: Item; className?: string }) {
   const { tags, setTags, updateTag, deleteTag } = useAppState();
   const { confirm, dialog } = useConfirm();
   const [open, setOpen] = useState(false);
@@ -51,7 +51,7 @@ export function ItemTagsField({ item }: { item: Item }) {
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className={cn("flex flex-wrap items-center gap-1.5", className)}>
       {item.tags.map((tag) => (
         <TagChip key={tag.id} tag={tag} />
       ))}

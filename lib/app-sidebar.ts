@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useIsDesktop } from "./use-is-desktop";
 
 const COLLAPSED_KEY = "app:sidebar-collapsed";
 
@@ -33,10 +32,4 @@ export function useSidebarPreference() {
     }
   }, []);
   return [open, setOpen] as const;
-}
-
-// Phone width gets the bottom tab bar instead. Unknown (first tick) counts as
-// desktop, since most sessions load there.
-export function useHasSidebar(): boolean {
-  return useIsDesktop() !== false;
 }

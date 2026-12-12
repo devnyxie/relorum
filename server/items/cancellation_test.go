@@ -13,9 +13,13 @@ import (
 func createSubscription(t *testing.T, db *sql.DB, userID uuid.UUID, itemType string, today time.Time) uuid.UUID {
 	t.Helper()
 	price := 10.99
-	id, err := items.CadenceCreate(db, userID, itemType, "Tunebox", "PLN", sql.NullString{}, &price, 30, today.AddDate(0, 0, -10), today, "auto")
+	paidOn := today.AddDate(0, 0, -10)
+	id, err := items.CadenceCreate(db, userID, itemType, "Tunebox", "PLN", sql.NullString{}, &price, 30, paidOn, "auto")
 	if err != nil {
 		t.Fatalf("CadenceCreate: %v", err)
+	}
+	if _, err := items.CadenceLogEvent(db, userID, id, paidOn, &price, sql.NullString{}, today); err != nil {
+		t.Fatalf("CadenceLogEvent: %v", err)
 	}
 	return id
 }
@@ -87,10 +91,10 @@ func TestResubscribe_ManualLogsRenewalAndKeepsHistory(t *testing.T) {
 	if err := items.Cancel(db, userID, itemID, cancelledOn, cancelledOn, sql.NullString{}); err != nil {
 		t.Fatalf("Cancel: %v", err)
 	}
-	if err := items.Resubscribe(db, userID, itemID, cancelledOn.AddDate(0, 0, -1), today); !errors.Is(err, items.ErrResubscribedBeforeCancel) {
+	if err := items.Resubscribe(db, userID, itemID, cancelledOn.AddDate(0, 0, -1)); !errors.Is(err, items.ErrResubscribedBeforeCancel) {
 		t.Fatalf("resubscribing before the cancel: got %v, want ErrResubscribedBeforeCancel", err)
 	}
-	if err := items.Resubscribe(db, userID, itemID, today, today); err != nil {
+	if err := items.Resubscribe(db, userID, itemID, today); err != nil {
 		t.Fatalf("Resubscribe: %v", err)
 	}
 

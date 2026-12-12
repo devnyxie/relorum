@@ -119,7 +119,7 @@ func UndoCancel(q Querier, userID, itemID uuid.UUID) error {
 // again. A manually tracked subscription logs that day's renewal, since
 // signing up is paying; a bank-fed one waits for the charge to arrive, which
 // would otherwise be counted twice.
-func Resubscribe(q Querier, userID, itemID uuid.UUID, on, today time.Time) error {
+func Resubscribe(q Querier, userID, itemID uuid.UUID, on time.Time) error {
 	row, err := LoadOwnedCadence(q, userID, itemID)
 	if err != nil {
 		return err
@@ -157,7 +157,7 @@ func Resubscribe(q Querier, userID, itemID uuid.UUID, on, today time.Time) error
 			return err
 		}
 	}
-	return RecomputeCadenceStats(q, itemID, row.IntervalDays, today)
+	return nil
 }
 
 // ensureRenewing refuses a manual renewal on a cancelled subscription: the

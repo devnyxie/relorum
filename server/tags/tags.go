@@ -1,6 +1,5 @@
 // Package tags is the user's own labels for tracked items: optional, any
-// number per item, each with a name and a colour from a fixed palette (see
-// 00032_item_tags.sql). Item ownership of a tag is enforced by item_tags'
+// number per item, each with a name and a colour from the palette (see// 00032_item_tags.sql). Item ownership of a tag is enforced by item_tags'
 // composite foreign keys, so nothing here can attach one user's tag to
 // another user's item even by mistake.
 package tags
@@ -12,17 +11,11 @@ import (
 	"strings"
 
 	"github.com/devnyxie/relorum/auth"
+	"github.com/devnyxie/relorum/palette"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/labstack/echo/v5"
 )
-
-// Palette is every colour a tag can have, in the order new tags take them.
-// Mirrors the CHECK constraint on tags.color and the frontend's palette.
-var Palette = []string{
-	"blue", "orange", "green", "pink", "purple", "teal", "yellow",
-	"indigo", "red", "mint", "cyan", "brown", "gray",
-}
 
 const maxNameLength = 40
 
@@ -52,15 +45,6 @@ type Querier interface {
 	Exec(query string, args ...any) (sql.Result, error)
 }
 
-func validColor(color string) bool {
-	for _, c := range Palette {
-		if c == color {
-			return true
-		}
-	}
-	return false
-}
-
 func normalizeName(name string) (string, error) {
 	name = strings.Join(strings.Fields(name), " ")
 	if name == "" || len([]rune(name)) > maxNameLength {
@@ -74,30 +58,6 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
-// nextColor gives a new tag the first palette colour the user isn't using
-// yet, so a fresh set of tags comes out distinct without anyone choosing.
-func nextColor(q Querier, userID uuid.UUID) (string, error) {
-	rows, err := q.Query(`SELECT DISTINCT color FROM tags WHERE user_id=$1`, userID)
-	if err != nil {
-		return "", err
-	}
-	defer rows.Close()
-	used := map[string]bool{}
-	for rows.Next() {
-		var c string
-		if err := rows.Scan(&c); err != nil {
-			return "", err
-		}
-		used[c] = true
-	}
-	for _, c := range Palette {
-		if !used[c] {
-			return c, nil
-		}
-	}
-	return Palette[len(used)%len(Palette)], nil
-}
-
 // Create makes a tag. An empty color picks the next unused palette colour.
 func Create(q Querier, userID uuid.UUID, name, color string) (Tag, error) {
 	name, err := normalizeName(name)
@@ -105,10 +65,12 @@ func Create(q Querier, userID uuid.UUID, name, color string) (Tag, error) {
 		return Tag{}, err
 	}
 	if color == "" {
-		if color, err = nextColor(q, userID); err != nil {
+		if color, err = palette.Tags.Next(q, userID); err != nil {
 			return Tag{}, err
 		}
-	} else if !validColor(color) {
+	} else if ok, err := palette.Tags.Valid(q, color); err != nil {
+		return Tag{}, err
+	} else if !ok {
 		return Tag{}, ErrInvalidColor
 	}
 	tag := Tag{ID: uuid.New(), Name: name, Color: color}
@@ -176,7 +138,9 @@ func Update(q Querier, userID, tagID uuid.UUID, name, color *string) (Tag, error
 		}
 	}
 	if color != nil {
-		if !validColor(*color) {
+		if ok, err := palette.Tags.Valid(q, *color); err != nil {
+			return Tag{}, err
+		} else if !ok {
 			return Tag{}, ErrInvalidColor
 		}
 		tag.Color = *color

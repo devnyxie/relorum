@@ -2,14 +2,24 @@
 
 import { AnimatedNumber } from "./animated-number";
 import { ApproxPrimary } from "./approx-primary";
-import { StatBarRow, StatCard } from "./stat-card";
-import { useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { StatCard } from "./stat-card";
 import { formatPrice } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 
-// Goals are only labels on money that stays in the account, so the goals
-// total is shown as part of the balance (a pill), not subtracted from it.
+const GOALS = "var(--goals)";
+
+export type BalanceShare = {
+  id: string;
+  label: string;
+  color: string;
+  // In the account's own currency.
+  amount: number;
+  currency: string;
+};
+
+// Goals only label money that stays in the bank, so the card splits it:
+// what's free and what goals hold, one under the other; the bank total and pending
+// read under them as the whole they come from.
 export function BalanceCard({
   balance,
   pending,
@@ -26,110 +36,71 @@ export function BalanceCard({
   // Where the balance sits, when it spans accounts (the Overview).
   breakdown?: BalanceShare[];
 }) {
-  return (
-    <StatCard
-      label="Balance"
-      accessory={
-        goals > 0 && (
-          <span
-            className="rounded-full px-2 py-0.5 text-caption2 font-medium tabular-nums"
-            style={{ backgroundColor: "color-mix(in srgb, var(--goals) 18%, transparent)", color: "var(--goals)" }}
-          >
-            {formatPrice(goals, currency)} in goals
-          </span>
-        )
-      }
-      footer={breakdown && breakdown.length >= 2 && <AccountsBreakdown shares={breakdown} />}
-    >
-        <span className="mt-1 text-display font-semibold tracking-tight tabular-nums text-foreground">
-          <AnimatedNumber value={balance} currency={currency} />
-        </span>
-        <ApproxPrimary amount={balance} currency={currency} rate={primaryRate} className="text-caption" />
-        {pending > 0 && (
-          <span className="text-caption tabular-nums text-muted-foreground">
-            {formatPrice(pending, currency)} pending
-          </span>
-        )}
+  const hasGoals = goals > 0;
+  const free = balance - goals;
+  const context = [
+    hasGoals && `${formatPrice(balance, currency)} in the bank`,
+    pending > 0 && `+${formatPrice(pending, currency)} pending`,
+  ].filter(Boolean);
+  const accounts = breakdown && breakdown.length >= 2 ? breakdown : null;
 
-        {/* Alternative kept on request: "Free" and "Goals" as two columns
-            under the balance, instead of the pill above. Swap in by removing
-            the pill and uncommenting this.
-        {goals > 0 && (
-          <div className="mt-2 grid grid-cols-2 gap-3 border-t border-border pt-2.5 text-caption tabular-nums">
-            <div className="flex flex-col">
-              <span className="text-muted-foreground">Free</span>
-              <span className="font-medium text-foreground">
-                {formatPrice(Math.max(0, balance - goals), currency)}
-              </span>
-            </div>
-            <div className="flex flex-col">
-              <span className="flex items-center gap-1.5 text-muted-foreground">
-                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "var(--goals)" }} />
-                Goals
-              </span>
-              <span className="font-medium text-foreground">{formatPrice(goals, currency)}</span>
-            </div>
-          </div>
+  return (
+    <StatCard label="Balance" footer={accounts && <AccountChips accounts={accounts} />}>
+      {/* Stacked: a third of the page can't fit the two side by side once
+          the balance has five digits. */}
+      <div className="mt-1 flex flex-col gap-1.5">
+        <Figure caption={hasGoals ? "Free" : undefined}>
+          <span
+            className={cn(
+              "text-display font-semibold tracking-tight tabular-nums",
+              free < 0 ? "text-destructive" : "text-foreground",
+            )}
+          >
+            <AnimatedNumber value={free} currency={currency} />
+          </span>
+        </Figure>
+        {hasGoals && (
+          <Figure caption="In goals">
+            <span className="text-title3 font-semibold tabular-nums" style={{ color: GOALS }}>
+              {formatPrice(goals, currency)}
+            </span>
+          </Figure>
         )}
-        */}
+      </div>
+      <ApproxPrimary amount={free} currency={currency} rate={primaryRate} className="text-caption" />
+      {free < 0 && (
+        <span className="text-caption text-destructive">
+          Goals hold {formatPrice(-free, currency)} more than you have
+        </span>
+      )}
+      {context.length > 0 && (
+        <span className="text-caption tabular-nums text-muted-foreground">{context.join(" · ")}</span>
+      )}
     </StatCard>
   );
 }
 
-export type BalanceShare = {
-  id: string;
-  label: string;
-  color: string;
-  // In the account's own currency; rate converts it to the primary one.
-  amount: number;
-  currency: string;
-  rate: number | null;
-};
-
-// One line until asked: a thin bar of each account's share (in its color)
-// and a count; tapping it lists each account in its own currency.
-function AccountsBreakdown({ shares }: { shares: BalanceShare[] }) {
-  const [open, setOpen] = useState(false);
-  const inPrimary = shares.map((s) => Math.max(0, s.amount * (s.rate ?? 0)));
-  const total = inPrimary.reduce((sum, v) => sum + v, 0);
-
+function Figure({ caption, className, children }: { caption?: string; className?: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-2">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-      >
-        <StatBarRow>
-        <span className="flex h-1 flex-1 gap-px overflow-hidden rounded-full bg-foreground/10" aria-hidden>
-          {total > 0 &&
-            shares.map((s, i) => (
-              <span key={s.id} className="h-full" style={{ width: `${(inPrimary[i] / total) * 100}%`, backgroundColor: s.color }} />
-            ))}
-        </span>
-        <span className="flex shrink-0 items-center gap-0.5 text-caption text-muted-foreground">
-          {shares.length} accounts
-          <ChevronDown className={cn("size-3.5 transition-transform", !open && "-rotate-90")} aria-hidden />
-        </span>
-        </StatBarRow>
-      </button>
-      {open && (
-        <ul className="flex flex-col gap-1 text-caption tabular-nums">
-          {shares.map((s) => (
-            <li key={s.id} className="flex items-center justify-between gap-3">
-              <span className="flex min-w-0 items-center gap-2">
-                <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: s.color }} aria-hidden />
-                <span className="truncate text-muted-foreground">{s.label}</span>
-              </span>
-              <span className="shrink-0 text-foreground">
-                {formatPrice(s.amount, s.currency)}
-                <ApproxPrimary amount={s.amount} currency={s.currency} rate={s.rate} className="ml-1.5" />
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+    <div className={cn("flex min-w-0 flex-col", className)}>
+      {children}
+      {caption && <span className="text-caption text-muted-foreground">{caption}</span>}
     </div>
+  );
+}
+
+// Each account in its own currency and colour - the colour its tab and
+// goal bars use too.
+function AccountChips({ accounts }: { accounts: BalanceShare[] }) {
+  return (
+    <ul aria-label="Accounts" className="flex flex-wrap gap-1.5 text-caption2 tabular-nums">
+      {accounts.map((s) => (
+        <li key={s.id} className="flex min-w-0 items-center gap-1.5 rounded-full bg-foreground/5 py-0.5 pr-2 pl-1.5">
+          <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: s.color }} aria-hidden />
+          <span className="truncate text-muted-foreground">{s.label}</span>
+          <span className="shrink-0 text-foreground">{formatPrice(s.amount, s.currency)}</span>
+        </li>
+      ))}
+    </ul>
   );
 }

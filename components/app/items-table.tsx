@@ -12,7 +12,7 @@ import { TYPE_META, agoLabel, dueChip, formatPrice, scheduleDate, shortDate, inP
 import { downloadCsv, toCsv } from "@/lib/csv";
 import { DEFAULT_ITEM_SORT, type ItemSort, type ItemSortId } from "@/lib/item-sort";
 import { useConfirm } from "@/lib/use-confirm";
-import { EstimatedBadge } from "./item-detail-shared";
+import { EstimatedBadge } from "./estimated-badge";
 import { ItemIcon } from "./item-icon";
 import { TagChip } from "./tag-chip";
 import { TypePill } from "./item-list";
@@ -97,7 +97,7 @@ function itemColumns(onOpenItem: (id: string) => void): DataTableColumn<Item>[] 
       header: "Last logged",
       accessorFn: (item) => item.lastLogged,
       meta: { cellClassName: "text-caption text-muted-foreground" },
-      cell: ({ row }) => (row.original.history.length > 0 ? agoLabel(row.original.lastLogged) : "No history yet"),
+      cell: ({ row }) => (row.original.lastLogged ? agoLabel(row.original.lastLogged) : "No history yet"),
     },
     {
       id: "trend",
@@ -119,7 +119,7 @@ function exportCsv(items: Item[]) {
       item.currency,
       trackingLabel(item),
       item.predictedNext,
-      item.history.length > 0 ? item.lastLogged : null,
+      item.lastLogged,
     ]),
   );
   downloadCsv(`relorum-items-${new Date().toISOString().slice(0, 10)}.csv`, csv);

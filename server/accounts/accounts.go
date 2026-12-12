@@ -16,6 +16,7 @@ import (
 	"github.com/devnyxie/relorum/balance"
 	"github.com/devnyxie/relorum/fx"
 	"github.com/devnyxie/relorum/moneyfmt"
+	"github.com/devnyxie/relorum/palette"
 	"github.com/devnyxie/relorum/scope"
 	"github.com/devnyxie/relorum/user"
 	"github.com/google/uuid"
@@ -55,6 +56,8 @@ type Account struct {
 	SetAside string `json:"setAside"`
 	// Excluded: no exchange rate covers Currency, so it's left out of totals.
 	Excluded bool `json:"excluded"`
+	// Color is a palette key (server/palette), the same wherever it shows.
+	Color string `json:"color"`
 }
 
 // List is every account that counts toward the user's money: connected
@@ -83,7 +86,7 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID) ([]Account, error)
 	}
 
 	rows, err := s.DB.Query(
-		`SELECT a.id, a.kind, COALESCE(a.name, ''), COALESCE(bc.custom_name, bc.aspsp_name), a.currency,
+		`SELECT a.id, a.kind, COALESCE(a.name, ''), COALESCE(bc.custom_name, bc.aspsp_name), a.currency, a.color,
 		        NULLIF(right(regexp_replace(COALESCE(a.iban, ''), '\s', '', 'g'), 4), '')
 		 FROM accounts a
 		 LEFT JOIN bank_connections bc ON bc.id = a.connection_id
@@ -100,7 +103,7 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID) ([]Account, error)
 		var a Account
 		var bank sql.NullString
 		var tail sql.NullString
-		if err := rows.Scan(&a.ID, &a.Kind, &a.Name, &bank, &a.Currency, &tail); err != nil {
+		if err := rows.Scan(&a.ID, &a.Kind, &a.Name, &bank, &a.Currency, &a.Color, &tail); err != nil {
 			return nil, err
 		}
 		if bank.Valid {
@@ -129,8 +132,15 @@ var (
 	errName      = errors.New("name must be 1-40 characters")
 	errCurrency  = errors.New("unsupported currency")
 	errAmount    = errors.New("balance is out of range")
-	errBacksGoal = errors.New("money for a goal is set aside on this account - move it first")
+	errColor     = errors.New("unknown colour")
+	errInUse     = errors.New("a goal still uses this account")
 )
+
+// inUseError names the goal holding the account and what to do about it.
+type inUseError struct{ msg string }
+
+func (e inUseError) Error() string        { return e.msg }
+func (e inUseError) Is(target error) bool { return target == errInUse }
 
 func cleanName(raw string) (string, error) {
 	name := strings.TrimSpace(raw)
@@ -193,10 +203,14 @@ func (s *Service) Create(userID uuid.UUID, rawName, currency string, amount floa
 		return uuid.Nil, err
 	}
 	defer tx.Rollback()
+	color, err := palette.Accounts.Next(tx, userID)
+	if err != nil {
+		return uuid.Nil, err
+	}
 	id := uuid.New()
 	if _, err := tx.Exec(
-		`INSERT INTO accounts (kind, id, user_id, name, currency, created_at) VALUES ('manual', $1, $2, $3, $4, now())`,
-		id, userID, name, currency,
+		`INSERT INTO accounts (kind, id, user_id, name, currency, color, created_at) VALUES ('manual', $1, $2, $3, $4, $5, now())`,
+		id, userID, name, currency, color,
 	); err != nil {
 		return uuid.Nil, err
 	}
@@ -230,21 +244,74 @@ func (s *Service) SetBalance(userID, id uuid.UUID, amount float64) error {
 
 // Delete removes a manual account, unless a goal's money or auto-save is on
 // it: that would silently drop what the goal holds.
+// SetColor recolours any of the user's accounts, bank or manual.
+func (s *Service) SetColor(userID, id uuid.UUID, color string) error {
+	ok, err := palette.Accounts.Valid(s.DB, color)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errColor
+	}
+	res, err := s.DB.Exec(`UPDATE accounts SET color=$1 WHERE id=$2 AND user_id=$3`, color, id, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errNotFound
+	}
+	return nil
+}
+
 func (s *Service) Delete(userID, id uuid.UUID) error {
 	return s.inManual(userID, id, func(tx *sql.Tx) error {
-		var backs bool
-		if err := tx.QueryRow(
-			`SELECT EXISTS(SELECT 1 FROM goal_contributions WHERE account_id=$1)
-			     OR EXISTS(SELECT 1 FROM goal_schedules WHERE account_id=$1)`, id,
-		).Scan(&backs); err != nil {
+		if err := checkFreeOfGoals(tx, id); err != nil {
 			return err
 		}
-		if backs {
-			return errBacksGoal
+		// What's left is history that nets to zero per goal and paused
+		// auto-saves, so no goal's progress changes.
+		if _, err := tx.Exec(`DELETE FROM goal_schedules WHERE account_id=$1`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM goal_contributions WHERE account_id=$1`, id); err != nil {
+			return err
 		}
 		_, err := tx.Exec(`DELETE FROM accounts WHERE id=$1`, id)
 		return err
 	})
+}
+
+// checkFreeOfGoals refuses while a goal holds money on the account or an
+// active auto-save pays into it.
+func checkFreeOfGoals(tx *sql.Tx, id uuid.UUID) error {
+	var account, currency string
+	if err := tx.QueryRow(`SELECT name, currency FROM accounts WHERE id=$1`, id).Scan(&account, &currency); err != nil {
+		return err
+	}
+	var goal string
+	var held float64
+	err := tx.QueryRow(
+		`SELECT g.name, SUM(c.amount) FROM goal_contributions c JOIN goals g ON g.id = c.goal_id
+		 WHERE c.account_id=$1 GROUP BY g.id, g.name HAVING SUM(c.amount) <> 0
+		 ORDER BY g.name LIMIT 1`, id,
+	).Scan(&goal, &held)
+	if err == nil {
+		return inUseError{goal + " holds " + moneyfmt.FormatAmount(held) + " " + currency + " on " + account + " - move it to another account first"}
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	err = tx.QueryRow(
+		`SELECT g.name FROM goal_schedules s JOIN goals g ON g.id = s.goal_id
+		 WHERE s.account_id=$1 AND s.active ORDER BY g.name LIMIT 1`, id,
+	).Scan(&goal)
+	if err == nil {
+		return inUseError{"Auto-save for " + goal + " goes into " + account + " - pick another account first"}
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	return err
 }
 
 func (s *Service) inManual(userID, id uuid.UUID, do func(*sql.Tx) error) error {
@@ -305,9 +372,9 @@ func errorResponse(c *echo.Context, err error) error {
 	switch {
 	case errors.Is(err, errNotFound):
 		return c.JSON(404, err.Error())
-	case errors.Is(err, errNotManual), errors.Is(err, errName), errors.Is(err, errCurrency), errors.Is(err, errAmount):
+	case errors.Is(err, errNotManual), errors.Is(err, errName), errors.Is(err, errCurrency), errors.Is(err, errAmount), errors.Is(err, errColor):
 		return c.JSON(400, err.Error())
-	case errors.Is(err, errBacksGoal):
+	case errors.Is(err, errInUse):
 		return c.JSON(409, err.Error())
 	default:
 		log.Println("Error changing account:", err)
@@ -418,4 +485,24 @@ func (s *Service) GetAccountBalances(c *echo.Context) error {
 		return errorResponse(c, err)
 	}
 	return c.JSON(200, entries)
+}
+
+// SetAccountColor - PUT /users/me/accounts/:id/color - wrapped in
+// requireAuth.
+func (s *Service) SetAccountColor(c *echo.Context) error {
+	userID := auth.UserIDFromContext(c)
+	id, ok := accountID(c)
+	if !ok {
+		return c.JSON(400, "invalid account id")
+	}
+	var req struct {
+		Color string `json:"color"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(400, "invalid request body")
+	}
+	if err := s.SetColor(userID, id, req.Color); err != nil {
+		return errorResponse(c, err)
+	}
+	return s.respondList(c, userID)
 }

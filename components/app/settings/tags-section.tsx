@@ -4,7 +4,8 @@ import { useState } from "react";
 import { ChevronRight, Plus } from "lucide-react";
 import { useAppState } from "@/lib/app-state";
 import { usePrimaryCurrency } from "@/lib/auth-context";
-import { type Tag, type TagColor, formatWholePrice, tagSummaries } from "@/lib/domain";
+import { type Tag, formatWholePrice, tagSummaries } from "@/lib/domain";
+import { type PaletteColor } from "@/lib/palette";
 import { useConfirm } from "@/lib/use-confirm";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TagDot } from "../tag-chip";
@@ -31,7 +32,7 @@ export function TagsSection() {
     if (ok) await deleteTag(tag.id);
   };
 
-  const create = async (name: string, color?: TagColor) => {
+  const create = async (name: string, color?: PaletteColor) => {
     const created = (await createTag(name, color)) !== null;
     if (created) setCreating(false);
     return created;

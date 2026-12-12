@@ -5,7 +5,7 @@ import { GLASS } from "./glass";
 import { LoadError } from "@/components/app/load-error";
 import { useCallback, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Loader2, RefreshCw, SearchX, Download, Link2 } from "lucide-react";
+import { Loader2, SearchX, Download, Link2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -19,7 +19,6 @@ import { BalanceCard } from "@/components/app/balance-card";
 import { GoalsWidget } from "@/components/app/goals-widget";
 import { SortSelect } from "@/components/app/item-list";
 import { TransactionDetailSheet } from "@/components/app/transaction-detail";
-import { recategorizeWithProgress } from "@/components/app/recategorize-progress";
 import { useTransactionActions } from "@/components/app/use-transaction-actions";
 import { displayName, truncateDisplayName } from "@/lib/transaction-display";
 import { formatPrice } from "@/lib/domain";
@@ -90,8 +89,8 @@ function currencyNote(summary: ExpensesSummary): string {
 export function ExpensesApp() {
   const { user } = useAuth();
   const currency = usePrimaryCurrency();
-  const [paydayOpen, setPaydayOpen] = useState(false);
   const [flexibleOpen, setFlexibleOpen] = useState(false);
+  const [paydayOpen, setPaydayOpen] = useState(false);
   const { goals, openAddGoal, openGoalDetail, money, refreshMoney, bankConnections, accounts } = useAppState();
   const flexible = money?.flexible ?? null;
   const flexibleSheet = useRetained(flexible && money ? { flexible, currency: money.currency } : null);
@@ -116,7 +115,7 @@ export function ExpensesApp() {
   // Overview (all of it, in the primary currency) unless the user hid it.
   const manualAccounts = useMemo(() => accounts.filter((a) => a.kind === "manual"), [accounts]);
   const showTabs = bankConnections.length + manualAccounts.length >= 2;
-  const showOverview = showTabs && (user?.show_expenses_overview ?? true);
+  const showOverview = showTabs && (user?.preferences.show_expenses_overview ?? true);
   const activeManual = useMemo(() => {
     const picked = manualAccounts.find((a) => a.id === filters.manual);
     if (picked && showTabs) return picked;
@@ -132,8 +131,12 @@ export function ExpensesApp() {
   }, [activeManual, showTabs, showOverview, filters.bank, bankConnections]);
   const tabs = [
     ...(showOverview ? [{ key: "overview", label: "Overview" }] : []),
-    ...bankConnections.map((b) => ({ key: `bank:${b.id}`, label: bankLabel(b) })),
-    ...manualAccounts.map((a) => ({ key: `manual:${a.id}`, label: a.name })),
+    ...bankConnections.map((b) => ({
+      key: `bank:${b.id}`,
+      label: bankLabel(b),
+      colors: b.accounts.map((acc) => accountColor(acc.id, accounts)),
+    })),
+    ...manualAccounts.map((a) => ({ key: `manual:${a.id}`, label: a.name, colors: [accountColor(a.id, accounts)] })),
   ];
   const activeTab = activeManual ? `manual:${activeManual.id}` : activeBank ? `bank:${activeBank}` : "overview";
   function selectTab(key: string) {
@@ -152,7 +155,6 @@ export function ExpensesApp() {
           color: accountColor(a.id, accounts),
           amount: parseFloat(a.balance!),
           currency: a.currency,
-          rate: a.primaryRate,
         })),
     [accounts],
   );
@@ -184,7 +186,6 @@ export function ExpensesApp() {
     loadMore,
     reload: reloadTransactions,
   } = useTransactionsPage(viewFilters, Boolean(user));
-  const [recategorizing, setRecategorizing] = useState(false);
   const [editingTxId, setEditingTxId] = useState<string | null>(null);
   const editingTx = useMemo(
     () => transactions.find((t) => t.id === editingTxId) ?? null,
@@ -199,13 +200,6 @@ export function ExpensesApp() {
     } catch {
       toast.error("Couldn't load more transactions");
     }
-  }
-
-  async function handleRecategorize() {
-    setRecategorizing(true);
-    const run = await recategorizeWithProgress();
-    setRecategorizing(false);
-    if (run?.status === "succeeded") await Promise.all([refreshSummary(), reloadTransactions()]);
   }
 
   async function handleExport() {
@@ -255,32 +249,7 @@ export function ExpensesApp() {
           away with the page (overflow-auto lived on <main> itself, not a
           nested wrapper), the one page in the app that didn't follow
           home-view.tsx/items-view.tsx's sticky-header shape. */}
-      <PageHeader title="Expenses">
-        {/* Only bank transactions have categories. */}
-        {bankConnections.length > 0 && !activeManual && (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleRecategorize}
-          disabled={recategorizing || !user}
-          // Firefox (and forks like Zen) restore a button's disabled/focus
-          // DOM state from the previous page load across a refresh, which
-          // can race ahead of the fresh SSR markup - a real, harmless,
-          // Firefox-only hydration mismatch confirmed not caused by our own
-          // state (deterministic client/server values; reproduces with zero
-          // extensions but only after repeated reloads, never in a fresh
-          // automated browser context).
-          suppressHydrationWarning
-        >
-          {recategorizing ? (
-            <Loader2 className="size-3.5 animate-spin" />
-          ) : (
-            <RefreshCw className="size-3.5" />
-          )}
-          Re-categorize
-        </Button>
-        )}
-      </PageHeader>
+      <PageHeader section="expenses" />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-5xl p-6 pb-16">
@@ -288,10 +257,8 @@ export function ExpensesApp() {
           <ExpensesTabs tabs={tabs} active={activeTab} onChange={selectTab} />
         )}
         {activeManual ? (
-                    status={money?.flexible_status ?? "not_enough_history"}
           <ManualAccountView account={activeManual} activation={chartActivation} />
         ) : pageLoading ? (
-                    onSetup={() => setPaydayOpen(true)}
           <ExpensesSpinner />
         ) : summaryFailed && summary === null ? (
           <LoadError title="Couldn't load your expenses" onRetry={refreshSummary} className="py-16" />
@@ -313,13 +280,8 @@ export function ExpensesApp() {
                 <BalanceCard
                   balance={parseFloat(summary.current_balance)}
                   pending={parseFloat(summary.pending_amount)}
-                onEditPayday={() => {
-                  setFlexibleOpen(false);
-                  setPaydayOpen(true);
-                }}
                   goals={parseFloat(summary.goals_reserve)}
                   currency={summary.currency}
-            <FlexibleSetupSheet open={paydayOpen} onClose={() => setPaydayOpen(false)} />
                   primaryRate={summary.primary_rate}
                   breakdown={isOverview ? overviewBreakdown : undefined}
                 />
@@ -327,8 +289,10 @@ export function ExpensesApp() {
                 {showFlexible && (
                   <FlexibleCard
                     flexible={flexible}
+                    status={money?.flexible_status ?? "not_enough_history"}
                     currency={money?.currency ?? summary.currency}
                     onOpen={() => setFlexibleOpen(true)}
+                    onSetup={() => setPaydayOpen(true)}
                   />
                 )}
 
@@ -350,8 +314,13 @@ export function ExpensesApp() {
                 {...flexibleSheet}
                 onClose={() => setFlexibleOpen(false)}
                 onCushionSaved={refreshMoney}
+                onEditPayday={() => {
+                  setFlexibleOpen(false);
+                  setPaydayOpen(true);
+                }}
               />
             )}
+            <FlexibleSetupSheet open={paydayOpen} onClose={() => setPaydayOpen(false)} />
 
             {showFlexible && (
               <div className="mt-3">

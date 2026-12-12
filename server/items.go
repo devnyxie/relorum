@@ -235,7 +235,7 @@ func (a *App) createItem(c *echo.Context) error {
 	case items.IsStockType(req.Type):
 		itemID, err = items.StockCreate(tx, userID, req.Type, req.Name, req.Currency, page, req.Price, stockMin, stockMax, anchorDate, planningVisibility)
 	default:
-		itemID, err = items.CadenceCreate(tx, userID, req.Type, req.Name, req.Currency, page, req.Price, cadenceInterval, anchorDate, today, planningVisibility)
+		itemID, err = items.CadenceCreate(tx, userID, req.Type, req.Name, req.Currency, page, req.Price, cadenceInterval, anchorDate, planningVisibility)
 	}
 	if err != nil {
 		return mapItemError(c, err)
@@ -380,7 +380,7 @@ func (a *App) updateItemEvent(c *echo.Context) error {
 	if items.IsStockType(row.Type) {
 		err = items.StockUpdateEvent(tx, userID, itemID, eventID, occurredAt, req.Price, notes)
 	} else {
-		err = items.CadenceUpdateEvent(tx, userID, itemID, eventID, occurredAt, req.Price, notes, today)
+		err = items.CadenceUpdateEvent(tx, userID, itemID, eventID, occurredAt, req.Price, notes)
 	}
 	if err != nil {
 		return mapItemError(c, err)
@@ -398,10 +398,7 @@ func (a *App) updateItemEvent(c *echo.Context) error {
 	return c.JSON(200, updated)
 }
 
-// DELETE /items/:id/history/:eventId - wrapped in requireAuth. Refuses to
-// delete an item's only remaining history entry rather than inventing a
-// "no history" fallback for last_logged/predicted_next, which are NOT
-// NULL - delete the whole item instead if that's really the goal.
+// DELETE /items/:id/history/:eventId - wrapped in requireAuth.
 func (a *App) deleteItemEvent(c *echo.Context) error {
 	userID := userIDFromContext(c)
 	itemID, err := uuid.Parse(c.Param("id"))
@@ -430,11 +427,11 @@ func (a *App) deleteItemEvent(c *echo.Context) error {
 	switch {
 	case err != nil:
 	case isCharge:
-		err = items.RemoveCharge(tx, userID, itemID, eventID, today)
+		err = items.RemoveCharge(tx, userID, itemID, eventID)
 	case items.IsStockType(row.Type):
 		err = items.StockDeleteEvent(tx, userID, itemID, eventID)
 	default:
-		err = items.CadenceDeleteEvent(tx, userID, itemID, eventID, today)
+		err = items.CadenceDeleteEvent(tx, userID, itemID, eventID)
 	}
 	if err != nil {
 		return mapItemError(c, err)
@@ -513,7 +510,7 @@ func (a *App) updateItem(c *echo.Context) error {
 		if req.IntervalMinDays != nil || req.IntervalMaxDays != nil {
 			return c.JSON(400, "intervalMinDays/intervalMaxDays only apply to consumable/durable items")
 		}
-		if err := items.CadenceUpdate(a.DB, userID, itemID, req.Name, page, req.Price, req.IntervalDays, today, planningVisibility); err != nil {
+		if err := items.CadenceUpdate(a.DB, userID, itemID, req.Name, page, req.Price, req.IntervalDays, planningVisibility); err != nil {
 			return mapItemError(c, err)
 		}
 	}

@@ -20,7 +20,7 @@ func anotherAccount(t *testing.T, db *sql.DB, userID uuid.UUID, bankName string)
 		t.Fatalf("creating connection: %v", err)
 	}
 	if _, err := db.Exec(
-		`INSERT INTO accounts (kind, id, connection_id, user_id, account_uid, currency, created_at) VALUES ('bank', $1,$2,$3,$4,'PLN',now())`,
+		`INSERT INTO accounts (kind, color, id, connection_id, user_id, account_uid, currency, created_at) VALUES ('bank', 'blue', $1,$2,$3,$4,'PLN',now())`,
 		accountID, connID, userID, "acct-"+accountID.String(),
 	); err != nil {
 		t.Fatalf("creating account: %v", err)

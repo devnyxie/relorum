@@ -45,7 +45,8 @@ type Item struct {
 	Type            string     `json:"type"`
 	Tags            []tags.Tag `json:"tags"`
 	AvgIntervalDays int        `json:"avgIntervalDays"`
-	LastLogged      string     `json:"lastLogged"`
+	// Nil for a subscription/obligation with nothing paid yet.
+	LastLogged *string `json:"lastLogged"`
 	// Nil once a subscription is cancelled: nothing more is expected.
 	PredictedNext *string `json:"predictedNext"`
 	// Lifecycle is "active", or "ending"/"inactive" for a cancelled
@@ -120,14 +121,14 @@ type RawRow struct {
 	Core
 	Type string
 
-	CadenceIntervalDays  sql.NullInt64
-	CadenceLastLogged    sql.NullTime
-	CadencePredictedNext sql.NullTime
+	CadenceIntervalDays sql.NullInt64
+	CadenceLastLogged   sql.NullTime
+	CadenceNextDue      sql.NullTime
 
-	StockMinDays       sql.NullInt64
-	StockMaxDays       sql.NullInt64
-	StockLastLogged    sql.NullTime
-	StockPredictedNext sql.NullTime
+	StockMinDays    sql.NullInt64
+	StockMaxDays    sql.NullInt64
+	StockLastLogged sql.NullTime
+	StockNextDue    sql.NullTime
 
 	LastViewedAt sql.NullTime
 	PinnedAt     sql.NullTime
@@ -145,6 +146,14 @@ func hydrateIcon(out *Item, iconKey sql.NullString, customIconID uuid.NullUUID) 
 	}
 }
 
+func isoDatePtr(t sql.NullTime) *string {
+	if !t.Valid {
+		return nil
+	}
+	s := t.Time.UTC().Format("2006-01-02")
+	return &s
+}
+
 func rfc3339Ptr(t sql.NullTime) *string {
 	if !t.Valid {
 		return nil
@@ -159,8 +168,8 @@ func rfc3339Ptr(t sql.NullTime) *string {
 // forgotten in another.
 const TrackedColumns = `
 	SELECT ti.id, ti.name, ti.type, ti.page, ti.price,
-	       ti.cadence_interval_days, ti.cadence_last_logged, ti.cadence_predicted_next,
-	       ti.interval_min_days, ti.interval_max_days, ti.stock_last_logged, ti.stock_predicted_next,
+	       ti.cadence_interval_days, ti.cadence_last_logged, ti.cadence_next_due,
+	       ti.interval_min_days, ti.interval_max_days, ti.stock_last_logged, ti.stock_next_due,
 	       ti.icon_key, ti.custom_icon_id, ti.planning_visibility, ti.last_viewed_at, ti.pinned_at,
 	       ti.currency
 	FROM tracked_items_full ti`
@@ -169,8 +178,8 @@ func ScanRow(scan func(dest ...any) error) (RawRow, error) {
 	var r RawRow
 	err := scan(
 		&r.ID, &r.Name, &r.Type, &r.Page, &r.Price,
-		&r.CadenceIntervalDays, &r.CadenceLastLogged, &r.CadencePredictedNext,
-		&r.StockMinDays, &r.StockMaxDays, &r.StockLastLogged, &r.StockPredictedNext,
+		&r.CadenceIntervalDays, &r.CadenceLastLogged, &r.CadenceNextDue,
+		&r.StockMinDays, &r.StockMaxDays, &r.StockLastLogged, &r.StockNextDue,
 		&r.IconKey, &r.CustomIconID, &r.PlanningVisibility, &r.LastViewedAt, &r.PinnedAt,
 		&r.Currency,
 	)
@@ -181,15 +190,14 @@ func ScanRow(scan func(dest ...any) error) (RawRow, error) {
 // delete-safety rules (see stock.go) against each item's already-loaded
 // history, so the frontend can hide the delete affordance on the one row
 // that isn't safe to remove instead of surfacing a server error after the
-// click. Cadence items (subscription/obligation) have no cycle-kind or
-// purchase concept, so every row but a lone survivor is deletable there -
-// the same rule CadenceDeleteEvent enforces (only ErrLastEvent).
+// click. Every cadence (subscription/obligation) row is deletable: with none
+// left the item is due on its anchor date.
 func setHistoryDeletable(eventsByItem map[uuid.UUID][]HistoryEvent, itemTypeByID map[uuid.UUID]string, purchaseCountByItem, cycleCountByItem, adjustmentCountByItem map[uuid.UUID]int) {
 	for itemID, events := range eventsByItem {
-		if len(events) <= 1 {
+		itemType := itemTypeByID[itemID]
+		if !IsCadenceType(itemType) && len(events) <= 1 {
 			continue // zero value (false) already matches ErrLastEvent
 		}
-		itemType := itemTypeByID[itemID]
 		cycleKind := EventKindForType(itemType)
 		for i := range events {
 			switch {
@@ -350,19 +358,19 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 			out.MonthlySpend = &monthly
 		}
 
-		var predictedNext time.Time
+		var nextDue time.Time
 		if IsStockType(r.Type) {
 			minDays := int(r.StockMinDays.Int64)
 			maxDays := int(r.StockMaxDays.Int64)
 			out.AvgIntervalDays = stockMidpoint(minDays, maxDays)
 			out.IntervalMinDays = &minDays
 			out.IntervalMaxDays = &maxDays
-			out.LastLogged = r.StockLastLogged.Time.UTC().Format("2006-01-02")
-			predictedNext = r.StockPredictedNext.Time
+			out.LastLogged = isoDatePtr(r.StockLastLogged)
+			nextDue = r.StockNextDue.Time
 		} else {
 			out.AvgIntervalDays = int(r.CadenceIntervalDays.Int64)
-			out.LastLogged = r.CadenceLastLogged.Time.UTC().Format("2006-01-02")
-			predictedNext = r.CadencePredictedNext.Time
+			out.LastLogged = isoDatePtr(r.CadenceLastLogged)
+			nextDue = r.CadenceNextDue.Time
 		}
 		out.Cancellations = cancellationsByItem[r.ID]
 		if out.Cancellations == nil {
@@ -371,7 +379,7 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 		var open *Cancellation
 		out.Lifecycle, open = lifecycle(out.Cancellations, today)
 		if out.Lifecycle == LifecycleActive {
-			next := predictedNext.UTC().Format("2006-01-02")
+			next := nextDue.UTC().Format("2006-01-02")
 			out.PredictedNext = &next
 		}
 		out.StockCount = purchaseCountByItem[r.ID] - cycleCountByItem[r.ID] - adjustmentCountByItem[r.ID]

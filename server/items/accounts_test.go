@@ -34,7 +34,7 @@ func TestShopRule_OneAccountClaimsBeforeEveryAccount(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	if err := items.ApplyRules(f.db, f.userID, f.today); err != nil {
+	if err := items.ApplyRules(f.db, f.userID); err != nil {
 		t.Fatalf("ApplyRules: %v", err)
 	}
 	if got := charges(f.load(dads.ID)); got != 1 {
@@ -86,7 +86,7 @@ func TestAddRule_ConvertsAManualPrice(t *testing.T) {
 	f.item("consumable", items.BankSource{TransactionIDs: txIDs})
 
 	price := 100.0
-	manual, err := items.CadenceCreate(f.db, f.userID, "obligation", "Groceries", "PLN", sql.NullString{}, &price, 30, f.today, f.today, "auto")
+	manual, err := items.CadenceCreate(f.db, f.userID, "obligation", "Groceries", "PLN", sql.NullString{}, &price, 30, f.today, "auto")
 	if err != nil {
 		t.Fatalf("CadenceCreate: %v", err)
 	}

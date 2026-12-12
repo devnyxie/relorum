@@ -3,7 +3,7 @@
 import { useAppState } from "./app-state";
 import type { IconSelection } from "./icon-selection";
 import type { ShopSource } from "./items-api";
-import type { EditPayload } from "@/components/app/item-detail-shared";
+import type { EditPayload } from "@/components/app/item-edit-payload";
 
 // Everything ItemDetailBody needs besides `onClose` - one place owning this
 // wiring so the standalone /tracked/[id] page and the drawer render

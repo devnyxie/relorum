@@ -57,7 +57,7 @@ func TestShowInPlanning_ManualCadenceItem_AutoShowsAndMeasured(t *testing.T) {
 
 	today := time.Now().UTC().Truncate(24 * time.Hour)
 	price := 50.0
-	itemID, err := items.CadenceCreate(db, userID, "obligation", "Rent", "PLN", sql.NullString{}, &price, 30, today.AddDate(0, 0, -10), today, "auto")
+	itemID, err := items.CadenceCreate(db, userID, "obligation", "Rent", "PLN", sql.NullString{}, &price, 30, today.AddDate(0, 0, -10), "auto")
 	if err != nil {
 		t.Fatalf("CadenceCreate: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestShowInPlanning_ManualItem_NeverOverrideHides(t *testing.T) {
 
 	today := time.Now().UTC().Truncate(24 * time.Hour)
 	price := 50.0
-	itemID, err := items.CadenceCreate(db, userID, "obligation", "Rent", "PLN", sql.NullString{}, &price, 30, today.AddDate(0, 0, -10), today, "never")
+	itemID, err := items.CadenceCreate(db, userID, "obligation", "Rent", "PLN", sql.NullString{}, &price, 30, today.AddDate(0, 0, -10), "never")
 	if err != nil {
 		t.Fatalf("CadenceCreate: %v", err)
 	}

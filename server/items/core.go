@@ -47,8 +47,8 @@ var ErrIconConflict = errors.New("an item can have at most one icon override at 
 // the requesting user (or doesn't exist).
 var ErrCustomIconNotFound = errors.New("custom icon not found")
 
-// ErrLastEvent is returned when deleting an item's only remaining history
-// entry is attempted - delete the whole item instead.
+// ErrLastEvent is returned when deleting a stock item's only remaining
+// history entry is attempted - delete the whole item instead.
 var ErrLastEvent = errors.New("can't delete an item's only history entry - delete the item instead")
 
 // ErrIntervalMinRequired/ErrIntervalMaxRequired/ErrIntervalDaysRequired/

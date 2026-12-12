@@ -1,0 +1,30 @@
+import { type Item, type PlanningVisibility, isBankFed, isStockType } from "@/lib/domain";
+
+// updateItem() is a full-replace PATCH (lib/items-api.ts), so every inline
+// editor rebuilds the item's whole editable field set with only its own
+// field overridden, through this one helper.
+export type EditPayload = {
+  name: string;
+  page?: string;
+  intervalDays?: number;
+  intervalMinDays?: number;
+  intervalMaxDays?: number;
+  price?: number;
+  planningVisibility?: PlanningVisibility;
+};
+
+export function buildEditPayload(item: Item, overrides: Partial<EditPayload>): EditPayload {
+  const linked = isBankFed(item);
+  const stockType = isStockType(item);
+  const showCadence = !stockType && !linked;
+  const showRange = stockType && !linked;
+  return {
+    name: overrides.name ?? item.name,
+    page: "page" in overrides ? overrides.page : item.page,
+    intervalDays: showCadence ? (overrides.intervalDays ?? item.avgIntervalDays) : undefined,
+    intervalMinDays: showRange ? (overrides.intervalMinDays ?? item.intervalMinDays ?? item.avgIntervalDays) : undefined,
+    intervalMaxDays: showRange ? (overrides.intervalMaxDays ?? item.intervalMaxDays ?? item.avgIntervalDays) : undefined,
+    price: linked ? undefined : (overrides.price ?? item.price),
+    planningVisibility: overrides.planningVisibility ?? item.planningVisibility,
+  };
+}

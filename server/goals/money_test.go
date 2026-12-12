@@ -64,7 +64,7 @@ func (f fixture) account(t *testing.T, currency string, balance float64) uuid.UU
 	t.Helper()
 	id := uuid.New()
 	if _, err := f.db.Exec(
-		`INSERT INTO accounts (kind, id, user_id, name, currency, created_at) VALUES ('manual',$1,$2,$3,$4,now())`,
+		`INSERT INTO accounts (kind, color, id, user_id, name, currency, created_at) VALUES ('manual', 'blue', $1,$2,$3,$4,now())`,
 		id, f.userID, "Test "+currency, currency,
 	); err != nil {
 		t.Fatal(err)

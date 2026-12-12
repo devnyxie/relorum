@@ -62,13 +62,13 @@ func CreateFromBank(q Querier, userID uuid.UUID, itemType, name string, page sql
 	}
 	if IsStockType(itemType) {
 		_, err = q.Exec(
-			`INSERT INTO item_stock_profiles (item_id, interval_min_days, interval_max_days, last_logged, predicted_next) VALUES ($1,$2,$3,$4,$5)`,
-			itemID, minDays, maxDays, today, today.AddDate(0, 0, maxDays),
+			`INSERT INTO item_stock_profiles (item_id, interval_min_days, interval_max_days, last_logged) VALUES ($1,$2,$3,$4)`,
+			itemID, minDays, maxDays, today,
 		)
 	} else {
 		_, err = q.Exec(
-			`INSERT INTO item_cadence_schedules (item_id, interval_days, last_logged, predicted_next) VALUES ($1,$2,$3,$4)`,
-			itemID, intervalDays, today, today.AddDate(0, 0, intervalDays),
+			`INSERT INTO item_cadence_schedules (item_id, interval_days, anchor_date) VALUES ($1,$2,$3)`,
+			itemID, intervalDays, today.AddDate(0, 0, intervalDays),
 		)
 	}
 	if err != nil {
@@ -80,7 +80,7 @@ func CreateFromBank(q Querier, userID uuid.UUID, itemType, name string, page sql
 		}
 	}
 	if len(source.TransactionIDs) > 0 {
-		if err := AssignCharges(q, userID, itemID, source.TransactionIDs, today); err != nil {
+		if err := AssignCharges(q, userID, itemID, source.TransactionIDs); err != nil {
 			return uuid.Nil, err
 		}
 	}
@@ -151,7 +151,7 @@ const ownChargesSQL = `
 // shop followed on every account - so a household rule never takes a
 // charge someone's own item follows. Run after every sync and whenever a
 // rule is added.
-func ApplyRules(q Querier, userID uuid.UUID, today time.Time) error {
+func ApplyRules(q Querier, userID uuid.UUID) error {
 	touched := map[uuid.UUID]bool{}
 	passes := []struct{ kind, scope string }{
 		{ruleBill, `TRUE`},
@@ -203,7 +203,7 @@ func ApplyRules(q Querier, userID uuid.UUID, today time.Time) error {
 		}
 	}
 	for id := range touched {
-		if err := refreshFromCharges(q, id, today); err != nil {
+		if err := refreshFromCharges(q, id); err != nil {
 			return err
 		}
 	}
@@ -306,7 +306,7 @@ func AddRule(q Querier, userID, itemID uuid.UUID, seriesID, merchantID, accountI
 			return err
 		}
 	}
-	return ApplyRules(q, userID, today)
+	return ApplyRules(q, userID)
 }
 
 // RemoveRule stops the item following something. Charges it already owns
@@ -326,7 +326,7 @@ func RemoveRule(q Querier, userID, itemID, ruleID uuid.UUID) (uuid.NullUUID, err
 
 // AssignCharges puts specific charges on an item by hand. A charge another
 // item owns moves here: picking it by hand beats any rule.
-func AssignCharges(q Querier, userID, itemID uuid.UUID, transactionIDs []uuid.UUID, today time.Time) error {
+func AssignCharges(q Querier, userID, itemID uuid.UUID, transactionIDs []uuid.UUID) error {
 	if _, err := LoadOwned(q, userID, itemID); err != nil {
 		return err
 	}
@@ -375,7 +375,7 @@ func AssignCharges(q Querier, userID, itemID uuid.UUID, transactionIDs []uuid.UU
 		}
 	}
 	for id := range affected {
-		if err := refreshFromCharges(q, id, today); err != nil {
+		if err := refreshFromCharges(q, id); err != nil {
 			return err
 		}
 	}
@@ -384,7 +384,7 @@ func AssignCharges(q Querier, userID, itemID uuid.UUID, transactionIDs []uuid.UU
 
 // RemoveCharge takes a charge off an item. If one of the item's rules
 // matches it, an exclusion keeps the rule from putting it back.
-func RemoveCharge(q Querier, userID, itemID, eventID uuid.UUID, today time.Time) error {
+func RemoveCharge(q Querier, userID, itemID, eventID uuid.UUID) error {
 	if _, err := LoadOwned(q, userID, itemID); err != nil {
 		return err
 	}
@@ -406,7 +406,7 @@ func RemoveCharge(q Querier, userID, itemID, eventID uuid.UUID, today time.Time)
 			return err
 		}
 	}
-	return refreshFromCharges(q, itemID, today)
+	return refreshFromCharges(q, itemID)
 }
 
 // IsCharge reports whether a history entry is a bank charge (as opposed to
@@ -423,7 +423,7 @@ func IsCharge(q Querier, itemID, eventID uuid.UUID) (bool, error) {
 // refreshFromCharges moves an item's schedule and price along after its
 // charges changed: the price becomes what the latest charge cost, a bill's
 // rhythm follows the bank's measured one, and dates follow the history.
-func refreshFromCharges(q Querier, itemID uuid.UUID, today time.Time) error {
+func refreshFromCharges(q Querier, itemID uuid.UUID) error {
 	var itemType string
 	var latestPrice sql.NullFloat64
 	// The latest charge in the item's own currency: one from another
@@ -451,24 +451,19 @@ func refreshFromCharges(q Querier, itemID uuid.UUID, today time.Time) error {
 		return RecomputeStockStats(q, itemID, minDays, maxDays, EventKindForType(itemType))
 	}
 
-	var intervalDays int
 	var billInterval sql.NullFloat64
 	if err := q.QueryRow(
-		`SELECT cs.interval_days,
-		        (SELECT ps.avg_interval_days FROM item_rules r JOIN payment_series ps ON ps.id = r.series_id
-		         WHERE r.item_id = cs.item_id LIMIT 1)
-		 FROM item_cadence_schedules cs WHERE cs.item_id=$1`,
+		`SELECT ps.avg_interval_days FROM item_rules r JOIN payment_series ps ON ps.id = r.series_id
+		 WHERE r.item_id = $1 LIMIT 1`,
 		itemID,
-	).Scan(&intervalDays, &billInterval); err != nil {
+	).Scan(&billInterval); err != nil && err != sql.ErrNoRows {
 		return err
 	}
-	if billInterval.Valid && billInterval.Float64 >= 1 {
-		intervalDays = int(math.Round(billInterval.Float64))
-		if _, err := q.Exec(`UPDATE item_cadence_schedules SET interval_days=$1 WHERE item_id=$2`, intervalDays, itemID); err != nil {
-			return err
-		}
+	if !billInterval.Valid || billInterval.Float64 < 1 {
+		return nil
 	}
-	return RecomputeCadenceStats(q, itemID, intervalDays, today)
+	_, err := q.Exec(`UPDATE item_cadence_schedules SET interval_days=$1 WHERE item_id=$2`, int(math.Round(billInterval.Float64)), itemID)
+	return err
 }
 
 // FollowedSeries lists the bills an item follows, so the caller can put

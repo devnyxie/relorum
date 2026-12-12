@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
@@ -15,6 +15,7 @@ import {
   type OAuthProvider,
 } from "@/lib/auth-api";
 import { useConfirm } from "@/lib/use-confirm";
+import { useSignOut } from "@/lib/use-sign-out";
 import { Button } from "@/components/ui/button";
 import { NameFields } from "../name-fields";
 import { SettingsRow, SettingsSection } from "./settings-list";
@@ -81,12 +82,10 @@ function ProfileGroup({
 type Pending = { kind: "link" | "unlink"; provider: OAuthProvider };
 
 function SignInGroup({ security, onChanged }: { security: AccountSecurity | null; onChanged: () => void }) {
-  const { logout } = useAuth();
-  const router = useRouter();
+  const { signOut, signingOut } = useSignOut();
   const searchParams = useSearchParams();
   const { confirm, dialog } = useConfirm();
   const [passwordOpen, setPasswordOpen] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
   // An action waiting on "confirm it's you".
   const [pending, setPending] = useState<Pending | null>(null);
   const hasPassword = security?.has_password ?? false;
@@ -136,17 +135,6 @@ function SignInGroup({ security, onChanged }: { security: AccountSecurity | null
       destructive: true,
     });
     if (ok) unlink(provider);
-  }
-
-  async function signOut() {
-    setSigningOut(true);
-    try {
-      await logout();
-      router.push("/marketing");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to sign out");
-      setSigningOut(false);
-    }
   }
 
   return (

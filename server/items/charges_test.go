@@ -41,7 +41,7 @@ func (f *bankFixture) account(currency string) uuid.UUID {
 	f.t.Helper()
 	id := uuid.New()
 	if _, err := f.db.Exec(
-		`INSERT INTO accounts (kind, id, connection_id, user_id, account_uid, currency, created_at) VALUES ('bank', $1,$2,$3,$4,$5,now())`,
+		`INSERT INTO accounts (kind, color, id, connection_id, user_id, account_uid, currency, created_at) VALUES ('bank', 'blue', $1,$2,$3,$4,$5,now())`,
 		id, f.connID, f.userID, "acct-"+id.String(), currency,
 	); err != nil {
 		f.t.Fatalf("creating bank account: %v", err)
@@ -153,8 +153,8 @@ func TestBillRule_BringsChargesAndSchedule(t *testing.T) {
 	if item.AvgIntervalDays != 30 {
 		t.Errorf("interval = %d, want the bill's 30", item.AvgIntervalDays)
 	}
-	if want := f.today.AddDate(0, 0, -1).Format("2006-01-02"); item.LastLogged != want {
-		t.Errorf("lastLogged = %s, want the latest charge %s", item.LastLogged, want)
+	if want := f.today.AddDate(0, 0, -1).Format("2006-01-02"); item.LastLogged == nil || *item.LastLogged != want {
+		t.Errorf("lastLogged = %v, want the latest charge %s", item.LastLogged, want)
 	}
 	if item.Price == nil || *item.Price != 55 {
 		t.Errorf("price = %v, want 55", item.Price)
@@ -214,7 +214,7 @@ func TestAssignCharges_HandPickedBeatsRule(t *testing.T) {
 	whole := f.item("consumable", items.BankSource{MerchantID: valid(shop)})
 
 	diy := f.item("durable", items.BankSource{TransactionIDs: []uuid.UUID{txIDs[0]}})
-	if err := items.ApplyRules(f.db, f.userID, f.today); err != nil {
+	if err := items.ApplyRules(f.db, f.userID); err != nil {
 		t.Fatalf("ApplyRules: %v", err)
 	}
 
@@ -240,10 +240,10 @@ func TestRemoveCharge_RuleDoesNotPutItBack(t *testing.T) {
 			break
 		}
 	}
-	if err := items.RemoveCharge(f.db, f.userID, item.ID, eventID, f.today); err != nil {
+	if err := items.RemoveCharge(f.db, f.userID, item.ID, eventID); err != nil {
 		t.Fatalf("RemoveCharge: %v", err)
 	}
-	if err := items.ApplyRules(f.db, f.userID, f.today); err != nil {
+	if err := items.ApplyRules(f.db, f.userID); err != nil {
 		t.Fatalf("ApplyRules: %v", err)
 	}
 	if got := charges(f.load(item.ID)); got != 1 {
@@ -259,7 +259,7 @@ func TestBillRule_LinksExistingEntryInsteadOfDuplicating(t *testing.T) {
 	interval := 30.0
 	bill, _ := f.series(uuid.NullUUID{}, 89.99, &interval, 31, 1)
 	price := 89.99
-	id, err := items.CadenceCreate(f.db, f.userID, "subscription", "Claude", "PLN", sql.NullString{}, &price, 30, f.today.AddDate(0, 0, -31), f.today, "auto")
+	id, err := items.CadenceCreate(f.db, f.userID, "subscription", "Claude", "PLN", sql.NullString{}, &price, 30, f.today.AddDate(0, 0, -31), "auto")
 	if err != nil {
 		t.Fatalf("CadenceCreate: %v", err)
 	}
@@ -298,7 +298,7 @@ func TestRenameBankFedItem_KeepsChargePrice(t *testing.T) {
 	seriesID, _ := f.series(uuid.NullUUID{}, 55, &interval, 31, 1)
 	item := f.item("obligation", items.BankSource{SeriesID: valid(seriesID)})
 
-	if err := items.CadenceUpdate(f.db, f.userID, item.ID, "Water bill", sql.NullString{}, nil, nil, f.today, "auto"); err != nil {
+	if err := items.CadenceUpdate(f.db, f.userID, item.ID, "Water bill", sql.NullString{}, nil, nil, "auto"); err != nil {
 		t.Fatalf("CadenceUpdate: %v", err)
 	}
 	got := f.load(item.ID)
@@ -309,11 +309,11 @@ func TestRenameBankFedItem_KeepsChargePrice(t *testing.T) {
 		t.Errorf("price = %v, want the bill's 55 kept", got.Price)
 	}
 
-	manualID, err := items.CadenceCreate(f.db, f.userID, "subscription", "Manual", "PLN", sql.NullString{}, nil, 30, f.today, f.today, "auto")
+	manualID, err := items.CadenceCreate(f.db, f.userID, "subscription", "Manual", "PLN", sql.NullString{}, nil, 30, f.today, "auto")
 	if err != nil {
 		t.Fatalf("CadenceCreate: %v", err)
 	}
-	if err := items.CadenceUpdate(f.db, f.userID, manualID, "Manual", sql.NullString{}, nil, nil, f.today, "auto"); err != items.ErrPriceRequired {
+	if err := items.CadenceUpdate(f.db, f.userID, manualID, "Manual", sql.NullString{}, nil, nil, "auto"); err != items.ErrPriceRequired {
 		t.Errorf("manual item without price: err = %v, want ErrPriceRequired", err)
 	}
 }

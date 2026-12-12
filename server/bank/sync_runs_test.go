@@ -63,7 +63,7 @@ func testAccount(t *testing.T, db *sql.DB, userID uuid.UUID, lastSynced *time.Ti
 		t.Fatalf("creating test connection: %v", err)
 	}
 	if _, err := db.Exec(
-		`INSERT INTO accounts (kind, id, connection_id, user_id, account_uid, last_synced_at, currency, created_at) VALUES ('bank', $1,$2,$3,$4,$5,'PLN',now())`,
+		`INSERT INTO accounts (kind, color, id, connection_id, user_id, account_uid, last_synced_at, currency, created_at) VALUES ('bank', 'blue', $1,$2,$3,$4,$5,'PLN',now())`,
 		uuid.New(), connID, userID, uuid.NewString(), lastSynced,
 	); err != nil {
 		t.Fatalf("creating test account: %v", err)

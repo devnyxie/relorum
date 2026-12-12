@@ -21,7 +21,7 @@ func testItem(t *testing.T, db *sql.DB, userID uuid.UUID) uuid.UUID {
 		t.Fatalf("creating test item: %v", err)
 	}
 	if _, err := db.Exec(
-		`INSERT INTO item_stock_profiles (item_id, interval_min_days, interval_max_days, last_logged, predicted_next) VALUES ($1,7,14,now(),now())`,
+		`INSERT INTO item_stock_profiles (item_id, interval_min_days, interval_max_days, last_logged) VALUES ($1,7,14,now())`,
 		itemID,
 	); err != nil {
 		t.Fatalf("creating test item stock profile: %v", err)

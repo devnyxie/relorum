@@ -23,7 +23,7 @@ const VALUE: Record<ItemSortId, (r: Ranked) => number | string | null> = {
   name: (r) => r.item.name.toLocaleLowerCase(),
   type: (r) => r.item.type,
   price: (r) => (r.item.price == null ? null : (inPrimary(r.item, r.item.price) ?? null)),
-  lastLogged: (r) => (r.item.history.length > 0 ? fromISO(r.item.lastLogged).getTime() : null),
+  lastLogged: (r) => (r.item.lastLogged ? fromISO(r.item.lastLogged).getTime() : null),
   // The API lists items oldest first.
   added: (r) => r.index,
 };

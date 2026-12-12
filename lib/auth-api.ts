@@ -18,15 +18,19 @@ export interface AuthUser {
   country: string;
   // IANA zone ("Europe/Berlin"): month boundaries and "today" follow it.
   timezone: string;
-  share_categorization_corrections: boolean;
-  // With two or more banks, Expenses opens on the all-banks Overview.
-  show_expenses_overview: boolean;
+  preferences: Preferences;
   is_admin: boolean;
   // The release whose notes were last dismissed (see lib/changelog.ts).
   last_seen_version: string | null;
   // null until the setup wizard (/setup) is finished or skipped.
   setup_completed_at: string | null;
   created_at: string;
+}
+
+export interface Preferences {
+  share_categorization_corrections: boolean;
+  // With two or more banks, Expenses opens on the all-banks Overview.
+  show_expenses_overview: boolean;
 }
 
 async function postJSON<T>(path: string, body: unknown): Promise<T> {
@@ -184,24 +188,15 @@ export async function updateLastSeenVersion(version: string): Promise<void> {
   if (!res.ok) throw new Error("failed to save what's new");
 }
 
-export async function updateExpensesOverview(value: boolean): Promise<void> {
-  const res = await fetch(apiUrl("/users/me/expenses-overview"), {
+export async function updatePreferences(patch: Partial<Preferences>): Promise<Preferences> {
+  const res = await fetch(apiUrl("/users/me/preferences"), {
     method: "PATCH",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ show_expenses_overview: value }),
+    body: JSON.stringify(patch),
   });
-  if (!res.ok) throw new Error("failed to update the Overview preference");
-}
-
-export async function updateCategorizationOptIn(value: boolean): Promise<void> {
-  const res = await fetch(apiUrl("/users/me/categorization-opt-in"), {
-    method: "PATCH",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ share_categorization_corrections: value }),
-  });
-  if (!res.ok) throw new Error("failed to update categorization opt-in");
+  if (!res.ok) throw new Error("failed to save preferences");
+  return res.json();
 }
 
 // null switches the Flexible widget back to its automatic cushion.

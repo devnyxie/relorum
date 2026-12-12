@@ -2,11 +2,13 @@
 
 import { useCallback, useState } from "react";
 import { useAuth } from "./auth-context";
+import type { PaletteColor } from "./palette";
 import {
   createAccount as apiCreateAccount,
   deleteAccount as apiDeleteAccount,
   getAccounts,
   renameAccount as apiRenameAccount,
+  setAccountColor as apiSetAccountColor,
   setAccountBalance as apiSetAccountBalance,
   type Account,
 } from "./accounts-api";
@@ -48,6 +50,7 @@ export function useAccounts({ onChanged }: { onChanged: () => void }) {
     refreshAccounts,
     createAccount: (input: { name: string; currency: string; balance: number }) => apply(apiCreateAccount(input)),
     renameAccount: (id: string, name: string) => apply(apiRenameAccount(id, name)),
+    setAccountColor: (id: string, color: PaletteColor) => apply(apiSetAccountColor(id, color)),
     setAccountBalance: (id: string, balance: number) => apply(apiSetAccountBalance(id, balance)),
     deleteAccount: (id: string) => apply(apiDeleteAccount(id)),
   };

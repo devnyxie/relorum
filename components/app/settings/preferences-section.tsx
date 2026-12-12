@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { useAppState } from "@/lib/app-state";
-import { updateCategorizationOptIn, updateExpensesOverview } from "@/lib/auth-api";
+import { updatePreferences, type Preferences } from "@/lib/auth-api";
 import { saveWithFeedback } from "@/lib/save";
 import { Switch } from "@/components/ui/switch";
 import { RegionalSection } from "./regional-section";
@@ -12,31 +12,30 @@ import { SettingsRow, SettingsSection } from "./settings-list";
 export function PreferencesSection() {
   const { user, refresh } = useAuth();
   const { bankConnections } = useAppState();
-  const [shareCorrections, setShareCorrections] = useState(true);
-  const [showOverview, setShowOverview] = useState(true);
+  const [prefs, setPrefs] = useState<Preferences | null>(null);
 
   useEffect(() => {
-    if (!user) return;
-    setShareCorrections(user.share_categorization_corrections);
-    setShowOverview(user.show_expenses_overview);
+    if (user) setPrefs(user.preferences);
   }, [user]);
 
-  async function changeShowOverview(checked: boolean) {
-    setShowOverview(checked);
+  async function change(key: keyof Preferences, value: boolean) {
+    setPrefs((p) => p && { ...p, [key]: value });
     const ok = await saveWithFeedback(async () => {
-      await updateExpensesOverview(checked);
+      await updatePreferences({ [key]: value });
       await refresh();
     });
-    if (!ok) setShowOverview(!checked);
+    if (!ok) setPrefs((p) => p && { ...p, [key]: !value });
   }
 
-  async function changeShareCorrections(checked: boolean) {
-    setShareCorrections(checked);
-    const ok = await saveWithFeedback(async () => {
-      await updateCategorizationOptIn(checked);
-      await refresh();
-    });
-    if (!ok) setShareCorrections(!checked);
+  function toggle(key: keyof Preferences, label: string) {
+    return (
+      <Switch
+        aria-label={label}
+        checked={prefs?.[key] ?? true}
+        disabled={!prefs}
+        onCheckedChange={(checked) => change(key, checked)}
+      />
+    );
   }
 
   return (
@@ -48,12 +47,7 @@ export function PreferencesSection() {
             label="Show the Overview"
             description="A first tab with every bank together, converted to your primary currency. Off, Expenses opens on your first bank."
           >
-            <Switch
-              aria-label="Show the Overview"
-              checked={showOverview}
-              disabled={!user}
-              onCheckedChange={changeShowOverview}
-            />
+            {toggle("show_expenses_overview", "Show the Overview")}
           </SettingsRow>
         </SettingsSection>
       )}
@@ -62,12 +56,7 @@ export function PreferencesSection() {
           label="Share my category corrections"
           description="Shares the merchant name and category you pick when you correct a transaction - never amounts - to improve auto-categorization."
         >
-          <Switch
-            aria-label="Share my category corrections"
-            checked={shareCorrections}
-            disabled={!user}
-            onCheckedChange={changeShareCorrections}
-          />
+          {toggle("share_categorization_corrections", "Share my category corrections")}
         </SettingsRow>
       </SettingsSection>
     </div>

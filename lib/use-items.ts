@@ -53,7 +53,7 @@ export function useItems() {
   const [filter, setFilter] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   // Opens the Add Item modal on one bill - set by openAddItemFor, used by
-  // payment-series-suggestions.tsx's "Track as item" so it opens this same
+  // Settings > Bank's "Track as item" so it opens this same
   // global modal instance instead of mounting a second one.
   const [presetSeriesId, setPresetSeriesId] = useState<string | null>(null);
   const [logModalItemId, setLogModalItemId] = useState<string | null>(null);

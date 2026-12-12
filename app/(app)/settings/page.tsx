@@ -25,7 +25,7 @@ export default function Page() {
 
   return (
     <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-      <PageHeader title="Settings" />
+      <PageHeader section="settings" />
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <ul className="flex flex-col">
           {sections.map(({ slug, label, description, icon: Icon }) => (

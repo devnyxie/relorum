@@ -4,7 +4,8 @@ import { LoadError } from "./load-error";
 import { useMemo } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
-import { type Item, type Tag, type TagColor } from "@/lib/domain";
+import { type Item, type Tag } from "@/lib/domain";
+import { type PaletteColor } from "@/lib/palette";
 import {
   DEFAULT_ITEM_SORT,
   parseItemSort,
@@ -117,7 +118,7 @@ export function ItemsView({
   onOpenItem: (id: string) => void;
   onAdd: () => void;
   onDeleteItems: (ids: string[]) => Promise<number | null>;
-  onCreateTag: (name: string, color?: TagColor) => Promise<boolean>;
+  onCreateTag: (name: string, color?: PaletteColor) => Promise<boolean>;
   hasItems: boolean;
 }) {
   const { view, sort, setView, setSort } = useItemsViewParams();
@@ -128,7 +129,7 @@ export function ItemsView({
 
   return (
     <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-      <PageHeader title="Tracked" detail={showControls ? sorted.length : undefined}>
+      <PageHeader section="tracked" detail={showControls ? sorted.length : undefined}>
         {showControls && (
           <>
             <SortSelect

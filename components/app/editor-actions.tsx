@@ -7,12 +7,14 @@ import { Button } from "@/components/ui/button";
 export function EditorActions({
   saveLabel = "Save",
   cancelLabel = "Cancel",
+  saveVariant = "default",
   saveDisabled,
   busy,
   onSave,
   onCancel,
 }: {
   saveLabel?: string;
+  saveVariant?: "default" | "warning";
   cancelLabel?: string;
   saveDisabled?: boolean;
   busy?: boolean;
@@ -24,7 +26,7 @@ export function EditorActions({
       <Button variant="outline" size="field" className="pointer-coarse:flex-1" onClick={onCancel}>
         {cancelLabel}
       </Button>
-      <Button size="field" className="pointer-coarse:flex-1" disabled={saveDisabled || busy} onClick={onSave}>
+      <Button size="field" variant={saveVariant} className="pointer-coarse:flex-1" disabled={saveDisabled || busy} onClick={onSave}>
         {busy && <Loader2 className="animate-spin" />}
         {saveLabel}
       </Button>

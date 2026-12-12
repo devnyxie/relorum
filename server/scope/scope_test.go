@@ -55,7 +55,7 @@ func testBank(t *testing.T, db *sql.DB, userID uuid.UUID, currencies ...string) 
 	}
 	for _, c := range currencies {
 		if _, err := db.Exec(
-			`INSERT INTO accounts (kind, id, connection_id, user_id, account_uid, currency, created_at) VALUES ('bank', $1,$2,$3,$4,$5,now())`,
+			`INSERT INTO accounts (kind, color, id, connection_id, user_id, account_uid, currency, created_at) VALUES ('bank', 'blue', $1,$2,$3,$4,$5,now())`,
 			uuid.New(), connID, userID, uuid.New().String(), c,
 		); err != nil {
 			t.Fatal(err)

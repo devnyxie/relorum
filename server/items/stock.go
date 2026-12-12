@@ -21,11 +21,9 @@ const MaxStockCount = 50
 // server/db/migrations/00004_tracked_items.sql's item_stock_profiles table.
 type StockRow struct {
 	Core
-	Type          string
-	MinDays       int
-	MaxDays       int
-	LastLogged    time.Time
-	PredictedNext time.Time
+	Type    string
+	MinDays int
+	MaxDays int
 }
 
 // LoadOwnedStock loads a consumable/durable item's full row, scoped to
@@ -34,15 +32,14 @@ type StockRow struct {
 func LoadOwnedStock(q Querier, userID, itemID uuid.UUID) (*StockRow, error) {
 	var r StockRow
 	var minDays, maxDays sql.NullInt64
-	var lastLogged, predictedNext sql.NullTime
 	err := q.QueryRow(
 		`SELECT ti.id, ti.name, ti.type, ti.page, ti.price,
-		        sp.interval_min_days, sp.interval_max_days, sp.last_logged, sp.predicted_next
+		        sp.interval_min_days, sp.interval_max_days
 		 FROM tracked_items ti LEFT JOIN item_stock_profiles sp ON sp.item_id = ti.id
 		 WHERE ti.id=$1 AND ti.user_id=$2`,
 		itemID, userID,
 	).Scan(&r.ID, &r.Name, &r.Type, &r.Page, &r.Price,
-		&minDays, &maxDays, &lastLogged, &predictedNext)
+		&minDays, &maxDays)
 	if err == sql.ErrNoRows {
 		return nil, ErrNotFound
 	}
@@ -57,8 +54,6 @@ func LoadOwnedStock(q Querier, userID, itemID uuid.UUID) (*StockRow, error) {
 	}
 	r.MinDays = int(minDays.Int64)
 	r.MaxDays = int(maxDays.Int64)
-	r.LastLogged = lastLogged.Time
-	r.PredictedNext = predictedNext.Time
 	return &r, nil
 }
 
@@ -137,10 +132,9 @@ func RecomputeStockStats(q Querier, itemID uuid.UUID, fallbackMinDays, fallbackM
 		}
 	}
 
-	predictedNext := lastLogged.AddDate(0, 0, maxDays)
 	_, err = q.Exec(
-		`UPDATE item_stock_profiles SET interval_min_days=$1, interval_max_days=$2, last_logged=$3, predicted_next=$4 WHERE item_id=$5`,
-		minDays, maxDays, lastLogged, predictedNext, itemID,
+		`UPDATE item_stock_profiles SET interval_min_days=$1, interval_max_days=$2, last_logged=$3 WHERE item_id=$4`,
+		minDays, maxDays, lastLogged, itemID,
 	)
 	return err
 }
@@ -182,12 +176,8 @@ func stockMidpoint(minDays, maxDays int) int {
 
 // StockCreate inserts a new consumable/durable item. anchorDate always
 // represents a real past event ("First logged"/"Last replaced"), so it
-// always seeds last_logged and a real item_events row; predictedNext is
-// anchor+maxDays (the "should really have refilled/replaced by" end of the
-// range, not the averaged midpoint).
+// always seeds last_logged and a real item_events row.
 func StockCreate(q Querier, userID uuid.UUID, itemType, name, currency string, page sql.NullString, price *float64, minDays, maxDays int, anchorDate time.Time, planningVisibility string) (uuid.UUID, error) {
-	predictedNext := anchorDate.AddDate(0, 0, maxDays)
-
 	itemID, err := uuid.NewRandom()
 	if err != nil {
 		return uuid.Nil, err
@@ -200,8 +190,8 @@ func StockCreate(q Querier, userID uuid.UUID, itemType, name, currency string, p
 		return uuid.Nil, err
 	}
 	if _, err := q.Exec(
-		`INSERT INTO item_stock_profiles (item_id, interval_min_days, interval_max_days, last_logged, predicted_next) VALUES ($1,$2,$3,$4,$5)`,
-		itemID, minDays, maxDays, anchorDate, predictedNext,
+		`INSERT INTO item_stock_profiles (item_id, interval_min_days, interval_max_days, last_logged) VALUES ($1,$2,$3,$4)`,
+		itemID, minDays, maxDays, anchorDate,
 	); err != nil {
 		return uuid.Nil, err
 	}
@@ -244,8 +234,6 @@ func StockUpdate(q Querier, userID, itemID uuid.UUID, name string, page sql.Null
 	if err != nil {
 		return err
 	}
-	predictedNext := row.LastLogged.AddDate(0, 0, newMax)
-
 	res, err := q.Exec(
 		`UPDATE tracked_items SET name=$1, page=$2, price=$3, planning_visibility=$4 WHERE id=$5 AND user_id=$6`,
 		name, page, price, planningVisibility, itemID, userID,
@@ -257,8 +245,8 @@ func StockUpdate(q Querier, userID, itemID uuid.UUID, name string, page sql.Null
 		return ErrNotFound
 	}
 	_, err = q.Exec(
-		`UPDATE item_stock_profiles SET interval_min_days=$1, interval_max_days=$2, predicted_next=$3 WHERE item_id=$4`,
-		newMin, newMax, predictedNext, itemID,
+		`UPDATE item_stock_profiles SET interval_min_days=$1, interval_max_days=$2 WHERE item_id=$3`,
+		newMin, newMax, itemID,
 	)
 	return err
 }
@@ -385,11 +373,7 @@ func StockExtendInterval(q Querier, userID, itemID uuid.UUID) error {
 		return err
 	}
 	newMaxDays := row.MaxDays + ExtendIntervalIncrement(row.MinDays, row.MaxDays)
-	predictedNext := row.LastLogged.AddDate(0, 0, newMaxDays)
-	_, err = q.Exec(
-		`UPDATE item_stock_profiles SET interval_max_days=$1, predicted_next=$2 WHERE item_id=$3`,
-		newMaxDays, predictedNext, itemID,
-	)
+	_, err = q.Exec(`UPDATE item_stock_profiles SET interval_max_days=$1 WHERE item_id=$2`, newMaxDays, itemID)
 	return err
 }
 

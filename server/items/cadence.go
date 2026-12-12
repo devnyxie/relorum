@@ -9,14 +9,14 @@ import (
 )
 
 // CadenceRow is a subscription/obligation item: a fixed interval, a price,
-// one due date. See server/db/migrations/00004_tracked_items.sql's
-// item_cadence_schedules table.
+// one due date. LastPaid and NextDue are derived in tracked_items_full (see
+// 00059_derived_due_dates.sql), the one place that says when an item is due.
 type CadenceRow struct {
 	Core
-	Type          string
-	IntervalDays  int
-	LastLogged    time.Time
-	PredictedNext time.Time
+	Type         string
+	IntervalDays int
+	LastPaid     sql.NullTime
+	NextDue      time.Time
 }
 
 // LoadOwnedCadence loads a subscription/obligation item's full row, scoped
@@ -24,15 +24,15 @@ type CadenceRow struct {
 func LoadOwnedCadence(q Querier, userID, itemID uuid.UUID) (*CadenceRow, error) {
 	var r CadenceRow
 	var intervalDays sql.NullInt64
-	var lastLogged, predictedNext sql.NullTime
+	var nextDue sql.NullTime
 	err := q.QueryRow(
 		`SELECT ti.id, ti.name, ti.type, ti.page, ti.price,
-		        cs.interval_days, cs.last_logged, cs.predicted_next
-		 FROM tracked_items ti LEFT JOIN item_cadence_schedules cs ON cs.item_id = ti.id
+		        ti.cadence_interval_days, ti.cadence_last_logged, ti.cadence_next_due
+		 FROM tracked_items_full ti
 		 WHERE ti.id=$1 AND ti.user_id=$2`,
 		itemID, userID,
 	).Scan(&r.ID, &r.Name, &r.Type, &r.Page, &r.Price,
-		&intervalDays, &lastLogged, &predictedNext)
+		&intervalDays, &r.LastPaid, &nextDue)
 	if err == sql.ErrNoRows {
 		return nil, ErrNotFound
 	}
@@ -43,20 +43,8 @@ func LoadOwnedCadence(q Querier, userID, itemID uuid.UUID) (*CadenceRow, error) 
 		return nil, ErrWrongType
 	}
 	r.IntervalDays = int(intervalDays.Int64)
-	r.LastLogged = lastLogged.Time
-	r.PredictedNext = predictedNext.Time
+	r.NextDue = nextDue.Time
 	return &r, nil
-}
-
-// RollForward advances next by intervalDays (repeatedly, if several cycles
-// have been missed) until it's on or after today - a fixed-cadence "next
-// occurrence" date should never sit in the past, whether from a stale
-// unlogged renewal or a past-dated anchor entered at creation.
-func RollForward(next time.Time, intervalDays int, today time.Time) time.Time {
-	for next.Before(today) {
-		next = next.AddDate(0, 0, intervalDays)
-	}
-	return next
 }
 
 // OnceCycleError is returned by CadenceLogEvent when a subscription/
@@ -72,42 +60,9 @@ func (e *OnceCycleError) Error() string {
 	)
 }
 
-// RecomputeCadenceStats re-derives last_logged/predicted_next from
-// whatever item_events remain after a log/edit/delete of a cadence event.
-func RecomputeCadenceStats(q Querier, itemID uuid.UUID, intervalDays int, today time.Time) error {
-	var lastLogged sql.NullTime
-	if err := q.QueryRow(`SELECT MAX(occurred_at) FROM item_events WHERE item_id=$1`, itemID).Scan(&lastLogged); err != nil {
-		return err
-	}
-	if !lastLogged.Valid {
-		// Only reachable if the "last remaining event" guard is ever
-		// bypassed - nothing to recompute from.
-		return nil
-	}
-	predictedNext := RollForward(lastLogged.Time.AddDate(0, 0, intervalDays), intervalDays, today)
-	_, err := q.Exec(
-		`UPDATE item_cadence_schedules SET last_logged=$1, predicted_next=$2 WHERE item_id=$3`,
-		lastLogged.Time, predictedNext, itemID,
-	)
-	return err
-}
-
-// CadenceCreate inserts a new subscription/obligation item. A today-or-
-// future anchorDate is forward-looking (becomes predictedNext directly, no
-// event fabricated); a past anchorDate seeds a real item_events row with
-// predictedNext rolled forward from it.
-func CadenceCreate(q Querier, userID uuid.UUID, itemType, name, currency string, page sql.NullString, price *float64, intervalDays int, anchorDate, today time.Time, planningVisibility string) (uuid.UUID, error) {
-	forwardLooking := !anchorDate.Before(today)
-
-	var lastLogged, predictedNext time.Time
-	if forwardLooking {
-		predictedNext = anchorDate
-		lastLogged = anchorDate.AddDate(0, 0, -intervalDays)
-	} else {
-		lastLogged = anchorDate
-		predictedNext = RollForward(anchorDate.AddDate(0, 0, intervalDays), intervalDays, today)
-	}
-
+// CadenceCreate inserts a new subscription/obligation item first due on
+// anchorDate. A past date means it's overdue: nothing is recorded as paid.
+func CadenceCreate(q Querier, userID uuid.UUID, itemType, name, currency string, page sql.NullString, price *float64, intervalDays int, anchorDate time.Time, planningVisibility string) (uuid.UUID, error) {
 	itemID, err := uuid.NewRandom()
 	if err != nil {
 		return uuid.Nil, err
@@ -120,25 +75,19 @@ func CadenceCreate(q Querier, userID uuid.UUID, itemType, name, currency string,
 		return uuid.Nil, err
 	}
 	if _, err := q.Exec(
-		`INSERT INTO item_cadence_schedules (item_id, interval_days, last_logged, predicted_next) VALUES ($1,$2,$3,$4)`,
-		itemID, intervalDays, lastLogged, predictedNext,
+		`INSERT INTO item_cadence_schedules (item_id, interval_days, anchor_date) VALUES ($1,$2,$3)`,
+		itemID, intervalDays, anchorDate,
 	); err != nil {
 		return uuid.Nil, err
-	}
-	if !forwardLooking {
-		if _, err := InsertEvent(q, itemID, anchorDate, EventKindForType(itemType), price, sql.NullString{}); err != nil {
-			return uuid.Nil, err
-		}
 	}
 	return itemID, nil
 }
 
 // CadenceUpdate edits a manually-tracked subscription/obligation's
-// name/page/price/interval/planningVisibility, recomputing
-// predictedNext unconditionally (a no-op if unchanged). intervalDays nil
-// means "leave unchanged" (partial PATCH); price is required unless the item
-// follows bank charges (see editablePrice).
-func CadenceUpdate(q Querier, userID, itemID uuid.UUID, name string, page sql.NullString, price *float64, intervalDays *int, today time.Time, planningVisibility string) error {
+// name/page/price/interval/planningVisibility. intervalDays nil means "leave
+// unchanged" (partial PATCH); price is required unless the item follows bank
+// charges (see editablePrice).
+func CadenceUpdate(q Querier, userID, itemID uuid.UUID, name string, page sql.NullString, price *float64, intervalDays *int, planningVisibility string) error {
 	row, err := LoadOwnedCadence(q, userID, itemID)
 	if err != nil {
 		return err
@@ -154,7 +103,6 @@ func CadenceUpdate(q Querier, userID, itemID uuid.UUID, name string, page sql.Nu
 	if err != nil {
 		return err
 	}
-	predictedNext := RollForward(row.LastLogged.AddDate(0, 0, newInterval), newInterval, today)
 
 	res, err := q.Exec(
 		`UPDATE tracked_items SET name=$1, page=$2, price=$3, planning_visibility=$4 WHERE id=$5 AND user_id=$6`,
@@ -166,15 +114,12 @@ func CadenceUpdate(q Querier, userID, itemID uuid.UUID, name string, page sql.Nu
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	_, err = q.Exec(
-		`UPDATE item_cadence_schedules SET interval_days=$1, predicted_next=$2 WHERE item_id=$3`,
-		newInterval, predictedNext, itemID,
-	)
+	_, err = q.Exec(`UPDATE item_cadence_schedules SET interval_days=$1 WHERE item_id=$2`, newInterval, itemID)
 	return err
 }
 
-// CadenceLogEvent appends a real cadence event (renewal/payment) and
-// advances the schedule. today is the caller's own already-computed "now",
+// CadenceLogEvent appends a real cadence event (renewal/payment), which
+// moves the derived due date along. today is the caller's own already-computed "now",
 // passed in so this package never needs to know about the users table.
 //
 // Applies the once-per-cycle guard to both subscription AND obligation -
@@ -192,33 +137,16 @@ func CadenceLogEvent(q Querier, userID, itemID uuid.UUID, occurredAt time.Time, 
 		return uuid.Nil, err
 	}
 
-	eventCount, err := CountEvents(q, itemID)
-	if err != nil {
-		return uuid.Nil, err
+	if row.LastPaid.Valid && today.Before(row.NextDue) {
+		return uuid.Nil, &OnceCycleError{NotDueUntil: row.NextDue}
 	}
-	if eventCount > 0 && today.Before(row.PredictedNext) {
-		return uuid.Nil, &OnceCycleError{NotDueUntil: row.PredictedNext}
-	}
-
-	eventID, err := InsertEvent(q, itemID, occurredAt, EventKindForType(row.Type), price, notes)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	predictedNext := RollForward(occurredAt.AddDate(0, 0, row.IntervalDays), row.IntervalDays, today)
-	if _, err := q.Exec(
-		`UPDATE item_cadence_schedules SET last_logged=$1, predicted_next=$2 WHERE item_id=$3`,
-		occurredAt, predictedNext, itemID,
-	); err != nil {
-		return uuid.Nil, err
-	}
-	return eventID, nil
+	return InsertEvent(q, itemID, occurredAt, EventKindForType(row.Type), price, notes)
 }
 
 // CadenceUpdateEvent corrects an already-logged cadence event's
-// date/price/notes and recomputes the schedule from the remaining events.
-func CadenceUpdateEvent(q Querier, userID, itemID, eventID uuid.UUID, occurredAt time.Time, price *float64, notes sql.NullString, today time.Time) error {
-	row, err := LoadOwnedCadence(q, userID, itemID)
-	if err != nil {
+// date/price/notes.
+func CadenceUpdateEvent(q Querier, userID, itemID, eventID uuid.UUID, occurredAt time.Time, price *float64, notes sql.NullString) error {
+	if _, err := LoadOwnedCadence(q, userID, itemID); err != nil {
 		return err
 	}
 	res, err := q.Exec(
@@ -231,26 +159,14 @@ func CadenceUpdateEvent(q Querier, userID, itemID, eventID uuid.UUID, occurredAt
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrEventNotFound
 	}
-	return RecomputeCadenceStats(q, itemID, row.IntervalDays, today)
+	return nil
 }
 
-// CadenceDeleteEvent removes a logged cadence event and recomputes the
-// schedule from what remains. Refuses to delete an item's only remaining
-// history entry - delete the whole item instead.
-func CadenceDeleteEvent(q Querier, userID, itemID, eventID uuid.UUID, today time.Time) error {
-	row, err := LoadOwnedCadence(q, userID, itemID)
-	if err != nil {
+// CadenceDeleteEvent removes a logged cadence event. With none left the
+// item is due on its anchor date again.
+func CadenceDeleteEvent(q Querier, userID, itemID, eventID uuid.UUID) error {
+	if _, err := LoadOwnedCadence(q, userID, itemID); err != nil {
 		return err
 	}
-	eventCount, err := CountEvents(q, itemID)
-	if err != nil {
-		return err
-	}
-	if eventCount <= 1 {
-		return ErrLastEvent
-	}
-	if err := DeleteEventRow(q, itemID, eventID); err != nil {
-		return err
-	}
-	return RecomputeCadenceStats(q, itemID, row.IntervalDays, today)
+	return DeleteEventRow(q, itemID, eventID)
 }

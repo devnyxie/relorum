@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import type { Tag, TagColor } from "./domain";
+import type { Tag } from "./domain";
+import type { PaletteColor } from "./palette";
 import { useAuth } from "./auth-context";
 import { createTag as apiCreateTag, deleteTag as apiDeleteTag, getTags, updateTag as apiUpdateTag } from "./tags-api";
 
@@ -35,7 +36,7 @@ export function useTags({ onUpdated, onDeleted }: { onUpdated: (tag: Tag) => voi
     });
   }, []);
 
-  const createTag = useCallback(async (name: string, color?: TagColor) => {
+  const createTag = useCallback(async (name: string, color?: PaletteColor) => {
     try {
       const tag = await apiCreateTag({ name, color });
       setTags((prev) => [...prev, tag].sort(byName));
@@ -47,7 +48,7 @@ export function useTags({ onUpdated, onDeleted }: { onUpdated: (tag: Tag) => voi
   }, []);
 
   const updateTag = useCallback(
-    async (id: string, patch: { name?: string; color?: TagColor }) => {
+    async (id: string, patch: { name?: string; color?: PaletteColor }) => {
       const tag = await apiUpdateTag(id, patch);
       setTags((prev) => prev.map((t) => (t.id === id ? tag : t)).sort(byName));
       onUpdated(tag);

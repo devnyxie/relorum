@@ -3,8 +3,8 @@ package goals
 // A goal's recurring auto-save (goal_schedules) sets money aside on one
 // account each month. There's no job runner in this codebase, so due
 // schedules are materialized into real ledger rows on read
-// (materializeDueSchedules), the same way item_cadence_schedules.predicted_next
-// is a live prediction rather than a cron-driven one.
+// (materializeDueSchedules), the same way an item's due date is derived on
+// read rather than advanced by a job.
 
 import (
 	"context"

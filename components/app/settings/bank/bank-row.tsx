@@ -102,7 +102,7 @@ export function BankRow({ connection }: { connection: BankConnection }) {
           <div className="flex items-start justify-between gap-2">
             {/* The user's own name for the bank, so two banks (or two
                 people's) are told apart in tabs and payees. */}
-            <span className="flex min-w-0 flex-col">
+            <span className="flex min-w-0 flex-1 flex-col">
               <AutosaveText
                 appearance="plain"
                 value={label}

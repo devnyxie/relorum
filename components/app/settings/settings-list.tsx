@@ -27,7 +27,7 @@ export function SettingsSection({
           {action && <div className="flex shrink-0 items-center gap-1">{action}</div>}
         </div>
       )}
-      <div className="flex flex-col divide-y divide-border/60 overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10 *:px-5 *:py-4">
+      <div className="@container flex flex-col divide-y divide-border/60 overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10 *:px-5 *:py-4">
         {children}
       </div>
       {footer && <p className="max-w-prose px-1 text-caption leading-relaxed text-muted-foreground">{footer}</p>}
@@ -36,7 +36,7 @@ export function SettingsSection({
 }
 
 // One row: what it is on the left, its value or control on the right,
-// stacking on narrow screens.
+// stacking when its card is narrow (a phone, or an inspector rail).
 export function SettingsRow({
   leading,
   label,
@@ -51,7 +51,7 @@ export function SettingsRow({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-6", className)}>
+    <div className={cn("flex flex-col gap-2 @sm:flex-row @sm:items-center @sm:justify-between @sm:gap-6", className)}>
       <div className="flex min-w-0 items-center gap-3">
         {leading}
         <div className="flex min-w-0 flex-col gap-0.5">

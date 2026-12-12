@@ -39,6 +39,24 @@ export function formatInterval(days: number): string {
 }
 
 // "2–4 weeks", "25–35 days": one unit for both ends, the coarsest that fits.
+const PRESET_UNITS: Record<string, string> = {
+  weekly: "wk",
+  monthly: "mo",
+  quarterly: "3 mo",
+  semiannual: "6 mo",
+  yearly: "yr",
+};
+
+// The unit after a price: "zł 49.99 / mo".
+export function priceUnit(days: number): string {
+  const preset = presetForDays(days);
+  if (preset) return PRESET_UNITS[preset.value];
+  if (days % 7 === 0 && days <= 42) return `${days / 7} wk`;
+  const months = days >= 45 ? wholeMonths(days) : null;
+  if (months) return `${months} mo`;
+  return plural(days, "day");
+}
+
 export function formatIntervalRange(min: number, max: number): string {
   const range = (a: number, b: number, word: string) => `${a}–${plural(b, word)}`;
   if (min % 7 === 0 && max % 7 === 0) return range(min / 7, max / 7, "week");
@@ -52,6 +70,15 @@ export function formatIntervalRange(min: number, max: number): string {
 export function bestUnit(days: number): IntervalUnit {
   if (days >= 60 && days % 30 === 0) return "months";
   if (days >= 14 && days % 7 === 0) return "weeks";
+  return "days";
+}
+
+// The largest unit both ends of a range are whole numbers of, so a range
+// never shows as "10.7 to 15 weeks".
+export function bestRangeUnit(min: number, max: number): IntervalUnit {
+  const whole = (unit: IntervalUnit) => min % UNIT_DAYS[unit] === 0 && max % UNIT_DAYS[unit] === 0;
+  if (max >= 60 && whole("months")) return "months";
+  if (max >= 14 && whole("weeks")) return "weeks";
   return "days";
 }
 

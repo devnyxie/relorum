@@ -118,28 +118,54 @@ func (s *Service) requiredFrom(ctx context.Context, today time.Time) (time.Time,
 	return need.AddDate(0, 0, -lookbackDays), nil
 }
 
-// fetchRanges is the gap before a source's first stored rate, if history
-// doesn't reach back far enough, plus the recent window. A gap shorter than
-// the source's own staleness is a holiday or a weekly table, not missing
-// history.
 func (s *Service) fetchRanges(ctx context.Context, src source, need, today time.Time) ([]dateRange, error) {
-	recentFrom := today.AddDate(0, 0, -refetchDays)
-	var first sql.NullTime
-	if err := s.DB.QueryRowContext(ctx, `SELECT min(effective_date) FROM fx_observations WHERE source_id = $1`, src.id).Scan(&first); err != nil {
+	rows, err := s.DB.QueryContext(ctx,
+		`SELECT DISTINCT effective_date FROM fx_observations
+		 WHERE source_id = $1 AND effective_date BETWEEN $2 AND $3 ORDER BY 1`,
+		src.id, need, today,
+	)
+	if err != nil {
 		return nil, err
 	}
-	if !first.Valid {
-		return []dateRange{{need, today}}, nil
-	}
-	ranges := []dateRange{{recentFrom, today}}
-	if daysBetween(need, first.Time) > src.maxStaleDays {
-		end := first.Time.AddDate(0, 0, -1)
-		if !end.Before(recentFrom) {
-			return []dateRange{{need, today}}, nil
+	var stored []time.Time
+	for rows.Next() {
+		var day time.Time
+		if err := rows.Scan(&day); err != nil {
+			rows.Close()
+			return nil, err
 		}
-		ranges = append([]dateRange{{need, end}}, ranges...)
+		stored = append(stored, dateOf(day))
 	}
-	return ranges, nil
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	return planRanges(src, need, today, stored), nil
+}
+
+// planRanges is every hole in a source's stored days (sorted) since need,
+// plus at least the refetch window. Holes come from downtime longer than
+// that window; one shorter than the source's own staleness is a holiday or a
+// weekly table, not missing history.
+func planRanges(src source, need, today time.Time, stored []time.Time) []dateRange {
+	var ranges []dateRange
+	from := need
+	for _, day := range stored {
+		if daysBetween(from, day) > src.maxStaleDays {
+			ranges = append(ranges, dateRange{from, day.AddDate(0, 0, -1)})
+		}
+		from = day.AddDate(0, 0, 1)
+	}
+	if recent := today.AddDate(0, 0, -refetchDays); recent.Before(from) {
+		from = recent
+		if from.Before(need) {
+			from = need
+		}
+	}
+	if n := len(ranges); n > 0 && !ranges[n-1].to.Before(from.AddDate(0, 0, -1)) {
+		ranges[n-1].to = today
+		return ranges
+	}
+	return append(ranges, dateRange{from, today})
 }
 
 // usable keeps rates between currencies the app knows, dropping what a

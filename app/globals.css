@@ -40,6 +40,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-warning: var(--warning);
 
   --color-type-consumable: var(--type-consumable);
   --color-type-subscription: var(--type-subscription);
@@ -153,6 +154,9 @@
   --accent: #3b82f6;
   --accent-foreground: #ffffff;
   --destructive: #ef4444;
+  /* systemOrange (dark): a step below destructive - an action worth a
+     second look, like cancelling, that isn't deleting anything. */
+  --warning: #ff9f0a;
 
   --type-consumable: #22c55e;
   --type-subscription: #818cf8;
@@ -330,7 +334,7 @@
    typography - that plugin's reset fights this app's already-custom
    Tailwind 4 tokens more than it saves. Sizing matches the rest of the
    item detail page's body copy (text-[13px] leading-relaxed
-   text-muted-foreground - see item-detail-shared.tsx). */
+   text-muted-foreground). */
 .markdown-body {
   color: var(--muted-foreground);
   font-size: 13px;

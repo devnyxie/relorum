@@ -3,26 +3,21 @@
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 
-// The building blocks every detail sheet (items, goals) is laid out from, in
-// this order: identity, one big number, the main action, settings in
-// SettingsSection cards, history. Facts read as sentences in the hero's
-// caption; only things you can change get a settings row.
+// Building blocks shared by the item and goal detail pages.
 
 export function DetailIdentity({
   icon,
   name,
   meta,
-  size = "sheet",
 }: {
   // The icon tile, usually wrapped in its picker button.
   icon: React.ReactNode;
   name: React.ReactNode;
   // Type, tags, badges - one wrapping line under the name.
   meta?: React.ReactNode;
-  size?: "sheet" | "page";
 }) {
   return (
-    <div className={cn("flex min-w-0 items-center", size === "sheet" ? "gap-4" : "gap-5")}>
+    <div className="flex min-w-0 items-center gap-4">
       <div className="shrink-0">{icon}</div>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         {name}
@@ -95,7 +90,24 @@ export function ProgressTrack({
   );
 }
 
-// The main action row: equal-width buttons at Button size="action".
-export function DetailActions({ children }: { children: React.ReactNode }) {
-  return <div className="flex gap-2 *:min-w-0 *:flex-1">{children}</div>;
+// A titled part of a detail page: a heading, an optional muted total on
+// the right, then the content with no card of its own.
+export function DetailSection({
+  title,
+  trailing,
+  children,
+}: {
+  title: string;
+  trailing?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="flex min-w-0 flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="text-headline font-semibold text-foreground">{title}</h2>
+        {trailing && <span className="text-footnote tabular-nums text-muted-foreground">{trailing}</span>}
+      </div>
+      {children}
+    </section>
+  );
 }

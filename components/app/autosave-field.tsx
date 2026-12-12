@@ -230,8 +230,13 @@ export function AutosaveInput({
 
 type SelectOption = { value: string; label: string };
 
-const selectLook =
-  "inline-flex max-w-full items-center rounded-lg border border-input bg-input/30 py-1.5 pl-2.5 pr-8 text-left text-foreground transition-colors hover:bg-input/50 focus:outline-none focus-visible:border-accent/60";
+const SELECT_LOOK: Record<Appearance, string> = {
+  field:
+    "inline-flex max-w-full items-center rounded-lg border border-input bg-input/30 py-1.5 pl-2.5 pr-8 text-left text-foreground transition-colors hover:bg-input/50 focus:outline-none focus-visible:border-accent/60",
+  // Reads as the value itself, in a list of label/value rows.
+  plain:
+    "-mx-1.5 inline-flex max-w-full items-center rounded-md bg-transparent py-0.5 pl-1.5 pr-6 text-left text-foreground transition-colors hover:bg-muted focus:outline-none focus-visible:bg-muted aria-expanded:bg-muted",
+};
 
 // The app's select: the system picker on touch, a menu with a mouse (by
 // pointer, not width - see lib/use-fine-pointer.ts).
@@ -242,6 +247,7 @@ export function FieldSelect({
   placeholder,
   className,
   ariaLabel,
+  appearance = "field",
 }: {
   value: string;
   options: SelectOption[];
@@ -249,11 +255,19 @@ export function FieldSelect({
   placeholder?: string;
   className?: string;
   ariaLabel?: string;
+  appearance?: Appearance;
 }) {
   const finePointer = useFinePointer();
   const selected = options.find((o) => o.value === value);
+  const selectLook = SELECT_LOOK[appearance];
   const chevron = (
-    <ChevronsUpDown className="pointer-events-none absolute right-2.5 size-3.5 text-muted-foreground" aria-hidden />
+    <ChevronsUpDown
+      className={cn(
+        "pointer-events-none absolute",
+        appearance === "field" ? "right-2.5 size-3.5 text-muted-foreground" : "right-1.5 size-3 text-faint",
+      )}
+      aria-hidden
+    />
   );
 
   if (finePointer) {
