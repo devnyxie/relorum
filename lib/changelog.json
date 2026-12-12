@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.0.0",
+    "date": "2026-12-12",
+    "title": "Relorum is yours to run",
+    "highlights": [
+      "Self-hosted and open source: one docker compose file, docs at relorum.com",
+      "Banks sync on their own, up to four times a day, and connections last as long as your bank allows",
+      "Home opens with your balance across every bank",
+      "Invite your household with one-time links; the instance owner manages people, services and updates",
+      "Export your bank data any time from Settings"
+    ]
+  },
+  {
     "version": "0.7.0",
     "date": "2026-10-25",
     "title": "Every account, in its own currency",
