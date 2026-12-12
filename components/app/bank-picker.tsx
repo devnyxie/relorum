@@ -8,9 +8,11 @@ import { Dialog, DialogBody, DialogClose, DialogContent, DialogHeader, DialogTit
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BANK_COUNTRY_OPTIONS } from "@/components/app/country-options";
-import { SearchableSelect } from "@/components/app/searchable-select";
+import { Select } from "@/components/ui/select";
 import { updateCountry } from "@/lib/auth-api";
 import { useAuth } from "@/lib/auth-context";
+import { useInstanceStatus } from "@/lib/instance-api";
+import { docsUrl } from "@/lib/links";
 import { connectBank, listASPSPs } from "@/lib/bank-api";
 import { bankDirectoryFor, TOP_BANKS_SHOWN, type BankDirectory, type BankTile } from "@/lib/bank-directory";
 import { BANK_COUNTRIES, browserRegion, countryName } from "@/lib/regions";
@@ -19,6 +21,33 @@ import { cn } from "@/lib/utils";
 // Picks a bank and hands off to its Enable Banking consent page, which
 // sends the browser back to returnTo (Settings by default).
 export function BankPicker({ returnTo }: { returnTo?: string } = {}) {
+  const instance = useInstanceStatus();
+  if (instance && !instance.features.bank) return <BankSyncNotSetUp />;
+  return <ConnectableBankPicker returnTo={returnTo} />;
+}
+
+// The instance has no Enable Banking app yet: only its owner can fix that.
+function BankSyncNotSetUp() {
+  const { user } = useAuth();
+  return (
+    <div className="flex flex-col items-start gap-1.5 text-footnote">
+      <span className="font-medium text-foreground">Bank sync isn&apos;t set up on this Relorum</span>
+      {user?.role === "owner" ? (
+        <span className="text-muted-foreground">
+          It needs a free Enable Banking app for your own accounts.{" "}
+          <a href={docsUrl("enable-banking")} target="_blank" rel="noreferrer" className="text-accent underline-offset-2 hover:underline">
+            Set it up
+          </a>
+          , about 20 minutes.
+        </span>
+      ) : (
+        <span className="text-muted-foreground">Ask whoever runs it to connect Enable Banking. Meanwhile, add accounts by hand below.</span>
+      )}
+    </div>
+  );
+}
+
+function ConnectableBankPicker({ returnTo }: { returnTo?: string }) {
   const { user, refresh } = useAuth();
   const [chosenCountry, setChosenCountry] = useState<string | null>(null);
   const [directory, setDirectory] = useState<BankDirectory | null>(null);
@@ -119,7 +148,7 @@ export function BankPickerView({
     <div className="@container flex flex-col gap-5">
       <Field>
         <FieldLabel htmlFor="bank-country">Bank country</FieldLabel>
-        <SearchableSelect
+        <Select searchable
           id="bank-country"
           className="sm:w-64"
           options={BANK_COUNTRY_OPTIONS}
@@ -192,7 +221,7 @@ export function BankPickerView({
 // Null when the tiles already are every bank there is.
 function fallbackCopy({ top, other }: BankDirectory, place: string): { title: string; body: string } | null {
   if (top.length === 0 && other.length === 0) {
-    return { title: `We can't connect to banks in ${place} yet`, body: "More countries are on the way." };
+    return { title: `No banks in ${place} yet`, body: "Enable Banking doesn't cover this country. Add the account by hand under Other accounts." };
   }
   if (other.length === 0) return null;
   if (top.length === 0) {

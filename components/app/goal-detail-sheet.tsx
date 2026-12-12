@@ -23,9 +23,9 @@ import { useCurrencyOptions } from "@/lib/use-currency-options";
 import { GoalIcon } from "./goal-icon";
 import { GoalProgressBar } from "./goal-progress-bar";
 import { IconPickerModal } from "./icon-picker-modal";
-import { AutosaveSelect, AutosaveText, FieldSelect } from "./autosave-field";
+import { AutosaveSelect, AutosaveText } from "./autosave-field";
 import { describeOverdrawn, freeFor, GoalHoldingsSection, goalSegments, type HoldingsInput } from "./goal-holdings";
-import { SearchableSelect } from "./searchable-select";
+import { Select } from "@/components/ui/select";
 import { DetailSheet } from "./detail-sheet";
 import { DetailIdentity, DetailHero, DetailTypeLabel } from "./detail-layout";
 import { SettingsRow, SettingsSection } from "./settings/settings-list";
@@ -204,12 +204,13 @@ function DepositField({
         )}
         <span>from</span>
         {usable.length > 1 ? (
-          <FieldSelect
+          <Select
             value={account.id}
             options={usable.map((a) => ({ value: a.id, label: `${accountLabel(a, accounts)} · ${a.currency}` }))}
             onChange={setAccountId}
             ariaLabel="Account to set money aside on"
-            className="py-1 text-caption"
+            appearance="plain"
+            className="text-caption"
           />
         ) : (
           <span className="text-foreground">
@@ -496,6 +497,7 @@ function GoalDetailBody({
                 ]}
                 onSave={setScheduleMode}
                 ariaLabel="Auto-save"
+                className="w-44"
               />
             </SettingsRow>
             {scheduleOn && accounts.filter((a) => !a.excluded).length > 1 && (
@@ -507,6 +509,7 @@ function GoalDetailBody({
                     .map((a) => ({ value: a.id, label: `${accountLabel(a, accounts)} · ${a.currency}` }))}
                   onSave={(accountId) => saveSchedule({ accountId })}
                   ariaLabel="Auto-save account"
+                  className="w-44"
                 />
               </SettingsRow>
             )}
@@ -540,7 +543,7 @@ function GoalDetailBody({
                   value={goal.schedule!.dayOfMonth}
                   onChange={(day) => saveWithFeedback(() => saveSchedule({ dayOfMonth: day }))}
                   ariaLabel="Auto-save day"
-                  className="h-9 w-44 text-callout md:text-callout"
+                  className="w-44"
                 />
               </SettingsRow>
             )}
@@ -549,7 +552,7 @@ function GoalDetailBody({
 
         <SettingsSection title="Target">
           <SettingsRow label="Currency" description="Changing it converts the target at today's rate.">
-            <SearchableSelect
+            <Select searchable
               options={currencyOptions}
               value={currency}
               onChange={(next) =>
@@ -598,7 +601,7 @@ function GoalDetailBody({
                 saveWithFeedback(() => onUpdate(goal.id, buildGoalEditPayload(goal, { targetDate: targetDate || undefined })))
               }
               ariaLabel="Target date"
-              className="h-9 w-44 text-callout md:text-callout"
+              className="w-44"
             />
           </SettingsRow>
         </SettingsSection>

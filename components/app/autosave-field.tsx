@@ -1,18 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronsUpDown } from "lucide-react";
 import { numericInput, type NumericKind } from "@/lib/numeric-input";
 import { useSerialSave } from "@/lib/save";
 import { Input } from "@/components/ui/input";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { useFinePointer } from "@/lib/use-fine-pointer";
+import { Select, type SelectOption } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
 // "field" draws the value as an input at rest (fill + border, so it reads as
@@ -228,94 +220,6 @@ export function AutosaveInput({
   );
 }
 
-type SelectOption = { value: string; label: string };
-
-const SELECT_LOOK: Record<Appearance, string> = {
-  field:
-    "inline-flex max-w-full items-center rounded-lg border border-input bg-input/30 py-1.5 pl-2.5 pr-8 text-left text-foreground transition-colors hover:bg-input/50 focus:outline-none focus-visible:border-accent/60",
-  // Reads as the value itself, in a list of label/value rows.
-  plain:
-    "-mx-1.5 inline-flex max-w-full items-center rounded-md bg-transparent py-0.5 pl-1.5 pr-6 text-left text-foreground transition-colors hover:bg-muted focus:outline-none focus-visible:bg-muted aria-expanded:bg-muted",
-};
-
-// The app's select: the system picker on touch, a menu with a mouse (by
-// pointer, not width - see lib/use-fine-pointer.ts).
-export function FieldSelect({
-  value,
-  options,
-  onChange,
-  placeholder,
-  className,
-  ariaLabel,
-  appearance = "field",
-}: {
-  value: string;
-  options: SelectOption[];
-  onChange: (next: string) => void;
-  placeholder?: string;
-  className?: string;
-  ariaLabel?: string;
-  appearance?: Appearance;
-}) {
-  const finePointer = useFinePointer();
-  const selected = options.find((o) => o.value === value);
-  const selectLook = SELECT_LOOK[appearance];
-  const chevron = (
-    <ChevronsUpDown
-      className={cn(
-        "pointer-events-none absolute",
-        appearance === "field" ? "right-2.5 size-3.5 text-muted-foreground" : "right-1.5 size-3 text-faint",
-      )}
-      aria-hidden
-    />
-  );
-
-  if (finePointer) {
-    return (
-      <DropdownMenu>
-        <DropdownMenuTrigger aria-label={ariaLabel} className={cn(selectLook, "relative", className)}>
-          <span className={cn("truncate", !selected && "text-muted-foreground")}>{selected?.label ?? placeholder}</span>
-          {chevron}
-        </DropdownMenuTrigger>
-        <DropdownMenuContent className="min-w-(--anchor-width)">
-          <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange(String(next))}>
-            {options.map((o) => (
-              <DropdownMenuRadioItem key={o.value} value={o.value}>
-                {o.label}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    );
-  }
-
-  return (
-    <span className="relative inline-flex max-w-full items-center">
-      <select
-        aria-label={ariaLabel}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        // A native <select>'s OS-level dropdown can report its closing
-        // pointer event at coordinates that Base UI's Drawer resolves back
-        // to elementFromPoint() as *outside* the popup, misreading it as a
-        // swipe-to-dismiss start - this opts the control out of that check
-        // entirely (see components/app/detail-sheet.tsx).
-        data-base-ui-swipe-ignore
-        className={cn(selectLook, "appearance-none truncate", className)}
-      >
-        {!selected && placeholder && <option value="">{placeholder}</option>}
-        {options.map((o) => (
-          <option key={o.value} value={o.value} className="bg-popover">
-            {o.label}
-          </option>
-        ))}
-      </select>
-      {chevron}
-    </span>
-  );
-}
-
 // Saves the moment an option is picked.
 export function AutosaveSelect({
   value,
@@ -327,12 +231,13 @@ export function AutosaveSelect({
   onSave: (next: string) => Promise<unknown>;
   className?: string;
   ariaLabel?: string;
+  appearance?: "field" | "plain";
 }) {
   const [optimistic, setOptimistic] = useState<string | null>(null);
   const { queue } = useSerialSave(onSave);
   const shown = optimistic ?? value;
   return (
-    <FieldSelect
+    <Select
       {...props}
       value={shown}
       onChange={(next) => {

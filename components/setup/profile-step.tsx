@@ -2,7 +2,7 @@
 
 import { NameFields } from "@/components/app/name-fields";
 import { useRegionalSettings, type RegionalField } from "@/components/app/regional-fields";
-import { SearchableSelect } from "@/components/app/searchable-select";
+import { Select } from "@/components/ui/select";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { useAuth } from "@/lib/auth-context";
 import { StepHeader, StepCard } from "./step-parts";
@@ -52,7 +52,7 @@ function RegionalSelect({
   return (
     <Field>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <SearchableSelect
+      <Select searchable
         id={id}
         options={field.options}
         value={field.value}

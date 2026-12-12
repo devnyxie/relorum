@@ -1,5 +1,6 @@
 "use client";
 
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useState } from "react";
 import { Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -10,7 +11,6 @@ import { numericInput } from "@/lib/numeric-input";
 import { useConfirm } from "@/lib/use-confirm";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
-import { FieldSelect } from "./autosave-field";
 import type { BarSegment } from "./goal-progress-bar";
 import { MoneyAddon } from "./money-addon";
 import { SettingsSection } from "./settings/settings-list";
@@ -195,17 +195,19 @@ function EditHoldings({
         );
       })}
       {addable.length > 0 && (
-        <div className="flex items-center gap-2">
-          <Plus className="size-4 text-accent" aria-hidden />
-          <FieldSelect
-            value=""
-            placeholder="Add from another account"
-            options={addable.map((a) => ({ value: a.id, label: `${accountLabel(a, accounts)} · ${a.currency}` }))}
-            onChange={(id) => id && setRows((prev) => [...prev, { accountId: id, held: 0, draft: "" }])}
-            ariaLabel="Add from another account"
-            className="border-transparent bg-transparent pl-0 text-footnote font-medium text-accent hover:bg-transparent"
-          />
-        </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger className="flex w-fit items-center gap-2 rounded-md text-footnote font-medium text-accent outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+            <Plus className="size-4" aria-hidden />
+            Add from another account
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {addable.map((a) => (
+              <DropdownMenuItem key={a.id} onClick={() => setRows((prev) => [...prev, { accountId: a.id, held: 0, draft: "" }])}>
+                {accountLabel(a, accounts)} · {a.currency}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
       <div className="flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={onDone} disabled={saving}>

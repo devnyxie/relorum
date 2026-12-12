@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, ChevronDown, Download } from "lucide-react";
+import { ArrowUpRight, ChevronDown } from "lucide-react";
 import { useAppState } from "@/lib/app-state";
-import { downloadTransactions, getBankTransactions, type BankTransaction } from "@/lib/bank-api";
+import { getBankTransactions, type BankTransaction } from "@/lib/bank-api";
 import { formatPrice, shortDate } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -28,23 +28,10 @@ export function RecentTransactionsSection() {
   }, [bankSyncCount]);
 
   const action = (
-    <>
-      {transactions && transactions.length > 0 && (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Download as JSON"
-          title="Download as JSON"
-          onClick={() => downloadTransactions(transactions)}
-        >
-          <Download />
-        </Button>
-      )}
-      <Button variant="ghost" size="sm" nativeButton={false} render={<Link href="/expenses" />}>
-        Expenses
-        <ArrowUpRight />
-      </Button>
-    </>
+    <Button variant="ghost" size="sm" nativeButton={false} render={<Link href="/expenses" />}>
+      Expenses
+      <ArrowUpRight />
+    </Button>
   );
   const description = "As your bank sent them, before names and categories are cleaned up.";
 

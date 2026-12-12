@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { PROFILE_COUNTRY_OPTIONS } from "@/components/app/country-options";
-import type { SearchableOption } from "@/components/app/searchable-select";
+import type { SelectOption } from "@/components/ui/select";
 import { updateCountry, updatePrimaryCurrency, updateTimezone } from "@/lib/auth-api";
 import { useAuth } from "@/lib/auth-context";
 import { browserTimezone, timezoneOffset, timezones } from "@/lib/regions";
@@ -11,7 +11,7 @@ import { useConfirm } from "@/lib/use-confirm";
 import { useCurrencyOptions } from "@/lib/use-currency-options";
 
 export interface RegionalField {
-  options: SearchableOption[];
+  options: SelectOption[];
   value: string | null;
   onChange: (next: string) => void;
   disabled: boolean;
@@ -29,7 +29,7 @@ export function useRegionalSettings({ confirmCurrencySwitch }: { confirmCurrency
   const [saving, setSaving] = useState<Kind | null>(null);
   const { confirm, dialog } = useConfirm();
 
-  const zoneOptions = useMemo<SearchableOption[]>(() => {
+  const zoneOptions = useMemo<SelectOption[]>(() => {
     const all = timezones();
     const zones = user?.timezone && !all.includes(user.timezone) ? [user.timezone, ...all] : all;
     return zones.map((zone) => {

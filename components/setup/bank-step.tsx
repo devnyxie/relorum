@@ -47,7 +47,7 @@ export function BankStep() {
         </>
       )}
       <StepNote>
-        Connected through Enable Banking, a licensed PSD2 provider. We never see your bank login.
+        Connected through Enable Banking, a licensed PSD2 provider. Relorum never sees your bank login.
       </StepNote>
     </>
   );

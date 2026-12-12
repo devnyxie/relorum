@@ -19,7 +19,7 @@ export function longDate(iso: string): string {
 
 // Shared by the app's picker fields so a date and a day-of-month read alike.
 export const pickerFieldClass =
-  "flex h-11 w-full min-w-0 items-center gap-2 rounded-lg border border-input px-2.5 text-left text-base outline-none transition-colors hover:bg-input/50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 has-disabled:pointer-events-none has-disabled:opacity-50 md:text-sm dark:bg-input/30";
+  "flex h-8 pointer-coarse:h-11 w-full min-w-0 items-center gap-2 rounded-lg border border-input px-2.5 text-left text-base outline-none transition-colors hover:bg-input/50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 has-disabled:pointer-events-none has-disabled:opacity-50 md:text-sm dark:bg-input/30";
 
 type TriggerLook = {
   // "field" looks like an input; "bare" leaves all styling to className/style.

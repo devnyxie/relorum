@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Check, ChevronDown, Flag, Info, Link2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Select } from "@/components/ui/select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -222,14 +222,13 @@ function TransactionDetailForm({
           )}
 
           <Field label="Category" htmlFor="tx-category">
-            <NativeSelect id="tx-category" className="w-full" value={category} onChange={(e) => setCategory(e.target.value)}>
-              {!category && <NativeSelectOption value="">Uncategorized</NativeSelectOption>}
-              {EDITABLE_CATEGORIES.map((c) => (
-                <NativeSelectOption key={c} value={c}>
-                  {c}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
+            <Select
+              id="tx-category"
+              value={category}
+              placeholder="Uncategorized"
+              options={EDITABLE_CATEGORIES.map((c) => ({ value: c, label: c }))}
+              onChange={setCategory}
+            />
           </Field>
 
           {similar > 0 && <SeriesScopeToggle others={similar} checked={applyToSeries} onChange={setApplyToSeries} />}
@@ -271,7 +270,7 @@ function TransactionDetailForm({
               <span className="min-w-0 flex-1">
                 <span className="block text-footnote font-medium text-foreground">Wrong merchant or category?</span>
                 <span className="block text-caption text-muted-foreground">
-                  Tell us, and recognition gets better for everyone
+                  Flag it for whoever runs this Relorum
                 </span>
               </span>
               <ChevronDown className="size-4 shrink-0 text-faint" aria-hidden />

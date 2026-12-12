@@ -1,6 +1,6 @@
 "use client";
 
-import { SearchableSelect } from "@/components/app/searchable-select";
+import { Select } from "@/components/ui/select";
 import { useCurrencyOptions } from "@/lib/use-currency-options";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -262,7 +262,7 @@ export function AddItemModal({
                     data-large-field
                   />
                   {!pick && (
-                    <SearchableSelect
+                    <Select searchable
                       options={currencyOptions}
                       value={manualCurrency}
                       onChange={setManualCurrency}

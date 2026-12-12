@@ -33,6 +33,8 @@ import { GoalsWidget } from "./goals-widget";
 import { NoBankEmpty } from "./no-bank-empty";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { useAppState } from "@/lib/app-state";
+import { useExpensesView } from "@/lib/use-expenses-view";
+import { BalanceCard } from "./balance-card";
 import type { Goal } from "@/lib/goals-api";
 
 interface HomeStats {
@@ -197,6 +199,7 @@ export function HomeView({
                 <NoBankEmpty description="Relorum fills in your bills, subscriptions and spending from your bank." />
               </Card>
             )}
+            {bankState === "connected" && <HomeBalance />}
             <MonthlySpendWidget
               value={stats.monthlySpend}
               currency={currency}
@@ -252,5 +255,20 @@ function HomeSkeleton() {
         </Card>
       </div>
     </div>
+  );
+}
+
+// The first thing Home answers: what's there, across every bank.
+function HomeBalance() {
+  const { view } = useExpensesView(null);
+  if (!view) return <Skeleton className="h-36 w-full rounded-xl" />;
+  return (
+    <BalanceCard
+      balance={parseFloat(view.current_balance)}
+      pending={parseFloat(view.pending_amount)}
+      goals={parseFloat(view.goals_reserve)}
+      currency={view.currency}
+      primaryRate={view.primary_rate}
+    />
   );
 }

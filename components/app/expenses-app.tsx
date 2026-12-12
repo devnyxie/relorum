@@ -17,7 +17,7 @@ import { FlexibleSetupSheet } from "@/components/app/flexible-setup-sheet";
 import { SpentThisMonthCard } from "@/components/app/spent-this-month";
 import { BalanceCard } from "@/components/app/balance-card";
 import { GoalsWidget } from "@/components/app/goals-widget";
-import { SortSelect } from "@/components/app/item-list";
+import { Select } from "@/components/ui/select";
 import { TransactionDetailSheet } from "@/components/app/transaction-detail";
 import { useTransactionActions } from "@/components/app/use-transaction-actions";
 import { displayName, truncateDisplayName } from "@/lib/transaction-display";
@@ -370,11 +370,12 @@ export function ExpensesApp() {
                   All transactions
                 </h3>
                 <div className="flex items-center gap-1">
-                  <SortSelect
+                  <Select
+                    appearance="pill"
                     ariaLabel="Rows per page"
                     value={String(filters.limit)}
                     options={PAGE_SIZE_OPTIONS.map((n) => ({
-                      key: String(n),
+                      value: String(n),
                       label: `${n} / page`,
                     }))}
                     onChange={(v) =>

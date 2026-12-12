@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Select } from "@/components/ui/select";
 import { bestRangeUnit, bestUnit, daysToUnit, unitToDays, type IntervalUnit } from "@/lib/interval";
 import { numericInput } from "@/lib/numeric-input";
 
@@ -121,18 +121,12 @@ export function DurationRangeInput({
 
 function UnitSelect({ label, value, onChange }: { label: string; value: IntervalUnit; onChange: (u: IntervalUnit) => void }) {
   return (
-    <NativeSelect
-      aria-label={label}
+    <Select
+      ariaLabel={label}
       value={value}
-      onChange={(e) => onChange(e.target.value as IntervalUnit)}
+      options={UNITS.map((u) => ({ value: u, label: u }))}
+      onChange={onChange}
       className="w-28 shrink-0"
-      data-base-ui-swipe-ignore
-    >
-      {UNITS.map((u) => (
-        <NativeSelectOption key={u} value={u}>
-          {u}
-        </NativeSelectOption>
-      ))}
-    </NativeSelect>
+    />
   );
 }

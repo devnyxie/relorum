@@ -13,7 +13,7 @@ import { useCurrencyOptions } from "@/lib/use-currency-options";
 import { ActionMenu } from "@/components/app/action-menu";
 import { AutosaveText } from "@/components/app/autosave-field";
 import { MoneyAddon } from "@/components/app/money-addon";
-import { SearchableSelect } from "@/components/app/searchable-select";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
@@ -147,7 +147,7 @@ function AddAccountForm({ onDone }: { onDone: () => void }) {
           <Label htmlFor="new-account-currency" className="text-footnote text-muted-foreground">
             Currency
           </Label>
-          <SearchableSelect
+          <Select searchable
             id="new-account-currency"
             options={currencyOptions}
             value={currency}

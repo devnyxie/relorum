@@ -3,7 +3,7 @@
 import { ApproxPrimary } from "./approx-primary";
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Button } from "@/components/ui/button";
-import { ChevronDown, List as ListIcon, Maximize2, Repeat } from "lucide-react";
+import { List as ListIcon, Maximize2, Repeat } from "lucide-react";
 import { type Item, type ItemType, TYPE_META, formatPrice } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { ItemIcon } from "./item-icon";
@@ -48,40 +48,6 @@ export function ItemsViewToggle({
           <Icon className="h-3.5 w-3.5" />
         </button>
       ))}
-    </div>
-  );
-}
-
-export function SortSelect<K extends string>({
-  value,
-  options,
-  onChange,
-  ariaLabel = "Sort items",
-}: {
-  value: K;
-  options: { key: K; label: string }[];
-  onChange: (key: K) => void;
-  ariaLabel?: string;
-}) {
-  const current = options.find((o) => o.key === value)?.label;
-  // The pill is drawn by the wrapper; the native select lies invisibly over
-  // it, reaching past it on touch for a 44px target without a bigger pill.
-  return (
-    <div className="relative flex min-w-0 items-center gap-1 rounded-full border border-border py-1 pl-3 pr-2 text-caption text-muted-foreground transition-colors hover:text-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring/50">
-      <span className="truncate">{current}</span>
-      <ChevronDown className="size-3.5 shrink-0 text-faint" aria-hidden />
-      <select
-        aria-label={ariaLabel}
-        value={value}
-        onChange={(e) => onChange(e.target.value as K)}
-        className="absolute inset-0 cursor-pointer appearance-none opacity-0 pointer-coarse:-inset-y-2 focus:outline-none"
-      >
-        {options.map((o) => (
-          <option key={o.key} value={o.key} className="bg-surface text-foreground">
-            {o.label}
-          </option>
-        ))}
-      </select>
     </div>
   );
 }

@@ -18,8 +18,7 @@ import { GOAL_YEARS_AHEAD, type Goal, type GoalIconInput, type ScheduleInput } f
 import { accountLabel } from "@/lib/accounts-api";
 import { useAppState } from "@/lib/app-state";
 import { useCurrencyOptions } from "@/lib/use-currency-options";
-import { FieldSelect } from "./autosave-field";
-import { SearchableSelect } from "./searchable-select";
+import { Select } from "@/components/ui/select";
 import { GoalIcon } from "./goal-icon";
 import { IconPickerModal } from "./icon-picker-modal";
 import { DetailSheet } from "./detail-sheet";
@@ -238,7 +237,7 @@ export function NewGoalSheet({
 
               <SettingsSection>
                 <SettingsRow label="Currency">
-                  <SearchableSelect
+                  <Select searchable
                     id="new-goal-currency"
                     options={currencyOptions}
                     value={currency}
@@ -258,7 +257,7 @@ export function NewGoalSheet({
                     clearable
                     value={hasTarget ? targetDate : ""}
                     onChange={setTargetDate}
-                    className="h-9 w-44 text-callout md:text-callout"
+                    className="w-44"
                   />
                 </SettingsRow>
               </SettingsSection>
@@ -283,17 +282,18 @@ export function NewGoalSheet({
                   </div>
                   {scheduleMode !== "off" && usable.length > 1 && (
                     <SettingsRow label="From">
-                      <FieldSelect
+                      <Select
                         value={scheduleAccount.id}
                         options={usable.map((a) => ({ value: a.id, label: `${accountLabel(a, accounts)} · ${a.currency}` }))}
                         onChange={setAccountId}
                         ariaLabel="Auto-save account"
+                        className="w-44"
                       />
                     </SettingsRow>
                   )}
                   {scheduleMode === "fixed" && (
                     <SettingsRow label="Amount">
-                      <InputGroup className="h-9 w-44">
+                      <InputGroup className="w-44">
                         <MoneyAddon currency={accountCurrency} />
                         <InputGroupInput
                           id="new-goal-schedule-amount"
@@ -317,7 +317,7 @@ export function NewGoalSheet({
                         ariaLabel="Auto-save day"
                         value={scheduleDay}
                         onChange={setScheduleDay}
-                        className="h-9 w-44 text-callout md:text-callout"
+                        className="w-44"
                       />
                     </SettingsRow>
                   )}

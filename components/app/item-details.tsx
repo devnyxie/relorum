@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@/components/ui/select";
 import { useEffect, useState } from "react";
 import {
   type Item,
@@ -25,7 +26,7 @@ import { ChevronsUpDown } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { numericInput } from "@/lib/numeric-input";
-import { AutosaveText, FieldSelect } from "./autosave-field";
+import { AutosaveText } from "./autosave-field";
 import { DurationRangeInput } from "./duration-input";
 import { ItemBankSection } from "./item-bank-section";
 import { type EditPayload, buildEditPayload } from "./item-edit-payload";
@@ -90,7 +91,7 @@ export function ItemDetails({
           <ItemBankSection item={item} onAdd={onLinkBank} onUnfollow={onUnfollow} />
         </Row>
         <Row label="Show on Calendar">
-          <FieldSelect
+          <Select
             ariaLabel="Show on Calendar"
             appearance="plain"
             value={item.planningVisibility}
@@ -138,7 +139,7 @@ function CadenceField({ item, onSave }: { item: Item; onSave: (intervalDays: num
 
   return (
     <>
-      <FieldSelect
+      <Select
         ariaLabel="Repeats"
         appearance="plain"
         value={custom || !preset ? CUSTOM : preset.value}
@@ -177,7 +178,7 @@ function CustomInterval({ days, onChange }: { days: number; onChange: (days: num
         onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         className="h-7 w-12 px-1 text-center tabular-nums"
       />
-      <FieldSelect
+      <Select
         ariaLabel="Unit"
         appearance="plain"
         value={unit}

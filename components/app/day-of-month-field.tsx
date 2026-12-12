@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Select } from "@/components/ui/select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { pickerFieldClass } from "@/components/app/date-field";
 import { DAY_OPTIONS, ordinal } from "@/lib/goal-pace";
@@ -34,20 +34,14 @@ export function DayOfMonthField({
 
   if (!finePointer) {
     return (
-      <NativeSelect
+      <Select
         id={id}
-        aria-label={ariaLabel}
-        value={value}
-        onChange={(e) => onChange(parseInt(e.target.value, 10))}
+        ariaLabel={ariaLabel}
+        value={String(value)}
+        options={days.map((d) => ({ value: String(d), label: `${ordinal(d)} of the month` }))}
+        onChange={(v) => onChange(parseInt(v, 10))}
         className={className}
-        data-base-ui-swipe-ignore
-      >
-        {days.map((d) => (
-          <NativeSelectOption key={d} value={d}>
-            {ordinal(d)} of the month
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
+      />
     );
   }
 

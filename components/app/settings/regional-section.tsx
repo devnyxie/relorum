@@ -1,7 +1,7 @@
 "use client";
 
 import { useRegionalSettings, type RegionalField } from "@/components/app/regional-fields";
-import { SearchableSelect } from "@/components/app/searchable-select";
+import { Select } from "@/components/ui/select";
 import { SettingsRow, SettingsSection } from "./settings-list";
 
 export function RegionalSection() {
@@ -19,7 +19,7 @@ export function RegionalSection() {
 function RegionalRow({ label, field, searchPlaceholder }: { label: string; field: RegionalField; searchPlaceholder: string }) {
   return (
     <SettingsRow label={label} description={field.hint}>
-      <SearchableSelect
+      <Select searchable
         options={field.options}
         value={field.value}
         onChange={field.onChange}

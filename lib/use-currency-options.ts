@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import type { SearchableOption } from "@/components/app/searchable-select";
+import type { SelectOption } from "@/components/ui/select";
 import { listCurrencies, type CurrencyOption } from "./auth-api";
 
 let cached: Promise<CurrencyOption[]> | null = null;
@@ -10,7 +10,7 @@ let cached: Promise<CurrencyOption[]> | null = null;
 // The selectable currencies as picker options, loaded once per session.
 // `keep` stays selectable even if the list doesn't offer it (a bank can set
 // one), so a picker never shows a blank value.
-export function useCurrencyOptions(keep?: string | null): SearchableOption[] {
+export function useCurrencyOptions(keep?: string | null): SelectOption[] {
   const [currencies, setCurrencies] = useState<CurrencyOption[]>([]);
 
   useEffect(() => {

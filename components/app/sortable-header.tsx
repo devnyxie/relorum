@@ -2,10 +2,7 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { defaultSortDir, type ExpensesFilterState, type SortField } from "@/lib/expenses-filters";
 
-// Click-to-cycle sortable <th>, matching the app's existing taste for
-// native/lightweight controls (see item-list.tsx's SortSelect) rather
-// than a dropdown-with-menu-items - a spreadsheet-style header click is
-// simpler and needs no extra @base-ui/react primitive.
+// Click-to-cycle sortable <th>, as in a spreadsheet.
 export function SortableHeader({
   field,
   label,

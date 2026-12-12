@@ -21,7 +21,8 @@ import { TagFilterBar } from "./tag-filter-bar";
 import { PageHeader } from "./page-header";
 import { ItemCompactList } from "./item-compact-list";
 import { cn } from "@/lib/utils";
-import { EmptyState, ItemsViewToggle, SortSelect, type ItemsViewMode } from "./item-list";
+import { EmptyState, ItemsViewToggle, type ItemsViewMode } from "./item-list";
+import { Select, type SelectOption } from "@/components/ui/select";
 
 // The list's sort menu offers the common orders; the table can sort by any
 // column, and a table-only order still shows in the menu by name.
@@ -42,11 +43,11 @@ const SORT_LABELS: Record<ItemSortId, string> = {
   added: "Added",
 };
 
-function sortMenuOptions(current: ItemSort): { key: string; label: string }[] {
-  const options = SORT_OPTIONS.map((o) => ({ key: serializeItemSort(o.sort), label: o.label }));
+function sortMenuOptions(current: ItemSort): SelectOption[] {
+  const options = SORT_OPTIONS.map((o) => ({ value: serializeItemSort(o.sort), label: o.label }));
   const key = serializeItemSort(current);
-  if (!options.some((o) => o.key === key)) {
-    options.unshift({ key, label: `${SORT_LABELS[current.id]} (${current.desc ? "descending" : "ascending"})` });
+  if (!options.some((o) => o.value === key)) {
+    options.unshift({ value: key, label: `${SORT_LABELS[current.id]} (${current.desc ? "descending" : "ascending"})` });
   }
   return options;
 }
@@ -132,7 +133,9 @@ export function ItemsView({
       <PageHeader section="tracked" detail={showControls ? sorted.length : undefined}>
         {showControls && (
           <>
-            <SortSelect
+            <Select
+              appearance="pill"
+              ariaLabel="Sort items"
               value={serializeItemSort(sort)}
               options={sortMenuOptions(sort)}
               onChange={(key) => setSort(parseItemSort(key))}

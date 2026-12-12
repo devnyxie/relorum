@@ -86,7 +86,7 @@ export interface Item {
   // A bank charge dated after a cancelled subscription's paid period.
   chargeAfterEndId?: string;
   // Markdown document rendered on the item's own page (GitHub-style
-  // formatting - see components/app/markdown-view.tsx).
+  // formatting).
   page?: string;
   // A stable, explicitly-set price - separate from history[]'s sparse
   // per-log prices. What monthlyEquivalent reads; monthlySpendByType

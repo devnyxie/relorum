@@ -27,7 +27,7 @@ export function FlexibleCard({
     return (
       <StatCard label="Flexible">
         <span className="mt-1 text-footnote leading-relaxed text-muted-foreground">
-          Tell us when you get paid, and see what you can move to savings without running short.
+          Add when you get paid to see what you can move to savings without running short.
         </span>
         <Button size="sm" className="mt-3 self-start" onClick={onSetup}>
           Set up Flexible

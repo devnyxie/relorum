@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { ChartContainer, ChartTooltip } from "@/components/ui/chart";
 import { ChartCard } from "@/components/app/items-insights";
-import { SortSelect } from "@/components/app/item-list";
+import { Select, type SelectOption } from "@/components/ui/select";
 import { useTooltipActivation, type TooltipActivation } from "@/components/app/chart-tooltip-activation";
 import { compactAmount } from "@/lib/chart-format";
 import { formatPrice } from "@/lib/domain";
@@ -18,13 +18,13 @@ const CHART_BALANCE_COLOR = "#30d158";
 // filter".
 type BalanceWindow = "7d" | "30d" | "90d" | "180d" | "365d" | "all";
 
-const BALANCE_WINDOW_OPTIONS: { key: BalanceWindow; label: string }[] = [
-  { key: "7d", label: "Last 7 days" },
-  { key: "30d", label: "Last 30 days" },
-  { key: "90d", label: "Last 3 months" },
-  { key: "180d", label: "Last 6 months" },
-  { key: "365d", label: "Last year" },
-  { key: "all", label: "All time" },
+const BALANCE_WINDOW_OPTIONS: SelectOption<BalanceWindow>[] = [
+  { value: "7d", label: "Last 7 days" },
+  { value: "30d", label: "Last 30 days" },
+  { value: "90d", label: "Last 3 months" },
+  { value: "180d", label: "Last 6 months" },
+  { value: "365d", label: "Last year" },
+  { value: "all", label: "All time" },
 ];
 
 const BALANCE_WINDOW_DAYS: Record<Exclude<BalanceWindow, "all">, number> = {
@@ -105,7 +105,7 @@ export function BalanceOverTimeCard({
     <ChartCard
       title="Balance over time"
       className={className}
-      action={<SortSelect ariaLabel="Time range" value={window} options={BALANCE_WINDOW_OPTIONS} onChange={setWindow} />}
+      action={<Select appearance="pill" ariaLabel="Time range" value={window} options={BALANCE_WINDOW_OPTIONS} onChange={setWindow} />}
     >
       <ChartContainer config={{ balance: { label: "Balance", color: CHART_BALANCE_COLOR } }} className="h-64 w-full">
         <AreaChart data={shown} margin={{ left: 4, right: 12, top: 16, bottom: 0 }} accessibilityLayer={false}>

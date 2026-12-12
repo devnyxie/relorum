@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@/components/ui/select";
 import { useState } from "react";
 import { ChevronDown, ChevronRight, Loader2, X } from "lucide-react";
 import { useAppState } from "@/lib/app-state";
@@ -8,7 +9,6 @@ import { formatPrice, shortDate } from "@/lib/domain";
 import { EDITABLE_CATEGORIES } from "@/lib/expense-categories";
 import { usePaymentSeriesSuggestions } from "@/lib/use-payment-series-suggestions";
 import { cn } from "@/lib/utils";
-import { FieldSelect } from "@/components/app/autosave-field";
 import { DetailSheet } from "@/components/app/detail-sheet";
 import { SheetToolbar, useScrolled } from "@/components/app/sheet-toolbar";
 import { Button } from "@/components/ui/button";
@@ -237,7 +237,7 @@ function CategorizeForm({ series, feed, onDone }: { series: PaymentSeries; feed:
         </label>
         <label className="flex flex-col gap-1.5 text-caption text-muted-foreground">
           Category
-          <FieldSelect
+          <Select
             className="w-full"
             value={category}
             placeholder="Choose a category"

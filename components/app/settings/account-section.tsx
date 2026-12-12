@@ -22,6 +22,7 @@ import { SettingsRow, SettingsSection } from "./settings-list";
 import { ChangePasswordDialog } from "./change-password-dialog";
 import { DeleteAccountDialog } from "./delete-account-dialog";
 import { PROVIDERS, ReauthDialog } from "./reauth";
+import { useInstanceStatus } from "@/lib/instance-api";
 
 const PROVIDER_ORDER: OAuthProvider[] = ["google", "github"];
 
@@ -137,6 +138,9 @@ function SignInGroup({ security, onChanged }: { security: AccountSecurity | null
     if (ok) unlink(provider);
   }
 
+  // Only what this instance offers, plus anything already linked so it can be removed.
+  const instance = useInstanceStatus();
+
   return (
     <SettingsSection title="Sign-in" description="Every way in opens the same account. Keep at least one.">
       {dialog}
@@ -154,7 +158,7 @@ function SignInGroup({ security, onChanged }: { security: AccountSecurity | null
           {hasPassword ? "Change" : "Set password"}
         </Button>
       </SettingsRow>
-      {PROVIDER_ORDER.map((provider) => {
+      {PROVIDER_ORDER.filter((p) => instance?.features[p] || linked.has(p)).map((provider) => {
         const { label, icon: Icon } = PROVIDERS[provider];
         const login = linked.get(provider);
         const onlyWayIn = !!login && methods === 1;
