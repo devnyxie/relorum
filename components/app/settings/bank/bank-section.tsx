@@ -51,7 +51,7 @@ export function BankSection() {
         </>
       )}
       <p className="px-1 text-caption leading-relaxed text-faint">
-        Connected through Enable Banking, a licensed PSD2 provider. We never see your bank login.
+        Connected through Enable Banking, a licensed PSD2 provider. Relorum never sees your bank login.
       </p>
     </div>
   );

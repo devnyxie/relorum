@@ -1,0 +1,67 @@
+---
+title: Relorum
+description: Your money at a glance, without opening your bank's app. Self-hosted, and it maintains itself.
+template: splash
+editUrl: false
+hero:
+  title: Your money at a glance.
+  tagline: Without opening your bank's app. Relorum is a self-hosted dashboard that reads your banks, sorts your spending and keeps itself up to date.
+  image:
+    file: ../../assets/logo.svg
+  actions:
+    - text: Install it
+      link: docs/install/
+      icon: right-arrow
+    - text: View on GitHub
+      link: https://github.com/devnyxie/relorum
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid } from "@astrojs/starlight/components";
+
+## Checking your money shouldn't take a login
+
+Banking apps make you log in, wait, and dig through menus to answer simple
+questions. Relorum answers them on one screen that opens instantly from
+your home screen: what's there, what's still coming out this month, and
+what that leaves.
+
+<CardGrid>
+  <Card title="Glance" icon="laptop">
+    Balances across every bank and currency, upcoming bills and what's left
+    to spend. Installs to your phone like an app.
+  </Card>
+  <Card title="Runs itself" icon="rocket">
+    Banks are read up to four times a day, as PSD2 allows. Transactions are
+    categorized and recurring payments recognized without you.
+  </Card>
+  <Card title="Things that run out" icon="puzzle">
+    Not just subscriptions: contact lenses, filters, coffee. Relorum learns
+    how long they last and tells you what's next.
+  </Card>
+  <Card title="Yours" icon="approve-check">
+    Runs on your own machine, with your own database. No account with us,
+    no analytics, nothing to pay.
+  </Card>
+</CardGrid>
+
+## Up in a few minutes
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/devnyxie/relorum/main/docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/devnyxie/relorum/main/.env.example -o .env
+docker compose up -d
+```
+
+Then [get free Enable Banking access](docs/enable-banking/) for your own
+accounts, which takes about 20 minutes once.
+
+## Good to know first
+
+- **EU and EEA banks.** Bank sync goes through Enable Banking, which covers
+  thousands of European banks. Elsewhere, Relorum works with what you enter.
+- **Renew every few months.** PSD2 makes bank access expire, usually after
+  180 days. Renewing is one login at your bank; Relorum reminds you.
+- **You run it.** It needs a machine that stays on, such as a home server,
+  NAS or small VPS, and HTTPS to use it from your phone.
