@@ -20,7 +20,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { IconTooltip } from "@/components/ui/tooltip";
 import { useReleaseNotes } from "./release-notes";
 
-export const ACCENT_BUTTON =
+const ACCENT_BUTTON =
   "bg-accent text-accent-foreground transition-colors hover:bg-accent/90 active:bg-accent";
 
 export function BrandMark({
@@ -128,14 +128,6 @@ export function NavRow({
         </div>
       )}
     </li>
-  );
-}
-
-export function NavSectionLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <p className="px-2 pt-4 pb-1 text-caption2 font-medium tracking-wide text-faint uppercase">
-      {children}
-    </p>
   );
 }
 

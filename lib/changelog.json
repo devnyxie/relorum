@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.0.2",
+    "date": "2026-12-12",
+    "title": "Two navigation layouts, smoother sidebar",
+    "highlights": [
+      "Navigation comes as a sidebar or a top bar",
+      "Opening and closing the sidebar no longer redraws blurred page backgrounds"
+    ]
+  },
+  {
     "version": "1.0.1",
     "date": "2026-12-12",
     "title": "Pick your navigation again",

@@ -14,7 +14,7 @@ export function PageBar({ className, children }: { className?: string; children:
     <div
       className={cn(
         "flex min-h-14 shrink-0 items-center justify-between gap-3 px-6 py-2",
-        !underTopBar && "border-b border-border bg-surface/80 backdrop-blur-xl",
+        !underTopBar && "border-b border-border bg-surface/80",
         className,
       )}
     >

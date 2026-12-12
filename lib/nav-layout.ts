@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
-export const NAV_LAYOUT_IDS = ["sidebar", "top-bar", "dock", "rail", "drawer", "breadcrumbs"] as const;
+export const NAV_LAYOUT_IDS = ["sidebar", "top-bar"] as const;
 
 export type NavLayoutId = (typeof NAV_LAYOUT_IDS)[number];
 
@@ -22,30 +22,6 @@ export const NAV_LAYOUT_INFO: Record<NavLayoutId, NavLayoutInfo> = {
     label: "Top bar",
     precedent: "GitHub, Stripe, Vercel",
     description: "One full-width header: brand, flat tabs with a sliding underline, search and add on the right.",
-  },
-  dock: {
-    id: "dock",
-    label: "Dock",
-    precedent: "macOS Dock",
-    description: "Floating glass dock at the bottom that magnifies under the pointer. Pinned items live in it like apps.",
-  },
-  rail: {
-    id: "rail",
-    label: "Rail + panel",
-    precedent: "Slack, Teams, VS Code",
-    description: "Slim labelled icon rail; Tracked and Settings open a contextual second column beside it.",
-  },
-  drawer: {
-    id: "drawer",
-    label: "Drawer",
-    precedent: "Gmail, YouTube, Material",
-    description: "Content goes edge to edge. A menu button in each page's header slides the full navigation in.",
-  },
-  breadcrumbs: {
-    id: "breadcrumbs",
-    label: "Breadcrumbs",
-    precedent: "Vercel, Supabase",
-    description: "A slim path bar - Relorum / Tracked / Netflix - where every crumb is a switcher for its siblings.",
   },
 };
 

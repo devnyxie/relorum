@@ -6,10 +6,6 @@ import { useIsDesktop } from "@/lib/use-is-desktop";
 import { AppSidebar } from "./sidebar-nav";
 import { SidebarToggle } from "./sidebar-toggle";
 import { TopBarNav } from "./top-bar-nav";
-import { DockNav } from "./dock-nav";
-import { RailNav } from "./rail-nav";
-import { DrawerNav } from "./drawer-nav";
-import { BreadcrumbNav } from "./breadcrumb-nav";
 import { BottomTabBar } from "./bottom-tab-bar";
 
 type Leading = ComponentType<{ className?: string }>;
@@ -32,10 +28,6 @@ export type NavFrame = {
 const DESKTOP_FRAMES: Record<NavLayoutId, NavFrame> = {
   sidebar: { direction: "row", Before: AppSidebar, Leading: SidebarToggle },
   "top-bar": { direction: "col", Before: TopBarNav, topBar: true, settingsSidebar: true },
-  dock: { direction: "col", After: DockNav },
-  rail: { direction: "row", Before: RailNav },
-  drawer: { direction: "col", Leading: DrawerNav },
-  breadcrumbs: { direction: "col", Before: BreadcrumbNav, topBar: true },
 };
 
 const PHONE_FRAME: NavFrame = { direction: "col", After: BottomTabBar };
