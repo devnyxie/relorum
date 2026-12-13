@@ -1,0 +1,142 @@
+---
+import Icon from "./Icon.astro";
+---
+
+<dialog
+  id="search"
+  class="fixed top-[12vh] left-1/2 m-0 w-[min(38rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-xl border bg-background p-0 text-foreground shadow-2xl backdrop:bg-black/50 open:flex open:flex-col"
+  aria-label="Search the docs"
+>
+  <div class="flex items-center gap-2 border-b px-3.5">
+    <Icon name="search" class="size-4 text-muted-foreground" />
+    <input
+      type="search"
+      placeholder="Search the docs"
+      autocomplete="off"
+      spellcheck="false"
+      class="h-12 flex-1 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+      data-search-input
+    />
+    <kbd class="rounded border bg-muted px-1.5 font-mono text-[11px] text-muted-foreground">Esc</kbd>
+  </div>
+  <ul class="max-h-[min(26rem,60vh)] overflow-y-auto p-2 text-sm" data-search-results role="listbox"></ul>
+  <p class="px-4 py-8 text-center text-sm text-muted-foreground" data-search-status>Type to search.</p>
+</dialog>
+
+<script>
+  type Result = {
+    url: string;
+    meta: { title?: string };
+    excerpt: string;
+    sub_results?: { title: string; url: string; excerpt: string }[];
+  };
+  type Pagefind = {
+    search: (q: string) => Promise<{ results: { data: () => Promise<Result> }[] } | null>;
+    debouncedSearch?: (q: string) => Promise<{ results: { data: () => Promise<Result> }[] } | null>;
+  };
+
+  const dialog = document.getElementById("search") as HTMLDialogElement;
+  const input = dialog.querySelector<HTMLInputElement>("[data-search-input]")!;
+  const list = dialog.querySelector<HTMLUListElement>("[data-search-results]")!;
+  const status = dialog.querySelector<HTMLParagraphElement>("[data-search-status]")!;
+
+  let pagefind: Promise<Pagefind | null> | null = null;
+  // Pagefind's index is written into dist/ after the Astro build, so it
+  // can't be a static import, and doesn't exist under `astro dev`.
+  const loadPagefind = () =>
+    (pagefind ??= import(/* @vite-ignore */ `${"/pagefind/"}pagefind.js`).catch(() => null));
+
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+  for (const kbd of document.querySelectorAll("[data-search-hotkey]")) kbd.textContent = isMac ? "⌘ K" : "Ctrl K";
+
+  function open() {
+    if (dialog.open) return;
+    dialog.showModal();
+    input.select();
+    loadPagefind();
+  }
+
+  document.addEventListener("click", (e) => {
+    if ((e.target as Element).closest("[data-search-open]")) open();
+  });
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      open();
+    } else if (e.key === "/" && !(e.target as Element).closest("input, textarea")) {
+      e.preventDefault();
+      open();
+    }
+  });
+  dialog.addEventListener("click", (e) => {
+    if (e.target === dialog) dialog.close();
+  });
+
+  function setStatus(text: string | null) {
+    status.hidden = text === null;
+    if (text !== null) status.textContent = text;
+  }
+
+  function item(url: string, title: string, excerpt: string, nested: boolean) {
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    a.href = url;
+    a.setAttribute("role", "option");
+    a.className =
+      "block rounded-lg px-3 py-2 no-underline outline-none hover:bg-muted focus:bg-muted aria-selected:bg-muted" +
+      (nested ? " ml-4 border-l rounded-l-none" : "");
+    const t = document.createElement("div");
+    t.className = nested ? "text-[13px] font-medium text-foreground/90" : "font-medium text-foreground";
+    t.textContent = title;
+    const ex = document.createElement("div");
+    ex.className = "mt-0.5 line-clamp-2 text-[13px] text-muted-foreground [&_mark]:bg-transparent [&_mark]:text-foreground [&_mark]:font-medium";
+    // Pagefind's excerpt is escaped page text with <mark> around the hits.
+    ex.innerHTML = excerpt;
+    a.append(t, ex);
+    li.append(a);
+    return li;
+  }
+
+  let seq = 0;
+  async function run() {
+    const q = input.value.trim();
+    const mine = ++seq;
+    if (!q) {
+      list.replaceChildren();
+      return setStatus("Type to search.");
+    }
+    const pf = await loadPagefind();
+    if (!pf) return setStatus("Search works on the built site (pnpm build), not under astro dev.");
+    const res = await (pf.debouncedSearch ?? pf.search)(q);
+    if (!res || mine !== seq) return;
+    const data = await Promise.all(res.results.slice(0, 8).map((r) => r.data()));
+    if (mine !== seq) return;
+    const items: HTMLLIElement[] = [];
+    for (const d of data) {
+      items.push(item(d.url, d.meta.title ?? d.url, d.excerpt, false));
+      for (const s of (d.sub_results ?? []).filter((s) => s.url !== d.url).slice(0, 2)) {
+        items.push(item(s.url, s.title, s.excerpt, true));
+      }
+    }
+    list.replaceChildren(...items);
+    setStatus(items.length ? null : `Nothing found for “${q}”.`);
+  }
+  input.addEventListener("input", run);
+
+  input.addEventListener("keydown", (e) => {
+    const links = [...list.querySelectorAll<HTMLAnchorElement>("a")];
+    if (!links.length) return;
+    const i = links.findIndex((a) => a.getAttribute("aria-selected") === "true");
+    let next = i;
+    if (e.key === "ArrowDown") next = Math.min(links.length - 1, i + 1);
+    else if (e.key === "ArrowUp") next = Math.max(0, i - 1);
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      (links[i] ?? links[0]).click();
+      return;
+    } else return;
+    e.preventDefault();
+    links.forEach((a, j) => a.setAttribute("aria-selected", String(j === next)));
+    links[next].scrollIntoView({ block: "nearest" });
+  });
+</script>

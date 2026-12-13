@@ -1,0 +1,32 @@
+---
+import { docHref, type NavGroup } from "../lib/nav";
+
+interface Props {
+  groups: NavGroup[];
+  current?: string;
+}
+const { groups, current } = Astro.props;
+---
+
+<nav aria-label="Docs" class="flex flex-col gap-6 text-sm">
+  {
+    groups.map((g) => (
+      <div>
+        <p class="mb-1.5 px-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">{g.label}</p>
+        <ul class="flex flex-col gap-px">
+          {g.docs.map((d) => (
+            <li>
+              <a
+                href={docHref(d.id)}
+                aria-current={d.id === current ? "page" : undefined}
+                class="block rounded-md px-2 py-1.5 text-foreground/75 no-underline transition-colors hover:bg-muted hover:text-foreground aria-[current=page]:bg-accent/12 aria-[current=page]:font-medium aria-[current=page]:text-accent"
+              >
+                {d.data.title}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ))
+  }
+</nav>

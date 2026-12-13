@@ -1,0 +1,51 @@
+---
+import type { MarkdownHeading } from "astro";
+
+interface Props {
+  headings: MarkdownHeading[];
+}
+const items = Astro.props.headings.filter((h) => h.depth === 2 || h.depth === 3);
+---
+
+{
+  items.length > 1 && (
+    <nav aria-label="On this page" class="text-[13px]" data-toc>
+      <p class="mb-2 font-medium text-foreground">On this page</p>
+      <ul class="flex flex-col gap-1.5 border-l">
+        {items.map((h) => (
+          <li>
+            <a
+              href={`#${h.slug}`}
+              data-toc-link={h.slug}
+              class:list={[
+                "-ml-px block border-l border-transparent text-muted-foreground no-underline transition-colors hover:text-foreground data-[active]:border-foreground data-[active]:text-foreground",
+                h.depth === 3 ? "pl-6" : "pl-3",
+              ]}
+            >
+              {h.text}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  )
+}
+
+<script>
+  const links = new Map(
+    [...document.querySelectorAll<HTMLAnchorElement>("[data-toc-link]")].map((a) => [a.dataset.tocLink!, a]),
+  );
+  const headings = [...links.keys()].map((id) => document.getElementById(id)).filter((h): h is HTMLElement => !!h);
+
+  function update() {
+    // The last heading scrolled past the top quarter of the window is the
+    // section being read.
+    let active = headings[0];
+    for (const h of headings) if (h.getBoundingClientRect().top < innerHeight / 4) active = h;
+    for (const [id, a] of links) a.toggleAttribute("data-active", id === active?.id);
+  }
+  if (headings.length) {
+    addEventListener("scroll", update, { passive: true });
+    update();
+  }
+</script>

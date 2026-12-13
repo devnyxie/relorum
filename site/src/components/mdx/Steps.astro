@@ -1,0 +1,45 @@
+---
+// Wraps an ordered list and turns it into numbered steps on a rail.
+---
+
+<div class="steps"><slot /></div>
+
+<style is:global>
+  .prose .steps > ol {
+    counter-reset: step;
+    list-style: none;
+    margin-left: 0;
+  }
+  .prose .steps > ol > li {
+    counter-increment: step;
+    position: relative;
+    padding-left: 2.75rem;
+    padding-bottom: 0.5rem;
+    margin-top: 0;
+  }
+  .prose .steps > ol > li::before {
+    content: counter(step);
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: var(--background);
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--foreground);
+  }
+  .prose .steps > ol > li:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    left: calc(0.875rem - 0.5px);
+    top: 2.1rem;
+    bottom: 0.35rem;
+    width: 1px;
+    background: var(--border);
+  }
+</style>

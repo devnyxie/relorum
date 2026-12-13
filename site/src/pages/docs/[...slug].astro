@@ -1,0 +1,31 @@
+---
+import { getCollection, render } from "astro:content";
+import Doc from "../../layouts/Doc.astro";
+import { EDIT_BASE, groupOf, navGroups, neighbours } from "../../lib/nav";
+import { GROUP_PAINTINGS } from "../../lib/paintings";
+
+export async function getStaticPaths() {
+  const docs = await getCollection("docs");
+  return docs.map((doc) => ({ params: { slug: doc.id }, props: { doc } }));
+}
+
+const { doc } = Astro.props;
+const { Content, headings } = await render(doc);
+const groups = await navGroups();
+const { prev, next } = neighbours(groups, doc.id);
+const painting = GROUP_PAINTINGS[groupOf(groups, doc.id)] ?? GROUP_PAINTINGS[0];
+---
+
+<Doc
+  title={doc.data.title}
+  description={doc.data.description}
+  groups={groups}
+  painting={painting}
+  current={doc.id}
+  headings={headings}
+  editUrl={EDIT_BASE + doc.filePath?.split("/").pop()}
+  prev={prev}
+  next={next}
+>
+  <Content />
+</Doc>

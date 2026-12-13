@@ -1,0 +1,157 @@
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource/instrument-serif/400.css";
+@import "@fontsource/instrument-serif/400-italic.css";
+
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+@theme inline {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --font-serif: "Instrument Serif", ui-serif, Georgia, serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-warning: var(--warning);
+}
+
+/* Light: warm paper, so the paintings sit on something gallery-like. */
+:root {
+  color-scheme: light;
+  --background: #faf8f4;
+  --foreground: #1c1b19;
+  --card: #ffffff;
+  --muted: #f0ede6;
+  --muted-foreground: #6d6a63;
+  --accent: #2563eb;
+  --border: rgba(28, 27, 25, 0.09);
+  --border-strong: rgba(28, 27, 25, 0.18);
+  --warning: #b45309;
+}
+
+/* Dark: the app's own palette (app/globals.css). */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #0e0e0f;
+  --foreground: #f0f0f0;
+  --card: #17171a;
+  --muted: #161618;
+  --muted-foreground: #8a8a8e;
+  --accent: #3b82f6;
+  --border: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --warning: #ff9f0a;
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    @apply border-border;
+  }
+  html {
+    @apply bg-background text-foreground antialiased;
+    scroll-padding-top: 5rem;
+  }
+  body {
+    @apply font-sans;
+  }
+}
+
+/* Shiki emits both themes as CSS variables (defaultColor: false). */
+.astro-code,
+.astro-code span {
+  color: var(--shiki-light);
+  background-color: var(--shiki-light-bg);
+}
+[data-theme="dark"] .astro-code,
+[data-theme="dark"] .astro-code span {
+  color: var(--shiki-dark);
+}
+.astro-code {
+  background-color: var(--muted) !important;
+}
+.astro-code span {
+  background-color: transparent !important;
+}
+
+@layer components {
+  .prose {
+    @apply text-[15px] leading-7 text-foreground/80;
+
+    & > :first-child {
+      @apply mt-0;
+    }
+    & h2 {
+      @apply mt-12 mb-4 text-2xl font-medium tracking-tight text-foreground;
+    }
+    & h3 {
+      @apply mt-9 mb-3 text-lg font-medium tracking-tight text-foreground;
+    }
+    & h4 {
+      @apply mt-7 mb-2 font-medium text-foreground;
+    }
+    & p {
+      @apply my-5 text-pretty;
+    }
+    & strong {
+      @apply font-medium text-foreground;
+    }
+    & a:not(.heading-anchor) {
+      @apply font-medium text-foreground underline decoration-muted-foreground/50 underline-offset-[3px] transition-colors hover:decoration-foreground;
+    }
+    & .heading-anchor {
+      @apply ml-2 text-muted-foreground/60 no-underline opacity-0 transition-opacity;
+    }
+    & :is(h2, h3):hover .heading-anchor,
+    & .heading-anchor:focus-visible {
+      @apply opacity-100;
+    }
+    & ul {
+      @apply my-5 ml-5 list-disc marker:text-foreground/30;
+    }
+    & ol {
+      @apply my-5 ml-5 list-decimal marker:text-foreground/40;
+    }
+    & li {
+      @apply mt-2 pl-1.5;
+    }
+    & li > p {
+      @apply my-2;
+    }
+    & :not(pre) > code {
+      @apply rounded-md border bg-muted px-1.5 py-0.5 font-mono text-[0.85em] text-foreground;
+    }
+    & pre {
+      @apply my-6 overflow-x-auto rounded-lg border px-4 py-3.5 font-mono text-[13px] leading-6;
+    }
+    & table {
+      @apply my-6 block w-full overflow-x-auto text-sm;
+    }
+    & thead {
+      @apply border-b border-border-strong;
+    }
+    & th {
+      @apply px-3 py-2 text-left font-medium text-foreground first:pl-0;
+    }
+    & td {
+      @apply border-b px-3 py-2 align-top first:pl-0;
+    }
+    & blockquote {
+      @apply my-6 border-l-2 border-border-strong pl-4 italic;
+    }
+    & hr {
+      @apply my-10;
+    }
+    & img {
+      @apply my-6 rounded-lg border;
+    }
+  }
+}

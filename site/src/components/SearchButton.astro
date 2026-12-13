@@ -1,0 +1,21 @@
+---
+import Icon from "./Icon.astro";
+
+interface Props {
+  class?: string;
+}
+const { class: className } = Astro.props;
+---
+
+<button
+  type="button"
+  data-search-open
+  class:list={[
+    "flex h-9 w-full items-center gap-2 rounded-md border bg-card/60 px-2.5 text-sm text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground",
+    className,
+  ]}
+>
+  <Icon name="search" class="size-4" />
+  <span class="flex-1 text-left">Search docs…</span>
+  <kbd class="rounded border bg-muted px-1.5 font-mono text-[11px]" data-search-hotkey>Ctrl K</kbd>
+</button>

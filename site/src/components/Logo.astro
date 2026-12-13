@@ -1,0 +1,13 @@
+---
+interface Props {
+  class?: string;
+}
+const { class: className } = Astro.props;
+---
+
+<a href="/" class:list={["inline-flex items-center gap-2 text-foreground no-underline", className]} aria-label="Relorum home">
+  <svg viewBox="0 0 120 120" fill="none" class="size-5" aria-hidden="true">
+    <path d="M60 18 A42 42 0 1 1 27 32" stroke="currentColor" stroke-width="12" stroke-linecap="round"></path>
+  </svg>
+  <span class="text-[17px] font-medium tracking-tight">Relorum</span>
+</a>

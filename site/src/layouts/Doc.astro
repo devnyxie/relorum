@@ -1,0 +1,220 @@
+---
+import type { MarkdownHeading } from "astro";
+import Base from "./Base.astro";
+import Logo from "../components/Logo.astro";
+import Icon from "../components/Icon.astro";
+import Sidebar from "../components/Sidebar.astro";
+import SearchButton from "../components/SearchButton.astro";
+import ThemeToggle from "../components/ThemeToggle.astro";
+import Banner from "../components/Banner.astro";
+import Toc from "../components/Toc.astro";
+import { GITHUB_URL, type Doc, type NavGroup } from "../lib/nav";
+import type { Painting } from "../lib/paintings";
+
+interface Props {
+  title: string;
+  description: string;
+  groups: NavGroup[];
+  painting: Painting;
+  bannerSize?: "tall" | "short";
+  current?: string;
+  headings?: MarkdownHeading[];
+  editUrl?: string;
+  prev?: Doc | null;
+  next?: Doc | null;
+}
+const {
+  title,
+  description,
+  groups,
+  painting,
+  bannerSize = "short",
+  current,
+  headings = [],
+  editUrl,
+  prev,
+  next,
+} = Astro.props;
+---
+
+<Base title={current ? `${title} · Relorum docs` : title} description={description}>
+  <div class="xl:grid xl:grid-cols-[17rem_minmax(0,1fr)]">
+    <aside class="hidden xl:block">
+      <div class="sticky top-0 flex h-dvh flex-col gap-5 border-r px-5 pt-8 pb-4">
+        <Logo class="px-1" />
+        <SearchButton />
+        <div class="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-6">
+          <Sidebar groups={groups} current={current} />
+        </div>
+        <div class="flex items-center justify-between border-t pt-3">
+          <ThemeToggle />
+          <div class="flex items-center gap-1">
+            <a
+              href={GITHUB_URL}
+              class="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              aria-label="Relorum on GitHub"
+            >
+              <Icon name="github" />
+            </a>
+            {
+              editUrl && (
+                <a
+                  href={editUrl}
+                  class="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  aria-label="Edit this page on GitHub"
+                >
+                  <Icon name="pencil" />
+                </a>
+              )
+            }
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="min-w-0">
+      <header class="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/90 px-4 backdrop-blur xl:hidden">
+        <button
+          type="button"
+          class="-ml-1.5 inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+          aria-label="Open navigation"
+          data-drawer-open
+        >
+          <Icon name="menu" class="size-5" />
+        </button>
+        <Logo />
+        <div class="ml-auto flex items-center gap-1">
+          <button
+            type="button"
+            class="inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+            aria-label="Search the docs"
+            data-search-open
+          >
+            <Icon name="search" />
+          </button>
+          <ThemeToggle />
+        </div>
+      </header>
+
+      <Banner painting={painting} size={bannerSize} />
+
+      <div class="mx-auto flex max-w-[66rem] gap-12 px-5 sm:px-8 xl:px-12">
+        <article class="min-w-0 flex-1 pt-10 pb-16 xl:max-w-[44rem]" data-pagefind-body>
+          <header class="mb-10">
+            <h1 class="font-serif text-[2.75rem] leading-[1.05] tracking-tight text-foreground sm:text-5xl" data-pagefind-meta="title">
+              {title}
+            </h1>
+            <p class="mt-4 text-lg text-pretty text-muted-foreground">{description}</p>
+          </header>
+
+          <div class="prose"><slot /></div>
+
+          <footer class="mt-16 border-t pt-6" data-pagefind-ignore>
+            {
+              (prev || next) && (
+                <div class="grid gap-3 sm:grid-cols-2">
+                  {prev ? (
+                    <a
+                      href={`/docs/${prev.id}/`}
+                      class="group rounded-lg border px-4 py-3 no-underline transition-colors hover:border-border-strong"
+                    >
+                      <span class="flex items-center gap-1 text-xs text-muted-foreground">
+                        <Icon name="arrow-left" class="size-3.5" /> Previous
+                      </span>
+                      <span class="mt-0.5 block font-medium text-foreground">{prev.data.title}</span>
+                    </a>
+                  ) : (
+                    <span />
+                  )}
+                  {next && (
+                    <a
+                      href={`/docs/${next.id}/`}
+                      class="group rounded-lg border px-4 py-3 text-right no-underline transition-colors hover:border-border-strong"
+                    >
+                      <span class="flex items-center justify-end gap-1 text-xs text-muted-foreground">
+                        Next <Icon name="arrow-right" class="size-3.5" />
+                      </span>
+                      <span class="mt-0.5 block font-medium text-foreground">{next.data.title}</span>
+                    </a>
+                  )}
+                </div>
+              )
+            }
+            <p class="mt-8 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>Relorum is free software under the AGPL.</span>
+              {editUrl && <a href={editUrl} class="underline-offset-2 hover:text-foreground hover:underline">Edit this page</a>}
+            </p>
+          </footer>
+        </article>
+
+        <aside class="hidden w-52 shrink-0 lg:block">
+          <div class="sticky top-10 pt-10">
+            <Toc headings={headings} />
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <dialog
+    id="drawer"
+    class="m-0 h-dvh max-h-none w-[min(20rem,85vw)] border-r bg-background p-0 text-foreground backdrop:bg-black/50 open:flex open:flex-col"
+    aria-label="Navigation"
+  >
+    <div class="flex h-14 items-center justify-between border-b px-4">
+      <Logo />
+      <button
+        type="button"
+        class="-mr-1.5 inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
+        aria-label="Close navigation"
+        data-drawer-close
+      >
+        <Icon name="x" class="size-5" />
+      </button>
+    </div>
+    <div class="flex-1 overflow-y-auto px-3 py-5">
+      <Sidebar groups={groups} current={current} />
+    </div>
+    <div class="border-t px-4 py-3 text-sm">
+      <a href={GITHUB_URL} class="inline-flex items-center gap-2 text-muted-foreground no-underline hover:text-foreground">
+        <Icon name="github" /> GitHub
+      </a>
+    </div>
+  </dialog>
+</Base>
+
+<script>
+  const drawer = document.getElementById("drawer") as HTMLDialogElement;
+  document.querySelector("[data-drawer-open]")?.addEventListener("click", () => drawer.showModal());
+  drawer.querySelector("[data-drawer-close]")?.addEventListener("click", () => drawer.close());
+  drawer.addEventListener("click", (e) => {
+    if (e.target === drawer || (e.target as Element).closest("a")) drawer.close();
+  });
+
+  for (const h of document.querySelectorAll<HTMLElement>(".prose :is(h2, h3)[id]")) {
+    const a = document.createElement("a");
+    a.href = `#${h.id}`;
+    a.className = "heading-anchor";
+    a.setAttribute("aria-label", "Link to this section");
+    a.textContent = "#";
+    h.append(a);
+  }
+
+  for (const pre of document.querySelectorAll<HTMLPreElement>(".prose pre")) {
+    const wrap = document.createElement("div");
+    wrap.className = "group/code relative";
+    pre.replaceWith(wrap);
+    wrap.append(pre);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className =
+      "absolute top-2 right-2 rounded-md border bg-background/90 px-2 py-1 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/code:opacity-100 focus-visible:opacity-100";
+    btn.textContent = "Copy";
+    btn.addEventListener("click", async () => {
+      await navigator.clipboard.writeText(pre.innerText.replace(/\n$/, ""));
+      btn.textContent = "Copied";
+      setTimeout(() => (btn.textContent = "Copy"), 1500);
+    });
+    wrap.append(btn);
+  }
+</script>

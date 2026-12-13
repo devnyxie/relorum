@@ -1,0 +1,25 @@
+---
+import Icon from "../Icon.astro";
+
+interface Props {
+  type?: "note" | "tip" | "caution";
+  title?: string;
+}
+const { type = "note", title } = Astro.props;
+const look = {
+  note: { icon: "info", label: "Note", tone: "text-accent" },
+  tip: { icon: "bulb", label: "Tip", tone: "text-accent" },
+  caution: { icon: "alert", label: "Careful", tone: "text-warning" },
+} as const;
+const { icon, label, tone } = look[type];
+---
+
+<aside class="not-prose my-6 rounded-lg border bg-muted/60 px-4 py-3.5 text-[14px] leading-6 text-foreground/80">
+  <p class:list={["mb-1 flex items-center gap-2 font-medium", tone]}>
+    <Icon name={icon} class="size-4" />
+    <span class="text-foreground">{title ?? label}</span>
+  </p>
+  <div class="[&_a]:font-medium [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-2 [&_code]:rounded [&_code]:bg-background [&_code]:px-1 [&_code]:font-mono [&_code]:text-[0.85em] [&_p]:my-1.5">
+    <slot />
+  </div>
+</aside>

@@ -21,8 +21,16 @@ Sign in as `demo@relorum.local` / `devpassword123` to see demo data.
 
 ## This site
 
-The documentation lives in `site/` (Astro with Starlight):
+The landing page and documentation live in `site/`, an Astro site styled with
+Tailwind. Pages are Markdown files in `site/src/content/docs/`; the sidebar
+order is in `site/src/lib/nav.ts`.
 
 ```bash
 cd site && pnpm install && pnpm dev
 ```
+
+Search is built by Pagefind after the Astro build, so it only works on the
+built site: `pnpm build && pnpm preview`.
+
+The paintings are Claude Monet's, public domain, from the Art Institute of
+Chicago's open-access collection.

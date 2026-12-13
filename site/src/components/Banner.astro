@@ -1,0 +1,35 @@
+---
+import { Image } from "astro:assets";
+import type { Painting } from "../lib/paintings";
+
+interface Props {
+  painting: Painting;
+  size?: "tall" | "short";
+  class?: string;
+}
+const { painting, size = "short", class: className } = Astro.props;
+---
+
+<figure
+  class:list={[
+    "group relative overflow-hidden bg-muted",
+    size === "tall" ? "h-64 sm:h-80 xl:h-[26rem]" : "h-36 sm:h-44 xl:h-52",
+    className,
+  ]}
+  data-pagefind-ignore
+>
+  <Image
+    src={painting.image}
+    alt={painting.alt}
+    widths={[800, 1400, 1800]}
+    sizes="(min-width: 1280px) calc(100vw - 17rem), 100vw"
+    class="size-full object-cover"
+    style={`object-position: ${painting.position}`}
+    loading="eager"
+  />
+  <figcaption
+    class="absolute right-3 bottom-3 rounded-md bg-background/85 px-2 py-1 text-[11px] leading-tight text-muted-foreground opacity-0 shadow-sm transition-opacity group-hover:opacity-100"
+  >
+    <cite class="italic">{painting.title}</cite>, Claude Monet, {painting.year}
+  </figcaption>
+</figure>
