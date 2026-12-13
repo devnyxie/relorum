@@ -4,12 +4,12 @@ package demo
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
 	"log"
 	"time"
 
 	"github.com/devnyxie/relorum/bank"
+	"github.com/devnyxie/relorum/income"
 	"github.com/devnyxie/relorum/items"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/devnyxie/relorum/palette"
@@ -23,7 +23,9 @@ const Password = "devpassword123"
 
 type account struct {
 	slug, email, firstName, lastName, country, currency, timezone string
-	banks                                                             []demoBank
+	banks                                                         []demoBank
+	// cash is what's in the wallet, a manual account in currency.
+	cash float64
 }
 
 // demoBank is one connected bank with one account; its history is
@@ -37,12 +39,12 @@ type demoBank struct {
 // to end: EUR with two banks in two currencies (one renamed), RUB without a
 // bank.
 var accounts = []account{
-	{"demo", "demo@relorum.local", "Alex", "Nowak", "PL", "PLN", "Europe/Warsaw", []demoBank{{"Demo Bank Polska", "PL", "PL00000000000000000000000000", "PLN", "", 1}}},
+	{"demo", "demo@relorum.local", "Alex", "Nowak", "PL", "PLN", "Europe/Warsaw", []demoBank{{"Demo Bank Polska", "PL", "PL00000000000000000000000000", "PLN", "", 1}}, 450},
 	{"demo-eur", "demo-eur@relorum.local", "Lena", "Weber", "DE", "EUR", "Europe/Berlin", []demoBank{
 		{"Demo Bank Berlin", "DE", "DE00000000000000000000", "EUR", "", 0.25},
 		{"Revolut", "LT", "LT000000000000000000", "PLN", "Travel card", 0.4},
-	}},
-	{"demo-rub", "demo-rub@relorum.local", "Ivan", "Petrov", "US", "RUB", "Europe/Moscow", nil},
+	}, 120},
+	{"demo-rub", "demo-rub@relorum.local", "Ivan", "Petrov", "US", "RUB", "Europe/Moscow", nil, 25000},
 }
 
 type Seeder struct {
@@ -102,11 +104,19 @@ func (s Seeder) seedAccount(a account) error {
 			return err
 		}
 	}
+	if err := s.cashAccount(userID, a.currency, a.cash); err != nil {
+		return err
+	}
 	if err := s.seedItems(userID, len(a.banks) > 0); err != nil {
 		return err
 	}
 	if err := s.seedGoal(userID); err != nil {
 		return err
+	}
+	if len(a.banks) > 0 {
+		if err := s.seedIncome(userID); err != nil {
+			return err
+		}
 	}
 	log.Printf("Seeded demo account - sign in as %s / %s", a.email, Password)
 	return nil
@@ -223,19 +233,32 @@ func (s Seeder) seedItems(userID uuid.UUID, hasBank bool) error {
 	return nil
 }
 
+// seedIncome confirms the salary Relorum suggests from the bank history,
+// as a user setting up Flexible would.
+func (s Seeder) seedIncome(userID uuid.UUID) error {
+	suggestions, err := income.Suggestions(s.DB, userID, user.Today(s.DB, userID))
+	if err != nil {
+		return err
+	}
+	if len(suggestions) == 0 {
+		log.Printf("Demo seed: no income suggested for %s, Flexible stays unset", userID)
+		return nil
+	}
+	_, err = income.Save(s.DB, userID, suggestions[0].Source)
+	return err
+}
+
 // seedGoal: one goal with a few top-ups and a monthly auto-save, set aside
-// on the user's account in their currency (a manual "Cash" one if none).
+// on the user's account in their currency, a bank one if they have one.
 func (s Seeder) seedGoal(userID uuid.UUID) error {
 	var currency string
 	if err := s.DB.QueryRow(`SELECT primary_currency FROM users WHERE id=$1`, userID).Scan(&currency); err != nil {
 		return err
 	}
 	var accountID uuid.UUID
-	err := s.DB.QueryRow(`SELECT id FROM accounts WHERE user_id=$1 AND currency=$2 ORDER BY created_at LIMIT 1`, userID, currency).Scan(&accountID)
-	if errors.Is(err, sql.ErrNoRows) {
-		accountID, err = s.cashAccount(userID, currency)
-	}
-	if err != nil {
+	if err := s.DB.QueryRow(
+		`SELECT id FROM accounts WHERE user_id=$1 AND currency=$2 ORDER BY kind = 'manual', created_at LIMIT 1`, userID, currency,
+	).Scan(&accountID); err != nil {
 		return err
 	}
 
@@ -258,27 +281,27 @@ func (s Seeder) seedGoal(userID uuid.UUID) error {
 			return err
 		}
 	}
-	_, err = s.DB.Exec(
+	_, err := s.DB.Exec(
 		`INSERT INTO goal_schedules (goal_id, account_id, amount, day_of_month, mode, last_fired_month) VALUES ($1, $2, 400, 1, 'fixed', $3)`,
 		goalID, accountID, time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC),
 	)
 	return err
 }
 
-func (s Seeder) cashAccount(userID uuid.UUID, currency string) (uuid.UUID, error) {
+func (s Seeder) cashAccount(userID uuid.UUID, currency string, amount float64) error {
 	id := uuid.New()
 	color, err := palette.Accounts.Next(s.DB, userID)
 	if err != nil {
-		return id, err
+		return err
 	}
 	if _, err := s.DB.Exec(
 		`INSERT INTO accounts (kind, id, user_id, name, currency, color, created_at) VALUES ('manual', $1, $2, 'Cash', $3, $4, now())`,
 		id, userID, currency, color,
 	); err != nil {
-		return id, err
+		return err
 	}
-	_, err = s.DB.Exec(`INSERT INTO account_balance_entries (account_id, recorded_on, amount) VALUES ($1, current_date, 3000)`, id)
-	return id, err
+	_, err = s.DB.Exec(`INSERT INTO account_balance_entries (account_id, recorded_on, amount) VALUES ($1, current_date, $2)`, id, amount)
+	return err
 }
 
 // seedManualItem logs eventDates by hand. stockRange (min, max days) makes it
