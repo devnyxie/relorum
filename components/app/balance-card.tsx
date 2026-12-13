@@ -1,8 +1,9 @@
 "use client";
 
+import { ChevronRight } from "lucide-react";
 import { AnimatedNumber } from "./animated-number";
 import { ApproxPrimary } from "./approx-primary";
-import { StatCard } from "./stat-card";
+import { StatBarRow, StatCard } from "./stat-card";
 import { formatPrice } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 
@@ -12,9 +13,6 @@ export type BalanceShare = {
   id: string;
   label: string;
   color: string;
-  // In the account's own currency.
-  amount: number;
-  currency: string;
 };
 
 // Goals only label money that stays in the bank, so the card splits it:
@@ -27,6 +25,7 @@ export function BalanceCard({
   currency,
   primaryRate,
   breakdown,
+  onOpen,
 }: {
   balance: number;
   pending: number;
@@ -35,17 +34,25 @@ export function BalanceCard({
   primaryRate: number | null;
   // Where the balance sits, when it spans accounts (the Overview).
   breakdown?: BalanceShare[];
+  // Opens where each penny is; the card stays static without it.
+  onOpen?: () => void;
 }) {
   const hasGoals = goals > 0;
   const free = balance - goals;
   const context = [
-    hasGoals && `${formatPrice(balance, currency)} in the bank`,
+    hasGoals && `${formatPrice(balance, currency)} in total`,
     pending > 0 && `+${formatPrice(pending, currency)} pending`,
   ].filter(Boolean);
   const accounts = breakdown && breakdown.length >= 2 ? breakdown : null;
 
-  return (
-    <StatCard label="Balance" footer={accounts && <AccountChips accounts={accounts} />}>
+  const card = (
+    <StatCard
+      label="Balance"
+      accessory={
+        onOpen && <ChevronRight className="size-4 text-faint transition-transform group-hover:translate-x-0.5" />
+      }
+      footer={accounts && <AccountDots accounts={accounts} />}
+    >
       {/* Stacked: a third of the page can't fit the two side by side once
           the balance has five digits. */}
       <div className="mt-1 flex flex-col gap-1.5">
@@ -78,6 +85,17 @@ export function BalanceCard({
       )}
     </StatCard>
   );
+  if (!onOpen) return card;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label="Balance, show where it is"
+      className="group rounded-xl text-left transition-transform active:scale-[0.99]"
+    >
+      {card}
+    </button>
+  );
 }
 
 function Figure({ caption, className, children }: { caption?: string; className?: string; children: React.ReactNode }) {
@@ -89,18 +107,19 @@ function Figure({ caption, className, children }: { caption?: string; className?
   );
 }
 
-// Each account in its own currency and colour - the colour its tab and
-// goal bars use too.
-function AccountChips({ accounts }: { accounts: BalanceShare[] }) {
+// One dot per account, in the colour its tab and goal bars use; the amounts
+// are in the sheet, so the card stays as short as the ones beside it.
+function AccountDots({ accounts }: { accounts: BalanceShare[] }) {
   return (
-    <ul aria-label="Accounts" className="flex flex-wrap gap-1.5 text-caption2 tabular-nums">
-      {accounts.map((s) => (
-        <li key={s.id} className="flex min-w-0 items-center gap-1.5 rounded-full bg-foreground/5 py-0.5 pr-2 pl-1.5">
-          <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: s.color }} aria-hidden />
-          <span className="truncate text-muted-foreground">{s.label}</span>
-          <span className="shrink-0 text-foreground">{formatPrice(s.amount, s.currency)}</span>
-        </li>
-      ))}
-    </ul>
+    <StatBarRow>
+      <span className="flex items-center gap-1" aria-hidden>
+        {accounts.map((s) => (
+          <span key={s.id} className="size-2 rounded-full" style={{ backgroundColor: s.color }} title={s.label} />
+        ))}
+      </span>
+      <span className="truncate text-caption text-muted-foreground">
+        {accounts.map((s) => s.label).join(", ")}
+      </span>
+    </StatBarRow>
   );
 }

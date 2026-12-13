@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.0.5",
+    "date": "2026-12-13",
+    "title": "Where your balance is",
+    "highlights": [
+      "Tap Balance on Expenses to see each account, what your goals hold on it and what's free",
+      "The Balance card stays compact: one dot per account instead of a chip each"
+    ]
+  },
+  {
     "version": "1.0.4",
     "date": "2026-12-12",
     "title": "Profile pictures and email changes",

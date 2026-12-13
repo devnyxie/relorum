@@ -16,6 +16,7 @@ import { FlexibleSheet } from "@/components/app/flexible-sheet";
 import { FlexibleSetupSheet } from "@/components/app/flexible-setup-sheet";
 import { SpentThisMonthCard } from "@/components/app/spent-this-month";
 import { BalanceCard } from "@/components/app/balance-card";
+import { BalanceSheet } from "@/components/app/balance-sheet";
 import { GoalsWidget } from "@/components/app/goals-widget";
 import { Select } from "@/components/ui/select";
 import { TransactionDetailSheet } from "@/components/app/transaction-detail";
@@ -90,6 +91,7 @@ export function ExpensesApp() {
   const { user } = useAuth();
   const currency = usePrimaryCurrency();
   const [flexibleOpen, setFlexibleOpen] = useState(false);
+  const [balanceOpen, setBalanceOpen] = useState(false);
   const [paydayOpen, setPaydayOpen] = useState(false);
   const { goals, openAddGoal, openGoalDetail, money, refreshMoney, bankConnections, accounts } = useAppState();
   const flexible = money?.flexible ?? null;
@@ -153,8 +155,6 @@ export function ExpensesApp() {
           id: a.id,
           label: accountLabel(a, accounts),
           color: accountColor(a.id, accounts),
-          amount: parseFloat(a.balance!),
-          currency: a.currency,
         })),
     [accounts],
   );
@@ -284,6 +284,7 @@ export function ExpensesApp() {
                   currency={summary.currency}
                   primaryRate={summary.primary_rate}
                   breakdown={isOverview ? overviewBreakdown : undefined}
+                  onOpen={isOverview ? () => setBalanceOpen(true) : undefined}
                 />
 
                 {showFlexible && (
@@ -308,6 +309,18 @@ export function ExpensesApp() {
               <p className="mt-3 text-footnote text-muted-foreground">{currencyNote(summary)}</p>
             )}
 
+            {summary && isOverview && (
+              <BalanceSheet
+                open={balanceOpen}
+                onClose={() => setBalanceOpen(false)}
+                balance={parseFloat(summary.current_balance)}
+                goalsReserve={parseFloat(summary.goals_reserve)}
+                pending={parseFloat(summary.pending_amount)}
+                currency={summary.currency}
+                accounts={accounts}
+                goals={goals}
+              />
+            )}
             {flexibleSheet && (
               <FlexibleSheet
                 open={flexibleOpen}

@@ -3,6 +3,7 @@
 import { AnimatedNumber } from "./animated-number";
 import { CushionEditor } from "./cushion-editor";
 import { FlexibleAllocationBar } from "./flexible-allocation-bar";
+import { LegendRow } from "./legend-row";
 import { DetailSheet } from "@/components/app/detail-sheet";
 import { SheetToolbar, useScrolled } from "@/components/app/sheet-toolbar";
 import type { FlexibleSummary } from "@/lib/bank-api";
@@ -162,16 +163,4 @@ function weekdayDate(iso: string): string {
 
 function daysAway(n: number): string {
   return n === 1 ? "tomorrow" : `in ${n} days`;
-}
-
-function LegendRow({ color, label, value }: { color: string; label: string; value: string }) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <span className="flex items-center gap-2 text-muted-foreground">
-        <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />
-        {label}
-      </span>
-      <span className="font-medium tabular-nums text-foreground">{value}</span>
-    </div>
-  );
 }
