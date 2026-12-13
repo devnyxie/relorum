@@ -4,14 +4,14 @@ import Base from "../layouts/Base.astro";
 import Logo from "../components/Logo.astro";
 import Icon from "../components/Icon.astro";
 import ThemeToggle from "../components/ThemeToggle.astro";
-import home from "../assets/home.png";
-import homePhone from "../assets/home-phone.png";
+import expenses from "../assets/expenses.png";
+import expensesPhone from "../assets/expenses-phone.png";
 import { PAINTINGS } from "../lib/paintings";
 import { GITHUB_URL } from "../lib/nav";
 
 const backdrop = PAINTINGS.sunsetSnow;
-const wide = await getImage({ src: home, widths: [1000, 1600, 2400], format: "webp" });
-const phone = await getImage({ src: homePhone, widths: [600, 900], format: "webp" });
+const wide = await getImage({ src: expenses, widths: [1000, 1600, 2400], format: "webp" });
+const phone = await getImage({ src: expensesPhone, widths: [600, 900], format: "webp" });
 const install = `curl -fsSLO https://raw.githubusercontent.com/devnyxie/relorum/main/docker-compose.yml
 curl -fsSL https://raw.githubusercontent.com/devnyxie/relorum/main/.env.example -o .env
 docker compose up -d`;
@@ -95,7 +95,7 @@ const points = [
               <source srcset={phone.srcSet.attribute} sizes="82vw" />
               <img
                 src={wide.src}
-                alt="Relorum's Home: balance, monthly tracked costs, a savings goal and payments due soon."
+                alt="Relorum's Expenses page: balance, spending this month by category, the last three months and a savings goal."
                 class="block h-auto w-full"
                 loading="eager"
               />
