@@ -7,17 +7,15 @@ import { StatBarRow, StatCard } from "./stat-card";
 import { formatPrice } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 
-const GOALS = "var(--goals)";
-
 export type BalanceShare = {
   id: string;
   label: string;
   color: string;
 };
 
-// Goals only label money that stays in the bank, so the card splits it:
-// what's free and what goals hold, one under the other; the bank total and pending
-// read under them as the whole they come from.
+// What's free leads, the total it comes from on one line under it ("free
+// of ..."); how goals split the rest is the sheet's job, which keeps the
+// card as short as Flexible and Spent beside it.
 export function BalanceCard({
   balance,
   pending,
@@ -37,12 +35,7 @@ export function BalanceCard({
   // Opens where each penny is; the card stays static without it.
   onOpen?: () => void;
 }) {
-  const hasGoals = goals > 0;
   const free = balance - goals;
-  const context = [
-    hasGoals && `${formatPrice(balance, currency)} in total`,
-    pending > 0 && `+${formatPrice(pending, currency)} pending`,
-  ].filter(Boolean);
   const accounts = breakdown && breakdown.length >= 2 ? breakdown : null;
 
   const card = (
@@ -53,36 +46,16 @@ export function BalanceCard({
       }
       footer={accounts && <AccountDots accounts={accounts} />}
     >
-      {/* Stacked: a third of the page can't fit the two side by side once
-          the balance has five digits. */}
-      <div className="mt-1 flex flex-col gap-1.5">
-        <Figure caption={hasGoals ? "Free" : undefined}>
-          <span
-            className={cn(
-              "text-display font-semibold tracking-tight tabular-nums",
-              free < 0 ? "text-destructive" : "text-foreground",
-            )}
-          >
-            <AnimatedNumber value={free} currency={currency} />
-          </span>
-        </Figure>
-        {hasGoals && (
-          <Figure caption="In goals">
-            <span className="text-title3 font-semibold tabular-nums" style={{ color: GOALS }}>
-              {formatPrice(goals, currency)}
-            </span>
-          </Figure>
+      <span
+        className={cn(
+          "mt-1 text-display font-semibold tracking-tight tabular-nums",
+          free < 0 ? "text-destructive" : "text-foreground",
         )}
-      </div>
+      >
+        <AnimatedNumber value={free} currency={currency} />
+      </span>
+      <FreeOfTotal free={free} balance={balance} goals={goals} pending={pending} currency={currency} />
       <ApproxPrimary amount={free} currency={currency} rate={primaryRate} className="text-caption" />
-      {free < 0 && (
-        <span className="text-caption text-destructive">
-          Goals hold {formatPrice(-free, currency)} more than you have
-        </span>
-      )}
-      {context.length > 0 && (
-        <span className="text-caption tabular-nums text-muted-foreground">{context.join(" · ")}</span>
-      )}
     </StatCard>
   );
   if (!onOpen) return card;
@@ -98,13 +71,34 @@ export function BalanceCard({
   );
 }
 
-function Figure({ caption, className, children }: { caption?: string; className?: string; children: React.ReactNode }) {
-  return (
-    <div className={cn("flex min-w-0 flex-col", className)}>
-      {children}
-      {caption && <span className="text-caption text-muted-foreground">{caption}</span>}
-    </div>
-  );
+// The line under a free amount: "free of" the total when goals hold part
+// of it, and anything the bank hasn't booked yet. Shared with the sheet.
+export function FreeOfTotal({
+  free,
+  balance,
+  goals,
+  pending,
+  currency,
+}: {
+  free: number;
+  balance: number;
+  goals: number;
+  pending: number;
+  currency: string;
+}) {
+  if (free < 0) {
+    return (
+      <span className="text-caption text-destructive">
+        Goals hold {formatPrice(-free, currency)} more than you have
+      </span>
+    );
+  }
+  const parts = [
+    goals > 0 && `free of ${formatPrice(balance, currency)}`,
+    pending > 0 && `+${formatPrice(pending, currency)} pending`,
+  ].filter(Boolean);
+  if (parts.length === 0) return null;
+  return <span className="text-caption tabular-nums text-muted-foreground">{parts.join(" · ")}</span>;
 }
 
 // One dot per account, in the colour its tab and goal bars use; the amounts

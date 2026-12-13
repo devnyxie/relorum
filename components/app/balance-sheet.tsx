@@ -2,6 +2,7 @@
 
 import { motion } from "motion/react";
 import { AnimatedNumber } from "./animated-number";
+import { FreeOfTotal } from "./balance-card";
 import { LegendRow } from "./legend-row";
 import { DetailSheet } from "@/components/app/detail-sheet";
 import { SheetToolbar, useScrolled } from "@/components/app/sheet-toolbar";
@@ -47,6 +48,7 @@ export function BalanceSheet({
   const free = balance - goalsReserve;
   const shares = accountShares(accounts, goals);
   const excluded = accounts.filter((a) => a.excluded);
+  const openGoals = goals.filter((g) => !g.completed && g.holdings.some((h) => parseFloat(h.amount) > 0)).length;
 
   return (
     <DetailSheet open={open} onOpenChange={(open) => !open && onClose()} title="Balance">
@@ -61,9 +63,17 @@ export function BalanceSheet({
             <span className="text-display font-semibold leading-tight tracking-tight tabular-nums text-foreground">
               <AnimatedNumber value={free} currency={currency} delay={0.15} />
             </span>
-            <p className="text-footnote leading-relaxed text-muted-foreground">
-              Free across your accounts: everything you have, less what your goals set aside.
-            </p>
+            <FreeOfTotal free={free} balance={balance} goals={goalsReserve} pending={pending} currency={currency} />
+            {goalsReserve > 0 && (
+              <span className="mt-2 flex items-baseline gap-1.5">
+                <span className="text-title3 font-semibold tabular-nums" style={{ color: GOALS }}>
+                  {formatPrice(goalsReserve, currency)}
+                </span>
+                <span className="text-caption text-muted-foreground">
+                  set aside for {openGoals === 1 ? "1 goal" : `${openGoals} goals`}
+                </span>
+              </span>
+            )}
           </div>
 
           <section className="flex flex-col gap-3">
@@ -87,11 +97,6 @@ export function BalanceSheet({
                     </span>
                   </div>
                 </>
-              )}
-              {pending > 0 && (
-                <p className="text-caption leading-relaxed text-muted-foreground">
-                  Plus {formatPrice(pending, currency)} pending that your bank hasn't booked yet.
-                </p>
               )}
             </div>
           </section>

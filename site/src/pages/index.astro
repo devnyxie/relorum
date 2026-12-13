@@ -57,7 +57,13 @@ const points = [
     <section class="mx-auto max-w-3xl px-5 pt-20 pb-14 text-center sm:pt-28">
       <h1 class="font-serif text-[3.25rem] leading-[1.02] tracking-tight text-foreground sm:text-7xl">
         Your money at a{" "}
-        <em class="bg-gradient-to-r from-[#e0795a] via-[#c58bb4] to-[#6f8fd4] bg-clip-text pr-1 text-transparent">glance</em>
+        <!-- bg-clip-text only paints inside the box, and the italic's swashes
+             reach past it on both sides: pad the box out to the ink, and pull
+             the margin back by the same so the word doesn't move. -->
+        <em
+          class="-mx-[0.12em] bg-gradient-to-r from-[#e0795a] via-[#c58bb4] to-[#6f8fd4] bg-clip-text px-[0.12em] text-transparent"
+          >glance</em
+        >
       </h1>
       <p class="mx-auto mt-6 max-w-xl text-lg text-pretty text-muted-foreground">
         Stop logging into your bank's app. Relorum is a self-hosted dashboard that reads your banks, sorts your spending

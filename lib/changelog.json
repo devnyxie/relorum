@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.0.6",
+    "date": "2026-12-13",
+    "title": "A shorter Balance card",
+    "highlights": [
+      "Balance shows what's free and the total it comes from on one line",
+      "What your goals hold is in the Balance breakdown, beside where it sits"
+    ]
+  },
+  {
     "version": "1.0.5",
     "date": "2026-12-13",
     "title": "Where your balance is",
