@@ -9,88 +9,35 @@ import {
   hasStockRange,
   isBankFed,
   missedCharge,
-  openCancellation,
+  openEnding,
   shortDate,
   stockPhase,
-  toISO,
 } from "@/lib/domain";
 import { cn } from "@/lib/utils";
-import { withToast } from "./subscription-lifecycle";
-
-// Brings a cancelled subscription back. Still inside its paid period, the
-// cancellation is simply undone; after it, it resubscribes from today so the
-// break stays in its history.
-export function resumeSubscription(item: Item, onUndoCancel: () => Promise<void>, onResubscribe: (on: string) => Promise<void>) {
-  return item.lifecycle === "ending"
-    ? withToast(onUndoCancel, "Resubscribed", "Couldn't resubscribe")
-    : withToast(() => onResubscribe(toISO(new Date())), "Resubscribed", "Couldn't resubscribe");
-}
-
-// The one place a cancelled subscription says so. Neutral, not red: it's a
-// record of what you did, not a problem. The rest of the page goes quiet.
-export function CancelledBanner({
-  item,
-  onResume,
-  actionClassName,
-}: {
-  item: Item;
-  onResume: () => Promise<unknown>;
-  // Where the narrow layout already has Resume among its round actions.
-  actionClassName?: string;
-}) {
-  const [busy, setBusy] = useState(false);
-  const cancellation = openCancellation(item);
-  if (!cancellation) return null;
-  const ending = item.lifecycle === "ending";
-
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-muted/60 px-4 py-3 ring-1 ring-foreground/10">
-      <div className="flex min-w-0 flex-col">
-        <p className="text-callout font-semibold text-foreground">Cancelled</p>
-        <p className="text-footnote text-muted-foreground">
-          {ending
-            ? `Paid until ${shortDate(cancellation.paidUntil)}. Nothing is expected after that, and it's left out of your totals.`
-            : `Ended ${shortDate(cancellation.paidUntil)}. It's left out of your totals.`}
-          {cancellation.notes && ` ${cancellation.notes}`}
-        </p>
-      </div>
-      <Button
-          size="sm"
-          variant="outline"
-          className={actionClassName}
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            await onResume();
-            setBusy(false);
-          }}
-        >
-          Resubscribe
-        </Button>
-    </div>
-  );
-}
+import { END_WORDS } from "@/lib/endings";
+import { withToast } from "./item-ending";
 
 // Things that need you: the bank disagreeing with what's recorded, or a
 // durable outliving its usual life.
 export function ItemNotices({
   item,
-  onMarkCancelled,
-  onResubscribe,
+  onEnd,
+  onResume,
   onRemoveCharge,
   onExtend,
   onLog,
 }: {
   item: Item;
-  onMarkCancelled: (paidUntil?: string) => void;
-  onResubscribe: (on: string) => Promise<void>;
+  onEnd: (suggestedEnd?: string) => void;
+  onResume: (on: string) => Promise<void>;
   onRemoveCharge: (eventId: string) => void;
   onExtend: () => void;
   onLog: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const cancellation = openCancellation(item);
-  const lateCharge = cancellation && item.chargeAfterEndId ? item.history.find((e) => e.id === item.chargeAfterEndId) : undefined;
+  const ending = openEnding(item);
+  const lateCharge = ending && item.chargeAfterEndId ? item.history.find((e) => e.id === item.chargeAfterEndId) : undefined;
+  const words = END_WORDS[item.type];
 
   if (missedCharge(item) && item.predictedNext) {
     return (
@@ -100,31 +47,31 @@ export function ItemNotices({
         title={item.lastLogged ? `No charge since ${shortDate(item.lastLogged)}` : "No charge yet"}
         body={`It was due ${shortDate(item.predictedNext)}. If you cancelled it, cancel it here too so Relorum stops expecting it.`}
       >
-        <Button size="sm" variant="warning" onClick={() => onMarkCancelled(item.predictedNext ?? undefined)}>
+        <Button size="sm" variant="warning" onClick={() => onEnd(item.predictedNext ?? undefined)}>
           Cancel
         </Button>
       </Notice>
     );
   }
 
-  if (cancellation && lateCharge) {
+  if (ending && lateCharge) {
     return (
       <Notice
         icon={AlertTriangle}
         tone="destructive"
-        title={`Charged ${formatPrice(lateCharge.price, lateCharge.currency)} after your paid period`}
-        body={`You had paid until ${shortDate(cancellation.paidUntil)}, and a charge came in on ${shortDate(lateCharge.date)}.`}
+        title={`Charged ${formatPrice(lateCharge.price, lateCharge.currency)} after it ended`}
+        body={`It ended ${shortDate(ending.endsOn)}, and a charge came in on ${shortDate(lateCharge.date)}.`}
       >
         <Button
           size="sm"
           disabled={busy}
           onClick={async () => {
             setBusy(true);
-            await withToast(() => onResubscribe(lateCharge.date), "Resubscribed", "Couldn't resubscribe");
+            await withToast(() => onResume(lateCharge.date), words.resumed, "Couldn't do that");
             setBusy(false);
           }}
         >
-          I resubscribed
+          {item.type === "subscription" ? "I resubscribed" : "It's back"}
         </Button>
         <Button variant="outline" size="sm" disabled={busy} onClick={() => onRemoveCharge(lateCharge.id)}>
           Take it off this item

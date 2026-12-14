@@ -47,15 +47,13 @@ type Item struct {
 	AvgIntervalDays int        `json:"avgIntervalDays"`
 	// Nil for a subscription/obligation with nothing paid yet.
 	LastLogged *string `json:"lastLogged"`
-	// Nil once a subscription is cancelled: nothing more is expected.
+	// Nil once nothing more is due; a paused item's is the day it resumes.
 	PredictedNext *string `json:"predictedNext"`
-	// Lifecycle is "active", or "ending"/"inactive" for a cancelled
-	// subscription; Cancellations are its breaks, newest first (see
-	// cancellation.go). ChargeAfterEndID is a bank charge dated after the
-	// paid period ended.
-	Lifecycle        string         `json:"lifecycle"`
-	Cancellations    []Cancellation `json:"cancellations"`
-	ChargeAfterEndID *uuid.UUID     `json:"chargeAfterEndId,omitempty"`
+	// Lifecycle and Endings (newest first) are from ending.go.
+	// ChargeAfterEndID is a bank charge dated in a stretch it's out.
+	Lifecycle        string     `json:"lifecycle"`
+	Endings          []Ending   `json:"endings"`
+	ChargeAfterEndID *uuid.UUID `json:"chargeAfterEndId,omitempty"`
 	// Only set for consumable/durable items with a real stored range - nil
 	// for cadence items and bank-linked items (no min/max to derive from a
 	// single averaged number). Frontend gates gauge rendering on presence
@@ -239,7 +237,7 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 		return nil, err
 	}
 
-	cancellationsByItem, err := loadCancellations(q, placeholders, idArgs)
+	endingsByItem, err := loadEndings(q, placeholders, idArgs, today)
 	if err != nil {
 		return nil, err
 	}
@@ -358,7 +356,7 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 			out.MonthlySpend = &monthly
 		}
 
-		var nextDue time.Time
+		var nextDue sql.NullTime
 		if IsStockType(r.Type) {
 			minDays := int(r.StockMinDays.Int64)
 			maxDays := int(r.StockMaxDays.Int64)
@@ -366,22 +364,18 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 			out.IntervalMinDays = &minDays
 			out.IntervalMaxDays = &maxDays
 			out.LastLogged = isoDatePtr(r.StockLastLogged)
-			nextDue = r.StockNextDue.Time
+			nextDue = r.StockNextDue
 		} else {
 			out.AvgIntervalDays = int(r.CadenceIntervalDays.Int64)
 			out.LastLogged = isoDatePtr(r.CadenceLastLogged)
-			nextDue = r.CadenceNextDue.Time
+			nextDue = r.CadenceNextDue
 		}
-		out.Cancellations = cancellationsByItem[r.ID]
-		if out.Cancellations == nil {
-			out.Cancellations = []Cancellation{}
+		out.Endings = endingsByItem[r.ID]
+		if out.Endings == nil {
+			out.Endings = []Ending{}
 		}
-		var open *Cancellation
-		out.Lifecycle, open = lifecycle(out.Cancellations, today)
-		if out.Lifecycle == LifecycleActive {
-			next := nextDue.UTC().Format("2006-01-02")
-			out.PredictedNext = &next
-		}
+		out.PredictedNext = isoDatePtr(nextDue)
+		out.Lifecycle = lifecycle(out.Endings, out.PredictedNext, today)
 		out.StockCount = purchaseCountByItem[r.ID] - cycleCountByItem[r.ID] - adjustmentCountByItem[r.ID]
 		if out.StockCount < 0 {
 			out.StockCount = 0
@@ -390,7 +384,7 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 		if out.History == nil {
 			out.History = []HistoryEvent{}
 		}
-		out.ChargeAfterEndID = chargeAfterEnd(out.History, open)
+		out.ChargeAfterEndID = chargeAfterEnd(out.History, openEnding(out.Endings))
 		result = append(result, out)
 	}
 

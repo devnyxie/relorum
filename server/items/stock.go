@@ -265,6 +265,12 @@ func StockLogEvent(q Querier, userID, itemID uuid.UUID, occurredAt time.Time, pr
 		return uuid.Nil, err
 	}
 	cycleKind := EventKindForType(row.Type)
+	// A replacement is buying one; using up what's left isn't.
+	if row.Type == "durable" {
+		if err := ensureExpected(q, itemID, occurredAt); err != nil {
+			return uuid.Nil, err
+		}
+	}
 	if row.Type == "consumable" {
 		currentCount, err := CurrentStockCount(q, itemID, cycleKind)
 		if err != nil {
@@ -404,6 +410,9 @@ var ErrOutOfStock = fmt.Errorf("out of stock - log a purchase before using anoth
 func StockAddPurchase(q Querier, userID, itemID uuid.UUID, occurredAt time.Time, price *float64, notes sql.NullString, quantity int) error {
 	row, err := LoadOwnedStock(q, userID, itemID)
 	if err != nil {
+		return err
+	}
+	if err := ensureExpected(q, itemID, occurredAt); err != nil {
 		return err
 	}
 	cycleKind := EventKindForType(row.Type)

@@ -264,12 +264,13 @@ type bill struct {
 	months int // repeats by calendar month when > 0
 	days   int // otherwise every this many days
 	amount float64
+	out    *Out
 }
 
 // bills are the tracked bills as each one's own payments describe it. With
 // one payment so far, the interval the user set says how often it repeats,
-// monthly when they set none. An ended bill is left out, and so is one
-// with no payment yet: nothing says what it costs.
+// monthly when they set none. One with no payment yet is left out: nothing
+// says what it costs.
 func bills(k Known) []bill {
 	stated := map[string]BillSetup{}
 	for _, b := range k.Setup.Bills {
@@ -278,7 +279,7 @@ func bills(k Known) []bill {
 	paid := map[string][]Txn{}
 	var order []string
 	for _, t := range k.Txns {
-		if t.Bill == "" || stated[t.Bill].Ended {
+		if t.Bill == "" {
 			continue
 		}
 		if _, ok := paid[t.Bill]; !ok {
@@ -296,7 +297,7 @@ func bills(k Known) []bill {
 		for i := 1; i < len(ts); i++ {
 			gaps = append(gaps, ts[i].Date.Sub(ts[i-1].Date).Hours()/24)
 		}
-		b := bill{id: id, last: DateOf(ts[len(ts)-1].Date), amount: median(amounts)}
+		b := bill{id: id, last: DateOf(ts[len(ts)-1].Date), amount: median(amounts), out: stated[id].Out}
 		switch {
 		case len(gaps) > 0:
 			b.repeatEvery(median(gaps))
@@ -334,10 +335,20 @@ func (b bill) cycleDays() float64 {
 
 // dueBefore are the bill's due dates from tomorrow up to end. A bill
 // running a little late is still owed, tomorrow; one overdue by more than
-// half its cycle has most likely stopped.
+// half its cycle has most likely stopped. Nothing is due while it's out; it
+// is again the day it comes back.
 func (b bill) dueBefore(today, end time.Time) []time.Time {
 	var out []time.Time
 	for due := b.after(b.last); due.Before(end); due = b.after(due) {
+		if b.out != nil && !due.Before(b.out.From) && (b.out.Until.IsZero() || due.Before(b.out.Until)) {
+			if b.out.Until.IsZero() {
+				break
+			}
+			due = b.out.Until
+			if !due.Before(end) {
+				break
+			}
+		}
 		if !due.After(today) {
 			if today.Sub(due).Hours()/24 > b.cycleDays()/2 {
 				continue

@@ -29,8 +29,9 @@ scripts/thesvg-icons-manifest.json
 
 # Other
 *.pem
-# Local notes and agent instructions, kept out of the repo
+# Local notes, product brief and agent instructions, kept out of the repo
 /CLAUDE.md
+/PRODUCT.md
 /AGENTS.md
 /docs/
 .tsbuildinfo

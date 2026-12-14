@@ -4,6 +4,7 @@ package demo
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -201,6 +202,10 @@ func (s Seeder) seedItems(userID uuid.UUID, hasBank bool) error {
 				return err
 			}
 		}
+		// The loan has a handful of payments left.
+		if err := s.endItem(userID, "Loan installment", items.EndingInput{EndsOn: now.AddDate(0, 5, 0), PaidOff: true}); err != nil {
+			return err
+		}
 	} else {
 		last := time.Date(now.Year(), now.Month(), 3, 0, 0, 0, 0, time.UTC)
 		if last.After(now) {
@@ -230,7 +235,27 @@ func (s Seeder) seedItems(userID uuid.UUID, hasBank bool) error {
 			return err
 		}
 	}
-	return nil
+
+	// Something already over: a phone paid off in instalments.
+	paid := days(150, 120, 90, 60)
+	if err := s.seedManualItem(userID, "Phone instalments", "obligation", "Finance", 30, nil, []float64{89, 89, 89, 89}, paid); err != nil {
+		return err
+	}
+	return s.endItem(userID, "Phone instalments", items.EndingInput{EndsOn: paid[len(paid)-1], PaidOff: true})
+}
+
+// endItem ends the user's item by its name, skipping one the seed left out.
+func (s Seeder) endItem(userID uuid.UUID, name string, in items.EndingInput) error {
+	var itemID uuid.UUID
+	err := s.DB.QueryRow(`SELECT id FROM tracked_items WHERE user_id=$1 AND name=$2`, userID, name).Scan(&itemID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	in.EndsOn = in.EndsOn.Truncate(24 * time.Hour)
+	return items.End(s.DB, userID, itemID, in, user.Today(s.DB, userID))
 }
 
 // seedIncome confirms the salary Relorum suggests from the bank history,

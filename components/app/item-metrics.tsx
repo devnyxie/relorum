@@ -13,8 +13,9 @@ import {
   isSpendEvent,
   isStockType,
   lastSpend,
-  openCancellation,
+  openEnding,
   shortDate,
+  withYear,
   stockDaysLeft,
   stockPercent,
   stockPhase,
@@ -167,19 +168,19 @@ function PriceField({
 
 function TimeCard({ item }: { item: Item }) {
   const color = TYPE_META[item.type].colorVar;
-  const cancellation = openCancellation(item);
+  const end = openEnding(item);
 
-  if (cancellation) {
+  if (end && (item.lifecycle === "ending" || item.lifecycle === "ended")) {
     const ending = item.lifecycle === "ending";
-    const left = dueStatus({ predictedNext: cancellation.paidUntil, avgIntervalDays: item.avgIntervalDays });
+    const left = dueStatus({ predictedNext: end.endsOn, avgIntervalDays: item.avgIntervalDays });
     return (
-      <MetricCard icon={<CalendarClock />} label={ending ? "Ends" : "Ended"} color="var(--muted-foreground)" time={shortDate(cancellation.paidUntil)}>
+      <MetricCard icon={<CalendarClock />} label={ending ? "Ends" : "Ended"} color="var(--muted-foreground)" time={withYear(end.endsOn)}>
         {ending && left ? (
           <MetricValue unit={Math.max(0, left.days) === 1 ? "day left" : "days left"}>{Math.max(0, left.days)}</MetricValue>
         ) : (
-          <MetricValue>{shortDate(cancellation.paidUntil)}</MetricValue>
+          <MetricValue>{withYear(end.endsOn)}</MetricValue>
         )}
-        <MetricLine>{ending ? "Paid until then" : "No more charges expected"}</MetricLine>
+        <MetricLine>{ending ? (end.cancelledOn ? "Paid until then" : "In effect until then") : "Nothing more expected"}</MetricLine>
       </MetricCard>
     );
   }

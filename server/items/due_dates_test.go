@@ -102,10 +102,10 @@ func TestDueDate_BankFedResubscribe(t *testing.T) {
 	}
 
 	cancelledOn := f.today.AddDate(0, 0, -80)
-	if err := items.Cancel(f.db, f.userID, item.ID, cancelledOn, cancelledOn, sql.NullString{}); err != nil {
+	if err := items.End(f.db, f.userID, item.ID, items.EndingInput{EndsOn: cancelledOn, CancelledOn: &cancelledOn}, f.today); err != nil {
 		t.Fatal(err)
 	}
-	if err := items.Resubscribe(f.db, f.userID, item.ID, f.today); err != nil {
+	if err := items.Resume(f.db, f.userID, item.ID, f.today, f.today); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.load(item.ID); got.PredictedNext == nil || *got.PredictedNext != iso(f.today) || charges(got) != 2 {

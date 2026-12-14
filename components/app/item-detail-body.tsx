@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import type { BankPick } from "@/lib/bank-picks";
+import { openEnding } from "@/lib/domain";
 import type { ItemDetailProps } from "@/lib/use-item-detail";
 import { saveWithFeedback } from "@/lib/save";
 import { cn } from "@/lib/utils";
@@ -15,10 +16,10 @@ import { buildEditPayload } from "./item-edit-payload";
 import { AddStockForm, type HeadingActions, StandardHeading, TouchHeading } from "./item-heading";
 import { ItemHistory } from "./item-history";
 import { ItemMetrics } from "./item-metrics";
-import { CancelledBanner, ItemNotices, resumeSubscription } from "./item-notices";
+import { EndBanner, EndDialog, resumeItem } from "./item-ending";
+import { ItemNotices } from "./item-notices";
 import { ItemNotesField } from "./item-notes-field";
 import { useScrolled } from "./sheet-toolbar";
-import { CancelSubscriptionDialog } from "./subscription-lifecycle";
 
 export type ItemDetailVariant = "sheet" | "page";
 
@@ -50,9 +51,10 @@ export function ItemDetailBody({
   onAddCharges,
   onSetIcon,
   onSetPinned,
-  onCancelSubscription,
-  onUndoCancelSubscription,
-  onResubscribe,
+  onEnd,
+  onChangeEnding,
+  onRemoveEnding,
+  onResume,
 }: ItemDetailProps & {
   variant: ItemDetailVariant;
   onClose?: () => void;
@@ -61,22 +63,23 @@ export function ItemDetailBody({
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [bankPickerOpen, setBankPickerOpen] = useState(false);
   const [addingStock, setAddingStock] = useState(false);
-  // Open with the paid-until date to suggest, or undefined for the default.
-  const [cancelling, setCancelling] = useState<{ paidUntil?: string } | null>(null);
+  // Open with an end date to suggest, or undefined for the default.
+  const [ending, setEnding] = useState<{ suggestedEnd?: string } | null>(null);
   const { scrolled, onScroll } = useScrolled();
   const { requestDelete, dialog: deleteDialog } = useDeleteItem(item, onDelete);
   const notesId = useId();
-  const cancelled = item.lifecycle !== "active";
+  const over = item.lifecycle !== "active";
+  const canEnd = !openEnding(item);
 
   // A half-filled restock shouldn't follow the drawer to another item.
   useEffect(() => setAddingStock(false), [item.id]);
 
-  const resume = () => resumeSubscription(item, onUndoCancelSubscription, onResubscribe);
+  const resume = () => resumeItem(item, onRemoveEnding, onResume);
 
   const actions: HeadingActions = {
     onLog,
     onRestock: () => setAddingStock(true),
-    onMarkCancelled: () => setCancelling({}),
+    onEnd: () => setEnding({}),
     onResume: resume,
     onLinkBank: () => setBankPickerOpen(true),
     onNote: () => {
@@ -95,8 +98,8 @@ export function ItemDetailBody({
     else onAddCharges(pick.charges.map((c) => c.transactionId));
   };
 
-  // A cancelled item's numbers and record step back; its notes don't.
-  const quiet = cn("flex flex-col gap-7 transition-[opacity,filter]", cancelled && "opacity-55 saturate-0");
+  // An item that's over steps its numbers and record back; its notes don't.
+  const quiet = cn("flex flex-col gap-7 transition-[opacity,filter]", over && "opacity-55 saturate-0");
 
   return (
     <div className="@container flex min-w-0 flex-1 flex-col overflow-y-auto" onScroll={onScroll}>
@@ -108,6 +111,7 @@ export function ItemDetailBody({
         onOpenFull={onOpenFull}
         onDelete={onDelete}
         onSetPinned={onSetPinned}
+        onEnd={canEnd ? () => setEnding({}) : undefined}
       />
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-7 px-4 pb-10 pt-4 @3xl:px-8 @3xl:pt-8">
         <div className={TOUCH_NARROW}>
@@ -128,11 +132,11 @@ export function ItemDetailBody({
           />
         )}
 
-        <CancelledBanner item={item} onResume={resume} actionClassName={OTHERWISE} />
+        <EndBanner item={item} onResume={resume} onChange={() => setEnding({})} actionClassName={OTHERWISE} />
         <ItemNotices
           item={item}
-          onMarkCancelled={(paidUntil) => setCancelling({ paidUntil })}
-          onResubscribe={onResubscribe}
+          onEnd={(suggestedEnd) => setEnding({ suggestedEnd })}
+          onResume={onResume}
           onRemoveCharge={onRemoveHistoryEvent}
           onExtend={onExtend}
           onLog={onLog}
@@ -169,15 +173,15 @@ export function ItemDetailBody({
       </div>
 
       {deleteDialog}
-      {item.type === "subscription" && (
-        <CancelSubscriptionDialog
-          open={cancelling !== null}
-          item={item}
-          paidUntil={cancelling?.paidUntil}
-          onSave={onCancelSubscription}
-          onClose={() => setCancelling(null)}
-        />
-      )}
+      <EndDialog
+        open={ending !== null}
+        item={item}
+        suggestedEnd={ending?.suggestedEnd}
+        onEnd={onEnd}
+        onChange={onChangeEnding}
+        onRemove={onRemoveEnding}
+        onClose={() => setEnding(null)}
+      />
       <AddFromBankModal item={item} open={bankPickerOpen} onClose={() => setBankPickerOpen(false)} onPick={pickFromBank} />
       <IconPickerModal
         name={item.name}

@@ -133,7 +133,7 @@ func CadenceLogEvent(q Querier, userID, itemID uuid.UUID, occurredAt time.Time, 
 	if err != nil {
 		return uuid.Nil, err
 	}
-	if err := ensureRenewing(q, itemID); err != nil {
+	if err := ensureExpected(q, itemID, occurredAt); err != nil {
 		return uuid.Nil, err
 	}
 

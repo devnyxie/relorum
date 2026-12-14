@@ -61,7 +61,11 @@ func (s *Scenario) parse(f []string) error {
 			return fmt.Errorf("want bill,<id>,<interval days>,<ended 0|1>")
 		}
 		interval, err := strconv.Atoi(f[2])
-		s.Setup.Bills = append(s.Setup.Bills, flexible.BillSetup{ID: f[1], IntervalDays: interval, Ended: f[3] == "1"})
+		b := flexible.BillSetup{ID: f[1], IntervalDays: interval}
+		if f[3] == "1" {
+			b.Out = &flexible.Out{}
+		}
+		s.Setup.Bills = append(s.Setup.Bills, b)
 		return err
 	}
 	if len(f) != 3 {

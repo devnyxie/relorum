@@ -1,6 +1,23 @@
-# Relorum
+<div align="center">
 
-**Your money at a glance, without opening your bank's app.**
+<img src=".github/assets/banner.jpg" alt="Relorum: your money at a glance. A self-hosted dashboard for your banks, bills and spending." width="100%">
+
+<br><br>
+
+[![CI](https://github.com/devnyxie/relorum/actions/workflows/ci.yml/badge.svg)](https://github.com/devnyxie/relorum/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/devnyxie/relorum?style=flat&color=2563eb)](https://github.com/devnyxie/relorum/releases)
+[![Docs](https://img.shields.io/badge/docs-relorum.com-c2410c?style=flat)](https://relorum.com/docs/)
+[![Self-hosted](https://img.shields.io/badge/self--hosted-Docker%20Compose-2496ED?style=flat&logo=docker&logoColor=white)](https://relorum.com/docs/install/)
+<br>
+[![Go](https://img.shields.io/badge/Go-1.26-00ADD8?style=flat&logo=go&logoColor=white)](server/)
+[![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=flat&logo=nextdotjs&logoColor=white)](app/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?style=flat&logo=postgresql&logoColor=white)](docker-compose.yml)
+[![Open Banking](https://img.shields.io/badge/Open%20Banking-PSD2-0f766e?style=flat)](https://relorum.com/docs/enable-banking/)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-a855f7?style=flat)](LICENSE)
+
+</div>
+
+<br>
 
 Relorum is a self-hosted money dashboard for you and the people you live with.
 It reads your bank accounts through Open Banking (PSD2, via
@@ -50,6 +67,19 @@ docker compose exec db pg_dump -U relorum relorum > relorum-$(date +%F).sql
 Every setting is described in [.env.example](.env.example). Forgot a password
 and no email configured? `docker compose exec api relorum reset-password you@example.com`.
 
-## Development
+## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+Issues and pull requests are welcome. `make dev` starts everything with demo
+data, and `make check` runs what CI runs. Setup and conventions are on the
+[Development](https://relorum.com/docs/development/) page.
+
+## Security
+
+Relorum reads bank accounts, so please report vulnerabilities privately
+through [security advisories](https://github.com/devnyxie/relorum/security/advisories/new),
+not in a public issue.
+
+## License
+
+[AGPL-3.0](LICENSE). Use it, change it and share it freely; if you run a
+modified version for other people, share your changes with them too.

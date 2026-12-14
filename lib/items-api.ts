@@ -25,6 +25,8 @@ type CreateItemBase = {
   planningVisibility?: PlanningVisibility;
   // Started from the bank: dates and price then come from its charges.
   bank?: BankSource;
+  // Known up front: a loan's last payment, a fixed term.
+  ending?: EndingInput;
 };
 
 export type CreateItemDraft = CreateItemBase &
@@ -50,21 +52,26 @@ export function logItemEvent(
   return request(`/items/${itemId}/log`, { method: "POST", body: JSON.stringify(input) });
 }
 
-// Records that the user cancelled a subscription with its provider - Relorum
-// can't cancel it. See server/items/cancellation.go.
-export function cancelSubscription(
-  itemId: string,
-  input: { cancelledOn: string; paidUntil: string; notes?: string },
-): Promise<Item> {
-  return request(`/items/${itemId}/cancellation`, { method: "POST", body: JSON.stringify(input) });
+// What the user says about an item's end (see server/items/ending.go).
+// cancelledOn only for a subscription, paidOff only for a bill.
+export type EndingInput = { endsOn: string; resumesOn?: string; cancelledOn?: string; paidOff?: boolean; notes?: string };
+
+export function endItem(itemId: string, input: EndingInput): Promise<Item> {
+  return request(`/items/${itemId}/ending`, { method: "POST", body: JSON.stringify(input) });
 }
 
-export function undoCancelSubscription(itemId: string): Promise<Item> {
-  return request(`/items/${itemId}/cancellation`, { method: "DELETE" });
+// Changes the end still ahead or in effect.
+export function changeItemEnding(itemId: string, input: EndingInput): Promise<Item> {
+  return request(`/items/${itemId}/ending`, { method: "PUT", body: JSON.stringify(input) });
 }
 
-export function resubscribe(itemId: string, on: string): Promise<Item> {
-  return request(`/items/${itemId}/resubscribe`, { method: "POST", body: JSON.stringify({ on }) });
+// Takes off an end set by mistake, as if it never was.
+export function removeItemEnding(itemId: string): Promise<Item> {
+  return request(`/items/${itemId}/ending`, { method: "DELETE" });
+}
+
+export function resumeItem(itemId: string, on: string): Promise<Item> {
+  return request(`/items/${itemId}/resume`, { method: "POST", body: JSON.stringify({ on }) });
 }
 
 export function updateItem(

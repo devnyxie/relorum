@@ -50,40 +50,69 @@ export function InlineChoice<T extends string>({
   );
 }
 
-export function InlineDate({ kind, value, onChange, ariaLabel }: { kind: ItemType; value: string; onChange: (iso: string) => void; ariaLabel: string }) {
+// An optional date passes an empty value and says what that means in
+// placeholder ("none"); it can be cleared back to it.
+export function InlineDate({
+  kind,
+  value,
+  onChange,
+  ariaLabel,
+  placeholder,
+  min,
+  yearsAhead,
+  format = shortDate,
+}: {
+  kind: ItemType;
+  value: string;
+  onChange: (iso: string) => void;
+  ariaLabel: string;
+  placeholder?: string;
+  min?: string;
+  yearsAhead?: number;
+  format?: (iso: string) => string;
+}) {
   return (
     <DateField
       appearance="bare"
       ariaLabel={ariaLabel}
       value={value}
       onChange={onChange}
-      format={shortDate}
+      placeholder={placeholder}
+      clearable={placeholder !== undefined}
+      min={min}
+      yearsAhead={yearsAhead}
+      format={format}
       className={cn(tokenClass, "outline-none focus-visible:ring-2 focus-visible:ring-ring")}
       style={tokenStyle(kind)}
     />
   );
 }
 
+// An optional number is null until typed, showing placeholder.
 export function InlineNumber({
   kind,
   value,
   onChange,
   ariaLabel,
   min = 1,
+  placeholder,
 }: {
   kind: ItemType;
-  value: number;
+  value: number | null;
   onChange: (value: number) => void;
   ariaLabel: string;
   min?: number;
+  placeholder?: string;
 }) {
+  const shown = value == null ? "" : String(value);
   return (
     <Input
       aria-label={ariaLabel}
       data-large-field
-      value={value}
-      {...numericInput("integer", (v) => onChange(Math.max(min, Number(v) || min)))}
-      style={{ ...tokenStyle(kind), width: `${String(value).length + 1.6}ch` }}
+      value={shown}
+      placeholder={placeholder}
+      {...numericInput("integer", (v) => v !== "" && onChange(Math.max(min, Number(v) || min)))}
+      style={{ ...tokenStyle(kind), width: `${(shown || placeholder || "").length + 1.6}ch` }}
       className={cn(
         tokenClass,
         "h-auto justify-center border-0 text-center text-title3 font-medium tabular-nums md:text-title3 dark:bg-(--tint) dark:hover:bg-(--tint-hover)",

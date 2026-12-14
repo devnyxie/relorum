@@ -9,9 +9,11 @@ import {
   hasStockRange,
   isBankFed,
   isOutOfStock,
+  openEnding,
   shortDate,
   subscriptionRenewalLocked,
 } from "@/lib/domain";
+import { END_WORDS } from "@/lib/endings";
 import { MAX_STOCK_COUNT } from "@/lib/items-api";
 import { numericInput } from "@/lib/numeric-input";
 import { cn } from "@/lib/utils";
@@ -34,7 +36,7 @@ import { MoneyAddon } from "./money-addon";
 export type HeadingActions = {
   onLog: () => void;
   onRestock: () => void;
-  onMarkCancelled: () => void;
+  onEnd: () => void;
   onResume: () => void;
   onLinkBank: () => void;
   onNote: () => void;
@@ -42,6 +44,9 @@ export type HeadingActions = {
   onPickIcon: () => void;
   onEdit: (input: EditPayload) => Promise<void>;
 };
+
+// Ending is offered until the item has an end; then its banner changes it.
+const canEnd = (item: Item) => item.lifecycle === "active" && !openEnding(item);
 
 // Whether and how the item can be logged right now.
 function logState(item: Item) {
@@ -130,9 +135,9 @@ export function StandardHeading({ item, actions }: { item: Item; actions: Headin
         {restockLabel(item)}
       </Button>
     ),
-    item.type === "subscription" && active && (
-      <Button key="cancel" size="sm" variant="warning" onClick={actions.onMarkCancelled}>
-        Cancel
+    canEnd(item) && (
+      <Button key="end" size="sm" variant={item.type === "subscription" ? "warning" : "outline"} onClick={actions.onEnd}>
+        {END_WORDS[item.type].action}
       </Button>
     ),
   ].filter(Boolean);
@@ -191,12 +196,18 @@ export function TouchHeading({ item, actions }: { item: Item; actions: HeadingAc
     ),
     !isBankFed(item) && active && <RoundAction key="link" icon={<Link2 />} label="Link bank" onClick={actions.onLinkBank} />,
     <RoundAction key="note" icon={<StickyNote />} label="Add note" onClick={actions.onNote} />,
-    item.type === "subscription" &&
-      (active ? (
-        <RoundAction key="cancel" icon={<Undo2 />} label="Cancel" tone="warning" onClick={actions.onMarkCancelled} />
-      ) : (
-        <RoundAction key="resume" icon={<RotateCcw />} label="Resubscribe" onClick={actions.onResume} />
-      )),
+    canEnd(item) && (
+      <RoundAction
+        key="end"
+        icon={<Undo2 />}
+        label={END_WORDS[item.type].action}
+        tone={item.type === "subscription" ? "warning" : undefined}
+        onClick={actions.onEnd}
+      />
+    ),
+    item.lifecycle !== "active" && (
+      <RoundAction key="resume" icon={<RotateCcw />} label={END_WORDS[item.type].resume} onClick={actions.onResume} />
+    ),
   ]
     .filter(Boolean)
     .slice(0, 4);

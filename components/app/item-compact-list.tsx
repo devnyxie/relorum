@@ -25,8 +25,8 @@ function groupByDue(items: Item[]): { key: string; label?: string; items: Item[]
 }
 
 // One row per item in an inset group, most urgent first. Groups
-// only make sense while the list is ordered by due date. Inactive
-// subscriptions leave the list for a collapsed group at the bottom.
+// only make sense while the list is ordered by due date. Items that
+// have ended leave it for a collapsed group at the bottom, history kept.
 export function ItemCompactList({
   items,
   selectedId,
@@ -36,8 +36,8 @@ export function ItemCompactList({
   selectedId?: string | null;
   grouped: boolean;
 }) {
-  const current = items.filter((item) => item.lifecycle !== "inactive");
-  const inactive = items.filter((item) => item.lifecycle === "inactive");
+  const current = items.filter((item) => item.lifecycle !== "ended");
+  const ended = items.filter((item) => item.lifecycle === "ended");
   const groups = grouped ? groupByDue(current) : [{ key: "all", items: current }];
 
   return (
@@ -50,7 +50,7 @@ export function ItemCompactList({
           <ItemGroup items={group.items} selectedId={selectedId} />
         </section>
       ))}
-      {inactive.length > 0 && <InactiveGroup items={inactive} selectedId={selectedId} />}
+      {ended.length > 0 && <EndedGroup items={ended} selectedId={selectedId} />}
     </div>
   );
 }
@@ -65,7 +65,7 @@ function ItemGroup({ items, selectedId }: { items: Item[]; selectedId?: string |
   );
 }
 
-function InactiveGroup({ items, selectedId }: { items: Item[]; selectedId?: string | null }) {
+function EndedGroup({ items, selectedId }: { items: Item[]; selectedId?: string | null }) {
   // Opens by itself when the open item is in it, so the selection is visible.
   const [open, setOpen] = useState(false);
   const expanded = open || items.some((item) => item.id === selectedId);
@@ -79,7 +79,7 @@ function InactiveGroup({ items, selectedId }: { items: Item[]; selectedId?: stri
           className="flex min-h-11 w-full items-center gap-1.5 px-1 text-caption2 font-medium uppercase tracking-widest text-faint transition-colors hover:text-muted-foreground"
         >
           <ChevronRight className={cn("size-3.5 transition-transform", expanded && "rotate-90")} aria-hidden />
-          Inactive
+          Ended
           <span className="ml-auto tabular-nums">{items.length}</span>
         </button>
       </h2>

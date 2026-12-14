@@ -38,19 +38,26 @@ export interface HistoryEvent {
 // What an item follows at the bank: a bill, or every charge from one shop.
 // Charges it follows arrive in its history by themselves (see
 // server/items/charges.go).
-// A subscription the user cancelled with its provider - Relorum only records
-// it. Resubscribing closes the break; one item keeps its whole history.
-export interface Cancellation {
+// One stretch an item is out, any kind (see server/items/ending.go): from
+// endsOn, its last day in effect, until resumesOn (absent: for good). Its
+// history stays.
+export interface Ending {
   id: string;
-  cancelledOn: string; // ISO yyyy-mm-dd
-  paidUntil: string; // last day paid for
+  endsOn: string; // ISO yyyy-mm-dd
+  resumesOn?: string;
+  // A subscription cancelled with its provider: nothing more is due.
+  cancelledOn?: string;
+  // A bill that ran its course, not one stopped early.
+  paidOff: boolean;
   notes?: string;
-  resubscribedOn?: string;
+  // Still ahead or in effect, rather than history.
+  open: boolean;
 }
 
-// Server-derived from the open cancellation: "ending" until paidUntil has
-// passed, "inactive" after. Every non-subscription is always "active".
-export type Lifecycle = "active" | "ending" | "inactive";
+// Server-derived from the open ending and today. "active" includes an item
+// whose end is still ahead of what it's due; "ending" has nothing more due
+// but is in effect until its end; "paused" comes back on resumesOn.
+export type Lifecycle = "active" | "ending" | "paused" | "ended";
 
 export interface ItemRule {
   id: string;
@@ -78,12 +85,12 @@ export interface Item {
   // subscription/obligation.
   stockCount: number;
   lastLogged: string | null; // ISO yyyy-mm-dd; null for a bill or subscription with nothing paid yet
-  // null once a subscription is cancelled: nothing more is expected.
+  // null once nothing more is due; a paused item's is the day it resumes.
   predictedNext: string | null; // ISO yyyy-mm-dd
   lifecycle: Lifecycle;
-  // Newest first; the first is in effect while lifecycle isn't "active".
-  cancellations: Cancellation[];
-  // A bank charge dated after a cancelled subscription's paid period.
+  // Newest first; only the first can be open.
+  endings: Ending[];
+  // A bank charge dated in a stretch it's out.
   chargeAfterEndId?: string;
   // Markdown document rendered on the item's own page (GitHub-style
   // formatting).
@@ -314,16 +321,23 @@ export function relativeLabel(iso: string): string {
   return "";
 }
 
-// The cancellation in effect, if the subscription isn't active.
-export function openCancellation(item: Pick<Item, "lifecycle" | "cancellations">): Cancellation | null {
-  return item.lifecycle === "active" ? null : (item.cancellations[0] ?? null);
+// The end still ahead or in effect, if any - also for an active item, whose
+// end comes after what it's still due.
+export function openEnding(item: Pick<Item, "endings">): Ending | null {
+  const first = item.endings[0];
+  return first?.open ? first : null;
 }
 
-// The date an item is next about: its predicted renewal, or the day a
-// cancelled subscription's paid period runs out. null once it is inactive.
-export function scheduleDate(item: Pick<Item, "predictedNext" | "lifecycle" | "cancellations">): string | null {
-  if (item.lifecycle === "ending") return openCancellation(item)?.paidUntil ?? null;
+// The date an item is next about: what it's due, the day it ends when
+// nothing more is, or the day it comes back. null once it has ended.
+export function scheduleDate(item: Pick<Item, "predictedNext" | "lifecycle" | "endings">): string | null {
+  if (item.lifecycle === "ending") return openEnding(item)?.endsOn ?? null;
   return item.predictedNext;
+}
+
+// Whether the item still costs anything from here on.
+export function isRunning(item: Pick<Item, "lifecycle">): boolean {
+  return item.lifecycle === "active";
 }
 
 export type DueTone = "overdue" | "soon" | "ok";
@@ -343,25 +357,24 @@ export function dueStatus(item: Pick<Item, "predictedNext" | "avgIntervalDays">)
   return { days, tone, progress };
 }
 
-export type DueChipTone = "overdue" | "soon" | "far" | "ending" | "inactive";
+export type DueChipTone = "overdue" | "soon" | "far" | "ending" | "ended";
 
 const CHIP_RELATIVE_WINDOW_DAYS = 7;
 
 // The one status chip every item surface shows. Wording is relative while the
 // date is close ("in 3 days") and a plain date once it is far, because
 // "in 23 days" makes people do maths and "Oct 25" does not. Emphasis grows as
-// the date nears. A cancelled subscription says when it ends instead.
-export function dueChip(item: Pick<Item, "predictedNext" | "lifecycle" | "cancellations">): {
+// the date nears. Once nothing more is due it says when it ends, comes back,
+// or ended instead.
+export function dueChip(item: Pick<Item, "predictedNext" | "lifecycle" | "endings">): {
   label: string;
   tone: DueChipTone;
 } {
-  const cancellation = openCancellation(item);
-  if (cancellation) {
-    const inactive = item.lifecycle === "inactive";
-    return {
-      label: `${inactive ? "Since" : "Ends"} ${shortDate(cancellation.paidUntil)}`,
-      tone: inactive ? "inactive" : "ending",
-    };
+  const ending = openEnding(item);
+  if (item.lifecycle === "ending" && ending) return { label: `Ends ${shortDate(ending.endsOn)}`, tone: "ending" };
+  if (item.lifecycle === "paused" && item.predictedNext) return { label: `Back ${shortDate(item.predictedNext)}`, tone: "ending" };
+  if (item.lifecycle === "ended" && ending) {
+    return { label: `${ending.paidOff ? "Paid off" : "Ended"} ${shortDate(ending.endsOn)}`, tone: "ended" };
   }
   if (item.predictedNext === null) return { label: "", tone: "far" };
   const days = diffDays(fromISO(item.predictedNext), TODAY);
@@ -375,6 +388,12 @@ export function dueChip(item: Pick<Item, "predictedNext" | "lifecycle" | "cancel
 export function shortDate(iso: string): string {
   const d = fromISO(iso);
   return `${monthShort(d.getMonth())} ${d.getDate()}`;
+}
+
+// shortDate, with the year when it isn't this one: "Dec 13, 2028".
+export function withYear(iso: string): string {
+  const year = fromISO(iso).getFullYear();
+  return year === new Date().getFullYear() ? shortDate(iso) : `${shortDate(iso)}, ${year}`;
 }
 
 export function agoLabel(iso: string): string {
@@ -444,9 +463,10 @@ export function formatWholePrice(p: number, currency: string): string {
 // An item following a whole shop costs its real spend instead
 // (item.monthlySpend): shop visits are days apart, so stretching one receipt
 // over that gap would overstate a month tenfold.
-// A cancelled subscription costs nothing more, even while still paid up.
+// An item with nothing more due costs nothing more, even while still in
+// effect.
 export function monthlyEquivalent(item: Item): number {
-  if (item.lifecycle !== "active") return 0;
+  if (!isRunning(item)) return 0;
   if (item.monthlySpend != null) return item.monthlySpend;
   if (item.price == null) return 0;
   return item.price * (30 / item.avgIntervalDays);

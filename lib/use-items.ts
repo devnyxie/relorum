@@ -25,9 +25,11 @@ import {
   getItems,
   markItemViewed,
   setItemPinned as apiSetItemPinned,
-  cancelSubscription as apiCancelSubscription,
-  undoCancelSubscription as apiUndoCancelSubscription,
-  resubscribe as apiResubscribe,
+  endItem as apiEndItem,
+  changeItemEnding as apiChangeItemEnding,
+  removeItemEnding as apiRemoveItemEnding,
+  resumeItem as apiResumeItem,
+  type EndingInput,
   type CreateItemDraft,
   type ShopSource,
 } from "./items-api";
@@ -283,19 +285,20 @@ export function useItems() {
   }, [refreshItems]);
 
   // Lifecycle changes throw; the caller reports them through lib/save.ts.
-  const cancelSubscription = useCallback(
-    async (id: string, input: { cancelledOn: string; paidUntil: string; notes?: string }) => {
-      replaceItem(await apiCancelSubscription(id, input));
-    },
-    [],
-  );
-
-  const undoCancelSubscription = useCallback(async (id: string) => {
-    replaceItem(await apiUndoCancelSubscription(id));
+  const endItem = useCallback(async (id: string, input: EndingInput) => {
+    replaceItem(await apiEndItem(id, input));
   }, []);
 
-  const resubscribe = useCallback(async (id: string, on: string) => {
-    replaceItem(await apiResubscribe(id, on));
+  const changeItemEnding = useCallback(async (id: string, input: EndingInput) => {
+    replaceItem(await apiChangeItemEnding(id, input));
+  }, []);
+
+  const removeItemEnding = useCallback(async (id: string) => {
+    replaceItem(await apiRemoveItemEnding(id));
+  }, []);
+
+  const resumeItem = useCallback(async (id: string, on: string) => {
+    replaceItem(await apiResumeItem(id, on));
   }, []);
 
   const extendInterval = useCallback(async (id: string) => {
@@ -409,9 +412,10 @@ export function useItems() {
     setIcon,
     setPinned,
     setTags,
-    cancelSubscription,
-    undoCancelSubscription,
-    resubscribe,
+    endItem,
+    changeItemEnding,
+    removeItemEnding,
+    resumeItem,
     applyTagUpdate,
     applyTagDelete,
   };

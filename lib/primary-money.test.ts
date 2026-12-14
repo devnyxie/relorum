@@ -12,7 +12,7 @@ function item(over: Partial<Item>): Item {
     lastLogged: "2026-01-01",
     predictedNext: null,
     lifecycle: "active",
-    cancellations: [],
+    endings: [],
     history: [],
     rules: [],
     showInPlanning: true,

@@ -14,9 +14,13 @@ import {
   hasStockRange,
   isBankFed,
   isSpendEvent,
-  openCancellation,
+  openEnding,
   shortDate,
+  withYear,
+  TODAY,
+  toISO,
 } from "@/lib/domain";
+import { END_WORDS, endedWord } from "@/lib/endings";
 import { useSerialSave } from "@/lib/save";
 import { useConfirm } from "@/lib/use-confirm";
 import { cn } from "@/lib/utils";
@@ -198,11 +202,6 @@ const USUAL_KIND: Record<ItemType, EventKind> = {
   obligation: "payment",
 };
 
-function withYear(iso: string) {
-  const year = fromISO(iso).getFullYear();
-  return year === new Date().getFullYear() ? shortDate(iso) : `${shortDate(iso)}, ${year}`;
-}
-
 function Row({ children, className }: { children: React.ReactNode; className?: string }) {
   return <div className={cn("group flex min-h-10 items-center gap-3 border-t border-border/60 py-1", className)}>{children}</div>;
 }
@@ -279,15 +278,15 @@ function EventRow({
   );
 }
 
-// What comes next, as the first row: the expected charge, or when a
-// cancelled one runs out. Stock items have no fixed next date.
+// What comes next, as the first row: the expected charge, or when one with
+// nothing more due ends. Stock items have no fixed next date.
 function Upcoming({ item }: { item: Item }) {
-  const cancellation = openCancellation(item);
-  if (cancellation) {
+  const ending = openEnding(item);
+  if (ending && (item.lifecycle === "ending" || item.lifecycle === "ended")) {
     return (
       <Row className="border-t-0">
         <span className="flex-1">
-          {item.lifecycle === "ending" ? "Ends" : "Ended"} {withYear(cancellation.paidUntil)}
+          {item.lifecycle === "ending" ? "Ends" : "Ended"} {withYear(ending.endsOn)}
           <span className="text-faint"> · nothing after</span>
         </span>
       </Row>
@@ -309,20 +308,28 @@ function Upcoming({ item }: { item: Item }) {
 type LifecycleEntry = { kind: "lifecycle"; key: string; date: string; label: string; note?: string };
 type TimelineEntry = { kind: "event"; date: string; event: HistoryEvent } | LifecycleEntry;
 
-// History plus a subscription's breaks, newest first. On a shared date the
-// lifecycle change reads as the later thing.
+// History plus the item's breaks, newest first: when it was cancelled,
+// when it ended, when it came back - each once it has happened. On a shared
+// date the lifecycle change reads as the later thing.
 function timelineEntries(item: Item): TimelineEntry[] {
-  const lifecycle: LifecycleEntry[] = item.cancellations.flatMap((c) => {
-    const cancelled: LifecycleEntry = {
-      kind: "lifecycle",
-      key: `${c.id}-cancelled`,
-      date: c.cancelledOn,
-      label: "Marked cancelled",
-      note: [`paid until ${shortDate(c.paidUntil)}`, c.notes].filter(Boolean).join(" · "),
-    };
-    return c.resubscribedOn
-      ? [{ kind: "lifecycle", key: `${c.id}-resubscribed`, date: c.resubscribedOn, label: "Resubscribed" }, cancelled]
-      : [cancelled];
+  const words = END_WORDS[item.type];
+  const todayISO = toISO(TODAY);
+  const lifecycle: LifecycleEntry[] = item.endings.flatMap((e) => {
+    const out: LifecycleEntry[] = [];
+    if (e.resumesOn && e.resumesOn <= todayISO) out.push({ kind: "lifecycle", key: `${e.id}-resumed`, date: e.resumesOn, label: words.resumed });
+    if (e.endsOn < todayISO) {
+      out.push({ kind: "lifecycle", key: `${e.id}-ended`, date: e.endsOn, label: endedWord(item.type, e), note: e.cancelledOn ? undefined : e.notes });
+    }
+    if (e.cancelledOn) {
+      out.push({
+        kind: "lifecycle",
+        key: `${e.id}-cancelled`,
+        date: e.cancelledOn,
+        label: "Marked cancelled",
+        note: [`paid until ${shortDate(e.endsOn)}`, e.notes].filter(Boolean).join(" · "),
+      });
+    }
+    return out;
   });
   const events: TimelineEntry[] = item.history.map((event) => ({ kind: "event", date: event.date, event }));
   return [...lifecycle, ...events].sort((a, b) => b.date.localeCompare(a.date));

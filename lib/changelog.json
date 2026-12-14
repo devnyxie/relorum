@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.1.0",
+    "date": "2026-12-14",
+    "title": "Everything can end",
+    "highlights": [
+      "Loans, bills, things you buy and things you replace can end, not only subscriptions. History stays, and ended items move to an Ended group",
+      "Give a loan its last payment, or how many payments are left, when you add it or later. It counts down, then reads Paid off",
+      "A subscription can be paused with a date it comes back",
+      "Flexible stops counting bills that have ended, so what's yours to save goes up"
+    ]
+  },
+  {
     "version": "1.0.6",
     "date": "2026-12-13",
     "title": "A shorter Balance card",

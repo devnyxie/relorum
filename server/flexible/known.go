@@ -61,8 +61,15 @@ type BillSetup struct {
 	ID string
 	// IntervalDays is how often it repeats, as the user set it; 0 unknown.
 	IntervalDays int
-	// Ended: cancelled or paid off, so never projected again.
-	Ended bool
+	// Out, when set, is the stretch nothing of it is due: a cancellation, a
+	// last payment, a pause.
+	Out *Out
+}
+
+// Out is from From (the zero time: from any day) until Until (zero: for
+// good). Until is when it's due again.
+type Out struct {
+	From, Until time.Time
 }
 
 // Estimator is one way of working out the projected low; false when it

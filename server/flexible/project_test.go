@@ -113,9 +113,38 @@ func TestBills_EndedIsNeverProjected(t *testing.T) {
 	k := history(date(2026, 11, 5), 4)
 	k.Txns = append(k.Txns, Txn{Date: date(2026, 10, 12), Amount: -45, Bill: "hbo"})
 	with, _ := Explain(k)
-	k.Setup.Bills = []BillSetup{{ID: "hbo", Ended: true}}
+	k.Setup.Bills = []BillSetup{{ID: "hbo", Out: &Out{}}}
 	without, _ := Explain(k)
 	if math.Abs((without.Low-with.Low)-45) > 0.01 {
 		t.Errorf("cancelling hbo moved the low by %.2f, want 45", without.Low-with.Low)
+	}
+}
+
+// A loan whose last payment falls before payday is still owed that once,
+// and not after.
+func TestBills_LastPaymentIsTheLastProjected(t *testing.T) {
+	k := history(date(2026, 11, 5), 4)
+	k.Txns = append(k.Txns, Txn{Date: date(2026, 10, 30), Amount: -50, Bill: "loan"})
+	k.Setup.Bills = []BillSetup{{ID: "loan", IntervalDays: 7}}
+	open, _ := Explain(k)
+	k.Setup.Bills[0].Out = &Out{From: date(2026, 11, 14)}
+	last, _ := Explain(k)
+	// Weekly: Nov 6, 13, 20 open-ended; the last payment Nov 13 drops the 20th.
+	if math.Abs((last.Low-open.Low)-50) > 0.01 {
+		t.Errorf("ending the loan after Nov 13 moved the low by %.2f, want 50", last.Low-open.Low)
+	}
+}
+
+// A paused bill is due again the day it comes back.
+func TestBills_PausedIsDueOnResume(t *testing.T) {
+	k := history(date(2026, 11, 5), 4)
+	k.Txns = append(k.Txns, Txn{Date: date(2026, 10, 30), Amount: -50, Bill: "gym"})
+	k.Setup.Bills = []BillSetup{{ID: "gym", IntervalDays: 7}}
+	open, _ := Explain(k)
+	k.Setup.Bills[0].Out = &Out{Until: date(2026, 11, 24)}
+	paused, _ := Explain(k)
+	// Nov 6, 13, 20 become one payment on Nov 24.
+	if math.Abs((paused.Low-open.Low)-100) > 0.01 {
+		t.Errorf("pausing until Nov 24 moved the low by %.2f, want 100", paused.Low-open.Low)
 	}
 }

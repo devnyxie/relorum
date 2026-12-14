@@ -1,7 +1,8 @@
 "use client";
 
-import { addDays, formatPrice, fromISO, relativeLabel, shortDate, toISO } from "@/lib/domain";
+import { addDays, formatPrice, fromISO, relativeLabel, shortDate, toISO, withYear } from "@/lib/domain";
 import { CADENCE_PRESETS, formatInterval, presetForDays } from "@/lib/interval";
+import { lastPaymentAfter, paymentsBetween } from "@/lib/endings";
 import { type ItemDraft, parseAmount } from "@/lib/item-kinds";
 import { InlineChoice, InlineDate, InlineNumber } from "./inline-controls";
 
@@ -42,6 +43,22 @@ export function KindReadout({
 
   const date = (label: string) =>
     locked ? <Strong>{shortDate(draft.date)}</Strong> : <InlineDate kind={kind} ariaLabel={label} value={draft.date} onChange={(date) => onChange({ date })} />;
+
+  // The end isn't the bank's to know, so it stays editable on a bank pick.
+  const endDate = (label: string, none: string, min: string) => (
+    <Fact label={label}>
+      <InlineDate
+        kind={kind}
+        ariaLabel={label}
+        value={draft.endsOn}
+        placeholder={none}
+        min={min}
+        yearsAhead={30}
+        format={withYear}
+        onChange={(endsOn) => onChange({ endsOn })}
+      />
+    </Fact>
+  );
 
   const cadence = () => {
     if (locked) return <Strong>{formatInterval(draft.intervalDays)}</Strong>;
@@ -86,7 +103,12 @@ export function KindReadout({
           {cadence()}
         </>
       );
-      facts = <Fact label="Next renewal">{date("Next renewal")}</Fact>;
+      facts = (
+        <>
+          <Fact label="Next renewal">{date("Next renewal")}</Fact>
+          {endDate("Ends", "never", draft.date)}
+        </>
+      );
       break;
     case "obligation":
       headline = (
@@ -95,7 +117,23 @@ export function KindReadout({
           <span className="text-callout font-normal text-muted-foreground">{relativeLabel(draft.date)}</span>
         </>
       );
-      facts = <Fact label="Repeats">{cadence()}</Fact>;
+      facts = (
+        <>
+          <Fact label="Repeats">{cadence()}</Fact>
+          {endDate("Last payment", "none", draft.date)}
+          {/* A loan contract more often says how many payments are left. */}
+          <Fact label="or">
+            <InlineNumber
+              kind={kind}
+              ariaLabel="Payments left"
+              placeholder="–"
+              value={draft.endsOn ? paymentsBetween(draft.date, draft.endsOn, draft.intervalDays) : null}
+              onChange={(n) => onChange({ endsOn: toISO(lastPaymentAfter(draft.date, draft.intervalDays, Math.min(n, 1200))) })}
+            />
+            payments
+          </Fact>
+        </>
+      );
       break;
     case "consumable":
       headline = <>Lasts {range("days")}</>;
@@ -105,6 +143,7 @@ export function KindReadout({
           <Fact label="Restock around">
             <Strong>{around}</Strong>
           </Fact>
+          {endDate("Buying until", "no end", draft.date)}
         </>
       );
       break;

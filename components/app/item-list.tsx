@@ -58,7 +58,7 @@ export function ItemsViewToggle({
 // column. An ItemLink so a plain click opens the drawer and ctrl/cmd-click
 // opens the standalone item page in a new tab.
 export function ItemRow({ item, selected }: { item: Item; selected?: boolean }) {
-  const inactive = item.lifecycle === "inactive";
+  const ended = item.lifecycle === "ended";
   return (
     <li
       className={cn(
@@ -68,15 +68,15 @@ export function ItemRow({ item, selected }: { item: Item; selected?: boolean }) 
       )}
     >
       <ItemLink itemId={item.id} className="flex min-w-0 items-center gap-3 px-4 py-3 text-left">
-        <ItemIcon item={item} size="md" className={cn(inactive && "opacity-50 grayscale")} />
+        <ItemIcon item={item} size="md" className={cn(ended && "opacity-50 grayscale")} />
         <span className="min-w-0 flex-1">
-          <span className={cn("block truncate text-subhead", inactive ? "text-muted-foreground" : "text-foreground")}>
+          <span className={cn("block truncate text-subhead", ended ? "text-muted-foreground" : "text-foreground")}>
             {item.name}
           </span>
           <span className="flex items-center truncate text-footnote text-muted-foreground">
             {item.price != null && (
               <>
-                <span className={cn("tabular-nums", inactive && "line-through decoration-faint")}>
+                <span className={cn("tabular-nums", ended && "line-through decoration-faint")}>
                   {formatPrice(item.price, item.currency)}
                 </span>
                 <span className="px-1">·</span>

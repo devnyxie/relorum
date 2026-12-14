@@ -39,7 +39,7 @@ func (s *Service) flexibleKnown(sc scope.Scope, rates *fx.Table, today time.Time
 	if k.Setup.Income, err = income.Setup(s.DB, sc.UserID); err != nil {
 		return in, err
 	}
-	if k.Setup.Bills, err = s.billSetups(sc, in.billNames); err != nil {
+	if k.Setup.Bills, err = s.billSetups(sc, in.billNames, in.today); err != nil {
 		return in, err
 	}
 	if k.Txns, err = s.flexibleTxns(sc, rates, today); err != nil {
@@ -66,15 +66,20 @@ func (s *Service) flexibleKnown(sc scope.Scope, rates *fx.Table, today time.Time
 }
 
 // billSetups are the user's bills - subscriptions and obligations - with
-// the interval they set and whether a subscription was cancelled.
-func (s *Service) billSetups(sc scope.Scope, names map[string]string) ([]flexible.BillSetup, error) {
+// the interval they set and the stretch they're out, if one is in effect
+// or ahead (see item_endings).
+func (s *Service) billSetups(sc scope.Scope, names map[string]string, today time.Time) ([]flexible.BillSetup, error) {
 	rows, err := s.DB.Query(
-		`SELECT ti.id, ti.name, COALESCE(cs.interval_days, 0),
-		        EXISTS (SELECT 1 FROM subscription_cancellations c WHERE c.item_id = ti.id AND c.resubscribed_on IS NULL)
+		`SELECT ti.id, ti.name, COALESCE(cs.interval_days, 0), e.last_due, e.cancelled_on IS NOT NULL, e.resumes_on
 		 FROM tracked_items ti
 		 LEFT JOIN item_cadence_schedules cs ON cs.item_id = ti.id
+		 LEFT JOIN LATERAL (
+		   SELECT ending_last_due(item_id, ends_on, paid_off) AS last_due, cancelled_on, resumes_on FROM item_endings
+		   WHERE item_id = ti.id AND (resumes_on IS NULL OR resumes_on > $2)
+		   ORDER BY ends_on DESC LIMIT 1
+		 ) e ON true
 		 WHERE ti.user_id = $1 AND ti.type IN ('subscription', 'obligation')`,
-		sc.UserID,
+		sc.UserID, today,
 	)
 	if err != nil {
 		return nil, err
@@ -84,8 +89,18 @@ func (s *Service) billSetups(sc scope.Scope, names map[string]string) ([]flexibl
 	for rows.Next() {
 		var b flexible.BillSetup
 		var name string
-		if err := rows.Scan(&b.ID, &name, &b.IntervalDays, &b.Ended); err != nil {
+		var lastDue, resumesOn sql.NullTime
+		var cancelled sql.NullBool
+		if err := rows.Scan(&b.ID, &name, &b.IntervalDays, &lastDue, &cancelled, &resumesOn); err != nil {
 			return nil, err
+		}
+		if lastDue.Valid {
+			// Cancelled: nothing more is due from any day. Otherwise what
+			// falls by its last due day still is.
+			b.Out = &flexible.Out{Until: resumesOn.Time}
+			if !cancelled.Bool {
+				b.Out.From = lastDue.Time.AddDate(0, 0, 1)
+			}
 		}
 		names[b.ID] = name
 		out = append(out, b)

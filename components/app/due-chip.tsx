@@ -7,19 +7,19 @@ const TONE_VARIANT: Record<DueChipTone, React.ComponentProps<typeof Badge>["vari
   soon: "accent",
   far: "secondary",
   ending: "accent",
-  inactive: "outline",
+  ended: "outline",
 };
 
 export function DueChip({
   item,
   className,
 }: {
-  item: Pick<Item, "predictedNext" | "lifecycle" | "cancellations">;
+  item: Pick<Item, "predictedNext" | "lifecycle" | "endings">;
   className?: string;
 }) {
   const { label, tone } = dueChip(item);
   return (
-    <Badge variant={TONE_VARIANT[tone]} className={cn("tabular-nums", tone === "inactive" && "text-muted-foreground", className)}>
+    <Badge variant={TONE_VARIANT[tone]} className={cn("tabular-nums", tone === "ended" && "text-muted-foreground", className)}>
       {label}
     </Badge>
   );

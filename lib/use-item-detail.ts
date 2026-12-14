@@ -2,7 +2,7 @@
 
 import { useAppState } from "./app-state";
 import type { IconSelection } from "./icon-selection";
-import type { ShopSource } from "./items-api";
+import type { EndingInput, ShopSource } from "./items-api";
 import type { EditPayload } from "@/components/app/item-edit-payload";
 
 // Everything ItemDetailBody needs besides `onClose` - one place owning this
@@ -30,9 +30,10 @@ export type ItemDetailProps = {
   onSetIcon: (selection: IconSelection) => Promise<void>;
   onSetPinned: (pinned: boolean) => void;
   // Lifecycle changes reject on failure; callers report them through lib/save.ts.
-  onCancelSubscription: (input: { cancelledOn: string; paidUntil: string; notes?: string }) => Promise<void>;
-  onUndoCancelSubscription: () => Promise<void>;
-  onResubscribe: (on: string) => Promise<void>;
+  onEnd: (input: EndingInput) => Promise<void>;
+  onChangeEnding: (input: EndingInput) => Promise<void>;
+  onRemoveEnding: () => Promise<void>;
+  onResume: (on: string) => Promise<void>;
 };
 
 export type ItemDetailResult =
@@ -58,9 +59,10 @@ export function useItemDetail(id: string): ItemDetailResult {
     setLogModalItemId,
     setIcon,
     setPinned,
-    cancelSubscription,
-    undoCancelSubscription,
-    resubscribe,
+    endItem,
+    changeItemEnding,
+    removeItemEnding,
+    resumeItem,
   } = useAppState();
 
   const item = items.find((i) => i.id === id);
@@ -85,8 +87,9 @@ export function useItemDetail(id: string): ItemDetailResult {
     onAddCharges: (transactionIds) => addCharges(item.id, transactionIds),
     onSetIcon: (selection) => setIcon(item.id, selection),
     onSetPinned: (pinned) => setPinned(item.id, pinned),
-    onCancelSubscription: (input) => cancelSubscription(item.id, input),
-    onUndoCancelSubscription: () => undoCancelSubscription(item.id),
-    onResubscribe: (on) => resubscribe(item.id, on),
+    onEnd: (input) => endItem(item.id, input),
+    onChangeEnding: (input) => changeItemEnding(item.id, input),
+    onRemoveEnding: () => removeItemEnding(item.id),
+    onResume: (on) => resumeItem(item.id, on),
   };
 }

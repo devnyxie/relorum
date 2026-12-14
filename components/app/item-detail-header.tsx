@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronRight, Link2, Maximize2, Pin, Trash2 } from "lucide-react";
+import { CalendarX2, ChevronRight, Link2, Maximize2, Pin, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Item } from "@/lib/domain";
+import { END_WORDS } from "@/lib/endings";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { SheetToolbar } from "./sheet-toolbar";
@@ -21,6 +22,7 @@ export function ItemDetailHeader({
   onOpenFull,
   onDelete,
   onSetPinned,
+  onEnd,
 }: {
   item: Item;
   variant: "sheet" | "page";
@@ -29,6 +31,8 @@ export function ItemDetailHeader({
   onOpenFull?: () => void;
   onDelete: () => void;
   onSetPinned: (pinned: boolean) => void;
+  // Opens the end dialog; absent once the item has an end.
+  onEnd?: () => void;
 }) {
   const pinned = item.pinnedAt !== null;
   const { requestDelete, dialog: confirmDialog } = useDeleteItem(item, onDelete);
@@ -99,6 +103,12 @@ export function ItemDetailHeader({
               <Link2 />
               Copy link
             </DropdownMenuItem>
+            {onEnd && (
+              <DropdownMenuItem onClick={onEnd}>
+                <CalendarX2 />
+                {END_WORDS[item.type].action}…
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onClick={requestDelete}>
               <Trash2 />

@@ -57,9 +57,10 @@ func mapItemError(c *echo.Context, err error) error {
 	case errors.Is(err, items.ErrNotFound):
 		return c.JSON(404, "item not found")
 	case errors.Is(err, items.ErrRuleTaken), errors.Is(err, items.ErrChargeFromBank),
-		errors.Is(err, items.ErrAlreadyCancelled), errors.Is(err, items.ErrNotCancelled), errors.Is(err, items.ErrCancelled):
+		errors.Is(err, items.ErrAlreadyEnding), errors.Is(err, items.ErrNotEnding), errors.Is(err, items.ErrEnded),
+		errors.Is(err, items.ErrOverlap):
 		return c.JSON(409, err.Error())
-	case errors.Is(err, items.ErrResubscribedBeforeCancel):
+	case errors.Is(err, items.ErrResumeBeforeEnd), errors.Is(err, items.ErrPaidOffType), errors.Is(err, items.ErrCancelledType):
 		return c.JSON(400, err.Error())
 	case errors.Is(err, items.ErrRuleNotFound), errors.Is(err, items.ErrChargeNotFound):
 		return c.JSON(404, err.Error())
@@ -120,6 +121,8 @@ type createItemRequest struct {
 	// What the item starts from at the bank, if anything: a bill, a whole
 	// shop, or specific charges. Its dates and price then come from them.
 	Bank *bankSourceRequest `json:"bank"`
+	// Ending, when it's known up front: a loan's last payment, a fixed term.
+	Ending *endingRequest `json:"ending"`
 }
 
 type bankSourceRequest struct {
@@ -210,6 +213,14 @@ func (a *App) createItem(c *echo.Context) error {
 	if err != nil {
 		return c.JSON(400, err.Error())
 	}
+	var ending *items.EndingInput
+	if req.Ending != nil {
+		in, problem := req.Ending.parse(today)
+		if problem != "" {
+			return c.JSON(400, problem)
+		}
+		ending = &in
+	}
 	if !fromBank {
 		ok, err := fx.Selectable(a.DB, req.Currency)
 		if err != nil {
@@ -236,6 +247,9 @@ func (a *App) createItem(c *echo.Context) error {
 		itemID, err = items.StockCreate(tx, userID, req.Type, req.Name, req.Currency, page, req.Price, stockMin, stockMax, anchorDate, planningVisibility)
 	default:
 		itemID, err = items.CadenceCreate(tx, userID, req.Type, req.Name, req.Currency, page, req.Price, cadenceInterval, anchorDate, planningVisibility)
+	}
+	if err == nil && ending != nil {
+		err = items.End(tx, userID, itemID, *ending, today)
 	}
 	if err != nil {
 		return mapItemError(c, err)

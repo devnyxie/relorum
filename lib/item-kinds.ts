@@ -37,6 +37,9 @@ export interface ItemDraft {
   intervalDays: number;
   rangeMin: number;
   rangeMax: number;
+  // Its end when known up front: a loan's last payment, a fixed term; ""
+  // for none.
+  endsOn: string;
 }
 
 const KIND_DEFAULTS: Record<ItemType, { dateOffset: number; intervalDays: number; rangeMin: number; rangeMax: number }> = {
@@ -48,7 +51,7 @@ const KIND_DEFAULTS: Record<ItemType, { dateOffset: number; intervalDays: number
 
 export function newItemDraft(kind: ItemType, name = "", amount = ""): ItemDraft {
   const d = KIND_DEFAULTS[kind];
-  return { name, kind, amount, date: toISO(addDays(TODAY, d.dateOffset)), intervalDays: d.intervalDays, rangeMin: d.rangeMin, rangeMax: d.rangeMax };
+  return { name, kind, amount, date: toISO(addDays(TODAY, d.dateOffset)), intervalDays: d.intervalDays, rangeMin: d.rangeMin, rangeMax: d.rangeMax, endsOn: "" };
 }
 
 // Switching kind keeps what was typed and swaps in a schedule that makes sense for it.
@@ -71,6 +74,7 @@ export function draftFromPick(facts: PickFacts, kind: ItemType = facts.suggested
     intervalDays: interval,
     rangeMin: facts.intervalDays ? Math.max(1, Math.round(interval * 0.8)) : defaults.rangeMin,
     rangeMax: facts.intervalDays ? Math.max(2, Math.round(interval * 1.2)) : defaults.rangeMax,
+    endsOn: "",
   };
 }
 
@@ -111,8 +115,10 @@ export function toCreateDraft(draft: ItemDraft, facts: PickFacts | null, currenc
   const price = parseAmount(draft.amount) ?? undefined;
   const bank = facts?.source;
   const own = bank ? {} : { currency };
+  // A bill with its last payment known runs its course: paid off.
+  const ending = draft.endsOn ? { endsOn: draft.endsOn, paidOff: draft.kind === "obligation" || undefined } : undefined;
   if (draft.kind === "consumable" || draft.kind === "durable") {
-    return { type: draft.kind, name, anchorDate: draft.date, intervalMinDays: draft.rangeMin, intervalMaxDays: draft.rangeMax, price, bank, ...own };
+    return { type: draft.kind, name, anchorDate: draft.date, intervalMinDays: draft.rangeMin, intervalMaxDays: draft.rangeMax, price, bank, ending, ...own };
   }
-  return { type: draft.kind, name, anchorDate: draft.date, intervalDays: draft.intervalDays, price: price ?? 0, bank, ...own };
+  return { type: draft.kind, name, anchorDate: draft.date, intervalDays: draft.intervalDays, price: price ?? 0, bank, ending, ...own };
 }
