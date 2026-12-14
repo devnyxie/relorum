@@ -316,11 +316,3 @@ export function cadenceOptionsFor(type: ItemType) {
   return SUBSCRIPTION_CADENCES;
 }
 
-export type ItemTypeOption = { value: ItemType; label: string };
-
-export const ITEM_TYPE_OPTIONS: ItemTypeOption[] = [
-  { value: "consumable", label: "Consumable" },
-  { value: "subscription", label: "Subscription" },
-  { value: "durable", label: "Durable" },
-  { value: "obligation", label: "Obligation" },
-];

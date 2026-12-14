@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useAppState } from "@/lib/app-state";
 import { useBankConnectResult } from "@/lib/use-bank-connect-result";
-import { AddAnotherBank, BankPicker } from "@/components/app/bank-picker";
+import { AddAnotherBank, BankPicker, EnableBankingNote } from "@/components/app/bank-picker";
 import { IncomeSetup } from "@/components/app/income-setup";
 import { LoadError } from "@/components/app/load-error";
 import { recategorizeWithProgress } from "@/components/app/recategorize-progress";
@@ -50,9 +50,7 @@ export function BankSection() {
           <MaintenanceSection />
         </>
       )}
-      <p className="px-1 text-caption leading-relaxed text-faint">
-        Connected through Enable Banking, a licensed PSD2 provider. Relorum never sees your bank login.
-      </p>
+      <EnableBankingNote className="px-1 text-caption leading-relaxed text-faint" />
     </div>
   );
 }

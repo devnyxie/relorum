@@ -61,6 +61,8 @@ In the folder with your `docker-compose.yml`:
 
 ```bash
 mkdir -p secrets
+# Only needed if Relorum ran before this folder existed: Docker made it as root.
+sudo chown "$USER" secrets
 mv ~/Downloads/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.pem secrets/enablebanking.pem
 chmod 644 secrets/enablebanking.pem
 # Keeps the key and .env private to you; Docker still mounts secrets/ in.

@@ -10,6 +10,7 @@ database. Only the web app is exposed.
 
 ```bash
 mkdir relorum && cd relorum
+mkdir secrets
 curl -fsSLO https://raw.githubusercontent.com/devnyxie/relorum/main/docker-compose.yml
 curl -fsSL https://raw.githubusercontent.com/devnyxie/relorum/main/.env.example -o .env
 ```
@@ -27,7 +28,8 @@ POSTGRES_PASSWORD=
 
 `PUBLIC_URL` matters: your bank and sign-in providers redirect back to it,
 so it must be the address you actually use. To try Relorum on the same
-machine first, keep `http://localhost:3000`.
+machine first, keep `http://localhost:3000`. If you change `PORT`, change
+the port in `PUBLIC_URL` to match.
 
 Everything else in `.env` is optional and described in
 [Configuration](../configuration/).

@@ -26,7 +26,7 @@ export function DoneStep() {
       detail:
         bankConnections.length > 0
           ? bankConnections.map(bankLabel).join(", ")
-          : "Not connected yet. Connect one any time in Settings → Bank.",
+          : "Not connected yet. Connect one any time in Settings → Banks & accounts.",
     },
     {
       label: "Tracked payments",

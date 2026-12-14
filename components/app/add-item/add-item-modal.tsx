@@ -39,6 +39,7 @@ import { MonthStrip } from "./month-strip";
 import { MonthlyImpact } from "./monthly-impact";
 import { PriceHistory } from "./price-history";
 import { numericInput } from "@/lib/numeric-input";
+import { useInstanceStatus } from "@/lib/instance-api";
 
 const morph = { type: "spring", bounce: 0, duration: 0.45 } as const;
 const reveal = { type: "spring", bounce: 0, duration: 0.4 } as const;
@@ -74,6 +75,7 @@ export function AddItemModal({
   initialSeriesId?: string | null;
 }) {
   const { items, bankState } = useAppState();
+  const instance = useInstanceStatus();
   const currency = usePrimaryCurrency();
   const severalAccounts = useSeveralAccounts();
   const [payees, setPayees] = useState<BankPayee[] | null>(null);
@@ -222,7 +224,7 @@ export function AddItemModal({
                   ))}
                 </div>
               </section>
-              {bankState === "none" && (
+              {bankState === "none" && instance?.features.bank && (
                 <p className="text-footnote text-muted-foreground">
                   <Link href="/settings/bank" onClick={onClose} className="text-accent hover:underline">
                     Connect a bank

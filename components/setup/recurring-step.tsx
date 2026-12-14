@@ -25,7 +25,7 @@ export function RecurringStep() {
               </p>
             ) : (
               <p className="text-footnote text-muted-foreground">
-                Nothing repeats often enough yet. As more transactions come in, suggestions appear in Settings → Bank.
+                Nothing repeats often enough yet. As more transactions come in, suggestions appear in Settings → Banks & accounts.
               </p>
             )}
           </StepCard>

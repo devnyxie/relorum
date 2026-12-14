@@ -1,4 +1,5 @@
 import type { PaletteColor } from "./palette";
+import { timesPerMonth } from "./interval";
 
 export type ItemType = "consumable" | "subscription" | "durable" | "obligation";
 
@@ -141,25 +142,25 @@ export const TYPE_META: Record<
   { label: string; colorVar: string; dotClass: string; textClass: string }
 > = {
   consumable: {
-    label: "Consumable",
+    label: "Runs out",
     colorVar: "var(--type-consumable)",
     dotClass: "bg-type-consumable",
     textClass: "text-type-consumable",
   },
   subscription: {
-    label: "Subscription",
+    label: "Charges regularly",
     colorVar: "var(--type-subscription)",
     dotClass: "bg-type-subscription",
     textClass: "text-type-subscription",
   },
   durable: {
-    label: "Durable",
+    label: "Wears out",
     colorVar: "var(--type-durable)",
     dotClass: "bg-type-durable",
     textClass: "text-type-durable",
   },
   obligation: {
-    label: "Obligation",
+    label: "Falls due",
     colorVar: "var(--type-obligation)",
     dotClass: "bg-type-obligation",
     textClass: "text-type-obligation",
@@ -469,7 +470,7 @@ export function monthlyEquivalent(item: Item): number {
   if (!isRunning(item)) return 0;
   if (item.monthlySpend != null) return item.monthlySpend;
   if (item.price == null) return 0;
-  return item.price * (30 / item.avgIntervalDays);
+  return item.price * timesPerMonth(item.avgIntervalDays);
 }
 
 // An item's amount in the primary currency, for sums and comparisons

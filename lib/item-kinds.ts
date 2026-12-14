@@ -1,7 +1,8 @@
 import { CalendarClock, Hourglass, Repeat, Wrench, type LucideIcon } from "lucide-react";
-import { TODAY, addDays, fromISO, toISO, type ItemType } from "./domain";
+import { TODAY, TYPE_META, addDays, fromISO, toISO, type ItemType } from "./domain";
 import type { PickFacts } from "./bank-picks";
 import type { CreateItemDraft } from "./items-api";
+import { timesPerMonth } from "./interval";
 
 // The four item types in the words people think about them in: what the
 // thing does, not what it's called in the code.
@@ -17,10 +18,10 @@ export interface KindCopy {
 }
 
 export const KIND_COPY: Record<ItemType, KindCopy> = {
-  consumable: { title: "Runs out", example: "Coffee, filters, detergent", dateLabel: "Last bought", shape: "range", icon: Hourglass },
-  subscription: { title: "Charges regularly", example: "Streaming, software, memberships", dateLabel: "Next renewal", shape: "cadence", icon: Repeat },
-  durable: { title: "Wears out", example: "Water filter, tyres, mattress", dateLabel: "Last replaced", shape: "range", icon: Wrench },
-  obligation: { title: "Falls due", example: "Rent, insurance, car tax", dateLabel: "Due date", shape: "cadence", icon: CalendarClock },
+  consumable: { title: TYPE_META.consumable.label, example: "Coffee, filters, detergent", dateLabel: "Last bought", shape: "range", icon: Hourglass },
+  subscription: { title: TYPE_META.subscription.label, example: "Streaming, software, memberships", dateLabel: "Next renewal", shape: "cadence", icon: Repeat },
+  durable: { title: TYPE_META.durable.label, example: "Water filter, tyres, mattress", dateLabel: "Last replaced", shape: "range", icon: Wrench },
+  obligation: { title: TYPE_META.obligation.label, example: "Rent, insurance, car tax", dateLabel: "Due date", shape: "cadence", icon: CalendarClock },
 };
 
 export const KIND_ORDER: ItemType[] = ["consumable", "subscription", "durable", "obligation"];
@@ -91,7 +92,7 @@ function cycleDays(draft: ItemDraft): number {
 // flow shows is the one Home will add to its total.
 export function draftMonthlyCost(draft: ItemDraft): number | null {
   const amount = parseAmount(draft.amount);
-  return amount == null ? null : amount * (30 / Math.max(1, cycleDays(draft)));
+  return amount == null ? null : amount * timesPerMonth(cycleDays(draft));
 }
 
 // What the new item adds to the monthly total once saved. A whole shop

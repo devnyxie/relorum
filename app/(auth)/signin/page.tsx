@@ -15,6 +15,7 @@ import { PasswordInput } from "@/components/auth/password-input";
 import { OAuthButtons, OrDivider, enabledProviders } from "@/components/auth/oauth-buttons";
 import { useInstanceStatus } from "@/lib/instance-api";
 import { CodeStep } from "@/components/auth/code-step";
+import { leaveForSession } from "@/lib/session-nav";
 
 export default function SignInPage() {
   return (
@@ -63,7 +64,7 @@ function SignInForm() {
       const result = await login({ email: email.trim(), password });
       rememberLogin("password");
       if (needsVerification(result)) setVerifying(result.email);
-      else router.push("/");
+      else leaveForSession("/");
     } catch (err) {
       setFormError(authErrorMessage(err, "Couldn't sign you in. Try again."));
       setLoading(false);
@@ -79,7 +80,7 @@ function SignInForm() {
           submitLabel="Verify and sign in"
           onSubmit={async (code) => {
             await verifyEmail({ email: verifying, code });
-            router.push("/");
+            leaveForSession("/");
           }}
           onResend={() => resendVerification(verifying)}
           onBack={() => setVerifying(null)}

@@ -4,6 +4,7 @@ import { Repeat, Store, X } from "lucide-react";
 import type { Item, ItemRule } from "@/lib/domain";
 import { accountScope } from "@/lib/bank-picks";
 import { useSeveralAccounts } from "@/lib/use-several-accounts";
+import { useAppState } from "@/lib/app-state";
 
 // What the item follows at the bank - a bill, or every charge from a shop -
 // each removable, and one action to add more (the picker lives with the page,
@@ -18,6 +19,7 @@ export function ItemBankSection({
   onUnfollow: (ruleId: string) => void;
 }) {
   const severalAccounts = useSeveralAccounts();
+  const { bankState } = useAppState();
   const charges = item.history.filter((e) => e.fromBank).length;
 
   return (
@@ -28,9 +30,11 @@ export function ItemBankSection({
       {item.rules.length === 0 && (
         <span>{charges ? `${charges} ${charges === 1 ? "charge" : "charges"} added by hand` : "Manual"}</span>
       )}
-      <button type="button" onClick={onAdd} className="text-footnote font-medium text-accent transition-colors hover:underline">
-        {item.rules.length ? "Add more" : "Link a bank payment"}
-      </button>
+      {bankState !== "none" && (
+        <button type="button" onClick={onAdd} className="text-footnote font-medium text-accent transition-colors hover:underline">
+          {item.rules.length ? "Add more" : "Link a bank payment"}
+        </button>
+      )}
     </div>
   );
 }

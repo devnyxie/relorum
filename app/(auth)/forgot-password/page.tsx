@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useState, type FormEvent } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,7 @@ import { AuthField, AuthHeading } from "@/components/auth/auth-field";
 import { useInstanceStatus } from "@/lib/instance-api";
 import { CodeStep } from "@/components/auth/code-step";
 import { NewPasswordFields } from "@/components/auth/new-password-fields";
+import { leaveForSession } from "@/lib/session-nav";
 
 export default function ForgotPasswordPage() {
   return (
@@ -27,7 +28,6 @@ export default function ForgotPasswordPage() {
 // back in if that login is gone: the code sets a first password.
 function ForgotPasswordForm() {
   const instance = useInstanceStatus();
-  const router = useRouter();
   const [email, setEmail] = useState(useSearchParams().get("email") ?? "");
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [password, setPassword] = useState("");
@@ -68,7 +68,7 @@ function ForgotPasswordForm() {
           canSubmit={passwordOk}
           onSubmit={async (code) => {
             await resetPassword({ email: sentTo, code, password });
-            router.push("/");
+            leaveForSession("/");
           }}
           onResend={() => forgotPassword(sentTo)}
           onBack={() => setSentTo(null)}

@@ -46,8 +46,9 @@ test: ## Go tests, against the relorum_test database only
 build: ## Production build of the web app
 	pnpm build
 
-images: ## Build both Docker images locally
-	docker compose build
+images: ## Build both images as :dev (run them with RELORUM_VERSION=dev)
+	docker build -t ghcr.io/devnyxie/relorum-web:dev --build-arg VERSION=dev .
+	docker build -t ghcr.io/devnyxie/relorum-api:dev --build-arg VERSION=dev server
 
 stop: ## Kill anything left on the dev ports (3000 web, 8090 API)
 	-lsof -ti:3000,8090 -sTCP:LISTEN | xargs kill

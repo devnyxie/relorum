@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -15,6 +15,7 @@ import { NewPasswordFields } from "@/components/auth/new-password-fields";
 import { OAuthButtons, OrDivider, enabledProviders } from "@/components/auth/oauth-buttons";
 import { previewInvite, useInstanceStatus } from "@/lib/instance-api";
 import { CodeStep } from "@/components/auth/code-step";
+import { leaveForSession } from "@/lib/session-nav";
 
 export default function SignUpPage() {
   return (
@@ -59,7 +60,6 @@ function useAdmission(invite: string): Admission {
 }
 
 function SignUpForm() {
-  const router = useRouter();
   const params = useSearchParams();
   const formRef = useRef<HTMLFormElement>(null);
   const invite = params.get("invite") ?? "";
@@ -108,7 +108,7 @@ function SignUpForm() {
         invite: invite || undefined,
       });
       if (needsVerification(result)) setVerifying(result.email);
-      else router.push("/");
+      else leaveForSession("/");
     } catch (err) {
       setFormError(authErrorMessage(err, "Couldn't create your account. Try again."));
     } finally {
@@ -125,7 +125,7 @@ function SignUpForm() {
           submitLabel="Verify and continue"
           onSubmit={async (code) => {
             await verifyEmail({ email: verifying, code });
-            router.push("/");
+            leaveForSession("/");
           }}
           onResend={() => resendVerification(verifying)}
           onBack={() => setVerifying(null)}

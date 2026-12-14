@@ -21,7 +21,7 @@ import {
   stockPhase,
   usesQuantityStock,
 } from "@/lib/domain";
-import { priceUnit } from "@/lib/interval";
+import { priceUnit, timesPerMonth } from "@/lib/interval";
 import { cn } from "@/lib/utils";
 import { ApproxPrimary } from "./approx-primary";
 import { AutosaveText } from "./autosave-field";
@@ -72,8 +72,8 @@ function MoneyCard({ item, onEdit }: { item: Item; onEdit: (input: EditPayload) 
   const other =
     amount != null && !shop && !isStockType(item) && item.lifecycle === "active"
       ? item.avgIntervalDays < 300
-        ? `${formatPrice((amount * 365) / item.avgIntervalDays, item.currency)} a year`
-        : `≈ ${formatPrice((amount * 30.44) / item.avgIntervalDays, item.currency)} a month`
+        ? `${formatPrice(amount * timesPerMonth(item.avgIntervalDays) * 12, item.currency)} a year`
+        : `≈ ${formatPrice(amount * timesPerMonth(item.avgIntervalDays), item.currency)} a month`
       : null;
 
   return (

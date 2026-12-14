@@ -161,7 +161,8 @@ export function HomeView({
   const { user } = useAuth();
   const currency = usePrimaryCurrency();
   const stats = useHomeStats(items, currency);
-  const { bankState } = useAppState();
+  const { bankState, accounts } = useAppState();
+  const hasAccounts = bankState === "connected" || accounts.length > 0;
   // Picked once per mount (not on every render, or the text would jump
   // around while the page stays open) - recomputes if the user object
   // arrives after the initial render (auth loads async).
@@ -194,12 +195,15 @@ export function HomeView({
         // elements - see items-view.tsx's identical comment.
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
-            {bankState === "none" && (
-              <Card className={cn("py-0", GLASS)}>
-                <NoBankEmpty description="Relorum fills in your bills, subscriptions and spending from your bank." />
-              </Card>
+            {hasAccounts ? (
+              <HomeBalance />
+            ) : (
+              bankState === "none" && (
+                <Card className={cn("py-0", GLASS)}>
+                  <NoBankEmpty description="Relorum fills in your bills, subscriptions and spending from your bank." />
+                </Card>
+              )
             )}
-            {bankState === "connected" && <HomeBalance />}
             <MonthlySpendWidget
               value={stats.monthlySpend}
               currency={currency}

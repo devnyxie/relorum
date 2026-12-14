@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.1.1",
+    "date": "2026-12-14",
+    "title": "Smoother first run",
+    "highlights": [
+      "Creating the first account, signing in and signing out now land on the right page straight away",
+      "Without bank sync, Home and the setup offer accounts you keep by hand instead of a bank you can't connect",
+      "Yearly and monthly costs count a monthly bill 12 times a year, not every 30 days",
+      "Item types read the same everywhere: Runs out, Charges regularly, Wears out, Falls due"
+    ]
+  },
+  {
     "version": "1.1.0",
     "date": "2026-12-14",
     "title": "Everything can end",

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -200,8 +201,15 @@ func main() {
 		}
 	}
 
+	// A command prints its own result; the services' startup notes would
+	// bury it.
+	if len(os.Args) > 1 {
+		log.SetOutput(io.Discard)
+	}
 	app := &App{}
-	if err := app.init(); err != nil {
+	err := app.init()
+	log.SetOutput(os.Stderr)
+	if err != nil {
 		log.Printf("Failed to initialize app: %v", err)
 		os.Exit(1)
 	}

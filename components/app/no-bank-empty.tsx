@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Landmark, Loader2, RefreshCw } from "lucide-react";
+import { Landmark, Loader2, RefreshCw, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -12,6 +12,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { useAppState } from "@/lib/app-state";
+import { useInstanceStatus } from "@/lib/instance-api";
 
 // The empty state of anything that only fills in from a bank: asks for a
 // connection when there is none, and says a sync is on its way when there is.
@@ -26,6 +27,7 @@ export function NoBankEmpty({
   className?: string;
 }) {
   const { bankState, bankSyncing, bankSync, syncBank } = useAppState();
+  const instance = useInstanceStatus();
 
   if (bankState === "connected") {
     const canSync = !bankSyncing && !bankSync?.next_sync_at;
@@ -54,18 +56,20 @@ export function NoBankEmpty({
     );
   }
 
+  // Without bank sync on this instance, accounts kept by hand are the way in.
+  const canConnect = instance?.features.bank ?? true;
   return (
     <Empty className={className}>
       <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <Landmark />
-        </EmptyMedia>
-        <EmptyTitle>{title}</EmptyTitle>
-        <EmptyDescription>{description}</EmptyDescription>
+        <EmptyMedia variant="icon">{canConnect ? <Landmark /> : <Wallet />}</EmptyMedia>
+        <EmptyTitle>{canConnect ? title : "No accounts yet"}</EmptyTitle>
+        <EmptyDescription>
+          {canConnect ? description : "Add cash or any account by hand, and update its balance now and then."}
+        </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
         <Button size="lg" nativeButton={false} render={<Link href="/settings/bank" />}>
-          Connect a bank
+          {canConnect ? "Connect a bank" : "Add an account"}
         </Button>
       </EmptyContent>
     </Empty>

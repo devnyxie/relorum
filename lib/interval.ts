@@ -19,6 +19,15 @@ export function presetForDays(days: number) {
 
 const MONTH = 30.44;
 
+// Presets are calendar cadences: a monthly bill is paid 12 times a year,
+// not 365/30. Anything else is measured in days.
+const PER_MONTH: Record<string, number> = { weekly: 52 / 12, monthly: 1, quarterly: 1 / 3, semiannual: 1 / 6, yearly: 1 / 12 };
+
+export function timesPerMonth(days: number): number {
+  const preset = presetForDays(days);
+  return preset ? PER_MONTH[preset.value] : MONTH / Math.max(1, days);
+}
+
 function wholeMonths(days: number): number | null {
   const months = Math.round(days / MONTH);
   return months >= 2 && Math.abs(days - months * MONTH) <= 3 ? months : null;

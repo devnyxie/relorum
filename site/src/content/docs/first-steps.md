@@ -12,7 +12,7 @@ step can be skipped and changed later in Settings.
    to the primary currency for totals.
 2. **Bank.** Connect a bank (see [Connect your bank](../enable-banking/)).
    You can add more later.
-3. **Payments that repeat.** Relorum lists the recurring payments it found
+3. **Payments that repeat**, once a bank is connected. Relorum lists the recurring payments it found
    in your history: rent, salary, subscriptions, bills. Pick the ones to
    follow; they appear on Home and in the calendar with their next date.
 4. **Goals.** Optionally, something to save toward.

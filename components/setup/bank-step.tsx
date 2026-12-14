@@ -1,14 +1,14 @@
 "use client";
 
 import { Loader2 } from "lucide-react";
-import { AddAnotherBank, BankPicker } from "@/components/app/bank-picker";
+import { AddAnotherBank, BankPicker, EnableBankingNote } from "@/components/app/bank-picker";
 import { LoadError } from "@/components/app/load-error";
 import { SettingsSection } from "@/components/app/settings/settings-list";
 import { BankRow } from "@/components/app/settings/bank/bank-row";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAppState } from "@/lib/app-state";
 import { useBankConnectResult } from "@/lib/use-bank-connect-result";
-import { StepCard, StepHeader, StepNote } from "./step-parts";
+import { StepCard, StepHeader } from "./step-parts";
 
 const RETURN_TO = "/setup/bank";
 
@@ -46,9 +46,7 @@ export function BankStep() {
           )}
         </>
       )}
-      <StepNote>
-        Connected through Enable Banking, a licensed PSD2 provider. Relorum never sees your bank login.
-      </StepNote>
+      <EnableBankingNote className="px-1 text-caption leading-relaxed text-faint" />
     </>
   );
 }

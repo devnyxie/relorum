@@ -1,14 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Loader2, X } from "lucide-react";
-import { useAuth } from "@/lib/auth-context";
 import { REAUTH_REQUIRED, deleteAccount, type LinkedLogin } from "@/lib/auth-api";
 import { ProviderReauthButtons } from "./reauth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { leaveForSession } from "@/lib/session-nav";
 
 const WHAT_GOES = [
   "Every tracked item, its history and page",
@@ -58,8 +57,6 @@ function DeleteForm({
   providers: LinkedLogin["provider"][];
   onCancel: () => void;
 }) {
-  const { refresh } = useAuth();
-  const router = useRouter();
   const [typedEmail, setTypedEmail] = useState("");
   const [password, setPassword] = useState("");
   const [deleting, setDeleting] = useState(false);
@@ -76,8 +73,7 @@ function DeleteForm({
     setError(null);
     try {
       await deleteAccount({ email: typedEmail.trim(), password });
-      await refresh();
-      router.replace("/signin");
+      leaveForSession("/signin");
     } catch (err) {
       const message = err instanceof Error ? err.message : "Couldn't delete your account";
       if (message === REAUTH_REQUIRED) setNeedsReauth(true);

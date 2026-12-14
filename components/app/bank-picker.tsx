@@ -22,8 +22,18 @@ import { cn } from "@/lib/utils";
 // sends the browser back to returnTo (Settings by default).
 export function BankPicker({ returnTo }: { returnTo?: string } = {}) {
   const instance = useInstanceStatus();
-  if (instance && !instance.features.bank) return <BankSyncNotSetUp />;
+  if (!instance) return null;
+  if (!instance.features.bank) return <BankSyncNotSetUp />;
   return <ConnectableBankPicker returnTo={returnTo} />;
+}
+
+// Only true once the instance can actually connect banks.
+export function EnableBankingNote({ className }: { className?: string }) {
+  const instance = useInstanceStatus();
+  if (!instance?.features.bank) return null;
+  return (
+    <p className={className}>Connected through Enable Banking, a licensed PSD2 provider. Relorum never sees your bank login.</p>
+  );
 }
 
 // The instance has no Enable Banking app yet: only its owner can fix that.
