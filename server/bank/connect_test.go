@@ -15,7 +15,7 @@ func TestStoreSession_ReconnectMovesAccountAndKeepsHistory(t *testing.T) {
 	first := &Session{SessionID: "sess-1", Accounts: []SessionAccount{
 		{UID: uuid.NewString(), AccountID: "PL001", Name: "Main", Currency: "PLN", IdentificationHash: "hash-" + userID.String()},
 	}}
-	if _, err := s.storeSession(userID, "Test Bank", "PL", first, nil); err != nil {
+	if _, err := s.storeSession(userID, "Test Bank", "PL", first); err != nil {
 		t.Fatalf("first storeSession: %v", err)
 	}
 	var accountID, firstConn uuid.UUID
@@ -37,7 +37,7 @@ func TestStoreSession_ReconnectMovesAccountAndKeepsHistory(t *testing.T) {
 	renewed := &Session{SessionID: "sess-2", Accounts: []SessionAccount{
 		{UID: uuid.NewString(), AccountID: "PL001", Name: "Main", Currency: "PLN", IdentificationHash: "hash-" + userID.String()},
 	}}
-	if _, err := s.storeSession(userID, "Test Bank", "PL", renewed, nil); err != nil {
+	if _, err := s.storeSession(userID, "Test Bank", "PL", renewed); err != nil {
 		t.Fatalf("renewal storeSession: %v", err)
 	}
 
@@ -77,7 +77,7 @@ func TestStoreSession_SecondBankAddsAlongside(t *testing.T) {
 		sess := &Session{SessionID: uuid.NewString(), Accounts: []SessionAccount{
 			{UID: uuid.NewString(), Name: bank, Currency: "PLN", IdentificationHash: bank + userID.String()},
 		}}
-		if _, err := s.storeSession(userID, bank, "PL", sess, nil); err != nil {
+		if _, err := s.storeSession(userID, bank, "PL", sess); err != nil {
 			t.Fatalf("storeSession %d: %v", i, err)
 		}
 	}

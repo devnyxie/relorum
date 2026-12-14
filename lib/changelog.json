@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.1.2",
+    "date": "2026-12-14",
+    "title": "Leftovers removed",
+    "highlights": [
+      "Raw bank responses are no longer kept on the server; whoever runs Relorum can't download another person's latest sync",
+      "Developer tools left over from the old admin page are gone"
+    ]
+  },
+  {
     "version": "1.1.1",
     "date": "2026-12-14",
     "title": "Smoother first run",

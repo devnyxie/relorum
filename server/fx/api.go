@@ -30,7 +30,7 @@ type coverage struct {
 	MissingSelectable []string `json:"missingSelectable"`
 }
 
-// Status - GET /admin/fx - admin-gated. Each source's freshness and health,
+// Status - GET /instance/fx, owner only. Each source's freshness and health,
 // and what fx_daily covers.
 func (s *Service) Status(c *echo.Context) error {
 	ctx := c.Request().Context()

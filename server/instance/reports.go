@@ -1,8 +1,6 @@
-// Package admin holds the owner-only reported-transaction review.
-package admin
+package instance
 
 import (
-	"database/sql"
 	"log"
 	"time"
 
@@ -10,13 +8,7 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-type Service struct {
-	DB *sql.DB
-}
-
-func NewService(db *sql.DB) *Service {
-	return &Service{DB: db}
-}
+// Transactions people flagged as wrongly categorized, for the owner to review.
 
 type reportedTransaction struct {
 	ID                uuid.UUID `json:"id"`
@@ -33,9 +25,9 @@ type reportedTransaction struct {
 	CreatedAt         time.Time `json:"created_at"`
 }
 
-// ListReportedTransactions - GET /admin/reported-transactions - wrapped
-// in requireAuth + requireAdmin. Lists every flagged transaction across
-// every user (see server/expenses' ReportTransaction).
+// ListReportedTransactions - GET /instance/reports, owner only. Every
+// flagged transaction across every account (see server/expenses'
+// ReportTransaction).
 func (s *Service) ListReportedTransactions(c *echo.Context) error {
 	rows, err := s.DB.Query(
 		`SELECT r.id, u.email, r.counterparty_name, r.description, r.category, r.amount, r.currency,
@@ -65,10 +57,8 @@ func (s *Service) ListReportedTransactions(c *echo.Context) error {
 	return c.JSON(200, reports)
 }
 
-// DismissReportedTransaction - DELETE /admin/reported-transactions/:id -
-// wrapped in requireAuth + requireAdmin. Dismisses a report once
-// reviewed - the table had no delete path before this, since
-// reportTransaction only ever inserted.
+// DismissReportedTransaction - DELETE /instance/reports/:id, owner only:
+// a report is done once reviewed.
 func (s *Service) DismissReportedTransaction(c *echo.Context) error {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {

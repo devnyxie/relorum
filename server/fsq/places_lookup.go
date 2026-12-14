@@ -7,7 +7,6 @@ import (
 	"unicode"
 
 	"github.com/devnyxie/relorum/merchants"
-	"github.com/labstack/echo/v5"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -18,8 +17,7 @@ import (
 const fsqAmbiguityMargin = 0.05
 
 // fsqWordSimThreshold gates how confident a word_similarity() match must
-// be to auto-apply a category with no human confirmation. Not deeply
-// tuned - see the dry-run admin endpoint for reviewing real match quality.
+// be to auto-apply a category with no human confirmation. Not deeply tuned.
 const fsqWordSimThreshold = 0.6
 
 // fsqStrongMajorityFraction: fraction of near-tied candidates (see
@@ -653,101 +651,4 @@ func (s *Service) CategorizeWithFallback(patterns []merchants.MerchantPattern, c
 	}
 
 	return appCategory, cleanName, false, fsqPlaceID
-}
-
-// dryRunFSQMatchesLimit caps the admin dry-run scan - a review sample, not
-// a full backfill (see server/expenses' RecategorizeAll for that).
-const dryRunFSQMatchesLimit = 200
-
-type fsqDryRunResult struct {
-	TransactionID     string  `json:"transaction_id"`
-	Counterparty      string  `json:"counterparty"`
-	Description       string  `json:"description"`
-	ExtractedCity     string  `json:"extracted_city"`
-	FSQPlaceID        string  `json:"fsq_place_id"`
-	FSQPlaceName      string  `json:"fsq_place_name"`
-	CategoryLabel     string  `json:"category_label"`
-	WordSim           float64 `json:"word_similarity"`
-	Ambiguous         bool    `json:"ambiguous"`
-	CategoryAmbiguous bool    `json:"category_ambiguous"`
-	AppCategory       string  `json:"app_category"`
-	WouldApply        bool    `json:"would_apply"`
-	WouldRename       bool    `json:"would_rename"`
-}
-
-// DryRunFSQMatches - GET /admin/fsq-places/dry-run, wrapped in
-// requireAuth+requireAdmin. Runs the same lookup CategorizeWithFallback
-// uses over currently-Uncategorized transactions across all users, but
-// only reports what *would* happen - never writes anything. Works
-// regardless of FallbackEnabled, so match quality can be reviewed before
-// the fallback is turned on for real.
-func (s *Service) DryRunFSQMatches(c *echo.Context) error {
-	// Joined through to accounts/bank_connections/users (same path
-	// as expenses.RecategorizeAll) rather than just bank_transactions -
-	// bestPlaceMatch needs each transaction's own user's country to scope
-	// its fsq_places queries correctly (see CategorizeWithFallback's doc
-	// comment).
-	rows, err := s.DB.Query(
-		`SELECT t.id, COALESCE(t.counterparty_name, ''), COALESCE(t.description, ''), u.country
-		 FROM bank_transactions t
-		 JOIN accounts ba ON ba.id = t.account_id
-		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 JOIN users u ON u.id = bc.user_id
-		 WHERE t.category = $1
-		 ORDER BY t.created_at DESC
-		 LIMIT $2`,
-		merchants.Uncategorized, dryRunFSQMatchesLimit,
-	)
-	if err != nil {
-		log.Println("Error querying uncategorized transactions for FSQ dry-run:", err)
-		return c.JSON(500, "internal server error")
-	}
-	defer rows.Close()
-
-	results := []fsqDryRunResult{}
-	for rows.Next() {
-		var id, counterparty, description, country string
-		if err := rows.Scan(&id, &counterparty, &description, &country); err != nil {
-			continue
-		}
-
-		name := counterparty
-		city, ok := extractCity(counterparty, description, s.knownLocalities())
-		if !ok {
-			name, city, ok = extractRefundCity(description, s.knownLocalities())
-			if !ok {
-				name, city, ok = extractBlikCity(description, s.knownLocalities())
-				if !ok {
-					continue
-				}
-			}
-		}
-		match, err := s.bestPlaceMatch(name, city, country)
-		if err != nil || match == nil {
-			continue
-		}
-
-		result := fsqDryRunResult{
-			TransactionID:     id,
-			Counterparty:      counterparty,
-			Description:       description,
-			ExtractedCity:     city,
-			FSQPlaceID:        match.FSQPlaceID,
-			FSQPlaceName:      match.Name,
-			WordSim:           match.WordSim,
-			Ambiguous:         match.Ambiguous,
-			CategoryAmbiguous: match.CategoryAmbiguous,
-		}
-		if match.CategoryLabel.Valid {
-			result.CategoryLabel = match.CategoryLabel.String
-			if appCategory, ok := mapFSQCategoryToAppCategory(match.CategoryLabel.String); ok {
-				result.AppCategory = appCategory
-				result.WouldApply = isSatisfyingMatch(match)
-				result.WouldRename = result.WouldApply && !match.Ambiguous
-			}
-		}
-		results = append(results, result)
-	}
-
-	return c.JSON(200, results)
 }

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { SettingsLoading, SettingsRow, SettingsSection } from "@/components/app/settings/settings-list";
-import { getFxStatus, type FxSourceStatus, type FxStatus } from "@/lib/admin-api";
+import { getFxStatus, type FxSourceStatus, type FxStatus } from "@/lib/instance-api";
 import { fromISO, shortDate } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 

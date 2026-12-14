@@ -33,7 +33,7 @@ type correctionSuggestion struct {
 	SuggestedPattern  string    `json:"suggested_pattern"`
 }
 
-// GET /admin/merchant-categories/suggestions, owner only. Groups category_corrections across every user and drops
+// GET /instance/category-suggestions, owner only. Groups category_corrections across every user and drops
 // any group already covered by an existing pattern (checked by running
 // the real Categorize()). Purely informational, for the next seed.go PR -
 // nothing here acts on it automatically.

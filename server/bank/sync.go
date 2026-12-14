@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"log"
 	"strconv"
@@ -97,10 +96,6 @@ func (s *Service) syncAccounts(eb *EnableBankingClient, userID, connID uuid.UUID
 	rows.Close()
 
 	fullWindowStart := time.Now().AddDate(0, 0, -RecentTransactionsDays)
-	// Every page across every account - the debug download should show
-	// everything the sync actually pulled, not just the first page.
-	var debugPages []json.RawMessage
-
 	// Loaded once for the whole sync, not per transaction.
 	patterns := merchants.LoadMerchantPatterns()
 
@@ -127,12 +122,7 @@ func (s *Service) syncAccounts(eb *EnableBankingClient, userID, connID uuid.UUID
 		touched := touchedDays{}
 		continuationKey := ""
 		for page := 0; page < 20; page++ {
-			txs, next, raw, err := eb.GetTransactionsPage(acc.uid, dateFrom, continuationKey)
-			if len(raw) > 0 {
-				// Saved even on error/decode failure - that's when the raw
-				// response matters most.
-				debugPages = append(debugPages, json.RawMessage(raw))
-			}
+			txs, next, err := eb.GetTransactionsPage(acc.uid, dateFrom, continuationKey)
 			if err != nil {
 				log.Println("Error fetching transactions:", err)
 				accountFailed = true
@@ -288,7 +278,7 @@ func (s *Service) syncAccounts(eb *EnableBankingClient, userID, connID uuid.UUID
 		// local data reflects Enable Banking as of this time," so a
 		// balance-fetch failure must block that advance too, even when
 		// transactions themselves succeeded.
-		balances, _, err := eb.GetAccountBalances(acc.uid)
+		balances, err := eb.GetAccountBalances(acc.uid)
 		if err != nil {
 			log.Println("Error fetching balances:", err)
 			accountFailed = true
@@ -334,10 +324,6 @@ func (s *Service) syncAccounts(eb *EnableBankingClient, userID, connID uuid.UUID
 				log.Println("Error updating last_synced_at:", err)
 			}
 		}
-	}
-
-	if combined, err := json.Marshal(map[string]any{"pages": debugPages}); err == nil {
-		s.Debug.Save("transactions", combined)
 	}
 
 	// Self-heals payment_series membership/stat drift every sync, not just

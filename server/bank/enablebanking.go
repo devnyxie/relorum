@@ -1,6 +1,5 @@
 // Package bank is the Enable Banking integration: consent flow, sync, and
-// the transaction/status HTTP API, plus the raw-response export/debug
-// helpers built on top of the same client.
+// the transaction/status HTTP API, plus the export built on the same client.
 package bank
 
 import (
@@ -110,8 +109,6 @@ func (c *EnableBankingClient) authToken() (string, error) {
 	return token.SignedString(c.PrivateKey)
 }
 
-// do returns the raw response body alongside decoding it into out, so
-// callers that need the exact raw shape (see server/debug) can get it.
 // PSU identifies the account holder behind a read they asked for. Banks
 // don't count such reads toward the daily unattended limit.
 type PSU struct {
@@ -130,24 +127,24 @@ func (c *EnableBankingClient) ForPSU(psu *PSU) *EnableBankingClient {
 	return &clone
 }
 
-func (c *EnableBankingClient) do(method, path string, body any, out any) ([]byte, error) {
+func (c *EnableBankingClient) do(method, path string, body any, out any) error {
 	var reqBody io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		reqBody = bytes.NewReader(b)
 	}
 
 	req, err := http.NewRequest(method, c.BaseURL+path, reqBody)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	tok, err := c.authToken()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Content-Type", "application/json")
@@ -158,13 +155,13 @@ func (c *EnableBankingClient) do(method, path string, body any, out any) ([]byte
 
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer resp.Body.Close()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	if resp.StatusCode >= 300 {
@@ -172,15 +169,15 @@ func (c *EnableBankingClient) do(method, path string, body any, out any) ([]byte
 		if resp.StatusCode == 429 && strings.Contains(string(respBody), "ASPSP_RATE_LIMIT_EXCEEDED") {
 			err = fmt.Errorf("%w: %s", ErrASPSPRateLimited, err)
 		}
-		return respBody, err
+		return err
 	}
 
 	if out != nil {
 		if err := json.Unmarshal(respBody, out); err != nil {
-			return respBody, fmt.Errorf("decoding response from %s %s: %w", method, path, err)
+			return fmt.Errorf("decoding response from %s %s: %w", method, path, err)
 		}
 	}
-	return respBody, nil
+	return nil
 }
 
 type ASPSP struct {
@@ -206,7 +203,7 @@ func (c *EnableBankingClient) ListASPSPs(country string) ([]ASPSP, error) {
 		path += "?country=" + country
 	}
 	var out listASPSPsResponse
-	if _, err := c.do(http.MethodGet, path, nil, &out); err != nil {
+	if err := c.do(http.MethodGet, path, nil, &out); err != nil {
 		return nil, err
 	}
 	return out.ASPSPs, nil
@@ -246,7 +243,7 @@ func (c *EnableBankingClient) StartAuth(aspspName, aspspCountry, redirectURL, st
 		PSUType:     "personal",
 	}
 	var out startAuthResponse
-	if _, err := c.do(http.MethodPost, "/auth", req, &out); err != nil {
+	if err := c.do(http.MethodPost, "/auth", req, &out); err != nil {
 		return "", err
 	}
 	return out.URL, nil
@@ -275,26 +272,43 @@ type Session struct {
 	Access    struct {
 		ValidUntil time.Time `json:"valid_until"`
 	} `json:"access"`
+	// Each account exactly as sent: its full details come only in this
+	// response, with no endpoint to fetch them again (ExportEnableBanking).
+	AccountsRaw []json.RawMessage `json:"-"`
+}
+
+func (s *Session) UnmarshalJSON(b []byte) error {
+	type plain Session
+	var p plain
+	if err := json.Unmarshal(b, &p); err != nil {
+		return err
+	}
+	var raw struct {
+		Accounts []json.RawMessage `json:"accounts"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	*s = Session(p)
+	s.AccountsRaw = raw.Accounts
+	return nil
 }
 
 // CreateSession exchanges the one-time `code` from the consent redirect for
 // a session, which carries the list of accounts the person granted access
 // to (their `uid` is what later transaction fetches use, not the IBAN).
-// Also returns the raw response body - see server/debug.
-func (c *EnableBankingClient) CreateSession(code string) (*Session, []byte, error) {
+func (c *EnableBankingClient) CreateSession(code string) (*Session, error) {
 	var out Session
-	raw, err := c.do(http.MethodPost, "/sessions", createSessionRequest{Code: code}, &out)
-	if err != nil {
-		return nil, raw, err
+	if err := c.do(http.MethodPost, "/sessions", createSessionRequest{Code: code}, &out); err != nil {
+		return nil, err
 	}
-	return &out, raw, nil
+	return &out, nil
 }
 
 // DeleteSession revokes an active consent session - Enable Banking closes
 // the PSU's bank consent automatically where the ASPSP supports it.
 func (c *EnableBankingClient) DeleteSession(sessionID string) error {
-	_, err := c.do(http.MethodDelete, "/sessions/"+sessionID, nil, nil)
-	return err
+	return c.do(http.MethodDelete, "/sessions/"+sessionID, nil, nil)
 }
 
 type TransactionAmount struct {
@@ -374,9 +388,8 @@ type transactionsResponse struct {
 
 // GetTransactionsPage fetches one page of transactions for an account.
 // Pass the previous response's ContinuationKey to fetch the next page, or
-// "" for the first page. Also returns the raw response body - see
-// server/debug.
-func (c *EnableBankingClient) GetTransactionsPage(accountUID, dateFrom, continuationKey string) ([]Transaction, string, []byte, error) {
+// "" for the first page.
+func (c *EnableBankingClient) GetTransactionsPage(accountUID, dateFrom, continuationKey string) ([]Transaction, string, error) {
 	path := fmt.Sprintf("/accounts/%s/transactions", accountUID)
 	sep := "?"
 	if dateFrom != "" {
@@ -387,11 +400,10 @@ func (c *EnableBankingClient) GetTransactionsPage(accountUID, dateFrom, continua
 		path += sep + "continuation_key=" + continuationKey
 	}
 	var out transactionsResponse
-	raw, err := c.do(http.MethodGet, path, nil, &out)
-	if err != nil {
-		return nil, "", raw, err
+	if err := c.do(http.MethodGet, path, nil, &out); err != nil {
+		return nil, "", err
 	}
-	return out.Transactions, out.ContinuationKey, raw, nil
+	return out.Transactions, out.ContinuationKey, nil
 }
 
 // AccountBalance is one balance view Enable Banking reports for an
@@ -457,13 +469,11 @@ type balancesResponse struct {
 }
 
 // GetAccountBalances fetches an account's current balances (one entry per
-// balance_type the ASPSP reports). Also returns the raw response body -
-// same convention as GetTransactionsPage.
-func (c *EnableBankingClient) GetAccountBalances(accountUID string) ([]AccountBalance, []byte, error) {
+// balance_type the ASPSP reports).
+func (c *EnableBankingClient) GetAccountBalances(accountUID string) ([]AccountBalance, error) {
 	var out balancesResponse
-	raw, err := c.do(http.MethodGet, fmt.Sprintf("/accounts/%s/balances", accountUID), nil, &out)
-	if err != nil {
-		return nil, raw, err
+	if err := c.do(http.MethodGet, fmt.Sprintf("/accounts/%s/balances", accountUID), nil, &out); err != nil {
+		return nil, err
 	}
-	return out.Balances, raw, nil
+	return out.Balances, nil
 }

@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { SettingsPage } from "@/components/app/settings/settings-page";
 import { INSTANCE_TABS, instanceTabHref } from "@/components/app/instance/instance-tabs";
 
-// A UX gate only: every /instance/* and /admin/* API route checks the owner
+// A UX gate only: every owner-only /instance/* API route checks the owner
 // role itself.
 export default function InstanceLayout({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();

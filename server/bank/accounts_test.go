@@ -20,7 +20,7 @@ func TestDisconnect_KeepsTheAccountForAReconnect(t *testing.T) {
 		}}
 	}
 
-	connID, err := s.storeSession(userID, "Test Bank", "PL", session("sess-a"), nil)
+	connID, err := s.storeSession(userID, "Test Bank", "PL", session("sess-a"))
 	if err != nil {
 		t.Fatalf("storeSession: %v", err)
 	}
@@ -68,7 +68,7 @@ func TestDisconnect_KeepsTheAccountForAReconnect(t *testing.T) {
 		t.Fatalf("after disconnect: %d transactions, %d series, detached %v; want 0, the followed one, true", transactions, series, detached)
 	}
 
-	if _, err := s.storeSession(userID, "Test Bank", "PL", session("sess-b"), nil); err != nil {
+	if _, err := s.storeSession(userID, "Test Bank", "PL", session("sess-b")); err != nil {
 		t.Fatalf("reconnect storeSession: %v", err)
 	}
 	var accounts int
@@ -95,14 +95,14 @@ func TestRenewal_KeepsTheBankName(t *testing.T) {
 			{UID: uuid.NewString(), AccountID: "PL-NAME-" + userID.String(), Name: "Main", Currency: "PLN", IdentificationHash: "hash-name-" + userID.String()},
 		}}
 	}
-	first, err := s.storeSession(userID, "Test Bank", "PL", session("sess-1"), nil)
+	first, err := s.storeSession(userID, "Test Bank", "PL", session("sess-1"))
 	if err != nil {
 		t.Fatalf("storeSession: %v", err)
 	}
 	if _, err := db.Exec(`UPDATE bank_connections SET custom_name='Dad''s bank' WHERE id=$1`, first); err != nil {
 		t.Fatal(err)
 	}
-	renewed, err := s.storeSession(userID, "Test Bank", "PL", session("sess-2"), nil)
+	renewed, err := s.storeSession(userID, "Test Bank", "PL", session("sess-2"))
 	if err != nil {
 		t.Fatalf("renewal storeSession: %v", err)
 	}

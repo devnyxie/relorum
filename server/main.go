@@ -14,14 +14,12 @@ import (
 	"syscall"
 
 	"github.com/devnyxie/relorum/accounts"
-	"github.com/devnyxie/relorum/admin"
 	"github.com/devnyxie/relorum/auth"
 	"github.com/devnyxie/relorum/avatars"
 	"github.com/devnyxie/relorum/balance"
 	"github.com/devnyxie/relorum/bank"
 	"github.com/devnyxie/relorum/customicons"
 	schema "github.com/devnyxie/relorum/db"
-	"github.com/devnyxie/relorum/debug"
 	"github.com/devnyxie/relorum/expenses"
 	"github.com/devnyxie/relorum/fsq"
 	"github.com/devnyxie/relorum/fx"
@@ -48,8 +46,6 @@ type App struct {
 	Auth        *auth.Service
 	OAuth       *oauth.Service
 	User        *user.Service
-	Admin       *admin.Service
-	Debug       *debug.Service
 	Instance    *instance.Service
 	Goals       *goals.Service
 	Accounts    *accounts.Service
@@ -122,8 +118,6 @@ func (a *App) init() error {
 	}
 	mailer := mail.FromEnv()
 	a.User = user.NewService(db, a.Auth, a.OAuth, google, github, mailer)
-	a.Admin = admin.NewService(db)
-	a.Debug = debug.NewService(db)
 	a.FX = fx.NewService(db)
 	a.Goals = goals.NewService(db, a.FX)
 	a.Accounts = accounts.NewService(db, a.FX)
@@ -143,7 +137,7 @@ func (a *App) init() error {
 	if err != nil {
 		log.Printf("Bank sync disabled: %v", err)
 	}
-	a.Bank = bank.NewService(db, eb, a.Merchants, a.FSQ, a.Payments, a.Debug)
+	a.Bank = bank.NewService(db, eb, a.Merchants, a.FSQ, a.Payments)
 	a.Instance = &instance.Service{DB: db, Version: version, Features: instance.Features{
 		Bank: eb != nil, Mail: mailer != nil, Google: google != nil, GitHub: github != nil,
 	}}
@@ -365,12 +359,10 @@ func main() {
 	// Merchant categories are read-only; the pattern list lives in
 	// server/merchants/seed.go, edited via pull request.
 	e.GET("/me/export/bank", app.Auth.RequireAuth(app.Bank.ExportEnableBanking))
-	e.GET("/admin/reported-transactions", owner(app.Admin.ListReportedTransactions))
-	e.DELETE("/admin/reported-transactions/:id", owner(app.Admin.DismissReportedTransaction))
-	e.GET("/admin/debug/:kind", owner(app.Debug.Get))
-	e.GET("/admin/merchant-categories/suggestions", owner(app.Merchants.GetCorrectionSuggestions))
-	e.GET("/admin/fsq-places/dry-run", owner(app.FSQ.DryRunFSQMatches))
-	e.GET("/admin/fx", owner(app.FX.Status))
+	e.GET("/instance/reports", owner(app.Instance.ListReportedTransactions))
+	e.DELETE("/instance/reports/:id", owner(app.Instance.DismissReportedTransaction))
+	e.GET("/instance/category-suggestions", owner(app.Merchants.GetCorrectionSuggestions))
+	e.GET("/instance/fx", owner(app.FX.Status))
 
 	app.FX.Start(ctx)
 	if os.Getenv("BANK_SYNC_BACKGROUND") != "off" {

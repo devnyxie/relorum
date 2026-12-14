@@ -9,7 +9,7 @@ import {
   listReportedTransactions,
   type CorrectionSuggestion,
   type ReportedTransaction,
-} from "@/lib/admin-api";
+} from "@/lib/instance-api";
 import { REPORT_REASONS } from "@/lib/bank-api";
 import { formatPrice } from "@/lib/domain";
 import { ISSUES_URL } from "@/lib/links";

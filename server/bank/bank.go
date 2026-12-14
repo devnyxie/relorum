@@ -11,7 +11,6 @@ import (
 
 	"github.com/devnyxie/relorum/auth"
 	"github.com/devnyxie/relorum/config"
-	"github.com/devnyxie/relorum/debug"
 	"github.com/devnyxie/relorum/fsq"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/devnyxie/relorum/payments"
@@ -29,11 +28,10 @@ type Service struct {
 	Merchants *merchants.Service
 	FSQ       *fsq.Service
 	Payments  *payments.Service
-	Debug     *debug.Service
 }
 
-func NewService(db *sql.DB, eb *EnableBankingClient, merchantsSvc *merchants.Service, fsqSvc *fsq.Service, paymentsSvc *payments.Service, debugSvc *debug.Service) *Service {
-	return &Service{DB: db, EB: eb, Merchants: merchantsSvc, FSQ: fsqSvc, Payments: paymentsSvc, Debug: debugSvc}
+func NewService(db *sql.DB, eb *EnableBankingClient, merchantsSvc *merchants.Service, fsqSvc *fsq.Service, paymentsSvc *payments.Service) *Service {
+	return &Service{DB: db, EB: eb, Merchants: merchantsSvc, FSQ: fsqSvc, Payments: paymentsSvc}
 }
 
 // How long a connection lasts before it must be renewed: as long as the
@@ -165,15 +163,13 @@ func (s *Service) BankCallback(c *echo.Context) error {
 		return back("error")
 	}
 
-	session, rawSession, err := s.EB.CreateSession(code)
-	// Saved even on error/decode failure, when the raw response matters most.
-	s.Debug.Save("session", rawSession)
+	session, err := s.EB.CreateSession(code)
 	if err != nil {
 		log.Println("Error creating Enable Banking session:", err)
 		return back("error")
 	}
 
-	connID, err := s.storeSession(userID, aspspName, aspspCountry, session, rawSession)
+	connID, err := s.storeSession(userID, aspspName, aspspCountry, session)
 	if err != nil {
 		log.Println("Error saving bank connection:", err)
 		return back("error")

@@ -3,7 +3,6 @@ package bank
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"log"
 	"time"
 
@@ -16,15 +15,7 @@ import (
 // account the user already has (same identification_hash) moves onto it,
 // history intact, instead of being duplicated; a connection left with no
 // accounts by that - the one being renewed - is revoked and removed.
-func (s *Service) storeSession(userID uuid.UUID, aspspName, aspspCountry string, session *Session, rawSession []byte) (uuid.UUID, error) {
-	// Enable Banking only ever sends an account's full details inline in
-	// this one-time session response, with no endpoint to re-fetch them
-	// later - captured now for ExportEnableBanking to use.
-	var raw struct {
-		Accounts []json.RawMessage `json:"accounts"`
-	}
-	_ = json.Unmarshal(rawSession, &raw)
-
+func (s *Service) storeSession(userID uuid.UUID, aspspName, aspspCountry string, session *Session) (uuid.UUID, error) {
 	for i := range session.Accounts {
 		if session.Accounts[i].Currency == "" {
 			session.Accounts[i].Currency = s.currencyFromBalances(userID, session.Accounts[i].UID)
@@ -53,8 +44,8 @@ func (s *Service) storeSession(userID uuid.UUID, aspspName, aspspCountry string,
 
 	for i, acc := range session.Accounts {
 		var info []byte
-		if i < len(raw.Accounts) {
-			info = raw.Accounts[i]
+		if i < len(session.AccountsRaw) {
+			info = session.AccountsRaw[i]
 		}
 		if err := attachAccount(tx, userID, connID, acc, info, now); err != nil {
 			return uuid.Nil, err
@@ -84,7 +75,7 @@ func (s *Service) storeSession(userID uuid.UUID, aspspName, aspspCountry string,
 // its balances', else the user's primary one.
 func (s *Service) currencyFromBalances(userID uuid.UUID, accountUID string) string {
 	if s.EB != nil {
-		balances, _, err := s.EB.GetAccountBalances(accountUID)
+		balances, err := s.EB.GetAccountBalances(accountUID)
 		if err != nil {
 			log.Println("Error fetching balances for an account's currency:", err)
 		}
