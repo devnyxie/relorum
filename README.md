@@ -36,10 +36,16 @@ there, what's coming out this month, and what's about to run out.
 - **Yours.** Your data stays in your Postgres. No accounts with us, no
   analytics, no subscription.
 
-Relorum works with banks in the EU and EEA that Enable Banking supports.
-Connecting them needs a free Enable Banking account for personal use; the
+## Supported banks
+
+Relorum connects to banks in all 27 EU countries, Iceland, Liechtenstein,
+Norway and the UK, through Enable Banking's PSD2 connections. Check yours in
+their [live list of supported banks](https://enablebanking.com/open-banking-apis).
+
+Connecting needs a free Enable Banking account for personal use; the
 [setup guide](https://relorum.com/docs/enable-banking/) walks through it
-in about 20 minutes.
+in about 20 minutes. Outside Europe, or for cash, accounts can be kept by
+hand.
 
 ## Self-hosting
 
