@@ -2,25 +2,95 @@ package fsq
 
 import (
 	"database/sql"
+	"log"
+	"strings"
 	"sync"
+	"time"
 )
 
-// Service is the Foursquare Places fallback categorizer, owning the
-// fallback-enabled gate and the process-lifetime known-localities cache.
+// Service categorizes merchants the seed patterns don't know by looking
+// them up in the Foursquare place data imported per country (see
+// datasets.go).
 type Service struct {
 	DB *sql.DB
-	// FallbackEnabled gates CategorizeWithFallback's Places lookup - false
-	// leaves it fully inert (the dry-run endpoint still works) so match
-	// quality can be reviewed before it writes a real category.
-	FallbackEnabled bool
 
-	// knownLocalitiesOnce/knownLocalitiesMap: process-lifetime cache of
-	// fsq_places.locality values, used by extractCity. Loaded once ever -
-	// fsq_places only changes via AutoLoadFSQPlacesIfEmpty, a restart-worthy event.
-	knownLocalitiesOnce sync.Once
-	knownLocalitiesMap  map[string]bool
+	// Imports run from a separate process, so the cache rechecks
+	// place_datasets now and then instead of trusting itself forever.
+	mu         sync.Mutex
+	checkedAt  time.Time
+	stamp      string
+	countries  map[string]bool
+	localities map[string]bool
 }
 
-func NewService(db *sql.DB, fallbackEnabled bool) *Service {
-	return &Service{DB: db, FallbackEnabled: fallbackEnabled}
+func NewService(db *sql.DB) *Service {
+	return &Service{DB: db}
+}
+
+const datasetsRecheck = time.Minute
+
+// refresh reloads the cached countries and localities when an import or
+// removal changed place_datasets since the last check.
+func (s *Service) refresh() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.countries != nil && time.Since(s.checkedAt) < datasetsRecheck {
+		return
+	}
+	s.checkedAt = time.Now()
+
+	rows, err := s.DB.Query(`SELECT country, imported_at FROM place_datasets ORDER BY country`)
+	if err != nil {
+		log.Println("Error loading place datasets:", err)
+		if s.countries == nil {
+			s.countries, s.localities = map[string]bool{}, map[string]bool{}
+		}
+		return
+	}
+	countries := map[string]bool{}
+	var stamp strings.Builder
+	for rows.Next() {
+		var country string
+		var importedAt time.Time
+		if err := rows.Scan(&country, &importedAt); err != nil {
+			continue
+		}
+		countries[country] = true
+		stamp.WriteString(country + importedAt.String() + ";")
+	}
+	rows.Close()
+	if s.localities != nil && stamp.String() == s.stamp {
+		return
+	}
+
+	localities := map[string]bool{}
+	if len(countries) > 0 {
+		lrows, err := s.DB.Query(`SELECT DISTINCT fsq_immutable_unaccent(lower(locality)) FROM fsq_places WHERE locality IS NOT NULL`)
+		if err != nil {
+			log.Println("Error loading known place localities:", err)
+			return
+		}
+		for lrows.Next() {
+			var locality string
+			if err := lrows.Scan(&locality); err == nil {
+				localities[strings.ToUpper(locality)] = true
+			}
+		}
+		lrows.Close()
+	}
+	s.stamp, s.countries, s.localities = stamp.String(), countries, localities
+}
+
+func (s *Service) hasCountry(country string) bool {
+	s.refresh()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.countries[country]
+}
+
+func (s *Service) knownLocalities() map[string]bool {
+	s.refresh()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.localities
 }

@@ -43,7 +43,7 @@ func seedTransactionWithBalance(t *testing.T, db *sql.DB, accountID uuid.UUID, b
 
 func newTestService(db *sql.DB) *Service {
 	rates := fx.NewService(db)
-	return &Service{DB: db, Goals: &goals.Service{DB: db, FX: rates}, FSQ: fsq.NewService(db, false), Payments: payments.NewService(db), FX: rates}
+	return &Service{DB: db, Goals: &goals.Service{DB: db, FX: rates}, FSQ: fsq.NewService(db), Payments: payments.NewService(db), FX: rates}
 }
 
 func overview(t *testing.T, svc *Service, userID uuid.UUID, now time.Time) expensesView {

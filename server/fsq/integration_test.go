@@ -19,8 +19,8 @@ func testDB(t *testing.T) *sql.DB {
 	t.Helper()
 	db := testdb.Open(t)
 	var loaded bool
-	if err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM fsq_places)`).Scan(&loaded); err != nil || !loaded {
-		t.Skip("fsq_places not loaded - skipping (see server/db/fsq_import)")
+	if err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM place_datasets WHERE country = 'PL')`).Scan(&loaded); err != nil || !loaded {
+		t.Skip("fsq_places not loaded - skipping (relorum import-places pl)")
 	}
 	return db
 }
@@ -29,7 +29,7 @@ func TestCategorizeWithFallback_RealTransactionShapes(t *testing.T) {
 	db := testDB(t)
 	defer db.Close()
 
-	svc := fsq.NewService(db, true)
+	svc := fsq.NewService(db)
 	patterns := merchants.LoadMerchantPatterns()
 
 	tests := []struct {

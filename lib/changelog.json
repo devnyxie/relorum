@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.2.0",
+    "date": "2026-12-14",
+    "title": "Place data for everyone",
+    "highlights": [
+      "Any instance can now import a country's shops and restaurants with relorum import-places pl, so payments at places the built-in list doesn't know get a category",
+      "Importing re-categorizes existing payments for people in that country, keeping categories set by hand",
+      "Settings › Instance › Status shows which countries are loaded"
+    ]
+  },
+  {
     "version": "1.1.2",
     "date": "2026-12-14",
     "title": "Leftovers removed",

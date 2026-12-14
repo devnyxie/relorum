@@ -153,3 +153,11 @@ export async function getFxStatus(): Promise<FxStatus> {
   if (!res.ok) throw new Error("failed to load exchange rate status");
   return res.json();
 }
+
+export interface PlaceDataset {
+  country: string;
+  places: number;
+  imported_at: string;
+}
+
+export const listPlaceDatasets = () => apiRequest<PlaceDataset[]>("/instance/places");

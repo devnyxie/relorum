@@ -7,6 +7,7 @@ import { docsUrl } from "@/lib/links";
 import { cn } from "@/lib/utils";
 import { SettingsRow, SettingsSection } from "@/components/app/settings/settings-list";
 import { ExchangeRatesSection } from "./exchange-rates-section";
+import { PlaceDataSection } from "./place-data-section";
 
 // What each optional service gives people, and where its setup is explained.
 const FEATURES: { key: keyof Status["features"]; label: string; on: string; off: string; doc: string }[] = [
@@ -80,6 +81,8 @@ export function InstanceStatus() {
           <span className="text-footnote text-foreground tabular-nums">{status?.version ?? "…"}</span>
         </SettingsRow>
       </SettingsSection>
+
+      <PlaceDataSection />
 
       <ExchangeRatesSection />
     </div>

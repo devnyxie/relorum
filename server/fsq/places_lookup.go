@@ -2,7 +2,6 @@ package fsq
 
 import (
 	"database/sql"
-	"log"
 	"strings"
 	"unicode"
 
@@ -318,32 +317,6 @@ func (s *Service) countryWideCategoryPlurality(name, country string) (category s
 	return bestCat, true, nil
 }
 
-// knownLocalities returns the process-lifetime-cached, unaccented+upper-
-// cased set of real fsq_places.locality values, matching extractCity's
-// plain-ASCII-uppercase candidates. Loaded once ever - fsq_places only
-// changes via AutoLoadFSQPlacesIfEmpty (a server-restart-worthy event).
-func (s *Service) knownLocalities() map[string]bool {
-	s.knownLocalitiesOnce.Do(func() {
-		localities := map[string]bool{}
-		rows, err := s.DB.Query(`SELECT DISTINCT fsq_immutable_unaccent(lower(locality)) FROM fsq_places WHERE locality IS NOT NULL`)
-		if err != nil {
-			log.Println("Error loading known fsq_places localities:", err)
-			s.knownLocalitiesMap = localities
-			return
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var locality string
-			if err := rows.Scan(&locality); err != nil {
-				continue
-			}
-			localities[strings.ToUpper(locality)] = true
-		}
-		s.knownLocalitiesMap = localities
-	})
-	return s.knownLocalitiesMap
-}
-
 // bestPlaceMatch tries lookupPlace against the raw name first, and only if
 // that comes back nil, below fsqWordSimThreshold, or CountryWide (a
 // weaker, less-trusted signal - see fsqPlaceMatch.CountryWide) also tries
@@ -574,10 +547,8 @@ func (s *Service) bestPlaceMatch(name, city, country string) (*fsqPlaceMatch, er
 
 // CategorizeWithFallback wraps merchants.Categorize(): only when the seed
 // patterns leave a transaction Uncategorized does it try the Foursquare
-// Places fallback. Gated on Service.FallbackEnabled so the dry-run
-// endpoint can be exercised in production while the fallback stays inert
-// until match quality is confirmed. Any failure along the way just means
-// the seed's Uncategorized result stands.
+// Places fallback, for countries whose place data has been imported. Any
+// failure along the way just means the seed's Uncategorized result stands.
 //
 // fsqPlaceID is non-nil only when the match is both satisfying AND
 // unambiguous - the same bar cleanName's rename already requires (see
@@ -601,7 +572,7 @@ func (s *Service) bestPlaceMatch(name, city, country string) (*fsqPlaceMatch, er
 // unrelated country's place data win a match.
 func (s *Service) CategorizeWithFallback(patterns []merchants.MerchantPattern, counterparty, description, creditDebit, country string) (category string, cleanName *string, generic bool, fsqPlaceID *string) {
 	category, cleanName, generic = merchants.Categorize(patterns, counterparty, description, creditDebit)
-	if !s.FallbackEnabled {
+	if !s.hasCountry(country) {
 		return category, cleanName, generic, nil
 	}
 	// Only a *specific* merchant pattern (see HasSpecificMerchantPattern)

@@ -36,6 +36,34 @@ there, what's coming out this month, and what's about to run out.
 - **Yours.** Your data stays in your Postgres. No accounts with us, no
   analytics, no subscription.
 
+## How it works
+
+1. **Sync.** Balances and transactions come from your banks through Enable
+   Banking: in the background up to four times a day, and whenever you open
+   the app. Exchange rates come from the European Central Bank and the
+   National Bank of Poland; each payment converts at its own day's rate.
+2. **Names and categories.** Each payment is matched against a built-in
+   list of merchant patterns (chains, transport, subscriptions, ...). When
+   none fits, Relorum reads the payee's name and city from the bank text and
+   looks them up in [place data](https://relorum.com/docs/place-data/):
+   Foursquare's open list of shops and restaurants, imported per country
+   with one command and searched locally. A category you set by hand always
+   wins, and the owner sees everyone's corrections as suggestions for the
+   built-in list.
+3. **Recurring payments.** Payments to the same payee with a steady amount
+   and rhythm are grouped into a series. That's how subscriptions, rent and
+   loans are spotted and linked to what you track.
+4. **Tracked items.** Bills and subscriptions take their next due date from
+   their last payment. Things that run out learn how long they last from
+   your own purchases, and the estimate sharpens with each one.
+5. **Flexible.** From your income schedule, the bills due before payday and
+   your usual everyday spending, Relorum projects how low your balance will
+   go before money next comes in. Anything above that is yours to spend or
+   save.
+
+Apart from talking to your banks and fetching exchange rates, all of it
+runs on your own server.
+
 ## Supported banks
 
 Relorum connects to banks in all 27 EU countries, Iceland, Liechtenstein,
@@ -49,9 +77,11 @@ hand.
 
 > [!NOTE]
 > Relorum has been tested mainly with Polish banks. Its built-in merchant
-> names and categories come from Polish transactions, so spending in other
-> countries is recognised less often for now. Improving that for more
-> countries is very welcome.
+> list comes from Polish transactions, and
+> [place data](https://relorum.com/docs/place-data/), which recognizes local
+> shops and restaurants, is published only for Poland so far. In other
+> countries more payments stay uncategorized for now; adding yours is very
+> welcome.
 
 ## Self-hosting
 

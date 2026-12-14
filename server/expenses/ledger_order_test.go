@@ -25,7 +25,7 @@ func TestGetExpensesPage_DateSortFollowsLedgerOrderAcrossPages(t *testing.T) {
 	db := testDB(t)
 	userID := testUser(t, db)
 	accountID := testBankAccount(t, db, userID)
-	svc := &Service{DB: db, Goals: &goals.Service{DB: db}, FSQ: fsq.NewService(db, false), Payments: payments.NewService(db)}
+	svc := &Service{DB: db, Goals: &goals.Service{DB: db}, FSQ: fsq.NewService(db), Payments: payments.NewService(db)}
 
 	// 30 debits of 1,00 on one day - more than one page - each closing
 	// 1 zł lower than the last. Inserted shuffled, so neither insertion

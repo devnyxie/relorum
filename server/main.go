@@ -125,8 +125,7 @@ func (a *App) init() error {
 	a.Income = income.NewService(db)
 	a.Merchants = merchants.NewService(db)
 
-	fsqFallbackEnabled := os.Getenv("FSQ_FALLBACK_ENABLED") == "true"
-	a.FSQ = fsq.NewService(db, fsqFallbackEnabled)
+	a.FSQ = fsq.NewService(db)
 	a.Payments = payments.NewService(db)
 
 	// Optional: bank sync only works once Enable Banking credentials are
@@ -153,8 +152,7 @@ func (a *App) init() error {
 	a.CustomIcons = customicons.NewService(db)
 	a.Avatars = avatars.NewService(db)
 
-	// Un-gated every boot, unlike AutoLoadFSQPlacesIfEmpty's "only if
-	// empty" - must reflect merchants/seed.go's current contents after
+	// Runs every boot: must reflect merchants/seed.go's current contents after
 	// every deploy, and it's cheap at this table's size (see
 	// payments.SyncMerchantCatalog). Best-effort: a failure here only
 	// means merchant_id stays unpopulated this boot (fingerprint
@@ -162,12 +160,6 @@ func (a *App) init() error {
 	if err := a.Payments.SyncMerchantCatalog(); err != nil {
 		log.Printf("Merchant catalog sync failed: %v", err)
 	}
-
-	// Best-effort, idempotent (see server/fsq) - only does real work the
-	// first time fsq_places is empty (typically right after a migration
-	// reset), and never fails init() if the local dataset or the load
-	// itself isn't available.
-	a.FSQ.AutoLoadFSQPlacesIfEmpty()
 
 	// Dev-only, idempotent. Never set in production's env - absence is the
 	// safety gate.
@@ -362,6 +354,7 @@ func main() {
 	e.GET("/instance/reports", owner(app.Instance.ListReportedTransactions))
 	e.DELETE("/instance/reports/:id", owner(app.Instance.DismissReportedTransaction))
 	e.GET("/instance/category-suggestions", owner(app.Merchants.GetCorrectionSuggestions))
+	e.GET("/instance/places", owner(app.FSQ.ListDatasets))
 	e.GET("/instance/fx", owner(app.FX.Status))
 
 	app.FX.Start(ctx)

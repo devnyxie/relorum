@@ -149,7 +149,7 @@ func TestRecategorizationIsStable(t *testing.T) {
 	defer rows.Close()
 
 	patterns := merchants.LoadMerchantPatterns()
-	fsqSvc := fsq.NewService(db, true)
+	fsqSvc := fsq.NewService(db)
 	checked := 0
 	mismatches := 0
 	for rows.Next() {

@@ -29,7 +29,8 @@ when someone uses the app.
 
 1. Fetches new transactions and current balances for each account.
 2. Cleans up merchant names and assigns categories, from rules built into
-   Relorum and from corrections you've made.
+   Relorum, from [place data](../place-data/) if it's imported, and from
+   corrections you've made.
 3. Updates recurring payments, tracked items and Home.
 
 ## When access runs out

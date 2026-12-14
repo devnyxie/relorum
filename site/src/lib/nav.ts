@@ -9,7 +9,7 @@ const GROUPS = [
   { label: "Start here", ids: ["introduction", "install", "enable-banking", "first-steps"] },
   {
     label: "Running it",
-    ids: ["configuration", "sign-in", "updating", "backups", "https", "troubleshooting"],
+    ids: ["configuration", "sign-in", "place-data", "updating", "backups", "https", "troubleshooting"],
   },
   { label: "Reference", ids: ["how-sync-works", "commands", "development"] },
 ];

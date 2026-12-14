@@ -19,7 +19,7 @@ func TestGetExpensesPage_FiltersByAccountAndNamesTheBank(t *testing.T) {
 	userID := testUser(t, db)
 	first := testBankAccount(t, db, userID)
 	second := testBankAccount(t, db, userID)
-	svc := &Service{DB: db, Goals: &goals.Service{DB: db}, FSQ: fsq.NewService(db, false), Payments: payments.NewService(db)}
+	svc := &Service{DB: db, Goals: &goals.Service{DB: db}, FSQ: fsq.NewService(db), Payments: payments.NewService(db)}
 
 	day := time.Now().UTC().AddDate(0, 0, -1)
 	seedTransaction(t, db, first, day, 10, "DBIT", "Groceries", "", "")
