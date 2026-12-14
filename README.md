@@ -47,6 +47,12 @@ Connecting needs a free Enable Banking account for personal use; the
 in about 20 minutes. Outside Europe, or for cash, accounts can be kept by
 hand.
 
+> [!NOTE]
+> Relorum has been tested mainly with Polish banks. Its built-in merchant
+> names and categories come from Polish transactions, so spending in other
+> countries is recognised less often for now. Improving that for more
+> countries is very welcome.
+
 ## Self-hosting
 
 You need Docker with Compose, and an address to reach it at (a domain behind
