@@ -233,6 +233,24 @@ func applyCityAwareVariants(name, city string) string {
 	return current
 }
 
+// progressiveLeadingWordDrops is progressiveTrailingWordDrops from the
+// front, for a leading word the bank adds that the place's own name lacks:
+// a kind ("Klub Wedrowki" for the pub "Wędrówki") or an owning company
+// ("LPP CROPP" for "Cropp"). Only tried within a known city, where a short
+// leftover can't wander off to an unrelated place across the country.
+func progressiveLeadingWordDrops(name string) []string {
+	words := strings.Fields(name)
+	var out []string
+	for start := 1; start < len(words); start++ {
+		candidate := strings.Join(words[start:], " ")
+		if !hasEnoughDistinctiveLetters(candidate) {
+			continue
+		}
+		out = append(out, candidate)
+	}
+	return out
+}
+
 // progressiveTrailingWordDrops returns name with its trailing word
 // dropped, then the word before that too, down to one word - longest
 // first. A last resort in bestPlaceMatch, tried only after every specific

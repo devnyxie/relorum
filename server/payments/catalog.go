@@ -1,6 +1,7 @@
 package payments
 
 import (
+	"fmt"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/google/uuid"
 )
@@ -59,7 +60,76 @@ func (s *Service) SyncMerchantCatalog() error {
 		}
 	}
 
+	if err := s.retireMerchantPatterns(cache); err != nil {
+		return err
+	}
+
 	s.merchantByPattern = cache
+	return nil
+}
+
+// retireMerchantPatterns clears out rows for patterns no longer in the
+// seed. A pattern only respelled ("UBER *TRIP" is now "UBER TRIP") hands
+// its payments, series and item rules to the current row. One removed
+// outright goes once no item rule points at it: deleting it would delete
+// rules people set up.
+func (s *Service) retireMerchantPatterns(current map[string]uuid.UUID) error {
+	patterns := make([]string, 0, len(current))
+	for p := range current {
+		patterns = append(patterns, p)
+	}
+	rows, err := s.DB.Query(`SELECT id, pattern FROM merchants WHERE pattern IS NOT NULL AND NOT (pattern = ANY($1))`, patterns)
+	if err != nil {
+		return err
+	}
+	type retired struct {
+		id      uuid.UUID
+		pattern string
+	}
+	var old []retired
+	for rows.Next() {
+		var r retired
+		if err := rows.Scan(&r.id, &r.pattern); err != nil {
+			rows.Close()
+			return err
+		}
+		old = append(old, r)
+	}
+	rows.Close()
+
+	for _, r := range old {
+		target, respelled := current[merchants.MatchText(r.pattern)]
+		tx, err := s.DB.Begin()
+		if err != nil {
+			return err
+		}
+		if respelled {
+			_, err = tx.Exec(`UPDATE bank_transactions SET merchant_id = $2 WHERE merchant_id = $1`, r.id, target)
+			if err == nil {
+				_, err = tx.Exec(`UPDATE payment_series SET merchant_id = $2 WHERE merchant_id = $1`, r.id, target)
+			}
+			if err == nil {
+				// A rule the person already has for the current row makes
+				// this one redundant; it goes with the old row.
+				_, err = tx.Exec(`
+					UPDATE item_rules r SET merchant_id = $2 WHERE r.merchant_id = $1
+					  AND NOT EXISTS (SELECT 1 FROM item_rules d WHERE d.merchant_id = $2
+					    AND d.user_id = r.user_id AND d.account_id IS NOT DISTINCT FROM r.account_id)`, r.id, target)
+			}
+			if err == nil {
+				_, err = tx.Exec(`DELETE FROM merchants WHERE id = $1`, r.id)
+			}
+		} else {
+			_, err = tx.Exec(`DELETE FROM merchants WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM item_rules WHERE merchant_id = $1)`, r.id)
+		}
+		if err != nil {
+			tx.Rollback()
+			return fmt.Errorf("retiring merchant pattern %q: %w", r.pattern, err)
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

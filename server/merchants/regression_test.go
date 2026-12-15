@@ -14,6 +14,7 @@ import (
 
 	"github.com/devnyxie/relorum/fsq"
 	"github.com/devnyxie/relorum/merchants"
+	"github.com/devnyxie/relorum/payments"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -39,8 +40,8 @@ func TestEligibleMerchantPatternsExcludeCategoryWords(t *testing.T) {
 	}
 }
 
-// TestMerchantsCatalogMatchesSeed confirms the DB projection (written by
-// payments.SyncMerchantCatalog at boot) exactly reflects
+// TestMerchantsCatalogMatchesSeed confirms the DB projection written by
+// payments.SyncMerchantCatalog (run at every boot, and here first) exactly reflects
 // EligibleMerchantPatterns() - no stray hand-edited row, nothing stale or
 // missing. merchants is meant to be a pure mechanical projection of
 // merchants/seed.go; this is what keeps that true in practice.
@@ -53,6 +54,9 @@ func TestEligibleMerchantPatternsExcludeCategoryWords(t *testing.T) {
 func TestMerchantsCatalogMatchesSeed(t *testing.T) {
 	db := testDB(t)
 	defer db.Close()
+	if err := payments.NewService(db).SyncMerchantCatalog(); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
 
 	rows, err := db.Query(`SELECT pattern, clean_name, default_category, is_generic FROM merchants WHERE pattern IS NOT NULL`)
 	if err != nil {

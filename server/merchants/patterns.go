@@ -37,7 +37,7 @@ func LoadMerchantPatterns() []MerchantPattern {
 	patterns := make([]MerchantPattern, len(merchantCategorySeed))
 	for i, s := range merchantCategorySeed {
 		patterns[i] = MerchantPattern{
-			Pattern:      strings.ToUpper(strings.TrimSpace(s.Pattern)),
+			Pattern:      MatchText(s.Pattern),
 			Category:     s.Category,
 			CleanName:    sql.NullString{String: s.CleanName, Valid: s.CleanName != ""},
 			Priority:     s.Priority,
@@ -144,8 +144,15 @@ func toDisplayCase(name string) string {
 // and Fingerprint (the recurring-clustering identity) are thin callers of
 // this, so a transaction can never have the two disagree about which
 // merchant it matched.
+// MatchText is the form patterns and bank text are compared in. Card rails
+// write the same payee as "UBER *EATS", "UBER   *EATS" or "UBER * EATS",
+// so asterisks count as spaces and runs of spaces as one.
+func MatchText(s string) string {
+	return strings.Join(strings.Fields(strings.ToUpper(strings.ReplaceAll(s, "*", " "))), " ")
+}
+
 func matchPattern(patterns []MerchantPattern, counterparty, description, creditDebit string) *MerchantPattern {
-	haystack := strings.ToUpper(counterparty + " " + description)
+	haystack := MatchText(counterparty + " " + description)
 	for i := range patterns {
 		p := &patterns[i]
 		if p.CreditDebit.Valid && p.CreditDebit.String != creditDebit {

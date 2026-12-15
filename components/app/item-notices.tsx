@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, CircleSlash } from "lucide-react";
+import { AlertTriangle, CircleSlash, Unlink2 } from "lucide-react";
+import { EndIcon, RESUME_ICON } from "@/components/app/item-action-icons";
 import { Button } from "@/components/ui/button";
 import {
   type Item,
@@ -48,6 +49,7 @@ export function ItemNotices({
         body={`It was due ${shortDate(item.predictedNext)}. If you cancelled it, cancel it here too so Relorum stops expecting it.`}
       >
         <Button size="sm" variant="warning" onClick={() => onEnd(item.predictedNext ?? undefined)}>
+          <EndIcon type={item.type} />
           Cancel
         </Button>
       </Notice>
@@ -71,9 +73,11 @@ export function ItemNotices({
             setBusy(false);
           }}
         >
+          <RESUME_ICON />
           {item.type === "subscription" ? "I resubscribed" : "It's back"}
         </Button>
         <Button variant="outline" size="sm" disabled={busy} onClick={() => onRemoveCharge(lateCharge.id)}>
+          <Unlink2 />
           Take it off this item
         </Button>
       </Notice>

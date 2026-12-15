@@ -63,6 +63,36 @@ func TestCategorizeWithFallback_RealTransactionShapes(t *testing.T) {
 			description:  "DOP. MC 400000******0000 PŁATNOŚĆ KARTĄ 4.94 PLN  olx.pl POZNAN TRANSAKCJA KARTĄ",
 			wantCategory: "Shopping",
 		},
+		{
+			name:         "diacritics and a leading kind word: Klub Wedrowki is the pub Wędrówki",
+			counterparty: "Klub Wedrowki",
+			description:  "DOP. MC 400000******0000 PŁATNOŚĆ KARTĄ 16.00 PLN  Klub Wedrowki Wroclaw TRANSAKCJA KARTĄ",
+			wantCategory: "Dining",
+		},
+		{
+			name:         "owning company prefix and store code: LPP CROPP is Cropp",
+			counterparty: "LPP CROPP 1511716",
+			description:  "DOP. MC 400000******0000 PŁATNOŚĆ KARTĄ 107.99 PLN  LPP CROPP 1511716 WROCLAW TRANSAKCJA KARTĄ",
+			wantCategory: "Shopping",
+		},
+		{
+			name:         "BLIK purchase with a street but no city looks country-wide",
+			counterparty: "Super-Pharm Domaniewska 48",
+			description:  "Zakup BLIK Super-Pharm Domaniewska 48 ref:00000000000 OBCIĄŻENIE",
+			wantCategory: "Health",
+		},
+		{
+			name:         "BLIK without a city never settles on a one-off business elsewhere",
+			counterparty: "SOFORA ANNA NAWARA Wojska",
+			description:  "Zakup BLIK SOFORA ANNA NAWARA Wojska Polskiego 2 ref:00000000000 OBCIĄŻENIE",
+			wantCategory: "Uncategorized",
+		},
+		{
+			name:         "shop behind a payment gateway, city is the gateway's",
+			counterparty: "Klarna*X-Kom",
+			description:  "DOP. MC 400000******0000 PŁATNOŚĆ KARTĄ 689.00 PLN  Klarna*X-Kom Stockholm TRANSAKCJA KARTĄ",
+			wantCategory: "Shopping",
+		},
 	}
 
 	for _, tt := range tests {

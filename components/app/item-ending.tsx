@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { X } from "lucide-react";
+import { Pencil, Undo2, X } from "lucide-react";
+import { RESUME_ICON } from "@/components/app/item-action-icons";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -199,6 +200,7 @@ function EndForm({
         />
         {current && (
           <Button variant="ghost" size="sm" className="self-start text-muted-foreground" disabled={busy} onClick={remove}>
+            <Undo2 />
             {cancelling ? words.resume : "Remove the end"}
           </Button>
         )}
@@ -280,6 +282,7 @@ export function EndBanner({
       </div>
       <div className="flex gap-1.5">
         <Button size="sm" variant="ghost" onClick={onChange}>
+          <Pencil />
           Change
         </Button>
         {over && (
@@ -294,6 +297,7 @@ export function EndBanner({
               setBusy(false);
             }}
           >
+            <RESUME_ICON />
             {words.resume}
           </Button>
         )}

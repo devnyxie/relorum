@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { CalendarX2, ChevronRight, Link2, Maximize2, Pin, Trash2 } from "lucide-react";
+import { ChevronRight, Link2, Maximize2, Pin, Trash2 } from "lucide-react";
+import { EndIcon } from "@/components/app/item-action-icons";
 import { toast } from "sonner";
 import type { Item } from "@/lib/domain";
 import { END_WORDS } from "@/lib/endings";
@@ -105,7 +106,7 @@ export function ItemDetailHeader({
             </DropdownMenuItem>
             {onEnd && (
               <DropdownMenuItem onClick={onEnd}>
-                <CalendarX2 />
+                <EndIcon type={item.type} />
                 {END_WORDS[item.type].action}…
               </DropdownMenuItem>
             )}

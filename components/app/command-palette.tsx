@@ -82,7 +82,7 @@ export function CommandPalette({
           the palette is reachable (sidebar button, keyboard shortcut)
           even while the item detail sheet is open. */}
       <Dialog.Portal>
-        <Dialog.Backdrop className="pointer-events-auto fixed inset-0 z-(--z-overlay-content) bg-background/70 backdrop-blur-sm transition-opacity duration-150 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0" />
+        <Dialog.Backdrop className="scrim pointer-events-auto fixed inset-0 z-(--z-overlay-content) duration-150" />
         <Dialog.Popup className="pointer-events-auto fixed left-1/2 top-[18dvh] z-(--z-overlay-content) w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 rounded-xl border border-border bg-popover shadow-[var(--shadow-elevated)] transition-[opacity,scale] duration-150 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0">
           <Dialog.Title className="sr-only">Command palette</Dialog.Title>
           {/* shouldFilter off: matching is ours (diacritic-insensitive, item

@@ -221,6 +221,20 @@ const blikMaxCityWords = 2
 // "ul." marker; fails closed (ok=false) when neither address-boundary
 // signal is present, since there's no reliable way to tell where the
 // merchant name ends.
+// extractBlikPayee is the payee of a BLIK purchase whose text names no
+// city ("Zakup BLIK Super-Pharm Domaniewska 48 ref:..."), address and all.
+func extractBlikPayee(description string) (string, bool) {
+	desc := strings.ToUpper(normalizeWhitespace(description))
+	if !strings.HasPrefix(desc, blikPrefixMarker) {
+		return "", false
+	}
+	body := strings.TrimSpace(strings.TrimPrefix(desc, blikPrefixMarker))
+	if idx := strings.Index(body, "REF:"); idx != -1 {
+		body = strings.TrimSpace(body[:idx])
+	}
+	return body, body != ""
+}
+
 func extractBlikCity(description string, knownLocalities map[string]bool) (name, city string, ok bool) {
 	desc := strings.ToUpper(normalizeWhitespace(description))
 	if !strings.HasPrefix(desc, blikPrefixMarker) {

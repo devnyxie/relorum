@@ -166,7 +166,7 @@ func (s *Service) Import(ctx context.Context, country, path string) (rows int64,
 		}
 
 		for _, stmt := range []string{
-			`CREATE INDEX fsq_places_name_trgm_idx ON fsq_places USING gin (lower(name) gin_trgm_ops)`,
+			`CREATE INDEX fsq_places_name_trgm_idx ON fsq_places USING gin (fsq_immutable_unaccent(lower(name)) gin_trgm_ops)`,
 			`CREATE INDEX fsq_places_locality_lower_idx ON fsq_places (fsq_immutable_unaccent(lower(locality)))`,
 		} {
 			if _, err := tx.Exec(ctx, stmt); err != nil {

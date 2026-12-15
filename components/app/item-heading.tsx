@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Link2, Plus, RefreshCw, RotateCcw, StickyNote, Trash2, Undo2 } from "lucide-react";
+import { Link2, PackagePlus, RefreshCw, StickyNote, Trash2 } from "lucide-react";
+import { EndIcon, RESUME_ICON } from "@/components/app/item-action-icons";
 import {
   type Item,
   type ItemType,
@@ -131,12 +132,13 @@ export function StandardHeading({ item, actions }: { item: Item; actions: Headin
     ),
     hasStockRange(item) && active && (
       <Button key="restock" size="sm" variant="outline" onClick={actions.onRestock} disabled={item.stockCount >= MAX_STOCK_COUNT}>
-        <Plus />
+        <PackagePlus />
         {restockLabel(item)}
       </Button>
     ),
     canEnd(item) && (
       <Button key="end" size="sm" variant={item.type === "subscription" ? "warning" : "outline"} onClick={actions.onEnd}>
+        <EndIcon type={item.type} />
         {END_WORDS[item.type].action}
       </Button>
     ),
@@ -188,7 +190,7 @@ export function TouchHeading({ item, actions }: { item: Item; actions: HeadingAc
     hasStockRange(item) && active && (
       <RoundAction
         key="restock"
-        icon={<Plus />}
+        icon={<PackagePlus />}
         label={restockLabel(item)}
         disabled={item.stockCount >= MAX_STOCK_COUNT}
         onClick={actions.onRestock}
@@ -199,14 +201,14 @@ export function TouchHeading({ item, actions }: { item: Item; actions: HeadingAc
     canEnd(item) && (
       <RoundAction
         key="end"
-        icon={<Undo2 />}
+        icon={<EndIcon type={item.type} />}
         label={END_WORDS[item.type].action}
         tone={item.type === "subscription" ? "warning" : undefined}
         onClick={actions.onEnd}
       />
     ),
     item.lifecycle !== "active" && (
-      <RoundAction key="resume" icon={<RotateCcw />} label={END_WORDS[item.type].resume} onClick={actions.onResume} />
+      <RoundAction key="resume" icon={<RESUME_ICON />} label={END_WORDS[item.type].resume} onClick={actions.onResume} />
     ),
   ]
     .filter(Boolean)

@@ -113,14 +113,12 @@ var merchantCategorySeed = []SeedMerchantPattern{
 
 	// Transport
 	{Pattern: "UBER TRIP", Category: "Transport", CleanName: "Uber Taxi", Priority: 5},
-	// "UBER *TRIP" (asterisk, extra spaces) is how it actually arrives on
-	// card-rail (non-BLIK) Uber trips - doesn't match "UBER TRIP" above.
-	{Pattern: "UBER *TRIP", Category: "Transport", CleanName: "Uber Taxi", Priority: 5},
 	// Uber (general) - can be anything (trip or Eats), so deliberately left
 	// Uncategorized rather than guessed, low priority so a more specific
 	// Uber pattern above always wins first. CategoryWord: this specific
 	// ambiguity is exactly why its own charges can't share one recurring
 	// identity either.
+	{Pattern: "UBER ONE", Category: "Bills & Subscriptions", CleanName: "Uber One", Priority: 5},
 	{Pattern: "UBER", Category: "Uncategorized", CleanName: "Uber", CategoryWord: true},
 	{Pattern: "JAKDOJADE", Category: "Transport", CleanName: "Jakdojade (transit)"},
 	{Pattern: "LIME", Category: "Transport", CleanName: "Lime"},
@@ -178,6 +176,8 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	// Entertainment
 	{Pattern: "NETFLIX", Category: "Entertainment", CleanName: "Netflix"},
 	{Pattern: "SPOTIFY", Category: "Entertainment", CleanName: "Spotify"},
+	{Pattern: "HBOMAX", Category: "Entertainment", CleanName: "HBO Max"},
+	{Pattern: "HBO MAX", Category: "Entertainment", CleanName: "HBO Max"},
 	{Pattern: "STEAM", Category: "Entertainment", CleanName: "Steam"},
 	{Pattern: "GAMING", Category: "Entertainment", CleanName: ""},
 	// Aggregator, not a merchant - Google Play fronts payment for many

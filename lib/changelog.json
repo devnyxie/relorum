@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.2.2",
+    "date": "2026-12-15",
+    "title": "Better categories, steadier overlays",
+    "highlights": [
+      "Place names match with or without Polish letters, and despite an extra word in front, like Klub or a company name",
+      "BLIK purchases that name a street but no city, and shops paid through Klarna or PayU, are recognized when the shop is a chain",
+      "Uber Eats, Uber rides, Uber One and HBO Max get their categories however the card statement spells them",
+      "The dimmed, blurred page behind sheets, dialogs and the command palette no longer flickers as they open and close",
+      "Cancel, end, resume and the other item actions have icons"
+    ]
+  },
+  {
     "version": "1.2.0",
     "date": "2026-12-14",
     "title": "Place data for everyone",

@@ -119,9 +119,9 @@ func (s *Service) lookupPlace(name, city, country string) (*fsqPlaceMatch, error
 // cap - the IKEA-in-Janki case ties five ways, so 2 was already too few.
 func (s *Service) queryPlaceCandidates(name, city, country string, scopedToCity bool) ([]fsqPlaceMatch, error) {
 	query := `SELECT fsq_place_id, name, category_label,
-	                 word_similarity(lower($1), lower(name)) AS word_sim
+	                 word_similarity(fsq_immutable_unaccent(lower($1)), fsq_immutable_unaccent(lower(name))) AS word_sim
 	          FROM fsq_places
-	          WHERE country = $2 AND lower($1) <% lower(name)`
+	          WHERE country = $2 AND fsq_immutable_unaccent(lower($1)) <% fsq_immutable_unaccent(lower(name))`
 	args := []any{name, country}
 	if scopedToCity {
 		query += ` AND fsq_immutable_unaccent(lower(locality)) = fsq_immutable_unaccent(lower($3))`
@@ -266,6 +266,35 @@ func (s *Service) selectBestPlaceMatch(name, country string, matches []fsqPlaceM
 	return &best, nil
 }
 
+// minChainPlaces: without a city, a name only identifies a merchant if it's
+// a chain. A one-off name ("SOFORA") found once across the country is as
+// likely an unrelated business as the one that was paid.
+const minChainPlaces = 3
+
+func (s *Service) isChain(name, country string) bool {
+	rows, err := s.DB.Query(
+		`SELECT name FROM fsq_places
+		 WHERE country = $1 AND fsq_immutable_unaccent(lower($2)) <% fsq_immutable_unaccent(lower(name))
+		   AND word_similarity(fsq_immutable_unaccent(lower($2)), fsq_immutable_unaccent(lower(name))) >= $3
+		 ORDER BY word_similarity(fsq_immutable_unaccent(lower($2)), fsq_immutable_unaccent(lower(name))) DESC
+		 LIMIT 50`,
+		country, name, fsqWordSimThreshold,
+	)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	branches := 0
+	for rows.Next() {
+		var place string
+		// Look-alikes ("Sofra" for "Sofora") aren't branches.
+		if rows.Scan(&place) == nil && allQueryWordsPresent(name, place) {
+			branches++
+		}
+	}
+	return branches >= minChainPlaces
+}
+
 // countryWideCategoryPlurality returns the largest single app-category
 // bucket among all confident (word_sim >= fsqWordSimThreshold) matches
 // for name within country - a tie-breaker used only when the local
@@ -278,7 +307,8 @@ func (s *Service) countryWideCategoryPlurality(name, country string) (category s
 	}
 	rows, err := s.DB.Query(
 		`SELECT category_label FROM fsq_places
-		 WHERE country = $1 AND lower($2) <% lower(name) AND word_similarity(lower($2), lower(name)) >= $3`,
+		 WHERE country = $1 AND fsq_immutable_unaccent(lower($2)) <% fsq_immutable_unaccent(lower(name))
+		   AND word_similarity(fsq_immutable_unaccent(lower($2)), fsq_immutable_unaccent(lower(name))) >= $3`,
 		country, name, fsqWordSimThreshold,
 	)
 	if err != nil {
@@ -517,7 +547,7 @@ func (s *Service) bestPlaceMatch(name, city, country string) (*fsqPlaceMatch, er
 	// both broad searches compounds false-positive risk.
 	if !isSatisfyingMatch(best) {
 		tryCandidateCityScoped := func(candidate string) {
-			matches, err := s.queryPlaceCandidates(candidate, city, country, true)
+			matches, err := s.queryPlaceCandidates(candidate, city, country, city != "")
 			if err != nil || len(matches) == 0 {
 				return
 			}
@@ -534,6 +564,17 @@ func (s *Service) bestPlaceMatch(name, city, country string) (*fsqPlaceMatch, er
 				break
 			}
 			for _, dropped := range progressiveTrailingWordDrops(base) {
+				tryCandidateCityScoped(dropped)
+				if isSatisfyingMatch(best) {
+					break
+				}
+			}
+		}
+		for _, base := range bases {
+			if isSatisfyingMatch(best) || city == "" {
+				break
+			}
+			for _, dropped := range progressiveLeadingWordDrops(base) {
 				tryCandidateCityScoped(dropped)
 				if isSatisfyingMatch(best) {
 					break
@@ -594,13 +635,28 @@ func (s *Service) CategorizeWithFallback(patterns []merchants.MerchantPattern, c
 		if !ok {
 			name, city, ok = extractBlikCity(description, s.knownLocalities())
 			if !ok {
-				return category, cleanName, generic, nil
+				// Without a city, look country-wide for payees that are
+				// surely a shop: a BLIK purchase, or a shop behind a
+				// payment gateway ("Klarna*X-Kom Stockholm", where the city
+				// is the gateway's). isChain below keeps it to chains.
+				if shop, gw := stripGatewayPrefixVariant(counterparty); gw {
+					name, ok = shop, true
+				} else {
+					name, ok = extractBlikPayee(description)
+				}
+				if !ok {
+					return category, cleanName, generic, nil
+				}
+				city = ""
 			}
 		}
 	}
 
 	match, err := s.bestPlaceMatch(name, city, country)
 	if err != nil || !isSatisfyingMatch(match) {
+		return category, cleanName, generic, nil
+	}
+	if city == "" && !s.isChain(match.QueryName, country) {
 		return category, cleanName, generic, nil
 	}
 
