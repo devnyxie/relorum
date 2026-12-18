@@ -161,6 +161,33 @@ func List(q Querier, userID uuid.UUID) ([]Source, error) {
 	return out, rows.Err()
 }
 
+// Listed is an income as the settings show it: with the payments that are
+// it.
+type Listed struct {
+	Source
+	Payments []Payment `json:"payments"`
+}
+
+// ListWithPayments is List with each income's payments.
+func ListWithPayments(q Querier, userID uuid.UUID) ([]Listed, error) {
+	sources, err := List(q, userID)
+	if err != nil {
+		return nil, err
+	}
+	payments, err := linkedPayments(q, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Listed, len(sources))
+	for i, s := range sources {
+		out[i] = Listed{Source: s, Payments: payments[s.ID]}
+		if out[i].Payments == nil {
+			out[i].Payments = []Payment{}
+		}
+	}
+	return out, nil
+}
+
 // Setup is the user's income as the projection reads it.
 func Setup(q Querier, userID uuid.UUID) ([]flexible.Income, error) {
 	sources, err := List(q, userID)
@@ -232,6 +259,13 @@ func Save(db *sql.DB, userID uuid.UUID, s Source) (Source, error) {
 		if n, _ := res.RowsAffected(); n == 0 {
 			return Source{}, ErrInvalidSeries
 		}
+	}
+	// Linking a payment by hand outranks having said it isn't pay.
+	if _, err := tx.Exec(
+		`DELETE FROM income_suggestion_dismissals WHERE user_id=$1 AND series_id = ANY($2::uuid[])`,
+		userID, uuidStrings(s.SeriesIDs),
+	); err != nil {
+		return Source{}, err
 	}
 	return s, tx.Commit()
 }

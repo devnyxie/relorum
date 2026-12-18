@@ -3,7 +3,7 @@
 import { toast } from "sonner";
 import { getBankSyncRun, type BankSyncFailure, type BankSyncRun } from "@/lib/bank-api";
 import { followRun } from "@/lib/follow-run";
-
+import { RunProgress, runToastOptions } from "./run-toast";
 
 export const FAILURE_MESSAGES: Record<BankSyncFailure, string> = {
   // A PSD2 rule on the bank's side - retrying right away won't help.
@@ -29,17 +29,21 @@ export async function followBankSync(run: BankSyncRun, bankName?: string): Promi
   const TOAST_ID = `bank-sync-${run.id}`;
   const prefix = bankName ? `${bankName}: ` : "";
   if (run.status === "running") {
-    toast.loading(bankName ? `Syncing ${bankName}…` : "Syncing with your bank…", { id: TOAST_ID, duration: Infinity });
+    toast.loading(bankName ? `Syncing ${bankName}` : "Syncing with your bank", {
+      ...runToastOptions,
+      id: TOAST_ID,
+      description: <RunProgress fraction={null} detail="Checking for new transactions…" />,
+    });
   }
   const finished = await followRun(run, getBankSyncRun);
   if (!finished) {
-    toast.error("Lost track of the sync. Refresh to see the result.", { id: TOAST_ID, duration: 5000 });
+    toast.error("Lost track of the sync. Refresh to see the result.", { id: TOAST_ID, description: undefined, duration: 5000 });
     return null;
   }
   if (finished.status === "failed") {
-    toast.error(prefix + FAILURE_MESSAGES[finished.failure ?? "internal"], { id: TOAST_ID, duration: 6000 });
+    toast.error(prefix + FAILURE_MESSAGES[finished.failure ?? "internal"], { id: TOAST_ID, description: undefined, duration: 6000 });
   } else {
-    toast.success(prefix + resultMessage(finished), { id: TOAST_ID, duration: 4000 });
+    toast.success(prefix + resultMessage(finished), { id: TOAST_ID, description: undefined, duration: 4000 });
   }
   return finished;
 }

@@ -34,7 +34,8 @@ converting currencies) happens on its own in the background.
   your data stays in your database.
 - **Not worldwide.** Bank sync covers banks in the EU and EEA through
   [Enable Banking](https://enablebanking.com). Without it, Relorum still
-  tracks recurring items and cash accounts, but you enter them yourself.
+  works with accounts you keep by hand: you log what you spend, or update
+  the balance now and then.
 
 ## What it takes
 

@@ -1,6 +1,7 @@
 package flexible
 
 import (
+	"math"
 	"slices"
 	"time"
 )
@@ -14,8 +15,10 @@ const payShare = 0.5
 // as one of the recurring payments the user confirmed, or when it came
 // within payMatchDays of a due date without one - banks rename payers, so
 // the same salary lands in new series - and in both cases only when it's
-// at least payShare of the income's typical pay. Biggest income first, so
-// a small one never claims the salary.
+// at least payShare of the income's typical pay. An income with no
+// payments linked (set up by hand, or on manual accounts) takes its
+// typical pay from the biggest credit around each due date. Biggest income
+// first, so a small one never claims the salary.
 func ClaimPay(txns []Txn, income []Income) {
 	if len(txns) == 0 {
 		return
@@ -29,6 +32,13 @@ func ClaimPay(txns []Txn, income []Income) {
 		linked  map[string]bool
 		typical float64
 	}
+	// Another income's own payments are never an unlinked income's pay.
+	taken := map[string]bool{}
+	for _, inc := range income {
+		for _, s := range inc.Series {
+			taken[s] = true
+		}
+	}
 	var claims []claim
 	for _, inc := range income {
 		c := claim{inc: inc, linked: map[string]bool{}}
@@ -41,6 +51,9 @@ func ClaimPay(txns []Txn, income []Income) {
 				got = append(got, t.Amount)
 			}
 		}
+		if len(inc.Series) == 0 {
+			got = biggestNearDues(txns, taken, inc.Schedule, first, last)
+		}
 		if len(got) == 0 {
 			continue
 		}
@@ -52,6 +65,10 @@ func ClaimPay(txns []Txn, income []Income) {
 		case a.typical > b.typical:
 			return -1
 		case a.typical < b.typical:
+			return 1
+		case len(a.linked) > 0 && len(b.linked) == 0:
+			return -1
+		case len(a.linked) == 0 && len(b.linked) > 0:
 			return 1
 		}
 		return 0
@@ -68,6 +85,27 @@ func ClaimPay(txns []Txn, income []Income) {
 			}
 		}
 	}
+}
+
+// biggestNearDues is the biggest credit within payMatchDays of each due
+// date, oldest first: an unlinked income's pay, as best the dates tell.
+func biggestNearDues(txns []Txn, taken map[string]bool, sch Schedule, first, last time.Time) []float64 {
+	if sch.Kind == Irregular {
+		return nil
+	}
+	var out []float64
+	for _, due := range sch.Dates(first.AddDate(0, 0, -payMatchDays), last.AddDate(0, 0, payMatchDays)) {
+		best := 0.0
+		for _, t := range txns {
+			if t.Amount > best && t.Bill == "" && !taken[t.Series] && math.Abs(t.Date.Sub(due).Hours()/24) <= payMatchDays {
+				best = t.Amount
+			}
+		}
+		if best > 0 {
+			out = append(out, best)
+		}
+	}
+	return out
 }
 
 // InferSchedule is the simplest schedule that puts a due date on every

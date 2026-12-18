@@ -183,10 +183,19 @@ export function MainCalendar({
       )}
 
       {/* Body */}
-      <div className="min-h-0 flex-1 overflow-auto">
-        {!hasItems ? (
-          <EmptyState onAdd={onAdd} filtered={Boolean(filter)} className="h-full" />
-        ) : view === "month" ? (
+      <div className="relative min-h-0 flex-1 overflow-auto">
+        {/* The empty grid stays visible beneath, so the page still reads as a
+            calendar. */}
+        {!hasItems && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/60 p-6 backdrop-blur-[2px]">
+            <EmptyState
+              onAdd={onAdd}
+              filtered={Boolean(filter)}
+              className="max-w-sm flex-none rounded-2xl border bg-card/95 shadow-lg"
+            />
+          </div>
+        )}
+        {view === "month" ? (
           <MonthView
             items={items}
             goals={goals}

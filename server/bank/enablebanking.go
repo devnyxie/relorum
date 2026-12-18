@@ -344,7 +344,7 @@ type Transaction struct {
 	EntryReference string `json:"entry_reference"`
 	TransactionID  string `json:"transaction_id,omitempty"`
 	Status         string `json:"status,omitempty"`
-	// omitempty: booking_date is nullable in bank_transactions (an ASPSP
+	// omitempty: booking_date is nullable in transactions (an ASPSP
 	// doesn't always report it) - an empty string fails Enable Banking's
 	// own date validation, so a missing value must be an absent key, not
 	// "" (same reasoning as AccountBalance.ReferenceDate below).

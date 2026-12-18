@@ -6,7 +6,8 @@ import { RibbonBackdrop } from "./ribbon-backdrop";
 import { cn } from "@/lib/utils";
 import { GLASS } from "./glass";
 import { useMemo } from "react";
-import { Clock } from "lucide-react";
+import { Clock, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import {
   ChartContainer,
@@ -112,6 +113,29 @@ function MonthlySpendWidget({ value, currency, count, approx }: { value: number;
   );
 }
 
+// Stands in for the tracked-cost, due-soon and trend widgets, which only
+// show zeros until something is tracked.
+function NothingTracked() {
+  const { setAddOpen } = useAppState();
+  return (
+    <Card className={GLASS}>
+      <CardContent className="flex flex-col items-start gap-3">
+        <div className="flex flex-col gap-1">
+          <span className="text-caption2 font-medium uppercase tracking-widest text-faint">Tracked monthly</span>
+          <p className="text-footnote text-muted-foreground">
+            Add the payments that repeat, like rent, bills or subscriptions, and Home shows what&apos;s due soon and
+            what they cost you a month.
+          </p>
+        </div>
+        <Button size="sm" onClick={() => setAddOpen(true)}>
+          <Plus />
+          Track a payment
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
 function DueList({
   items,
   selectedId,
@@ -182,10 +206,12 @@ export function HomeView({
           this week" is a self-contained tinted chip beside the greeting
           rather than a subtitle line implying it continues the sentence. */}
       <PageHeader title={greeting}>
+        {items.length > 0 && (
         <span className="flex shrink-0 items-center gap-1 rounded-full bg-accent/10 px-2.5 py-1 text-caption2 font-medium text-accent">
           <Clock className="h-3 w-3" />
           {stats.dueThisWeek} due this week
         </span>
+        )}
       </PageHeader>
 
       {loading ? (
@@ -200,31 +226,42 @@ export function HomeView({
             ) : (
               bankState === "none" && (
                 <Card className={cn("py-0", GLASS)}>
-                  <NoBankEmpty description="Relorum fills in your bills, subscriptions and spending from your bank." />
+                  <NoBankEmpty
+                    title="No accounts yet"
+                    description="Connect your bank and your spending fills in on its own, or add cash and other accounts by hand."
+                  />
                 </Card>
               )
             )}
-            <MonthlySpendWidget
-              value={stats.monthlySpend}
-              currency={currency}
-              count={items.length}
-              approx={items.some((i) => i.currency !== currency && monthlyEquivalent(i) > 0)}
-            />
+            {items.length > 0 ? (
+              <MonthlySpendWidget
+                value={stats.monthlySpend}
+                currency={currency}
+                count={items.length}
+                approx={items.some((i) => i.currency !== currency && monthlyEquivalent(i) > 0)}
+              />
+            ) : (
+              <NothingTracked />
+            )}
             <GoalsWidget
               variant="compact"
               goals={goals}
               onOpen={onOpenGoal}
               onNew={onNewGoal}
             />
-            <DueList items={stats.dueSoon} selectedId={selectedId} />
-            <Card className={cn("py-0", GLASS)}>
-              <h2 className="border-b border-border px-4 py-3 text-caption2 font-medium uppercase tracking-widest text-faint">
-                Monthly spend trend
-              </h2>
-              <CardContent className="py-4">
-                <MonthlySpendChart data={stats.monthlyByType} currency={currency} />
-              </CardContent>
-            </Card>
+            {items.length > 0 && (
+              <>
+                <DueList items={stats.dueSoon} selectedId={selectedId} />
+                <Card className={cn("py-0", GLASS)}>
+                  <h2 className="border-b border-border px-4 py-3 text-caption2 font-medium uppercase tracking-widest text-faint">
+                    Monthly spend trend
+                  </h2>
+                  <CardContent className="py-4">
+                    <MonthlySpendChart data={stats.monthlyByType} currency={currency} />
+                  </CardContent>
+                </Card>
+              </>
+            )}
           </div>
         </div>
       )}

@@ -65,6 +65,9 @@ func (s *Service) ChangeEmail(c *echo.Context) error {
 		if errors.Is(err, errCodeTooSoon) {
 			return c.JSON(429, err.Error())
 		}
+		if errors.Is(err, errSendFailed) {
+			return c.JSON(502, sendFailedMessage)
+		}
 		log.Println("Error sending email change code:", err)
 		return c.JSON(500, "internal server error")
 	}

@@ -3,7 +3,7 @@ import { Image } from "astro:assets";
 import Base from "../layouts/Base.astro";
 import { PAINTINGS } from "../lib/paintings";
 
-const p = PAINTINGS.waterlooBridge;
+const p = PAINTINGS.snowOvercast;
 ---
 
 <Base title="Not found · Relorum" description="This page doesn't exist.">
@@ -16,7 +16,7 @@ const p = PAINTINGS.waterlooBridge;
         <a href="/" class="rounded-full bg-foreground px-4 py-2 font-medium text-background no-underline">Home</a>
         <a href="/docs/" class="rounded-full border border-border-strong bg-background/60 px-4 py-2 font-medium text-foreground no-underline">Docs</a>
       </div>
-      <p class="mt-10 text-[11px] text-muted-foreground"><cite>{p.title}</cite>, Claude Monet, {p.year}</p>
+      <p class="mt-10 text-[11px] text-muted-foreground"><cite>{p.title}</cite>, {p.artist}, {p.year}</p>
     </div>
   </main>
 </Base>

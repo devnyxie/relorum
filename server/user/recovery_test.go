@@ -11,10 +11,17 @@ import (
 	"github.com/devnyxie/relorum/oauth"
 )
 
-// captureMailer records what would have been emailed.
-type captureMailer struct{ sent []mail.Message }
+// captureMailer records what would have been emailed, or fails like a
+// broken SMTP server while fail is set.
+type captureMailer struct {
+	sent []mail.Message
+	fail bool
+}
 
 func (m *captureMailer) Send(_ context.Context, msg mail.Message) error {
+	if m.fail {
+		return errors.New("535 authentication failed")
+	}
 	m.sent = append(m.sent, msg)
 	return nil
 }
@@ -91,6 +98,42 @@ func TestEmailCode_ResendIsRateLimited(t *testing.T) {
 	}
 	if err := svc.issueCode(ctx, userID, email, purposeVerifyEmail); !errors.Is(err, errCodeTooSoon) {
 		t.Errorf("immediate resend = %v, want errCodeTooSoon", err)
+	}
+}
+
+func TestEmailCode_FailedSendKeepsPreviousCodeAndLimit(t *testing.T) {
+	svc, mailer := mailingService(t)
+	ctx := context.Background()
+	email := uniqueEmail(t)
+	userID := testPasswordUser(t, svc.DB, email)
+
+	mailer.fail = true
+	if err := svc.issueCode(ctx, userID, email, purposeVerifyEmail); !errors.Is(err, errSendFailed) {
+		t.Fatalf("send through a broken server = %v, want errSendFailed", err)
+	}
+	mailer.fail = false
+	if err := svc.issueCode(ctx, userID, email, purposeVerifyEmail); err != nil {
+		t.Fatalf("retry once the server works = %v, want nil (the failed send mustn't count)", err)
+	}
+	if err := svc.consumeCode(ctx, userID, purposeVerifyEmail, mailer.lastCode(t)); err != nil {
+		t.Errorf("code from the retry = %v, want nil", err)
+	}
+}
+
+func TestVerifyEmailOffline(t *testing.T) {
+	svc, _ := mailingService(t)
+	email := uniqueEmail(t)
+	testPasswordUser(t, svc.DB, email)
+
+	if err := svc.VerifyEmailOffline(email); err != nil {
+		t.Fatalf("VerifyEmailOffline: %v", err)
+	}
+	var verified bool
+	if err := svc.DB.QueryRow(`SELECT email_verified_at IS NOT NULL FROM users WHERE email=$1`, email).Scan(&verified); err != nil || !verified {
+		t.Errorf("verified = %v (%v), want true", verified, err)
+	}
+	if err := svc.VerifyEmailOffline("nobody-" + email); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("unknown address = %v, want sql.ErrNoRows", err)
 	}
 }
 

@@ -42,7 +42,7 @@ func payeeSeries(t *testing.T, db *sql.DB, userID, accountID uuid.UUID, merchant
 	for _, c := range charges {
 		txID := uuid.New()
 		if _, err := db.Exec(
-			`INSERT INTO bank_transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, series_id, created_at)
+			`INSERT INTO transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, series_id, created_at)
 			 VALUES ($1,$2,$3,$4,$5,'PLN','DBIT','Test',$6,now())`,
 			txID, accountID, "ext-"+txID.String(), time.Now().UTC().AddDate(0, 0, -int(c[0])).Format("2006-01-02"), c[1], seriesID,
 		); err != nil {
@@ -193,7 +193,7 @@ func TestSuggestions_AreTrackableBills(t *testing.T) {
 	if _, err := db.Exec(`UPDATE payment_series SET status='dismissed' WHERE id=$1`, dismissed); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`UPDATE bank_transactions SET category='Uncategorized' WHERE account_id=$1`, accountID); err != nil {
+	if _, err := db.Exec(`UPDATE transactions SET category='Uncategorized' WHERE account_id=$1`, accountID); err != nil {
 		t.Fatal(err)
 	}
 

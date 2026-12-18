@@ -68,7 +68,7 @@ func updateTxInsertTransaction(t *testing.T, db *sql.DB, accountID uuid.UUID) uu
 	t.Helper()
 	txID := uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO bank_transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, created_at)
+		`INSERT INTO transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, created_at)
 		 VALUES ($1,$2,$3,$4,3454.00,'PLN','DBIT','Landlord',now())`,
 		txID, accountID, "ext-"+txID.String(), time.Now().UTC().Format("2006-01-02"),
 	); err != nil {
@@ -140,10 +140,10 @@ func TestUpdateTransaction_NoSeries_UpdatesOnlyThatRow(t *testing.T) {
 	}
 
 	var cat1, cat2 sql.NullString
-	if err := db.QueryRow(`SELECT category FROM bank_transactions WHERE id=$1`, tx1).Scan(&cat1); err != nil {
+	if err := db.QueryRow(`SELECT category FROM transactions WHERE id=$1`, tx1).Scan(&cat1); err != nil {
 		t.Fatalf("reading tx1: %v", err)
 	}
-	if err := db.QueryRow(`SELECT category FROM bank_transactions WHERE id=$1`, tx2).Scan(&cat2); err != nil {
+	if err := db.QueryRow(`SELECT category FROM transactions WHERE id=$1`, tx2).Scan(&cat2); err != nil {
 		t.Fatalf("reading tx2: %v", err)
 	}
 	if cat1.String != "Dining" {
@@ -164,7 +164,7 @@ func TestUpdateTransaction_SeriesWithoutTrackedItem_CascadesToSibling(t *testing
 	seriesID := updateTxInsertSeries(t, db, userID)
 	tx1 := updateTxInsertTransaction(t, db, accountID)
 	tx2 := updateTxInsertTransaction(t, db, accountID)
-	if _, err := db.Exec(`UPDATE bank_transactions SET series_id=$1 WHERE id IN ($2,$3)`, seriesID, tx1, tx2); err != nil {
+	if _, err := db.Exec(`UPDATE transactions SET series_id=$1 WHERE id IN ($2,$3)`, seriesID, tx1, tx2); err != nil {
 		t.Fatalf("linking transactions to series: %v", err)
 	}
 	svc := &Service{DB: db, Payments: &payments.Service{DB: db}}
@@ -177,7 +177,7 @@ func TestUpdateTransaction_SeriesWithoutTrackedItem_CascadesToSibling(t *testing
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 
-	rows, err := db.Query(`SELECT category, clean_merchant_name FROM bank_transactions WHERE id IN ($1,$2)`, tx1, tx2)
+	rows, err := db.Query(`SELECT category, clean_merchant_name FROM transactions WHERE id IN ($1,$2)`, tx1, tx2)
 	if err != nil {
 		t.Fatalf("reading transactions: %v", err)
 	}
@@ -210,7 +210,7 @@ func TestUpdateTransaction_TrackedItem_TitleRejectedCategoryCascades(t *testing.
 	itemID := updateTxInsertTrackedItem(t, db, userID, seriesID, "Rent")
 	tx1 := updateTxInsertTransaction(t, db, accountID)
 	tx2 := updateTxInsertTransaction(t, db, accountID)
-	if _, err := db.Exec(`UPDATE bank_transactions SET series_id=$1 WHERE id IN ($2,$3)`, seriesID, tx1, tx2); err != nil {
+	if _, err := db.Exec(`UPDATE transactions SET series_id=$1 WHERE id IN ($2,$3)`, seriesID, tx1, tx2); err != nil {
 		t.Fatalf("linking transactions to series: %v", err)
 	}
 	svc := &Service{DB: db, Payments: &payments.Service{DB: db}}
@@ -241,7 +241,7 @@ func TestUpdateTransaction_TrackedItem_TitleRejectedCategoryCascades(t *testing.
 		t.Fatalf("status = %d, body = %s", catRec.Code, catRec.Body.String())
 	}
 	var cat2 string
-	if err := db.QueryRow(`SELECT category FROM bank_transactions WHERE id=$1`, tx2).Scan(&cat2); err != nil {
+	if err := db.QueryRow(`SELECT category FROM transactions WHERE id=$1`, tx2).Scan(&cat2); err != nil {
 		t.Fatalf("reading tx2: %v", err)
 	}
 	if cat2 != "Bills & Subscriptions" {
@@ -258,7 +258,7 @@ func TestUpdateTransaction_ApplyToSeriesFalse_UpdatesOnlyThatRow(t *testing.T) {
 	seriesID := updateTxInsertSeries(t, db, userID)
 	tx1 := updateTxInsertTransaction(t, db, accountID)
 	tx2 := updateTxInsertTransaction(t, db, accountID)
-	if _, err := db.Exec(`UPDATE bank_transactions SET series_id=$1 WHERE id IN ($2,$3)`, seriesID, tx1, tx2); err != nil {
+	if _, err := db.Exec(`UPDATE transactions SET series_id=$1 WHERE id IN ($2,$3)`, seriesID, tx1, tx2); err != nil {
 		t.Fatalf("linking transactions to series: %v", err)
 	}
 	svc := &Service{DB: db, Payments: &payments.Service{DB: db}}
@@ -272,10 +272,10 @@ func TestUpdateTransaction_ApplyToSeriesFalse_UpdatesOnlyThatRow(t *testing.T) {
 	}
 
 	var cat1, name1, cat2, seriesCat sql.NullString
-	if err := db.QueryRow(`SELECT category, clean_merchant_name FROM bank_transactions WHERE id=$1`, tx1).Scan(&cat1, &name1); err != nil {
+	if err := db.QueryRow(`SELECT category, clean_merchant_name FROM transactions WHERE id=$1`, tx1).Scan(&cat1, &name1); err != nil {
 		t.Fatalf("reading tx1: %v", err)
 	}
-	if err := db.QueryRow(`SELECT category FROM bank_transactions WHERE id=$1`, tx2).Scan(&cat2); err != nil {
+	if err := db.QueryRow(`SELECT category FROM transactions WHERE id=$1`, tx2).Scan(&cat2); err != nil {
 		t.Fatalf("reading tx2: %v", err)
 	}
 	if err := db.QueryRow(`SELECT category FROM payment_series WHERE id=$1`, seriesID).Scan(&seriesCat); err != nil {
@@ -301,7 +301,7 @@ func TestUpdateTransaction_ReEdit_Applies(t *testing.T) {
 	seriesID := updateTxInsertSeries(t, db, userID)
 	tx1 := updateTxInsertTransaction(t, db, accountID)
 	tx2 := updateTxInsertTransaction(t, db, accountID)
-	if _, err := db.Exec(`UPDATE bank_transactions SET series_id=$1 WHERE id IN ($2,$3)`, seriesID, tx1, tx2); err != nil {
+	if _, err := db.Exec(`UPDATE transactions SET series_id=$1 WHERE id IN ($2,$3)`, seriesID, tx1, tx2); err != nil {
 		t.Fatalf("linking transactions to series: %v", err)
 	}
 	svc := &Service{DB: db, Payments: &payments.Service{DB: db}}
@@ -317,10 +317,10 @@ func TestUpdateTransaction_ReEdit_Applies(t *testing.T) {
 	}
 
 	var cat1, cat2 string
-	if err := db.QueryRow(`SELECT category FROM bank_transactions WHERE id=$1`, tx1).Scan(&cat1); err != nil {
+	if err := db.QueryRow(`SELECT category FROM transactions WHERE id=$1`, tx1).Scan(&cat1); err != nil {
 		t.Fatalf("reading tx1: %v", err)
 	}
-	if err := db.QueryRow(`SELECT category FROM bank_transactions WHERE id=$1`, tx2).Scan(&cat2); err != nil {
+	if err := db.QueryRow(`SELECT category FROM transactions WHERE id=$1`, tx2).Scan(&cat2); err != nil {
 		t.Fatalf("reading tx2: %v", err)
 	}
 	if cat1 != "Groceries" || cat2 != "Groceries" {

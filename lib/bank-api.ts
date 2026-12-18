@@ -184,7 +184,10 @@ export function downloadTransactions(transactions: BankTransaction[]): void {
 
 export interface ExpenseTransaction extends BankTransaction {
   account_id: string;
+  // "" for a manual account's.
   bank_name: string;
+  // Logged by hand on a manual account: edited and deleted in full.
+  manual: boolean;
   category: string | null;
   clean_merchant_name: string | null;
   category_manual: boolean;

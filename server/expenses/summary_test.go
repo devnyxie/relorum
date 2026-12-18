@@ -31,7 +31,7 @@ import (
 func seedTransactionWithBalance(t *testing.T, db *sql.DB, accountID uuid.UUID, bookingDate time.Time, amount float64, creditDebit, category string, balanceAfter float64) {
 	t.Helper()
 	_, err := db.Exec(
-		`INSERT INTO bank_transactions
+		`INSERT INTO transactions
 		   (id, account_id, external_id, booking_date, amount, currency, credit_debit, category, balance_after_amount, balance_after_currency, created_at)
 		 VALUES ($1,$2,$3,$4,$5,'PLN',$6,$7,$8,'PLN',now())`,
 		uuid.New(), accountID, uuid.New().String(), bookingDate.Format("2006-01-02"), amount, creditDebit, category, balanceAfter,
@@ -180,7 +180,7 @@ func TestComputeView_ConvertsOtherCurrenciesIntoTheOverview(t *testing.T) {
 
 	seedTransactionWithBalance(t, db, plnAccount, time.Date(2026, 9, 5, 0, 0, 0, 0, time.UTC), 200, "DBIT", "Groceries", 1000)
 	if _, err := db.Exec(
-		`INSERT INTO bank_transactions
+		`INSERT INTO transactions
 		   (id, account_id, external_id, booking_date, amount, currency, credit_debit, category, balance_after_amount, balance_after_currency, created_at)
 		 VALUES ($1,$2,$3,'2026-09-07',50,'EUR','DBIT','Groceries',777,'EUR',now())`,
 		uuid.New(), eurAccount, uuid.New().String(),
@@ -232,7 +232,7 @@ func TestComputeView_ExcludesAnUnratedCurrency(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		db.Exec(`DELETE FROM bank_transactions WHERE account_id=$1`, oddAccount)
+		db.Exec(`DELETE FROM transactions WHERE account_id=$1`, oddAccount)
 		db.Exec(`DELETE FROM accounts WHERE id=$1`, oddAccount)
 		db.Exec(`DELETE FROM currencies WHERE code='QZX'`)
 	})

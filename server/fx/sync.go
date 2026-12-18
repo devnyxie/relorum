@@ -106,7 +106,7 @@ func (s *Service) requiredFrom(ctx context.Context, today time.Time) (time.Time,
 	need := today.AddDate(0, 0, -historyDays)
 	var oldest sql.NullTime
 	err := s.DB.QueryRowContext(ctx,
-		`SELECT least((SELECT min(booking_date) FROM bank_transactions),
+		`SELECT least((SELECT min(booking_date) FROM transactions),
 		              (SELECT min(reference_date) FROM bank_account_balances))`,
 	).Scan(&oldest)
 	if err != nil {

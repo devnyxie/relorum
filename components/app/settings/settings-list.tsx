@@ -4,12 +4,15 @@ import { cn } from "@/lib/utils";
 // A settings page's unit: a heading over one card - the app's own card
 // surface - holding the section's rows. Every direct child is a padded row.
 export function SettingsSection({
+  id,
   title,
   description,
   action,
   footer,
   children,
 }: {
+  // An anchor other pages link to.
+  id?: string;
   title?: string;
   description?: React.ReactNode;
   // A compact control at the heading's end (e.g. "Add bank").
@@ -18,7 +21,7 @@ export function SettingsSection({
   children: React.ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-2.5">
+    <section id={id} className="flex scroll-mt-20 flex-col gap-2.5">
       {(title || description || action) && (
         <div className="flex items-end justify-between gap-4 px-1">
           <div className="flex min-w-0 flex-col gap-0.5">

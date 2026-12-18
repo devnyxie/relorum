@@ -1,7 +1,7 @@
 "use client";
 
 import { ApproxPrimary } from "./approx-primary";
-import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Button } from "@/components/ui/button";
 import { List as ListIcon, Maximize2, Repeat } from "lucide-react";
 import { type Item, type ItemType, TYPE_META, formatPrice } from "@/lib/domain";
@@ -127,7 +127,13 @@ export function EmptyState({
         <EmptyMedia variant="icon">
           <Repeat />
         </EmptyMedia>
-        <EmptyTitle>{filtered ? "Nothing with this tag yet" : "Add your first item"}</EmptyTitle>
+        <EmptyTitle>{filtered ? "Nothing with this tag yet" : "Track what repeats"}</EmptyTitle>
+        {!filtered && (
+          <EmptyDescription>
+            Rent, bills, subscriptions, anything you pay again and again. Each one shows when it&apos;s due and what it
+            costs a month.
+          </EmptyDescription>
+        )}
       </EmptyHeader>
       <EmptyContent>
         {filtered ? (
@@ -138,7 +144,7 @@ export function EmptyState({
           )
         ) : (
           <Button size="lg" onClick={onAdd}>
-            Add item
+            Track a payment
           </Button>
         )}
       </EmptyContent>

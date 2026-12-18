@@ -27,15 +27,22 @@ function parseAmount(raw: string): string | null {
 
 // Cash or a bank Relorum can't reach: the user states what's there, and it
 // counts toward totals and can hold goal money like a bank account.
-export function OtherAccountsSection() {
+export function OtherAccountsSection({
+  title = "Other accounts",
+  description = "Cash, or a bank Relorum can't connect to. Update the balance when it changes.",
+}: {
+  title?: string;
+  description?: string;
+}) {
   const { accounts } = useAppState();
   const manual = accounts.filter((a) => a.kind === "manual");
   const [adding, setAdding] = useState(false);
 
   return (
     <SettingsSection
-      title="Other accounts"
-      description="Cash, or a bank Relorum can't connect to. Update the balance when it changes."
+      id="other-accounts"
+      title={title}
+      description={description}
     >
       {manual.map((account) => (
         <ManualAccountRow key={account.id} account={account} />

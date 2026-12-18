@@ -44,14 +44,23 @@ Changing an account's email (Settings › Account) follows the same split:
 Sign-in with Google or GitHub keeps working after a change: those logins
 are tied to the provider account, not to the email address.
 
-Any SMTP server works: your mail provider's, or a transactional service.
+Use your mail provider's SMTP server, a transactional service, or a relay
+on your own network.
 
 | Setting | Meaning |
 | --- | --- |
 | `SMTP_HOST` | SMTP server. Leave empty to run without email. |
-| `SMTP_PORT` | `465` for TLS, anything else (usually `587`) for STARTTLS. |
+| `SMTP_PORT` | Usually `587`, or `465`. Defaults to `587`. |
+| `SMTP_TLS` | How the connection is encrypted: `implicit`, `starttls` or `off`. Leave empty for `implicit` on port 465 and `starttls` on any other port. |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | Login, if the server needs one. |
 | `MAIL_FROM` | Sender, e.g. `"Relorum <relorum@example.com>"`. |
+
+`SMTP_TLS=off` is for a relay without a certificate, such as Postfix on the
+same machine or Mailpit for testing. Over an unencrypted connection, the
+login is only sent to `localhost`.
+
+After a restart, check it with **Send** under **Settings › Instance ›
+Status › Test email**. If it fails, the mail server's reply shows there.
 
 ## Sign in with Google or GitHub
 

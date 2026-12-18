@@ -2,30 +2,21 @@
 
 import { useSyncExternalStore } from "react";
 
-export const NAV_LAYOUT_IDS = ["sidebar", "top-bar"] as const;
+export const NAV_LAYOUT_IDS = ["top-bar", "sidebar"] as const;
 
 export type NavLayoutId = (typeof NAV_LAYOUT_IDS)[number];
 
-export const DEFAULT_NAV_LAYOUT: NavLayoutId = "sidebar";
+export const DEFAULT_NAV_LAYOUT: NavLayoutId = "top-bar";
 
-export type NavLayoutInfo = { id: NavLayoutId; label: string; precedent: string; description: string };
+// legacy: still offered for those used to it, no longer where new work goes.
+export type NavLayoutInfo = { id: NavLayoutId; label: string; legacy: boolean };
 
 export const NAV_LAYOUT_INFO: Record<NavLayoutId, NavLayoutInfo> = {
-  sidebar: {
-    id: "sidebar",
-    label: "Sidebar",
-    precedent: "Notion, Linear, Finder",
-    description: "Collapsible left column with nested Tracked and Settings trees. The current default.",
-  },
-  "top-bar": {
-    id: "top-bar",
-    label: "Top bar",
-    precedent: "GitHub, Stripe, Vercel",
-    description: "One full-width header: brand, flat tabs with a sliding underline, search and add on the right.",
-  },
+  "top-bar": { id: "top-bar", label: "Top bar", legacy: false },
+  sidebar: { id: "sidebar", label: "Sidebar", legacy: true },
 };
 
-// A design evaluation, not an account setting: it lives on the device.
+// A per-screen preference, not an account setting: it lives on the device.
 const KEY = "app:nav-layout";
 const listeners = new Set<() => void>();
 

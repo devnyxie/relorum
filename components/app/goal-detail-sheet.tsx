@@ -49,7 +49,6 @@ type DepositInput = AccountAmount;
 export function GoalDetailSheet({
   open,
   goal,
-  currency,
   onClose,
   onDeposit,
   onSetHoldings,
@@ -62,7 +61,6 @@ export function GoalDetailSheet({
 }: {
   open: boolean;
   goal: Goal | null;
-  currency: string;
   onClose: () => void;
   onDeposit: (id: string, input: DepositInput, force?: boolean) => Promise<Goal | NeedsConfirmation>;
   onSetHoldings: (id: string, holdings: HoldingsInput, force?: boolean) => Promise<Goal | NeedsConfirmation>;
@@ -249,7 +247,6 @@ function GoalDetailBody({
   onDelete,
 }: {
   goal: Goal;
-  // Balance and reserve are in it; the goal's own amounts in goal.currency.
   onClose: () => void;
   onDeposit: (id: string, input: DepositInput, force?: boolean) => Promise<Goal | NeedsConfirmation>;
   onSetHoldings: (id: string, holdings: HoldingsInput, force?: boolean) => Promise<Goal | NeedsConfirmation>;
@@ -351,6 +348,34 @@ function GoalDetailBody({
     });
   }
 
+  // Automatic auto-save works its amount out from the target and date, so
+  // losing either settles it server-side (settleAutoSchedule): fixed at what
+  // it was about to save, or off. Said before it happens.
+  async function confirmLeavingAuto(losing: "amount" | "date"): Promise<boolean> {
+    if (!scheduleOn || goal.schedule!.mode !== "auto") return true;
+    const needs = losing === "date" ? "your target date" : "your target amount and date";
+    const amount = goal.schedule!.amount;
+    return confirm({
+      title: losing === "date" ? "Remove the target date?" : "Remove the target?",
+      description: amount
+        ? `Automatic auto-save works out each month's amount from ${needs}. Without it, auto-save keeps going at ${formatPrice(parseFloat(amount), scheduleCurrency)} a month as a fixed amount, which you can change any time.`
+        : `Automatic auto-save works out each month's amount from ${needs}. Without it, auto-save turns off.`,
+      confirmLabel: losing === "date" ? "Remove date" : "Remove target",
+    });
+  }
+
+  async function saveTarget(value: string) {
+    const newTarget = value === "" ? undefined : Number(value);
+    if (newTarget == null && !(await confirmLeavingAuto("amount"))) throw new SaveCancelled();
+    // A date needs a target - clearing the amount clears the date too.
+    await onUpdate(goal.id, buildGoalEditPayload(goal, { target: newTarget, targetDate: newTarget != null ? goal.targetDate : undefined }));
+  }
+
+  async function saveTargetDate(targetDate: string) {
+    if (targetDate === "" && !(await confirmLeavingAuto("date"))) throw new SaveCancelled();
+    await onUpdate(goal.id, buildGoalEditPayload(goal, { targetDate: targetDate || undefined }));
+  }
+
   function setScheduleMode(value: string): Promise<unknown> {
     if (value === "off") return onPauseSchedule(goal.id);
     if (value === "auto") return saveSchedule({ mode: "auto" });
@@ -371,7 +396,7 @@ function GoalDetailBody({
         leading={null}
         menu={
           <>
-            {!goal.completed && target != null && (
+            {!goal.completed && (
               <DropdownMenuItem onClick={() => onComplete(goal.id)}>
                 <Check />
                 Mark as done
@@ -383,7 +408,7 @@ function GoalDetailBody({
                 Reopen
               </DropdownMenuItem>
             )}
-            {(goal.completed || target != null) && <DropdownMenuSeparator />}
+            <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onClick={handleDelete}>
               <Trash2 />
               Delete goal
@@ -574,22 +599,12 @@ function GoalDetailBody({
                 const parsed = Number(trimmed);
                 return Number.isNaN(parsed) || parsed < 0 ? null : trimmed;
               }}
-              onSave={(value) => {
-                const newTarget = value === "" ? undefined : Number(value);
-                return onUpdate(
-                  goal.id,
-                  buildGoalEditPayload(goal, {
-                    target: newTarget,
-                    // A date needs a target - clearing the amount clears the date too.
-                    targetDate: newTarget != null ? goal.targetDate : undefined,
-                  }),
-                );
-              }}
+              onSave={saveTarget}
               ariaLabel="Target amount"
               className="tabular-nums"
             />
           </SettingsRow>
-          <SettingsRow label="By">
+          <SettingsRow label="Target date">
             <DateField
               value={goal.targetDate ?? ""}
               min={toISO(new Date())}
@@ -597,9 +612,7 @@ function GoalDetailBody({
               placeholder={target != null ? "No date" : "Add an amount first"}
               disabled={target == null}
               clearable
-              onChange={(targetDate) =>
-                saveWithFeedback(() => onUpdate(goal.id, buildGoalEditPayload(goal, { targetDate: targetDate || undefined })))
-              }
+              onChange={(targetDate) => saveWithFeedback(() => saveTargetDate(targetDate))}
               ariaLabel="Target date"
               className="w-44"
             />

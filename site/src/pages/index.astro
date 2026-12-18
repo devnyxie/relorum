@@ -111,7 +111,7 @@ const points = [
         <figcaption
           class="absolute right-3 bottom-3 rounded-md bg-background/85 px-2 py-1 text-[11px] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
         >
-          Behind it: <cite class="italic">{backdrop.title}</cite>, Claude Monet, {backdrop.year}
+          Behind it: <cite class="italic">{backdrop.title}</cite>, {backdrop.artist}, {backdrop.year}
         </figcaption>
       </figure>
     </section>
@@ -149,7 +149,7 @@ const points = [
         <a href="/docs/" class="no-underline hover:text-foreground">Docs</a>
         <a href={GITHUB_URL} class="no-underline hover:text-foreground">GitHub</a>
       </nav>
-      <p class="w-full text-xs">Paintings by Claude Monet, public domain, from the Art Institute of Chicago.</p>
+      <p class="w-full text-xs">Paintings in the public domain, from the Art Institute of Chicago.</p>
     </div>
   </footer>
 </Base>

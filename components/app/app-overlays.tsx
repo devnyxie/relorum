@@ -1,7 +1,6 @@
 "use client";
 
 import { useAppState } from "@/lib/app-state";
-import { usePrimaryCurrency } from "@/lib/auth-context";
 import { useRetained } from "@/lib/use-retained";
 import { AddItemModal } from "@/components/app/add-item/add-item-modal";
 import { GoalDetailSheet } from "@/components/app/goal-detail-sheet";
@@ -36,7 +35,6 @@ export function AppOverlays() {
     reopenGoal,
     deleteGoal,
   } = useAppState();
-  const currency = usePrimaryCurrency();
   const viewedGoal = useRetained(goals.find((g) => g.id === viewingGoalId));
   const loggedItem = useRetained(items.find((i) => i.id === logModalItemId));
 
@@ -51,7 +49,6 @@ export function AppOverlays() {
       <GoalDetailSheet
         open={viewingGoalId !== null}
         goal={viewedGoal}
-        currency={currency}
         onClose={closeGoalDetail}
         onDeposit={contributeGoal}
         onSetHoldings={setGoalHoldings}

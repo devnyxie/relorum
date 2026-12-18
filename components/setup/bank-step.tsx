@@ -5,6 +5,7 @@ import { AddAnotherBank, BankPicker, EnableBankingNote } from "@/components/app/
 import { LoadError } from "@/components/app/load-error";
 import { SettingsSection } from "@/components/app/settings/settings-list";
 import { BankRow } from "@/components/app/settings/bank/bank-row";
+import { OtherAccountsSection } from "@/components/app/settings/bank/other-accounts";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAppState } from "@/lib/app-state";
 import { useBankConnectResult } from "@/lib/use-bank-connect-result";
@@ -19,8 +20,8 @@ export function BankStep() {
   return (
     <>
       <StepHeader
-        title="Connect your bank"
-        description="Your transactions come in on their own, and we spot the payments that repeat. Access is read-only."
+        title="Add your accounts"
+        description="Connect a bank and its transactions come in on their own, read-only. Or keep cash and any other account by hand."
       />
       {bankState === "loading" ? (
         <Skeleton className="h-64 w-full rounded-xl" />
@@ -47,6 +48,10 @@ export function BankStep() {
         </>
       )}
       <EnableBankingNote className="px-1 text-caption leading-relaxed text-faint" />
+      <OtherAccountsSection
+        title="Or keep them by hand"
+        description="Cash, or a bank Relorum can't connect to. Log what you spend, or update the balance now and then."
+      />
     </>
   );
 }

@@ -65,6 +65,8 @@ export interface Member {
   avatar_updated_at: string | null;
 }
 
+export const sendTestEmail = () =>
+  apiRequest<{ sent_to: string }>("/instance/mail/test", { method: "POST" });
 export const listInvites = () => apiRequest<Invite[]>("/instance/invites");
 export const createInvite = (input: { note?: string; days?: number }) =>
   apiRequest<CreatedInvite>("/instance/invites", { method: "POST", body: JSON.stringify(input) });

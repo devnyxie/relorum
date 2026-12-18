@@ -1,7 +1,9 @@
 "use client";
 
+import { Fragment } from "react";
 import { ExternalLink } from "lucide-react";
 import { useInstanceStatus, type InstanceStatus as Status } from "@/lib/instance-api";
+import { TestEmailRow } from "./test-email-row";
 import { APP_VERSION } from "@/lib/changelog";
 import { docsUrl } from "@/lib/links";
 import { cn } from "@/lib/utils";
@@ -49,7 +51,7 @@ export function InstanceStatus() {
       <SettingsSection title="Services" description="Set in the server's .env; a restart applies changes.">
         {FEATURES.map((f) => {
           const on = status?.features[f.key];
-          return (
+          const row = (
             <SettingsRow
               key={f.key}
               label={f.label}
@@ -69,6 +71,13 @@ export function InstanceStatus() {
                 {status ? (on ? "On" : "Off") : ""}
               </span>
             </SettingsRow>
+          );
+          if (f.key !== "mail" || !on) return row;
+          return (
+            <Fragment key={f.key}>
+              {row}
+              <TestEmailRow />
+            </Fragment>
           );
         })}
       </SettingsSection>

@@ -33,7 +33,7 @@ func (s *Service) RecategorizeAll(userID uuid.UUID, onProgress func(processed, t
 	rows, err := s.DB.Query(
 		`SELECT t.id, t.category, COALESCE(t.counterparty_name, ''), COALESCE(t.description, ''), t.credit_debit,
 		        t.booking_date, t.amount, t.currency, t.creditor_iban, t.series_id
-		 FROM bank_transactions t
+		 FROM transactions t
 		 JOIN accounts ba ON ba.id = t.account_id
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
 		 WHERE bc.user_id = $1 AND t.category_manual = false
@@ -82,7 +82,7 @@ func (s *Service) RecategorizeAll(userID uuid.UUID, onProgress func(processed, t
 		}
 
 		_, err := s.DB.Exec(
-			`UPDATE bank_transactions SET category=$1, category_generic=$2, fingerprint=$3,
+			`UPDATE transactions SET category=$1, category_generic=$2, fingerprint=$3,
 			   clean_merchant_name = CASE WHEN clean_merchant_name_manual THEN clean_merchant_name ELSE $4 END,
 			   merchant_id=$5
 			 WHERE id=$6`,

@@ -6,11 +6,15 @@ import type { PaletteColor } from "./palette";
 import {
   createAccount as apiCreateAccount,
   deleteAccount as apiDeleteAccount,
+  deleteLoggedTransaction,
+  editLoggedTransaction,
+  logTransaction,
   getAccounts,
   renameAccount as apiRenameAccount,
   setAccountColor as apiSetAccountColor,
   setAccountBalance as apiSetAccountBalance,
   type Account,
+  type LoggedTransactionInput,
 } from "./accounts-api";
 
 // Shared: Settings edits manual accounts, goals pick the account money is
@@ -43,6 +47,17 @@ export function useAccounts({ onChanged }: { onChanged: () => void }) {
     [onChanged],
   );
 
+  // A logged transaction moves its account's balance; the response carries
+  // no accounts, so they're reloaded.
+  const logged = useCallback(
+    async (change: Promise<unknown>) => {
+      await change;
+      await refreshAccounts();
+      onChanged();
+    },
+    [refreshAccounts, onChanged],
+  );
+
   return {
     accounts,
     accountsLoading,
@@ -53,5 +68,8 @@ export function useAccounts({ onChanged }: { onChanged: () => void }) {
     setAccountColor: (id: string, color: PaletteColor) => apply(apiSetAccountColor(id, color)),
     setAccountBalance: (id: string, balance: number) => apply(apiSetAccountBalance(id, balance)),
     deleteAccount: (id: string) => apply(apiDeleteAccount(id)),
+    logTransaction: (input: LoggedTransactionInput) => logged(logTransaction(input)),
+    editLoggedTransaction: (id: string, input: LoggedTransactionInput) => logged(editLoggedTransaction(id, input)),
+    deleteLoggedTransaction: (id: string) => logged(deleteLoggedTransaction(id)),
   };
 }

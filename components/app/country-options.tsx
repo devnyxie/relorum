@@ -1,7 +1,7 @@
 import type { SelectOption } from "@/components/ui/select";
 import { BANK_COUNTRIES, countryFlag, countryName } from "@/lib/regions";
 
-function countryOption(code: string): SelectOption {
+export function countryOption(code: string): SelectOption {
   return { value: code, label: countryName(code), detail: code, leading: <span aria-hidden>{countryFlag(code)}</span> };
 }
 

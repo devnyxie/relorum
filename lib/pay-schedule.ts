@@ -48,19 +48,15 @@ export function withChoice<T extends IncomeSourceInput>(s: T, choice: ScheduleCh
   }
 }
 
-// "On the 28th, the Friday before when that's a weekend".
-export function describeSchedule(s: Pick<IncomeSource, "schedule" | "day_of_month" | "every_days" | "weekend_rule">): string {
+// "28th of every month · Friday before weekends", for a one-line row.
+export function shortSchedule(s: Pick<IncomeSource, "schedule" | "day_of_month" | "every_days" | "weekend_rule">): string {
   const weekend =
-    s.weekend_rule === "friday_before"
-      ? ", the Friday before when that's a weekend"
-      : s.weekend_rule === "monday_after"
-        ? ", the Monday after when that's a weekend"
-        : "";
+    s.weekend_rule === "friday_before" ? " · Friday before weekends" : s.weekend_rule === "monday_after" ? " · Monday after weekends" : "";
   switch (s.schedule) {
     case "monthly":
-      return `On the ${ordinal(s.day_of_month ?? 1)} of every month${weekend}`;
+      return `${ordinal(s.day_of_month ?? 1)} of every month${weekend}`;
     case "last_working_day":
-      return "On the last working day of the month";
+      return "Last working day of the month";
     case "every_days":
       return `${s.every_days === 7 ? "Every week" : s.every_days === 14 ? "Every two weeks" : `Every ${s.every_days} days`}${weekend}`;
     default:

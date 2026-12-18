@@ -103,7 +103,7 @@ func sourceCurrency(q Querier, userID uuid.UUID, source BankSource) (sql.NullStr
 			userID, source.MerchantID.UUID, source.AccountID,
 		).Scan(&currency)
 	case len(source.TransactionIDs) > 0:
-		err = q.QueryRow(`SELECT t.currency FROM bank_transactions t WHERE t.id=$1`, source.TransactionIDs[0]).Scan(&currency)
+		err = q.QueryRow(`SELECT t.currency FROM transactions t WHERE t.id=$1`, source.TransactionIDs[0]).Scan(&currency)
 	}
 	if err == sql.ErrNoRows {
 		return sql.NullString{}, nil
@@ -141,7 +141,7 @@ const chargeKindSQL = `CASE ti.type WHEN 'consumable' THEN 'purchase' WHEN 'dura
 // The user's debits, from any of their banks in any currency: the only
 // charges an item can own.
 const ownChargesSQL = `
-	FROM bank_transactions t
+	FROM transactions t
 	JOIN accounts ba ON ba.id = t.account_id
 	WHERE ba.user_id = $1 AND t.credit_debit = 'DBIT' AND t.booking_date IS NOT NULL`
 
@@ -169,7 +169,7 @@ func ApplyRules(q Querier, userID uuid.UUID) error {
 			FROM item_rules r
 			JOIN tracked_items ti ON ti.id = r.item_id
 			JOIN payment_series ps ON ` + match + `
-			JOIN bank_transactions t ON t.series_id = ps.id
+			JOIN transactions t ON t.series_id = ps.id
 			JOIN accounts ba ON ba.id = t.account_id`
 		claimWhere := `
 			WHERE r.user_id = $1 AND r.kind = $2 AND ba.user_id = $1 AND ` + pass.scope + `
@@ -353,7 +353,7 @@ func AssignCharges(q Querier, userID, itemID uuid.UUID, transactionIDs []uuid.UU
 		// this charge rather than a second entry.
 		res, err := q.Exec(
 			`UPDATE item_events SET transaction_id=$2 WHERE id = (
-			   SELECT e.id FROM item_events e, bank_transactions t
+			   SELECT e.id FROM item_events e, transactions t
 			   WHERE e.item_id=$1 AND t.id=$2 AND e.transaction_id IS NULL
 			     AND e.occurred_at=t.booking_date AND e.price=abs(t.amount) AND e.currency=t.currency
 			   LIMIT 1)`,
@@ -368,7 +368,7 @@ func AssignCharges(q Querier, userID, itemID uuid.UUID, transactionIDs []uuid.UU
 		if _, err := q.Exec(
 			`INSERT INTO item_events (id, item_id, occurred_at, kind, price, currency, transaction_id)
 			 SELECT gen_random_uuid(), ti.id, t.booking_date, `+chargeKindSQL+`, abs(t.amount), t.currency, t.id
-			 FROM tracked_items ti, bank_transactions t WHERE ti.id=$1 AND t.id=$2`,
+			 FROM tracked_items ti, transactions t WHERE ti.id=$1 AND t.id=$2`,
 			itemID, txID,
 		); err != nil {
 			return err

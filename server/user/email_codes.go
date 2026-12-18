@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"math/big"
 	"time"
 
@@ -26,8 +27,12 @@ const (
 	purposeChangeEmail codePurpose = "change_email"
 )
 
-// errMailDisabled: the instance has no SMTP server, so no code can be sent.
-var errMailDisabled = errors.New("email is not set up on this instance")
+var (
+	// errMailDisabled: the instance has no SMTP server, so no code can be sent.
+	errMailDisabled = errors.New("email is not set up on this instance")
+	// errSendFailed: the SMTP server refused or couldn't be reached.
+	errSendFailed = errors.New("couldn't send the email")
+)
 
 const (
 	codeTTL         = 10 * time.Minute
@@ -66,9 +71,33 @@ func (s *Service) issueCode(ctx context.Context, userID uuid.UUID, email string,
 	if s.Mail == nil {
 		return errMailDisabled
 	}
+	code, err := newCode()
+	if err != nil {
+		return err
+	}
+	// The transaction outlives the request: once the email is sent, its
+	// code must be committed even if the client has gone.
+	db := context.WithoutCancel(ctx)
+	tx, err := s.DB.BeginTx(db, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// One send per user and purpose at a time, so parallel requests can't all
+	// pass the limit below during a slow send; the loser is told to wait.
+	var locked bool
+	if err := tx.QueryRowContext(db,
+		`SELECT pg_try_advisory_xact_lock(hashtext('relorum.email_code:' || $1::text || ':' || $2::text))`,
+		userID, purpose,
+	).Scan(&locked); err != nil {
+		return err
+	}
+	if !locked {
+		return errCodeTooSoon
+	}
 	var recent int
 	var last sql.NullTime
-	if err := s.DB.QueryRowContext(ctx,
+	if err := tx.QueryRowContext(db,
 		`SELECT count(*), max(created_at) FROM email_codes
 		 WHERE user_id=$1 AND purpose=$2 AND created_at > now() - interval '1 hour'`,
 		userID, purpose,
@@ -78,32 +107,25 @@ func (s *Service) issueCode(ctx context.Context, userID uuid.UUID, email string,
 	if recent >= maxCodesPerHour || (last.Valid && time.Since(last.Time) < resendCooldown) {
 		return errCodeTooSoon
 	}
-
-	code, err := newCode()
-	if err != nil {
-		return err
-	}
-	tx, err := s.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx,
+	if _, err := tx.ExecContext(db,
 		`UPDATE email_codes SET consumed_at=now() WHERE user_id=$1 AND purpose=$2 AND consumed_at IS NULL`,
 		userID, purpose,
 	); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx,
+	if _, err := tx.ExecContext(db,
 		`INSERT INTO email_codes (id, user_id, purpose, code_hash, expires_at, email) VALUES ($1, $2, $3, $4, $5, $6)`,
 		uuid.New(), userID, purpose, hashCode(userID, purpose, code), time.Now().Add(codeTTL), target,
 	); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
-		return err
+	// Sent before commit: a failed send keeps the previous code alive and
+	// doesn't count against the hourly limit.
+	if err := s.Mail.Send(ctx, codeMessage(email, purpose, code)); err != nil {
+		log.Printf("Error sending %s code: %v", purpose, err)
+		return errSendFailed
 	}
-	return s.Mail.Send(ctx, codeMessage(email, purpose, code))
+	return tx.Commit()
 }
 
 // consumeCode accepts the latest live code for this purpose once. Every

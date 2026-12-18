@@ -14,19 +14,23 @@ function plural(n: number, one: string, many: string): string {
 
 export function DoneStep() {
   const { user } = useAuth();
-  const { bankConnections, items, goals } = useAppState();
+  const { bankConnections, accounts, items, goals } = useAppState();
   if (!user) return null;
 
+  const accountNames = [
+    ...bankConnections.map(bankLabel),
+    ...accounts.filter((a) => a.kind === "manual").map((a) => a.name),
+  ];
   const city = user.timezone.split("/").at(-1)?.replace(/_/g, " ") ?? user.timezone;
   const rows = [
     { label: "Profile", done: true, detail: `Totals in ${user.primary_currency}, days follow ${city} time.` },
     {
-      label: "Bank",
-      done: bankConnections.length > 0,
+      label: "Accounts",
+      done: accountNames.length > 0,
       detail:
-        bankConnections.length > 0
-          ? bankConnections.map(bankLabel).join(", ")
-          : "Not connected yet. Connect one any time in Settings → Banks & accounts.",
+        accountNames.length > 0
+          ? accountNames.join(", ")
+          : "None yet. Connect a bank or add one by hand in Settings → Banks & accounts.",
     },
     {
       label: "Tracked payments",

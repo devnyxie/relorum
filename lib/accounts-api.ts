@@ -78,3 +78,36 @@ export interface BalanceEntry {
 export function getAccountBalances(id: string): Promise<BalanceEntry[]> {
   return apiRequest(`/users/me/accounts/${id}/balances`);
 }
+
+// A manual account's balance at the end of each day it was stated or a
+// transaction was logged; oldest first.
+export interface HistoryPoint {
+  date: string;
+  balance: string;
+}
+
+export function getAccountHistory(id: string): Promise<HistoryPoint[]> {
+  return apiRequest(`/users/me/accounts/${id}/history`);
+}
+
+// A transaction logged by hand on a manual account.
+export interface LoggedTransactionInput {
+  account_id: string;
+  direction: "out" | "in";
+  amount: number;
+  date: string;
+  title: string;
+  category: string | null;
+}
+
+export function logTransaction(input: LoggedTransactionInput): Promise<{ id: string }> {
+  return apiRequest("/transactions", jsonInit("POST", input));
+}
+
+export function editLoggedTransaction(id: string, input: LoggedTransactionInput): Promise<void> {
+  return apiRequest(`/transactions/${id}`, jsonInit("PUT", input));
+}
+
+export function deleteLoggedTransaction(id: string): Promise<void> {
+  return apiRequest(`/transactions/${id}`, { method: "DELETE" });
+}

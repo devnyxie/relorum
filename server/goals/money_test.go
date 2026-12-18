@@ -236,3 +236,36 @@ func TestInAccount(t *testing.T) {
 		t.Fatalf("both amounts: err = %v", err)
 	}
 }
+
+// Losing the target date turns an automatic auto-save into a fixed one at
+// the amount it was about to save; with nothing left to save it turns off.
+func TestSaveGoal_SettlesAutoScheduleWithoutDate(t *testing.T) {
+	f := newFixture(t)
+	cash := f.account(t, "PLN", 5000)
+	settle := func(t *testing.T, target float64) (mode string, amount sql.NullFloat64, active bool) {
+		t.Helper()
+		goal := f.goal(t, "PLN")
+		date := time.Now().AddDate(1, 0, 0)
+		if _, err := f.db.Exec(`UPDATE goals SET target=$2, target_date=$3 WHERE id=$1`, goal, target, date); err != nil {
+			t.Fatal(err)
+		}
+		f.deposit(t, goal, cash, 100, false)
+		if _, err := f.db.Exec(`INSERT INTO goal_schedules (goal_id, account_id, mode, day_of_month, active) VALUES ($1,$2,'auto',1,true)`, goal, cash); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.svc.saveGoal(context.Background(), f.userID, goal, "Goal", nil, nil, target, nil, "PLN"); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.db.QueryRow(`SELECT mode, amount, active FROM goal_schedules WHERE goal_id=$1`, goal).Scan(&mode, &amount, &active); err != nil {
+			t.Fatal(err)
+		}
+		return mode, amount, active
+	}
+
+	if mode, amount, active := settle(t, 1300); mode != "fixed" || !active || !near(amount.Float64, 100) {
+		t.Errorf("1200 left over 12 months: mode=%s amount=%v active=%v, want fixed 100.00 active", mode, amount, active)
+	}
+	if mode, _, active := settle(t, 100); mode != "auto" || active {
+		t.Errorf("target met: mode=%s active=%v, want auto turned off", mode, active)
+	}
+}

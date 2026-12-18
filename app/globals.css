@@ -240,6 +240,13 @@
   * {
     @apply border-border;
   }
+  /* Controls that don't style their own focus get the browser's outline,
+     drawn outside the box and so cut off by any rounded or scrolling
+     container. Inset instead; zero specificity, so any utility wins. */
+  :where(a[href], button, [role="button"], [tabindex]:not([tabindex="-1"]), summary):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
   /* Tailwind v4 dropped v3's pointer cursor on buttons (native-app arrow);
      on the web a pointer is what says "this is clickable". */
   button:not(:disabled),
@@ -321,7 +328,27 @@
   animation: content-fade 180ms ease-out both;
 }
 
+/* A bar for a job that can't report how far along it is (run-toast.tsx). */
+@keyframes run-indeterminate {
+  from {
+    left: -40%;
+  }
+  to {
+    left: 100%;
+  }
+}
+
+.run-indeterminate {
+  animation: run-indeterminate 1.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .run-indeterminate {
+    animation: none;
+    left: 0;
+    width: 100%;
+    opacity: 0.4;
+  }
   .dmx-dot {
     animation: none;
     opacity: 0.9;

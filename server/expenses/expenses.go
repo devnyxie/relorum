@@ -142,15 +142,12 @@ func (e *TrackedByItemError) Error() string {
 func (s *Service) EditTransaction(userID uuid.UUID, txID string, category, title *string, applyToSeries bool) error {
 	var seriesID uuid.NullUUID
 	var counterparty, description sql.NullString
+	var manual bool
 	err := s.DB.QueryRow(
-		`SELECT t.series_id, t.counterparty_name, t.description FROM bank_transactions t
-		 WHERE t.id=$1 AND t.account_id IN (
-		   SELECT ba.id FROM accounts ba
-		   JOIN bank_connections bc ON bc.id = ba.connection_id
-		   WHERE bc.user_id = $2
-		 )`,
+		`SELECT t.series_id, t.counterparty_name, t.description, t.account_kind = 'manual' FROM transactions t
+		 WHERE t.id=$1 AND t.account_id IN (SELECT id FROM accounts WHERE user_id = $2)`,
 		txID, userID,
-	).Scan(&seriesID, &counterparty, &description)
+	).Scan(&seriesID, &counterparty, &description, &manual)
 	if err == sql.ErrNoRows {
 		return ErrTransactionNotFound
 	}
@@ -178,7 +175,7 @@ func (s *Service) EditTransaction(userID uuid.UUID, txID string, category, title
 			return fmt.Errorf("updating series fields: %w", err)
 		}
 	} else if _, err := s.DB.Exec(
-		`UPDATE bank_transactions t SET
+		`UPDATE transactions t SET
 		   category = COALESCE($1, t.category),
 		   category_manual = CASE WHEN $1::text IS NOT NULL THEN true ELSE t.category_manual END,
 		   clean_merchant_name = COALESCE($2, t.clean_merchant_name),
@@ -189,7 +186,9 @@ func (s *Service) EditTransaction(userID uuid.UUID, txID string, category, title
 		return fmt.Errorf("updating transaction: %w", err)
 	}
 
-	if category != nil {
+	// A logged transaction's title is the user's own words, not bank text
+	// worth teaching the categorizer.
+	if category != nil && !manual {
 		var shareCorrections bool
 		if err := s.DB.QueryRow("SELECT share_categorization_corrections FROM users WHERE id=$1", userID).Scan(&shareCorrections); err != nil {
 			log.Println("Error checking categorization opt-in:", err)
@@ -265,10 +264,9 @@ func (s *Service) ReportTransaction(c *echo.Context) error {
 		`INSERT INTO transaction_reports (user_id, transaction_id, counterparty_name, description, category, amount, currency,
 		   reason, note, suggested_title, suggested_category)
 		 SELECT $1, t.id, t.counterparty_name, t.description, t.category, t.amount, t.currency, $3, $4, $5, $6
-		 FROM bank_transactions t
+		 FROM transactions t
 		 JOIN accounts ba ON ba.id = t.account_id
-		 JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE t.id = $2 AND bc.user_id = $1
+		 WHERE t.id = $2 AND ba.user_id = $1
 		 ON CONFLICT (transaction_id) DO NOTHING`,
 		userID, txID, req.Reason, note, title, category,
 	)
@@ -280,10 +278,13 @@ func (s *Service) ReportTransaction(c *echo.Context) error {
 }
 
 type expenseTransaction struct {
-	ID                      uuid.UUID  `json:"id"`
-	AccountID               uuid.UUID  `json:"account_id"`
-	AccountName             string     `json:"account_name"`
-	BankName                string     `json:"bank_name"`
+	ID          uuid.UUID `json:"id"`
+	AccountID   uuid.UUID `json:"account_id"`
+	AccountName string    `json:"account_name"`
+	BankName    string    `json:"bank_name"`
+	// Manual: logged by hand on a manual account, so it can be edited and
+	// deleted.
+	Manual                  bool       `json:"manual"`
 	BookingDate             *string    `json:"booking_date"`
 	Amount                  string     `json:"amount"`
 	Currency                string     `json:"currency"`
@@ -334,7 +335,7 @@ type sortSpec struct {
 	nullable bool
 	// tie, if set, is a second trusted sort expression ordered in the same
 	// direction between `column` and the id tiebreak - the date sort uses
-	// it for the true within-day order (bank_transactions.day_seq).
+	// it for the true within-day order (transactions.day_seq).
 	tie     string
 	tieCast string
 }
@@ -684,20 +685,20 @@ type expensesPageResponse struct {
 	NextCursor   *string              `json:"next_cursor"`
 }
 
-const expensesSelectColumns = `t.id, ba.id, COALESCE(ba.name, ''), COALESCE(bc.custom_name, bc.aspsp_name), t.booking_date, t.amount, t.currency,
+const expensesSelectColumns = `t.id, ba.id, COALESCE(ba.name, ''), COALESCE(bc.custom_name, bc.aspsp_name, ''), t.account_kind = 'manual', t.booking_date, t.amount, t.currency,
 	       t.credit_debit, COALESCE(t.counterparty_name, ''), COALESCE(t.description, ''),
 	       t.status, t.transaction_id, t.balance_after_amount, t.balance_after_currency,
 	       t.debtor_iban, t.creditor_iban, t.category, t.clean_merchant_name, t.created_at,
 	       t.category_manual, t.clean_merchant_name_manual,
 	       EXISTS(SELECT 1 FROM transaction_reports r WHERE r.transaction_id = t.id),
 	       t.series_id, ti.id, ti.name,
-	       (SELECT count(*) FROM bank_transactions st WHERE st.series_id = t.series_id)`
+	       (SELECT count(*) FROM transactions st WHERE st.series_id = t.series_id)`
 
 // The item join surfaces, per row, which tracked item (e.g. "Rent") owns
 // this charge, if any - see 00034_items_own_charges.sql.
-const expensesFromClause = `FROM bank_transactions t
+const expensesFromClause = `FROM transactions t
 	JOIN accounts ba ON ba.id = t.account_id
-	JOIN bank_connections bc ON bc.id = ba.connection_id
+	LEFT JOIN bank_connections bc ON bc.id = ba.connection_id
 	LEFT JOIN item_events ie ON ie.transaction_id = t.id
 	LEFT JOIN tracked_items ti ON ti.id = ie.item_id`
 
@@ -722,7 +723,7 @@ func scanExpenseRows(rows *sql.Rows) []scannedExpenseRow {
 		var seriesID, trackedItemID uuid.NullUUID
 		var trackedItemName sql.NullString
 		if err := rows.Scan(
-			&r.tx.ID, &r.tx.AccountID, &r.tx.AccountName, &r.tx.BankName, &bookingDate, &r.tx.Amount, &r.tx.Currency,
+			&r.tx.ID, &r.tx.AccountID, &r.tx.AccountName, &r.tx.BankName, &r.tx.Manual, &bookingDate, &r.tx.Amount, &r.tx.Currency,
 			&r.tx.CreditDebit, &r.tx.Counterparty, &r.tx.Description,
 			&status, &transactionID, &balanceAmount, &balanceCurrency, &debtorIBAN, &creditorIBAN,
 			&category, &cleanName, &createdAt, &r.tx.CategoryManual, &r.tx.CleanMerchantNameManual,
@@ -824,7 +825,7 @@ func (s *Service) GetExpensesPage(c *echo.Context) error {
 		spec.column, spec.nullable = amountSQL(filters), true
 	}
 	args := []any{userID}
-	where := "bc.user_id = $1"
+	where := "ba.user_id = $1"
 	where, args = appendExpensesFilters(where, args, filters)
 	if cursor != nil {
 		pred, curArgs := buildCursorPredicate(spec, dir, cursor, len(args)+1)
@@ -915,7 +916,7 @@ func (s *Service) ExportExpenses(c *echo.Context) error {
 	}
 
 	args := []any{userID}
-	where := "bc.user_id = $1"
+	where := "ba.user_id = $1"
 	where, args = appendExpensesFilters(where, args, filters)
 	args = append(args, exportRowCap)
 

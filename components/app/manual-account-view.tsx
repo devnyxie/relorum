@@ -2,7 +2,12 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { getAccountBalances, type Account, type BalanceEntry } from "@/lib/accounts-api";
+import { Plus } from "lucide-react";
+import { getAccountBalances, getAccountHistory, type Account, type BalanceEntry, type HistoryPoint } from "@/lib/accounts-api";
+import { getExpensesPage, type ExpenseTransaction } from "@/lib/bank-api";
+import { DEFAULT_FILTERS } from "@/lib/expenses-filters";
+import { categoryColor } from "@/lib/expense-categories";
+import { Button } from "@/components/ui/button";
 import { useAppState } from "@/lib/app-state";
 import { agoLabel, formatPrice, shortDate } from "@/lib/domain";
 import { settingsHref } from "@/lib/nav-items";
@@ -14,25 +19,37 @@ import { BalanceOverTimeCard } from "./balance-over-time";
 import type { TooltipActivation } from "./chart-tooltip-activation";
 import { GoalIcon } from "./goal-icon";
 import { GLASS } from "./glass";
+import { editTarget, LogTransactionSheet, type LogTarget } from "./log-transaction-sheet";
 
 const cardStyle = { "--card-spacing": "1.5rem" } as React.CSSProperties;
 
-// A manual account's page on Expenses: it has no transactions, only the
-// balances its owner states, so it shows what those can tell - the balance
-// (tap to update), what's free after goals, how it moved, and each update.
+// A manual account's page on Expenses: the balance its owner states (tap
+// to update), what's free after goals, how it moved, the transactions they
+// logged by hand and each balance update.
 export function ManualAccountView({ account, activation }: { account: Account; activation: TooltipActivation }) {
   const { setAccountBalance, goals, openGoalDetail } = useAppState();
   const [entries, setEntries] = useState<BalanceEntry[] | null>(null);
+  const [history, setHistory] = useState<HistoryPoint[]>([]);
+  const [logged, setLogged] = useState<ExpenseTransaction[] | null>(null);
+  const [logTarget, setLogTarget] = useState<LogTarget | null>(null);
 
+  // account is a new object whenever the accounts reload, which every
+  // logged change does.
   useEffect(() => {
     let cancelled = false;
     getAccountBalances(account.id)
       .then((list) => !cancelled && setEntries(list))
       .catch(() => !cancelled && setEntries([]));
+    getAccountHistory(account.id)
+      .then((list) => !cancelled && setHistory(list))
+      .catch(() => !cancelled && setHistory([]));
+    getExpensesPage({ ...DEFAULT_FILTERS, accounts: [account.id] })
+      .then((page) => !cancelled && setLogged(page.transactions))
+      .catch(() => !cancelled && setLogged([]));
     return () => {
       cancelled = true;
     };
-  }, [account.id, account.balance]);
+  }, [account]);
 
   const balance = parseFloat(account.balance ?? "0");
   const setAside = parseFloat(account.setAside);
@@ -43,10 +60,11 @@ export function ManualAccountView({ account, activation }: { account: Account; a
       const h = g.holdings.find((h) => h.accountId === account.id);
       return h ? [{ goal: g, amount: parseFloat(h.amount) }] : [];
     });
-  const points = (entries ?? []).map((e) => ({ date: e.date, balance: parseFloat(e.amount) })).reverse();
+  const points = history.map((p) => ({ date: p.date, balance: parseFloat(p.balance) }));
 
   return (
     <div className="flex flex-col gap-3">
+      <LogTransactionSheet target={logTarget} onClose={() => setLogTarget(null)} />
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <Card style={cardStyle} className={GLASS}>
           <CardContent className="flex flex-col gap-1">
@@ -115,14 +133,42 @@ export function ManualAccountView({ account, activation }: { account: Account; a
         />
       ) : (
         <p className="px-1 text-footnote text-muted-foreground">
-          Update the balance now and then, and how it moves shows up here.
+          Log what you spend, or update the balance now and then, and how it moves shows up here.
         </p>
       )}
+
+      <Card className={GLASS}>
+        <CardContent className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-caption2 font-medium uppercase tracking-widest text-faint">Transactions</h3>
+            <Button size="sm" onClick={() => setLogTarget({ kind: "new", accountId: account.id })}>
+              <Plus />
+              Add
+            </Button>
+          </div>
+          {logged === null ? null : logged.length === 0 ? (
+            <p className="text-footnote text-muted-foreground">
+              Nothing logged yet. Add what you spend from {account.name} and its balance follows.
+            </p>
+          ) : (
+            <ul className="-mx-2 flex flex-col">
+              {logged.map((t) => (
+                <li key={t.id}>
+                  <LoggedRow
+                    tx={t}
+                    onOpen={() => setLogTarget(editTarget(t))}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
 
       {entries && entries.length > 0 && (
         <Card className={GLASS}>
           <CardContent className="flex flex-col gap-3">
-            <h3 className="text-caption2 font-medium uppercase tracking-widest text-faint">Updates</h3>
+            <h3 className="text-caption2 font-medium uppercase tracking-widest text-faint">Balance updates</h3>
             <ul className="flex flex-col divide-y divide-border/60 text-footnote tabular-nums">
               {entries.map((e, i) => {
                 const amount = parseFloat(e.amount);
@@ -156,5 +202,34 @@ export function ManualAccountView({ account, activation }: { account: Account; a
         .
       </p>
     </div>
+  );
+}
+
+function LoggedRow({ tx, onOpen }: { tx: ExpenseTransaction; onOpen: () => void }) {
+  const amount = parseFloat(tx.amount);
+  const incoming = tx.credit_debit === "CRDT";
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span
+        className="size-2 shrink-0 rounded-full"
+        style={{ background: tx.category ? categoryColor(tx.category) : "var(--muted-foreground)" }}
+        aria-hidden
+      />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-footnote text-foreground">{tx.clean_merchant_name ?? tx.counterparty_name}</span>
+        <span className="truncate text-caption text-muted-foreground">
+          {tx.booking_date ? shortDate(tx.booking_date) : ""}
+          {tx.category ? ` · ${tx.category}` : ""}
+        </span>
+      </span>
+      <span className={incoming ? "shrink-0 text-footnote tabular-nums text-(--chart-balance)" : "shrink-0 text-footnote tabular-nums text-foreground"}>
+        {incoming ? "+" : "−"}
+        {formatPrice(amount, tx.currency)}
+      </span>
+    </button>
   );
 }

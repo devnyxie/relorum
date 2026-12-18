@@ -58,13 +58,13 @@ func testBankAccount(t *testing.T, db *sql.DB) (userID, accountID uuid.UUID) {
 	return userID, accountID
 }
 
-// insertBankTransaction inserts one bank_transactions row under an
+// insertBankTransaction inserts one transactions row under an
 // already-created account (see testBankAccount) and returns its id.
 func insertBankTransaction(t *testing.T, db *sql.DB, accountID uuid.UUID, amount float64) uuid.UUID {
 	t.Helper()
 	txID := uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO bank_transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, created_at)
+		`INSERT INTO transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, created_at)
 		 VALUES ($1,$2,$3,$4,$5,'PLN','DBIT','Test Payee',now())`,
 		txID, accountID, "ext-"+txID.String(), time.Now().UTC().Format("2006-01-02"), amount,
 	); err != nil {
@@ -75,7 +75,7 @@ func insertBankTransaction(t *testing.T, db *sql.DB, accountID uuid.UUID, amount
 
 // TestAttachTransactionToSeries_IdempotentOnRepeatedCall is a regression
 // test for the occurrence_count drift found live in the dev DB (e.g. a
-// series showing occurrence_count=4 for only 2 real bank_transactions
+// series showing occurrence_count=4 for only 2 real transactions
 // rows) - traced to AttachTransactionToSeries having no protection against
 // being called more than once for the same transaction, contrary to the
 // "never re-run" guarantee its own doc comment claimed but didn't enforce.

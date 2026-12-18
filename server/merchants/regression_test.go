@@ -141,14 +141,14 @@ func TestRecategorizationIsStable(t *testing.T) {
 	rows, err := db.Query(
 		`SELECT t.id, COALESCE(t.counterparty_name,''), COALESCE(t.description,''), t.credit_debit,
 		        t.category, t.category_generic, t.fingerprint, COALESCE(t.clean_merchant_name,''), u.country
-		 FROM bank_transactions t
+		 FROM transactions t
 		 JOIN accounts ba ON ba.id = t.account_id
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
 		 JOIN users u ON u.id = bc.user_id
 		 WHERE t.category_manual = false`,
 	)
 	if err != nil {
-		t.Fatalf("query bank_transactions: %v", err)
+		t.Fatalf("query transactions: %v", err)
 	}
 	defer rows.Close()
 
@@ -184,7 +184,7 @@ func TestRecategorizationIsStable(t *testing.T) {
 	}
 	t.Logf("checked %d transactions, %d mismatches", checked, mismatches)
 	if checked == 0 {
-		t.Skip("no bank_transactions rows to check against")
+		t.Skip("no transactions rows to check against")
 	}
 	if mismatches > 0 {
 		t.Fatalf("%d/%d transactions would recategorize differently - this change must not alter existing categorization", mismatches, checked)

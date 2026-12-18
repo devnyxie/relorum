@@ -129,15 +129,32 @@ func (s *Service) Signup(c *echo.Context) error {
 		return s.startSession(c, u)
 	}
 	// No session until the address is proven (POST /auth/verify-email).
-	if err := s.issueCode(c.Request().Context(), id, email, purposeVerifyEmail); err != nil {
-		log.Println("Error sending verification code:", err)
-	}
-	return c.JSON(202, verificationRequired(email))
+	err = s.issueCode(c.Request().Context(), id, email, purposeVerifyEmail)
+	return c.JSON(202, verificationRequired(email, err))
 }
 
-// The response for a password account that still has to enter its code.
-func verificationRequired(email string) map[string]string {
-	return map[string]string{"status": "verification_required", "email": email}
+// sendFailedMessage is shown wherever a code couldn't be sent.
+const sendFailedMessage = "couldn't send the email: try again in a minute, and if it keeps failing ask the instance's owner to check its email settings"
+
+type verificationResponse struct {
+	Status string `json:"status"`
+	Email  string `json:"email"`
+	// Sent is false when the code couldn't be sent; the form offers a
+	// resend straight away.
+	Sent bool `json:"sent"`
+}
+
+// verificationRequired is the response for a password account that still
+// has to enter its code, given how issuing that code went.
+func verificationRequired(email string, issueErr error) verificationResponse {
+	if issueErr != nil && !errors.Is(issueErr, errCodeTooSoon) && !errors.Is(issueErr, errSendFailed) {
+		log.Println("Error issuing verification code:", issueErr)
+	}
+	return verificationResponse{
+		Status: "verification_required",
+		Email:  email,
+		Sent:   issueErr == nil || errors.Is(issueErr, errCodeTooSoon),
+	}
 }
 
 type loginRequest struct {
@@ -183,10 +200,8 @@ func (s *Service) Login(c *echo.Context) error {
 		verified = true
 	}
 	if !verified {
-		if err := s.issueCode(c.Request().Context(), u.ID, u.Email, purposeVerifyEmail); err != nil && !errors.Is(err, errCodeTooSoon) {
-			log.Println("Error sending verification code:", err)
-		}
-		return c.JSON(202, verificationRequired(u.Email))
+		err := s.issueCode(c.Request().Context(), u.ID, u.Email, purposeVerifyEmail)
+		return c.JSON(202, verificationRequired(u.Email, err))
 	}
 	return s.startSession(c, u)
 }

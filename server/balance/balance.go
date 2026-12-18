@@ -4,7 +4,7 @@
 // (deposit guardrail) and server/expenses (summary) share one definition
 // without importing each other.
 //
-// History is reconstructed from bank_transactions.balance_after_amount in
+// History is reconstructed from transactions.balance_after_amount in
 // ledger order (booking_date, then day_seq - see sequence.go). Current
 // prefers that same reconstruction so the headline number and the chart's
 // last point can never disagree; the bank's own reported balance
@@ -45,7 +45,7 @@ func inScope(s scope.Scope, rates Rates, accountID uuid.UUID, amount float64, da
 	return amount * rate, ok
 }
 
-// bookedSQL is IsBooked as a predicate on a bank_transactions alias `t`.
+// bookedSQL is IsBooked as a predicate on a transactions alias `t`.
 const bookedSQL = `(t.status IS NULL OR t.status IN ('', 'BOOK'))`
 
 // IsBooked reports whether a transaction's raw ISO 20022 status counts as
@@ -122,7 +122,7 @@ func History(db *sql.DB, s scope.Scope, rates Rates) ([]Point, error) {
 	rows, err := db.Query(
 		`SELECT DISTINCT ON (t.account_id, t.booking_date)
 		        t.account_id, t.booking_date, t.balance_after_amount
-		 FROM bank_transactions t
+		 FROM transactions t
 		 WHERE t.account_id = ANY($1::uuid[]) AND t.balance_after_amount IS NOT NULL AND `+bookedSQL+`
 		   AND t.booking_date IS NOT NULL
 		 ORDER BY t.account_id, t.booking_date, `+ledgerInDayDesc,
@@ -247,7 +247,7 @@ func onHold(kinds map[string]float64) float64 {
 func latestBalances(db *sql.DB, s scope.Scope) (map[uuid.UUID]float64, error) {
 	rows, err := db.Query(
 		`SELECT DISTINCT ON (t.account_id) t.account_id, t.balance_after_amount
-		 FROM bank_transactions t
+		 FROM transactions t
 		 WHERE t.account_id = ANY($1::uuid[]) AND t.balance_after_amount IS NOT NULL AND `+bookedSQL+`
 		   AND t.booking_date IS NOT NULL
 		 ORDER BY t.account_id, `+ledgerDesc,
@@ -301,43 +301,153 @@ func reportedBookedBalances(db *sql.DB, s scope.Scope) (map[uuid.UUID]float64, e
 	return out, nil
 }
 
-// statedBalances is each manual account's latest stated balance.
+// statedBalances is each manual account's balance now: its manualHistory's
+// last point.
 func statedBalances(db *sql.DB, s scope.Scope) ([]accountDay, error) {
-	return queryStated(db, s, `SELECT DISTINCT ON (account_id) account_id, recorded_on, amount
-		 FROM account_balance_entries WHERE account_id = ANY($1::uuid[])
-		 ORDER BY account_id, recorded_on DESC`)
+	history, err := statedHistory(db, s)
+	if err != nil {
+		return nil, err
+	}
+	latest := map[uuid.UUID]accountDay{}
+	for _, p := range history {
+		if cur, ok := latest[p.AccountID]; !ok || p.Date.After(cur.Date) {
+			latest[p.AccountID] = p
+		}
+	}
+	out := make([]accountDay, 0, len(latest))
+	for _, p := range latest {
+		out = append(out, p)
+	}
+	return out, nil
 }
 
-// statedHistory is every balance the user stated for a manual account.
+// statedHistory is each manual account's end-of-day balance on every day
+// the user stated it or logged a transaction (manualHistory).
 func statedHistory(db *sql.DB, s scope.Scope) ([]accountDay, error) {
-	return queryStated(db, s, `SELECT account_id, recorded_on, amount
-		 FROM account_balance_entries WHERE account_id = ANY($1::uuid[])`)
-}
-
-func queryStated(db *sql.DB, s scope.Scope, query string) ([]accountDay, error) {
 	var manual []uuid.UUID
 	for _, a := range s.Accounts {
 		if a.Manual {
 			manual = append(manual, a.ID)
 		}
 	}
+	return manualHistories(db, manual)
+}
+
+// ManualDay is a manual account's balance at the end of a day.
+type ManualDay struct {
+	Date    time.Time
+	Balance float64
+}
+
+// ManualHistory is one manual account's end-of-day balances, oldest first.
+// The caller has checked the account is the user's and manual.
+func ManualHistory(db *sql.DB, accountID uuid.UUID) ([]ManualDay, error) {
+	points, err := manualHistories(db, []uuid.UUID{accountID})
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(points, func(i, j int) bool { return points[i].Date.Before(points[j].Date) })
+	out := make([]ManualDay, len(points))
+	for i, p := range points {
+		out[i] = ManualDay{Date: p.Date, Balance: p.Balance}
+	}
+	return out, nil
+}
+
+func manualHistories(db *sql.DB, manual []uuid.UUID) ([]accountDay, error) {
 	if len(manual) == 0 {
 		return nil, nil
 	}
-	rows, err := db.Query(query, uuidStrings(manual))
+	ids := uuidStrings(manual)
+	entries, err := queryManualMoves(db,
+		`SELECT account_id, recorded_on, amount, created_at FROM account_balance_entries WHERE account_id = ANY($1::uuid[])`, ids)
+	if err != nil {
+		return nil, err
+	}
+	logged, err := queryManualMoves(db,
+		`SELECT account_id, booking_date, CASE WHEN credit_debit = 'CRDT' THEN amount ELSE -amount END, created_at
+		 FROM transactions WHERE account_kind = 'manual' AND account_id = ANY($1::uuid[])`, ids)
+	if err != nil {
+		return nil, err
+	}
+	var out []accountDay
+	for _, id := range manual {
+		out = append(out, manualHistory(id, entries[id], logged[id])...)
+	}
+	return out, nil
+}
+
+// manualMove is a stated balance (Amount is the balance) or a logged
+// transaction (Amount is its signed change), with when it was entered.
+type manualMove struct {
+	Date    time.Time
+	Amount  float64
+	Entered time.Time
+}
+
+func queryManualMoves(db *sql.DB, query string, ids []string) (map[uuid.UUID][]manualMove, error) {
+	rows, err := db.Query(query, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []accountDay
+	out := map[uuid.UUID][]manualMove{}
 	for rows.Next() {
-		p := accountDay{Stated: true}
-		if err := rows.Scan(&p.AccountID, &p.Date, &p.Balance); err != nil {
+		var id uuid.UUID
+		var m manualMove
+		if err := rows.Scan(&id, &m.Date, &m.Amount, &m.Entered); err != nil {
 			return nil, err
 		}
-		out = append(out, p)
+		out[id] = append(out[id], m)
 	}
 	return out, rows.Err()
+}
+
+// manualHistory is a manual account's end-of-day balance on each day it
+// was stated or a transaction was logged. A stated balance is the truth
+// on its day: it already includes every transaction dated before it, and
+// those on its day entered before it; later ones move it. Before the first
+// statement, the balance is worked back from it.
+func manualHistory(accountID uuid.UUID, stated, logged []manualMove) []accountDay {
+	if len(stated) == 0 {
+		return nil
+	}
+	sort.Slice(stated, func(i, j int) bool { return stated[i].Date.Before(stated[j].Date) })
+	// covers: t is already in a statement s.
+	covers := func(s, t manualMove) bool {
+		return t.Date.Before(s.Date) || (t.Date.Equal(s.Date) && !t.Entered.After(s.Entered))
+	}
+	balanceAt := func(day time.Time) float64 {
+		i := sort.Search(len(stated), func(i int) bool { return stated[i].Date.After(day) }) - 1
+		if i < 0 {
+			first, bal := stated[0], stated[0].Amount
+			for _, t := range logged {
+				if t.Date.After(day) && covers(first, t) {
+					bal -= t.Amount
+				}
+			}
+			return bal
+		}
+		s, bal := stated[i], stated[i].Amount
+		for _, t := range logged {
+			if !covers(s, t) && !t.Date.After(day) {
+				bal += t.Amount
+			}
+		}
+		return bal
+	}
+	days := map[time.Time]bool{}
+	for _, m := range stated {
+		days[m.Date] = true
+	}
+	for _, m := range logged {
+		days[m.Date] = true
+	}
+	out := make([]accountDay, 0, len(days))
+	for d := range days {
+		out = append(out, accountDay{AccountID: accountID, Date: d, Balance: balanceAt(d), Stated: true})
+	}
+	return out
 }
 
 func scanAccountBalances(rows *sql.Rows) (map[uuid.UUID]float64, error) {

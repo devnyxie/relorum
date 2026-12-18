@@ -84,7 +84,7 @@ func seed(t *testing.T, db *sql.DB, accountID uuid.UUID, date string, signed, af
 		balance = after
 	}
 	if _, err := db.Exec(
-		`INSERT INTO bank_transactions
+		`INSERT INTO transactions
 		   (id, account_id, external_id, booking_date, amount, currency, credit_debit,
 		    status, balance_after_amount, created_at)
 		 VALUES ($1,$2,$3,$4,$5,'PLN',$6,NULLIF($7,''),$8,now())`,
@@ -401,7 +401,7 @@ func TestResequenceUnsequenced_HealsRowsWithoutDaySeq(t *testing.T) {
 	}
 
 	var unsequenced int
-	if err := db.QueryRow(`SELECT count(*) FROM bank_transactions WHERE account_id=$1 AND day_seq IS NULL`, acc).Scan(&unsequenced); err != nil {
+	if err := db.QueryRow(`SELECT count(*) FROM transactions WHERE account_id=$1 AND day_seq IS NULL`, acc).Scan(&unsequenced); err != nil {
 		t.Fatal(err)
 	}
 	if unsequenced != 0 {
@@ -427,7 +427,7 @@ func TestMixedCurrencies_ConvertPerDay(t *testing.T) {
 	seed(t, db, pln, "2026-09-01", 100, 100, "")
 	seed(t, db, eur, "2026-09-01", 10, 10, "")
 	seed(t, db, pln, "2026-09-02", 20, 120, "")
-	if _, err := db.Exec(`UPDATE bank_transactions SET currency='EUR' WHERE account_id=$1`, eur); err != nil {
+	if _, err := db.Exec(`UPDATE transactions SET currency='EUR' WHERE account_id=$1`, eur); err != nil {
 		t.Fatal(err)
 	}
 

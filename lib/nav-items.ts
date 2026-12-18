@@ -1,19 +1,4 @@
-import {
-  type LucideIcon,
-  Home,
-  User,
-  SlidersHorizontal,
-  Landmark,
-  Tags,
-  ImageUp,
-  Server,
-  Database,
-  Info,
-  Radar,
-  CalendarDays,
-  Receipt,
-  Settings,
-} from "lucide-react";
+import { CalendarDays, Database, HandCoins, Home, ImageUp, Info, Landmark, Radar, Receipt, Server, Settings, SlidersHorizontal, Tags, User, type LucideIcon } from "lucide-react";
 
 export type Page = "home" | "tracked" | "calendar" | "expenses" | "settings";
 
@@ -61,6 +46,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { slug: "account", label: "Account", description: "Name, sign-in, delete account", icon: User },
   { slug: "preferences", label: "Preferences", description: "Currency, region, categorization", icon: SlidersHorizontal },
   { slug: "bank", label: "Banks & accounts", description: "Connected banks, cash and other accounts", icon: Landmark },
+  { slug: "income", label: "Income", description: "When you get paid", icon: HandCoins },
   { slug: "tags", label: "Tags", description: "Your tags and their colors", icon: Tags },
   { slug: "icons", label: "Icons", description: "Icons you've uploaded", icon: ImageUp },
   { slug: "data", label: "Data", description: "Export what's yours", icon: Database },

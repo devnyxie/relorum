@@ -22,6 +22,23 @@ export interface IncomeSource {
 
 export type IncomeSourceInput = Omit<IncomeSource, "id">;
 
+// A recurring payment in, as an income's source.
+export interface IncomePayment {
+  series_id: string;
+  payer: string;
+  // Median of the last three.
+  typical_amount: number;
+  currency: string;
+  last_paid: string;
+  paid_count: number;
+  // The income it already is, if any.
+  income_id: string | null;
+}
+
+export interface ListedIncome extends IncomeSource {
+  payments: IncomePayment[];
+}
+
 // A likely income found in past credits, pre-filled to confirm.
 export interface IncomeSuggestion extends IncomeSource {
   // Who it comes from, as the bank names them; name is a plain default.
@@ -34,10 +51,18 @@ export interface IncomeSuggestion extends IncomeSource {
 
 const BASE = "/users/me/income-sources";
 
-export const getIncomeSources = () => apiRequest<IncomeSource[]>(BASE);
+export const getIncomeSources = () => apiRequest<ListedIncome[]>(BASE);
 export const getIncomeSuggestions = () => apiRequest<IncomeSuggestion[]>(`${BASE}/suggestions`);
+export const getIncomePaymentChoices = () => apiRequest<IncomePayment[]>(`${BASE}/payments`);
+export const dismissIncomeSuggestion = (seriesIds: string[]) =>
+  apiRequest<void>(`${BASE}/suggestions/dismissals`, { method: "POST", body: JSON.stringify({ series_ids: seriesIds }) });
 export const createIncomeSource = (source: IncomeSourceInput) =>
-  apiRequest<IncomeSource>(BASE, { method: "POST", body: JSON.stringify(source) });
+  apiRequest<IncomeSource>(BASE, { method: "POST", body: JSON.stringify(toInput(source)) });
 export const updateIncomeSource = ({ id, ...source }: IncomeSource) =>
-  apiRequest<IncomeSource>(`${BASE}/${id}`, { method: "PUT", body: JSON.stringify(source) });
+  apiRequest<IncomeSource>(`${BASE}/${id}`, { method: "PUT", body: JSON.stringify(toInput(source)) });
+
+function toInput(source: IncomeSourceInput & { payments?: unknown }): IncomeSourceInput {
+  const { name, schedule, day_of_month, every_days, anchor_date, weekend_rule, series_ids } = source;
+  return { name, schedule, day_of_month, every_days, anchor_date, weekend_rule, series_ids };
+}
 export const deleteIncomeSource = (id: string) => apiRequest<void>(`${BASE}/${id}`, { method: "DELETE" });

@@ -58,5 +58,6 @@ cd site && pnpm install && pnpm dev
 Search is built by Pagefind after the Astro build, so it only works on the
 built site: `pnpm build && pnpm preview`.
 
-The paintings are Claude Monet's, public domain, from the Art Institute of
-Chicago's open-access collection.
+The paintings are public domain, from the Art Institute of Chicago's
+open-access collection. Each docs page names its own in
+`src/lib/paintings.ts`.

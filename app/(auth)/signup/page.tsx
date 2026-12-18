@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { needsVerification, resendVerification, signup, verifyEmail } from "@/lib/auth-api";
+import { needsVerification, resendVerification, signup, verifyEmail, type VerificationRequired } from "@/lib/auth-api";
 import { authErrorMessage, authHref, oauthErrorMessage } from "@/lib/auth-errors";
 import { EMAIL_MAX_LENGTH, NAME_MAX_LENGTH, isPlausibleEmail } from "@/lib/account-fields";
 import { isAcceptablePassword } from "@/lib/password-policy";
@@ -78,7 +78,7 @@ function SignUpForm() {
     const code = params.get("error");
     return code ? oauthErrorMessage(code) : null;
   });
-  const [verifying, setVerifying] = useState<string | null>(null);
+  const [verifying, setVerifying] = useState<VerificationRequired | null>(null);
 
   const hasName = firstName.trim() !== "";
   const emailValid = isPlausibleEmail(email);
@@ -107,7 +107,7 @@ function SignUpForm() {
         password,
         invite: invite || undefined,
       });
-      if (needsVerification(result)) setVerifying(result.email);
+      if (needsVerification(result)) setVerifying(result);
       else leaveForSession("/");
     } catch (err) {
       setFormError(authErrorMessage(err, "Couldn't create your account. Try again."));
@@ -121,13 +121,14 @@ function SignUpForm() {
       <>
         <AuthHeading title="Check your email" description="One last step: confirm the address is yours." />
         <CodeStep
-          email={verifying}
+          email={verifying.email}
+          sendFailed={!verifying.sent}
           submitLabel="Verify and continue"
           onSubmit={async (code) => {
-            await verifyEmail({ email: verifying, code });
+            await verifyEmail({ email: verifying.email, code });
             leaveForSession("/");
           }}
-          onResend={() => resendVerification(verifying)}
+          onResend={() => resendVerification(verifying.email)}
           onBack={() => setVerifying(null)}
         />
       </>

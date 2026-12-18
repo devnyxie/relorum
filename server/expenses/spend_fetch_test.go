@@ -85,7 +85,7 @@ func testBankAccountWithIBAN(t *testing.T, db *sql.DB, userID uuid.UUID, iban st
 func seedTransaction(t *testing.T, db *sql.DB, accountID uuid.UUID, bookingDate time.Time, amount float64, creditDebit, category, debtorIBAN, creditorIBAN string) {
 	t.Helper()
 	_, err := db.Exec(
-		`INSERT INTO bank_transactions
+		`INSERT INTO transactions
 		   (id, account_id, external_id, booking_date, amount, currency, credit_debit, category, debtor_iban, creditor_iban, created_at)
 		 VALUES ($1,$2,$3,$4,$5,'PLN',$6,$7,NULLIF($8,''),NULLIF($9,''),now())`,
 		uuid.New(), accountID, uuid.New().String(), bookingDate.Format("2006-01-02"), amount, creditDebit, category, debtorIBAN, creditorIBAN,

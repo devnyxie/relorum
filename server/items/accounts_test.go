@@ -28,7 +28,7 @@ func TestShopRule_OneAccountClaimsBeforeEveryAccount(t *testing.T) {
 	}
 
 	if _, err := f.db.Exec(
-		`INSERT INTO bank_transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, series_id, created_at)
+		`INSERT INTO transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, series_id, created_at)
 		 VALUES ($1,$2,$3,$4,40,'PLN','DBIT','Test Shop',$5,now())`,
 		uuid.New(), dad, "ext-"+uuid.NewString(), f.today, dadSeries,
 	); err != nil {
