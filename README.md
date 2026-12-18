@@ -18,6 +18,7 @@
 </div>
 
 <br>
+
 Relorum is a self-hosted money dashboard for you and the people you live with.
 It reads your bank accounts through Open Banking (PSD2, via
 [Enable Banking](https://enablebanking.com)), keeps itself up to date in the
