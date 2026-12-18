@@ -55,7 +55,7 @@ func (s *Service) fetchSpendLedger(sc scope.Scope, rates *fx.Table, from, to tim
 	rows, err := s.DB.Query(
 		`SELECT t.account_id, t.booking_date, COALESCE(t.category, 'Uncategorized'), t.amount,
 		        t.credit_debit, t.currency, t.debtor_iban, t.creditor_iban
-		 FROM bank_transactions t
+		 FROM transactions t
 		 WHERE t.account_id = ANY($1::uuid[]) AND t.booking_date >= $2::date AND t.booking_date < $3::date`,
 		uuidStrings(sc.IDs()), from.Format("2006-01-02"), to.Format("2006-01-02"),
 	)

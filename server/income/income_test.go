@@ -161,3 +161,51 @@ func TestSave_RoundTripAndOwnership(t *testing.T) {
 		t.Errorf("second delete: %v", err)
 	}
 }
+
+// addCredits books pay into series on the given days ago.
+func addCredits(t *testing.T, db *sql.DB, series uuid.UUID, amount float64, daysAgo ...int) {
+	t.Helper()
+	for _, d := range daysAgo {
+		if _, err := db.Exec(
+			`INSERT INTO transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, series_id, created_at)
+			 SELECT gen_random_uuid(), ps.account_id, gen_random_uuid()::text, current_date - $2::int, $3, 'PLN', 'CRDT', 'Northwind', ps.id, now()
+			 FROM payment_series ps WHERE ps.id = $1`,
+			series, d, amount,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestPayments_LinkedChoicesAndDismissals(t *testing.T) {
+	db := testDB(t)
+	me := testUser(t, db)
+	salary := testSeries(t, db, me, "CRDT")
+	addCredits(t, db, salary, 9000, 90, 60, 30)
+	today := time.Now()
+
+	choices, err := PaymentChoices(db, me, today)
+	if err != nil || len(choices) != 1 || choices[0].Payer != "Northwind" || choices[0].PaidCount != 3 || choices[0].TypicalAmount != 9000 || choices[0].IncomeID != nil {
+		t.Fatalf("choices %+v %v", choices, err)
+	}
+
+	if err := Dismiss(db, me, []uuid.UUID{salary}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Suggestions(db, me, today); err != nil || len(got) != 0 {
+		t.Errorf("suggestions after dismissing: %+v %v", got, err)
+	}
+
+	saved, err := Save(db, me, Source{Name: "Salary", Schedule: flexible.Irregular, SeriesIDs: []uuid.UUID{salary}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dismissed bool
+	if err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM income_suggestion_dismissals WHERE series_id=$1)`, salary).Scan(&dismissed); err != nil || dismissed {
+		t.Errorf("linking by hand kept the dismissal: %v %v", dismissed, err)
+	}
+	listed, err := ListWithPayments(db, me)
+	if err != nil || len(listed) != 1 || len(listed[0].Payments) != 1 || *listed[0].Payments[0].IncomeID != saved.ID {
+		t.Errorf("listed %+v %v", listed, err)
+	}
+}

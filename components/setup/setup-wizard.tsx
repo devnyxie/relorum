@@ -40,8 +40,8 @@ export function SetupWizard() {
   const requested = params.step?.[0];
   const router = useRouter();
   const { refresh } = useAuth();
-  const { bankState, goals } = useAppState();
-  const facts = { bankState, goalCount: goals.length };
+  const { bankState, goals, accounts, accountsLoading } = useAppState();
+  const facts = { bankState, accountCount: accountsLoading ? null : accounts.length, goalCount: goals.length };
   const steps = setupSteps(facts);
   const step = resolveSetupStep(requested, facts);
   const index = steps.findIndex((s) => s.id === step.id);
@@ -59,6 +59,13 @@ export function SetupWizard() {
   const scroller = useRef<HTMLElement>(null);
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0 });
+  }, [step.id]);
+
+  // Reaching the last step is finishing: leaving from there must not start
+  // the wizard over. The user is refreshed only on the way out, since a
+  // finished user is sent away from /setup.
+  useEffect(() => {
+    if (step.id === "done") completeSetup().catch(() => {});
   }, [step.id]);
 
   const [finishing, setFinishing] = useState(false);
@@ -86,7 +93,7 @@ export function SetupWizard() {
         <StepProgress
           labels={progress.map((s) => s.label)}
           current={isDone ? progress.length : index}
-          settled={bankState !== "loading"}
+          settled={bankState !== "loading" && !accountsLoading}
         />
         <div className="justify-self-end">
           {!isDone && (

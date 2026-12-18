@@ -65,7 +65,7 @@ func TestGetExpensesPage_MixedCurrenciesCompareConverted(t *testing.T) {
 	day := time.Now().UTC().AddDate(0, 0, -3)
 	seedTransaction(t, db, pln, day, 100, "DBIT", "Groceries", "", "")
 	seedTransaction(t, db, eur, day, 30, "DBIT", "Groceries", "", "")
-	if _, err := db.Exec(`UPDATE bank_transactions SET currency='EUR' WHERE account_id=$1`, eur); err != nil {
+	if _, err := db.Exec(`UPDATE transactions SET currency='EUR' WHERE account_id=$1`, eur); err != nil {
 		t.Fatal(err)
 	}
 

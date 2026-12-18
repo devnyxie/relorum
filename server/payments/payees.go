@@ -151,7 +151,7 @@ func payeeGroups(db *sql.DB, userID uuid.UUID, onlySeries uuid.NullUUID) (map[st
 		        EXISTS(SELECT 1 FROM item_rules r WHERE r.user_id = $1 AND r.merchant_id = ps.merchant_id AND r.account_id IS NULL),
 		        ps.status, COALESCE(t.category, ''), t.category_generic,
 		        ba.id, COALESCE(NULLIF(ba.name, ''), ba.iban, ''), COALESCE(bc.custom_name, bc.aspsp_name, ''), t.currency
-		 FROM bank_transactions t
+		 FROM transactions t
 		 JOIN accounts ba ON ba.id = t.account_id
 		 LEFT JOIN bank_connections bc ON bc.id = ba.connection_id
 		 JOIN payment_series_resolved ps ON ps.id = t.series_id

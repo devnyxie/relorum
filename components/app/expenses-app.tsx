@@ -20,6 +20,7 @@ import { BalanceSheet } from "@/components/app/balance-sheet";
 import { GoalsWidget } from "@/components/app/goals-widget";
 import { Select } from "@/components/ui/select";
 import { TransactionDetailSheet } from "@/components/app/transaction-detail";
+import { editTarget, LogTransactionSheet, type LogTarget } from "@/components/app/log-transaction-sheet";
 import { useTransactionActions } from "@/components/app/use-transaction-actions";
 import { displayName, truncateDisplayName } from "@/lib/transaction-display";
 import { formatPrice } from "@/lib/domain";
@@ -33,7 +34,7 @@ import { useExpensesView } from "@/lib/use-expenses-view";
 import { ExpensesTabs } from "@/components/app/expenses-tabs";
 import { ManualAccountView } from "@/components/app/manual-account-view";
 import { accountColor, accountLabel } from "@/lib/accounts-api";
-import type { ExpensesSummary } from "@/lib/bank-api";
+import type { ExpenseTransaction, ExpensesSummary } from "@/lib/bank-api";
 import { useAuth, usePrimaryCurrency } from "@/lib/auth-context";
 import { useIsDesktop } from "@/lib/use-is-desktop";
 import { useRetained } from "@/lib/use-retained";
@@ -187,6 +188,10 @@ export function ExpensesApp() {
     reload: reloadTransactions,
   } = useTransactionsPage(viewFilters, Boolean(user));
   const [editingTxId, setEditingTxId] = useState<string | null>(null);
+  const [logTarget, setLogTarget] = useState<LogTarget | null>(null);
+  // A transaction logged by hand edits in full; a bank's only its category
+  // and title.
+  const openTx = (tx: ExpenseTransaction) => (tx.manual ? setLogTarget(editTarget(tx)) : setEditingTxId(tx.id));
   const editingTx = useMemo(
     () => transactions.find((t) => t.id === editingTxId) ?? null,
     [transactions, editingTxId],
@@ -462,7 +467,7 @@ export function ExpensesApp() {
                       <li key={tx.id}>
                         <button
                           type="button"
-                          onClick={() => setEditingTxId(tx.id)}
+                          onClick={() => openTx(tx)}
                           className="flex w-full items-center gap-3 py-3 text-left active:opacity-70"
                         >
                           <div className="min-w-0 flex-1">
@@ -575,7 +580,7 @@ export function ExpensesApp() {
                                     without giving up table semantics. */}
                                 <button
                                   type="button"
-                                  onClick={() => setEditingTxId(tx.id)}
+                                  onClick={() => openTx(tx)}
                                   className="min-w-0 flex-1 truncate text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring"
                                   title={displayName(tx) || undefined}
                                 >
@@ -682,6 +687,14 @@ export function ExpensesApp() {
         )}
         </div>
       </div>
+      <LogTransactionSheet
+        target={logTarget}
+        onClose={() => {
+          setLogTarget(null);
+          reloadTransactions();
+          refreshSummary();
+        }}
+      />
       <TransactionDetailSheet
         open={editingTx !== null}
         tx={shownTx}

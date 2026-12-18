@@ -10,6 +10,7 @@ import { PreferencesSection } from "@/components/app/settings/preferences-sectio
 import { TagsSection } from "@/components/app/settings/tags-section";
 import { IconsSection } from "@/components/app/settings/icons-section";
 import { BankSection } from "@/components/app/settings/bank/bank-section";
+import { IncomeList } from "@/components/app/income/income-list";
 import { DataSection } from "@/components/app/settings/data-section";
 import { AboutSection } from "@/components/app/settings/about-section";
 
@@ -17,6 +18,7 @@ const SECTION_CONTENT: Record<string, React.ComponentType> = {
   account: AccountSection,
   preferences: PreferencesSection,
   bank: BankSection,
+  income: IncomeList,
   tags: TagsSection,
   icons: IconsSection,
   data: DataSection,

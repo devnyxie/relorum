@@ -4,7 +4,7 @@ import { Select } from "@/components/ui/select";
 import { useCurrencyOptions } from "@/lib/use-currency-options";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { LayoutGroup, motion } from "motion/react";
+import { AnimatePresence, motion, type Variants } from "motion/react";
 import { toast } from "sonner";
 import { ChevronRight, Landmark, Search, X } from "lucide-react";
 import type { ItemType } from "@/lib/domain";
@@ -41,7 +41,14 @@ import { PriceHistory } from "./price-history";
 import { numericInput } from "@/lib/numeric-input";
 import { useInstanceStatus } from "@/lib/instance-api";
 
-const morph = { type: "spring", bounce: 0, duration: 0.45 } as const;
+// The form is a step forward from picking a kind: it slides in from the
+// right, and Change slides back. Reduced motion keeps only the fade.
+const step = { type: "spring", bounce: 0, duration: 0.3 } as const;
+const stepVariants: Variants = {
+  enter: (direction: number) => ({ x: direction * 24, opacity: 0 }),
+  center: { x: 0, opacity: 1 },
+  exit: (direction: number) => ({ x: -direction * 24, opacity: 0 }),
+};
 const reveal = { type: "spring", bounce: 0, duration: 0.4 } as const;
 const sectionTitle = "text-caption2 font-medium uppercase tracking-widest text-faint";
 
@@ -154,7 +161,7 @@ export function AddItemModal({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent size="xl" className="max-w-2xl bg-surface">
+      <DialogContent size="xl" anchor="top" className="max-w-2xl overflow-hidden bg-surface">
         <DialogHeader>
           <DialogTitle>{stage === "form" ? "New item" : "What are you adding?"}</DialogTitle>
           <DialogClose>
@@ -162,7 +169,17 @@ export function AddItemModal({
           </DialogClose>
         </DialogHeader>
 
-        <LayoutGroup>
+        <AnimatePresence mode="popLayout" initial={false} custom={stage === "form" ? 1 : -1}>
+          <motion.div
+            key={stage}
+            custom={stage === "form" ? 1 : -1}
+            variants={stepVariants}
+            initial="enter"
+            animate="center"
+            exit="exit"
+            transition={step}
+            className="flex min-h-0 flex-col max-md:flex-1"
+          >
           {stage === "pick" ? (
             <DialogBody className="gap-6">
               {payees === null || presetLoading ? (
@@ -205,8 +222,6 @@ export function AddItemModal({
                     <motion.button
                       key={kind}
                       type="button"
-                      layoutId={`add-item-kind-${kind}`}
-                      transition={morph}
                       whileTap={{ scale: 0.98 }}
                       onClick={() => pickKind(kind)}
                       className={cn(
@@ -235,9 +250,7 @@ export function AddItemModal({
             </DialogBody>
           ) : (
             <div className="flex min-h-0 flex-col gap-5">
-              <motion.div
-                layoutId={`add-item-kind-${draft.kind}`}
-                transition={morph}
+              <div
                 className="flex items-center gap-3 rounded-xl p-3"
                 style={{ backgroundColor: kindTint(draft.kind, 10), boxShadow: `inset 0 0 0 1px ${kindTint(draft.kind, 24)}` }}
               >
@@ -249,7 +262,7 @@ export function AddItemModal({
                 <Button variant="ghost" size="sm" onClick={() => setStage("pick")}>
                   Change
                 </Button>
-              </motion.div>
+              </div>
 
               <DialogBody className="gap-5">
                 <div className="flex items-start gap-4">
@@ -355,7 +368,8 @@ export function AddItemModal({
               </Button>
             </div>
           )}
-        </LayoutGroup>
+          </motion.div>
+        </AnimatePresence>
       </DialogContent>
     </Dialog>
   );

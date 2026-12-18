@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { CalendarDays } from "lucide-react";
+import { CalendarDays, X } from "lucide-react";
 import type { DateRange } from "react-day-picker";
 import { JumpCalendar } from "@/components/app/jump-calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -12,6 +12,8 @@ import { cn } from "@/lib/utils";
 // Date picking, one way across the app: the value is always a "YYYY-MM-DD"
 // string ("" for none). With a mouse it opens a calendar popover; on touch
 // the same trigger hides a native date input, so the system picker opens.
+// A clearable field shows its own clear button: native pickers don't all
+// offer one.
 
 export function longDate(iso: string): string {
   return fromISO(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -28,13 +30,39 @@ type TriggerLook = {
   style?: CSSProperties;
 };
 
-function TriggerContent({ label, empty, appearance }: { label: ReactNode; empty: boolean; appearance: "field" | "bare" }) {
+function TriggerContent({
+  label,
+  empty,
+  appearance,
+  icon,
+}: {
+  label: ReactNode;
+  empty: boolean;
+  appearance: "field" | "bare";
+  icon: boolean;
+}) {
   if (appearance === "bare") return <>{label}</>;
   return (
     <>
       <span className={cn("min-w-0 flex-1 truncate", empty && "text-muted-foreground")}>{label}</span>
-      <CalendarDays className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      {icon && <CalendarDays className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
     </>
+  );
+}
+
+// Sits where the calendar icon would, outside the trigger: a button can't
+// nest in the popover's trigger, and on touch it has to sit above the
+// invisible native input.
+function ClearButton({ label, onClear }: { label: string; onClear: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClear}
+      className="absolute inset-y-0 right-0 z-10 flex w-9 items-center justify-center rounded-r-lg text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:w-11"
+    >
+      <X className="size-4" aria-hidden />
+    </button>
   );
 }
 
@@ -70,12 +98,26 @@ export function DateField({
   const finePointer = useFinePointer();
   const [open, setOpen] = useState(false);
   const label = value ? format(value) : placeholder;
-  const triggerClass = cn(appearance === "field" && pickerFieldClass, className);
+  const field = appearance === "field";
+  const inlineClear = field && clearable && value !== "" && !disabled;
+  const content = <TriggerContent label={label} empty={!value} appearance={appearance} icon={!inlineClear} />;
+  // A field's className sizes its wrapper; a bare trigger takes it itself.
+  const triggerClass = field ? cn(pickerFieldClass, inlineClear && "pr-9 pointer-coarse:pr-11") : className;
+  const triggerStyle = field ? undefined : style;
+  const withClear = (trigger: ReactNode) =>
+    field ? (
+      <div className={cn("relative", className)} style={style}>
+        {trigger}
+        {inlineClear && <ClearButton label={`Clear ${ariaLabel.toLowerCase()}`} onClear={() => onChange("")} />}
+      </div>
+    ) : (
+      trigger
+    );
 
   if (!finePointer) {
-    return (
-      <span className={cn("relative focus-within:ring-2 focus-within:ring-ring", triggerClass)} style={style}>
-        <TriggerContent label={label} empty={!value} appearance={appearance} />
+    return withClear(
+      <span className={cn("relative focus-within:ring-2 focus-within:ring-ring", triggerClass)} style={triggerStyle}>
+        {content}
         <input
           id={id}
           type="date"
@@ -87,15 +129,15 @@ export function DateField({
           onChange={(e) => (e.target.value || clearable) && onChange(e.target.value)}
           className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
         />
-      </span>
+      </span>,
     );
   }
 
   const selected = value ? fromISO(value) : undefined;
-  return (
+  return withClear(
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger id={id} aria-label={ariaLabel} disabled={disabled} className={triggerClass} style={style}>
-        <TriggerContent label={label} empty={!value} appearance={appearance} />
+      <PopoverTrigger id={id} aria-label={ariaLabel} disabled={disabled} className={triggerClass} style={triggerStyle}>
+        {content}
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0">
         <JumpCalendar
@@ -112,7 +154,7 @@ export function DateField({
           }}
           autoFocus
         />
-        {clearable && value && (
+        {clearable && value && !field && (
           <div className="border-t border-border p-1.5">
             <button
               type="button"
@@ -127,7 +169,7 @@ export function DateField({
           </div>
         )}
       </PopoverContent>
-    </Popover>
+    </Popover>,
   );
 }
 

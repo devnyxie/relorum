@@ -38,7 +38,7 @@ func TestGetExpensesPage_DateSortFollowsLedgerOrderAcrossPages(t *testing.T) {
 		after := float64(1000 - (i + 1))
 		idByBalance[after] = id
 		if _, err := db.Exec(
-			`INSERT INTO bank_transactions
+			`INSERT INTO transactions
 			   (id, account_id, external_id, booking_date, amount, currency, credit_debit, balance_after_amount, created_at)
 			 VALUES ($1,$2,$3,$4,1.00,'PLN','DBIT',$5,now())`,
 			id, accountID, uuid.New().String(), day.Format("2006-01-02"), after,

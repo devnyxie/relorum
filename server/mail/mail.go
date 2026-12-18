@@ -56,19 +56,52 @@ func FromEnv() Mailer {
 		}
 		port = n
 	}
+	security, err := parseSecurity(os.Getenv("SMTP_TLS"), port)
+	if err != nil {
+		log.Printf("Email disabled: %v", err)
+		return nil
+	}
 	return &SMTP{
 		Host:     host,
 		Port:     port,
+		Security: security,
 		Username: os.Getenv("SMTP_USERNAME"),
 		Password: os.Getenv("SMTP_PASSWORD"),
 		From:     from,
 	}
 }
 
-// SMTP speaks implicit TLS on port 465 and STARTTLS everywhere else.
+// Security is how the connection to the SMTP server is encrypted.
+type Security string
+
+const (
+	Implicit Security = "implicit"
+	StartTLS Security = "starttls"
+	// Plain is for a relay on the same machine or network (Postfix,
+	// Mailpit) that has no certificate.
+	Plain Security = "off"
+)
+
+// parseSecurity reads SMTP_TLS. Unset means implicit TLS on 465 and
+// STARTTLS everywhere else.
+func parseSecurity(value string, port int) (Security, error) {
+	switch s := Security(strings.ToLower(strings.TrimSpace(value))); s {
+	case "":
+		if port == 465 {
+			return Implicit, nil
+		}
+		return StartTLS, nil
+	case Implicit, StartTLS, Plain:
+		return s, nil
+	default:
+		return "", fmt.Errorf("SMTP_TLS %q must be implicit, starttls or off", value)
+	}
+}
+
 type SMTP struct {
 	Host, Username, Password, From string
 	Port                           int
+	Security                       Security
 }
 
 func (s *SMTP) Send(ctx context.Context, msg Message) error {
@@ -79,7 +112,7 @@ func (s *SMTP) Send(ctx context.Context, msg Message) error {
 	addr := net.JoinHostPort(s.Host, strconv.Itoa(s.Port))
 	dialer := &net.Dialer{Timeout: 10 * time.Second}
 	var conn net.Conn
-	if s.Port == 465 {
+	if s.Security == Implicit {
 		conn, err = (&tls.Dialer{NetDialer: dialer, Config: &tls.Config{ServerName: s.Host}}).DialContext(ctx, "tcp", addr)
 	} else {
 		conn, err = dialer.DialContext(ctx, "tcp", addr)
@@ -98,7 +131,7 @@ func (s *SMTP) Send(ctx context.Context, msg Message) error {
 		return err
 	}
 	defer c.Close()
-	if s.Port != 465 {
+	if s.Security == StartTLS {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
 			return fmt.Errorf("smtp: %s doesn't offer STARTTLS", s.Host)
 		}

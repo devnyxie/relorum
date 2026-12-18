@@ -200,6 +200,40 @@ func lastFiredAfterWrite(existing sql.NullTime, dayOfMonth int, now time.Time) s
 	return sql.NullTime{Time: monthStart, Valid: true}
 }
 
+// settleAutoSchedule runs before a goal loses its target or date, inside
+// that update's transaction. An automatic auto-save works its amount out
+// from both, so it keeps saving what it was about to as a fixed amount, or
+// turns off when that was nothing.
+func (s *Service) settleAutoSchedule(ctx context.Context, tx *sql.Tx, userID, goalID uuid.UUID) error {
+	var d dueSchedule
+	err := tx.QueryRow(
+		`SELECT a.currency, gs.amount, gs.mode, g.target, g.target_date
+		 FROM goal_schedules gs
+		 JOIN goals g ON g.id = gs.goal_id
+		 JOIN accounts a ON a.id = gs.account_id
+		 WHERE gs.goal_id=$1 AND g.user_id=$2 AND gs.mode='auto'
+		 FOR UPDATE OF gs`,
+		goalID, userID,
+	).Scan(&d.accountCurrency, &d.amount, &d.mode, &d.target, &d.targetDate)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	sn, err := s.snapshot(ctx, userID)
+	if err != nil {
+		return err
+	}
+	now := time.Now().In(user.Location(s.DB, userID))
+	if amount, ok := sn.scheduleAmount(goalID, d.accountCurrency, d.mode, d.amount, d.target, d.targetDate, now); ok {
+		_, err = tx.Exec(`UPDATE goal_schedules SET mode='fixed', amount=$2 WHERE goal_id=$1`, goalID, amount)
+	} else {
+		_, err = tx.Exec(`UPDATE goal_schedules SET active=false WHERE goal_id=$1`, goalID)
+	}
+	return err
+}
+
 type setScheduleRequest struct {
 	Mode string `json:"mode"`
 	// Amount is in the account's currency.
@@ -240,13 +274,17 @@ func (s *Service) SetGoalSchedule(c *echo.Context) error {
 	if _, err := countedAccount(s.DB, userID, accountID); err != nil {
 		return moneyErrorResponse(c, err)
 	}
-	var owned bool
-	if err := s.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM goals WHERE id=$1 AND user_id=$2)", goalID, userID).Scan(&owned); err != nil {
-		log.Println("Error checking goal ownership:", err)
+	var target sql.NullFloat64
+	var targetDate sql.NullTime
+	if err := s.DB.QueryRow("SELECT target, target_date FROM goals WHERE id=$1 AND user_id=$2", goalID, userID).Scan(&target, &targetDate); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return c.JSON(404, "goal not found")
+		}
+		log.Println("Error loading goal:", err)
 		return c.JSON(500, "internal server error")
 	}
-	if !owned {
-		return c.JSON(404, "goal not found")
+	if req.Mode == "auto" && (!target.Valid || !targetDate.Valid) {
+		return c.JSON(400, "automatic auto-save needs a target amount and date")
 	}
 	var amountParam any
 	if req.Mode == "fixed" {

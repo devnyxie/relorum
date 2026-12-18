@@ -54,6 +54,8 @@ async function postJSON<T>(path: string, body: unknown): Promise<T> {
 export interface VerificationRequired {
   status: "verification_required";
   email: string;
+  // False when the mail server refused the code.
+  sent: boolean;
 }
 
 export function needsVerification(result: AuthUser | VerificationRequired): result is VerificationRequired {

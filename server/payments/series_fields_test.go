@@ -81,7 +81,7 @@ func TestUpdateSeriesFields_CascadesToClusteredTransactions(t *testing.T) {
 	seriesID := insertPaymentSeries(t, db, userID, "Uncategorized", "")
 	tx1 := insertBankTransaction(t, db, accountID, 3454.00)
 	tx2 := insertBankTransaction(t, db, accountID, 3454.00)
-	if _, err := db.Exec(`UPDATE bank_transactions SET series_id=$1 WHERE id IN ($2,$3)`, seriesID, tx1, tx2); err != nil {
+	if _, err := db.Exec(`UPDATE transactions SET series_id=$1 WHERE id IN ($2,$3)`, seriesID, tx1, tx2); err != nil {
 		t.Fatalf("linking transactions to series: %v", err)
 	}
 	svc := &payments.Service{DB: db}
@@ -92,7 +92,7 @@ func TestUpdateSeriesFields_CascadesToClusteredTransactions(t *testing.T) {
 		t.Fatalf("UpdateSeriesFields: %v", err)
 	}
 
-	rows, err := db.Query(`SELECT category, category_manual, clean_merchant_name, clean_merchant_name_manual FROM bank_transactions WHERE id IN ($1,$2)`, tx1, tx2)
+	rows, err := db.Query(`SELECT category, category_manual, clean_merchant_name, clean_merchant_name_manual FROM transactions WHERE id IN ($1,$2)`, tx1, tx2)
 	if err != nil {
 		t.Fatalf("reading transactions: %v", err)
 	}

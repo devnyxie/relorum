@@ -242,6 +242,9 @@ func sentResponse(c *echo.Context, err error) error {
 	if errors.Is(err, errMailDisabled) {
 		return c.JSON(503, "email isn't set up on this instance: ask its owner to reset your password")
 	}
+	if errors.Is(err, errSendFailed) {
+		return c.JSON(502, sendFailedMessage)
+	}
 	log.Println("Error sending code:", err)
 	return c.JSON(500, "internal server error")
 }

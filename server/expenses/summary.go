@@ -226,7 +226,7 @@ func (s *Service) computeMoney(ctx context.Context, userID uuid.UUID, now time.T
 func (s *Service) ratesFor(ctx context.Context, sc scope.Scope, today time.Time, extra ...string) (*fx.Table, error) {
 	var first sql.NullTime
 	if err := s.DB.QueryRow(
-		`SELECT min(booking_date) FROM bank_transactions WHERE account_id = ANY($1::uuid[])`,
+		`SELECT min(booking_date) FROM transactions WHERE account_id = ANY($1::uuid[])`,
 		uuidStrings(sc.IDs()),
 	).Scan(&first); err != nil {
 		return nil, err
@@ -241,7 +241,7 @@ func (s *Service) ratesFor(ctx context.Context, sc scope.Scope, today time.Time,
 func (s *Service) hasTransactions(sc scope.Scope) (bool, error) {
 	var ok bool
 	err := s.DB.QueryRow(
-		`SELECT EXISTS(SELECT 1 FROM bank_transactions WHERE account_id = ANY($1::uuid[]))`,
+		`SELECT EXISTS(SELECT 1 FROM transactions WHERE account_id = ANY($1::uuid[]))`,
 		uuidStrings(sc.IDs()),
 	).Scan(&ok)
 	return ok, err

@@ -67,10 +67,15 @@ export function NoBankEmpty({
           {canConnect ? description : "Add cash or any account by hand, and update its balance now and then."}
         </EmptyDescription>
       </EmptyHeader>
-      <EmptyContent>
-        <Button size="lg" nativeButton={false} render={<Link href="/settings/bank" />}>
+      <EmptyContent className="flex-row flex-wrap justify-center">
+        <Button size="lg" nativeButton={false} render={<Link href={canConnect ? "/settings/bank" : "/settings/bank#other-accounts"} />}>
           {canConnect ? "Connect a bank" : "Add an account"}
         </Button>
+        {canConnect && (
+          <Button size="lg" variant="outline" nativeButton={false} render={<Link href="/settings/bank#other-accounts" />}>
+            Add one by hand
+          </Button>
+        )}
       </EmptyContent>
     </Empty>
   );

@@ -114,7 +114,7 @@ func Resequence(db *sql.DB, accountID uuid.UUID, dates []time.Time) error {
 				accountID, date.Format("2006-01-02"), len(rows))
 		}
 		for i, r := range ordered {
-			if _, err := tx.Exec(`UPDATE bank_transactions SET day_seq = $1 WHERE id = $2`, i+1, r.ID); err != nil {
+			if _, err := tx.Exec(`UPDATE transactions SET day_seq = $1 WHERE id = $2`, i+1, r.ID); err != nil {
 				return fmt.Errorf("writing day_seq: %w", err)
 			}
 		}
@@ -128,8 +128,8 @@ func Resequence(db *sql.DB, accountID uuid.UUID, dates []time.Time) error {
 func ResequenceUnsequenced(db *sql.DB) error {
 	rows, err := db.Query(
 		`SELECT DISTINCT account_id, booking_date
-		 FROM bank_transactions
-		 WHERE day_seq IS NULL AND booking_date IS NOT NULL
+		 FROM transactions
+		 WHERE day_seq IS NULL AND booking_date IS NOT NULL AND account_kind = 'bank'
 		 ORDER BY account_id, booking_date`,
 	)
 	if err != nil {
@@ -172,8 +172,8 @@ func loadDay(q queryer, accountID uuid.UUID, date time.Time) ([]LedgerRow, error
 		        ROUND((CASE credit_debit WHEN 'CRDT' THEN amount ELSE -amount END) * 100)::bigint,
 		        balance_after_amount IS NOT NULL,
 		        COALESCE(ROUND(balance_after_amount * 100)::bigint, 0)
-		 FROM bank_transactions
-		 WHERE account_id = $1 AND booking_date = $2::date`,
+		 FROM transactions
+		 WHERE account_id = $1 AND booking_date = $2::date AND account_kind = 'bank'`,
 		accountID, date.Format("2006-01-02"),
 	)
 	if err != nil {

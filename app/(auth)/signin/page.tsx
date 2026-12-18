@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { login, needsVerification, resendVerification, verifyEmail } from "@/lib/auth-api";
+import { login, needsVerification, resendVerification, verifyEmail, type VerificationRequired } from "@/lib/auth-api";
 import { authErrorMessage, authHref, oauthErrorMessage } from "@/lib/auth-errors";
 import { EMAIL_MAX_LENGTH, isPlausibleEmail } from "@/lib/account-fields";
 import { rememberLogin } from "@/lib/last-login";
@@ -38,7 +38,7 @@ function SignInForm() {
     return code ? oauthErrorMessage(code) : null;
   });
   // Set when the account still has to prove its email.
-  const [verifying, setVerifying] = useState<string | null>(null);
+  const [verifying, setVerifying] = useState<VerificationRequired | null>(null);
   const instance = useInstanceStatus();
   const providers = enabledProviders(instance?.features);
 
@@ -63,7 +63,7 @@ function SignInForm() {
     try {
       const result = await login({ email: email.trim(), password });
       rememberLogin("password");
-      if (needsVerification(result)) setVerifying(result.email);
+      if (needsVerification(result)) setVerifying(result);
       else leaveForSession("/");
     } catch (err) {
       setFormError(authErrorMessage(err, "Couldn't sign you in. Try again."));
@@ -76,13 +76,14 @@ function SignInForm() {
       <>
         <AuthHeading title="Check your email" description="Confirm it's you before your first sign-in." />
         <CodeStep
-          email={verifying}
+          email={verifying.email}
+          sendFailed={!verifying.sent}
           submitLabel="Verify and sign in"
           onSubmit={async (code) => {
-            await verifyEmail({ email: verifying, code });
+            await verifyEmail({ email: verifying.email, code });
             leaveForSession("/");
           }}
-          onResend={() => resendVerification(verifying)}
+          onResend={() => resendVerification(verifying.email)}
           onBack={() => setVerifying(null)}
         />
       </>

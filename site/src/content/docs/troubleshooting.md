@@ -34,6 +34,20 @@ Open **Settings › Banks & accounts**. An expired connection shows
 **Renew**. If it shows an error instead, press **Sync now** and check the
 API logs for what the bank answered.
 
+## Emails don't arrive
+
+1. Send a test from **Settings › Instance › Status › Test email**, or run
+   `docker compose exec api relorum send-test-email you@example.com`. A
+   failure shows the mail server's reply.
+2. Match the port to the encryption: `465` uses TLS from the start, `587`
+   upgrades with STARTTLS. A relay without a certificate needs
+   `SMTP_TLS=off`.
+3. If the test is sent but never arrives, check spam, and that your domain's
+   SPF and DKIM records allow the server in `MAIL_FROM`.
+
+Someone stuck at "Check your email" can be let in while you fix it:
+`docker compose exec api relorum verify-email them@example.com`.
+
 ## Forgot a password
 
 Without email: `docker compose exec api relorum reset-password you@example.com`.

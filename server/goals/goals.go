@@ -491,15 +491,34 @@ func (s *Service) UpdateGoal(c *echo.Context) error {
 		}
 		currency = *req.Currency
 	}
-	if _, err := s.DB.Exec(
-		`UPDATE goals SET name=$1, icon_key=$2, custom_icon_id=$3, target=$4, target_date=$5, currency=$6
-		 WHERE id=$7 AND user_id=$8`,
-		name, iconKeyVal, customIconIDVal, targetVal, targetDate, currency, goalID, userID,
-	); err != nil {
+	if err := s.saveGoal(c.Request().Context(), userID, goalID, name, iconKeyVal, customIconIDVal, targetVal, targetDate, currency); err != nil {
 		log.Println("Error updating goal:", err)
 		return c.JSON(500, "internal server error")
 	}
 	return s.respondGoal(c, userID, goalID)
+}
+
+// saveGoal writes UpdateGoal's fields, settling an automatic auto-save
+// first when the goal is left without a target or date.
+func (s *Service) saveGoal(ctx context.Context, userID, goalID uuid.UUID, name string, iconKey, customIconID, target, targetDate any, currency string) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if target == nil || targetDate == nil {
+		if err := s.settleAutoSchedule(ctx, tx, userID, goalID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(
+		`UPDATE goals SET name=$1, icon_key=$2, custom_icon_id=$3, target=$4, target_date=$5, currency=$6
+		 WHERE id=$7 AND user_id=$8`,
+		name, iconKey, customIconID, target, targetDate, currency, goalID, userID,
+	); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // DeleteGoal - DELETE /users/me/goals/:id - wrapped in requireAuth.

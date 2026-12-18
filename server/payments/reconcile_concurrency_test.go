@@ -25,7 +25,7 @@ func TestReconcileSeries_ConcurrentRunsLeaveNoEmptySeries(t *testing.T) {
 	}
 	for _, amount := range []float64{43.69, 43.80, 110.83} {
 		txID := insertBankTransaction(t, db, accountID, amount)
-		if _, err := db.Exec(`UPDATE bank_transactions SET fingerprint='TEST SHOP', series_id=$1 WHERE id=$2`, seriesID, txID); err != nil {
+		if _, err := db.Exec(`UPDATE transactions SET fingerprint='TEST SHOP', series_id=$1 WHERE id=$2`, seriesID, txID); err != nil {
 			t.Fatalf("placing transaction: %v", err)
 		}
 	}
@@ -50,7 +50,7 @@ func TestReconcileSeries_ConcurrentRunsLeaveNoEmptySeries(t *testing.T) {
 
 	var total, empty int
 	if err := db.QueryRow(
-		`SELECT count(*), count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM bank_transactions t WHERE t.series_id = ps.id))
+		`SELECT count(*), count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM transactions t WHERE t.series_id = ps.id))
 		 FROM payment_series ps WHERE ps.user_id = $1`, userID,
 	).Scan(&total, &empty); err != nil {
 		t.Fatalf("counting series: %v", err)

@@ -66,8 +66,8 @@ export function CodeInput({
 }
 
 // "We emailed you a code": the entry, its error, and a resend that unlocks
-// after a minute. `children` holds anything else the step needs (a new
-// password field).
+// after a minute, or straight away when the first send failed. `children`
+// holds anything else the step needs (a new password field).
 export function CodeStep({
   email,
   submitLabel,
@@ -75,9 +75,11 @@ export function CodeStep({
   onSubmit,
   onResend,
   onBack,
+  sendFailed = false,
   children,
 }: {
   email: string;
+  sendFailed?: boolean;
   submitLabel: string;
   canSubmit?: boolean;
   onSubmit: (code: string) => Promise<void>;
@@ -88,7 +90,8 @@ export function CodeStep({
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [resendIn, setResendIn] = useState(RESEND_AFTER_S);
+  const [unsent, setUnsent] = useState(sendFailed);
+  const [resendIn, setResendIn] = useState(sendFailed ? 0 : RESEND_AFTER_S);
   const submitting = useRef(false);
 
   useEffect(() => {
@@ -117,6 +120,7 @@ export function CodeStep({
     setError(null);
     try {
       await onResend();
+      setUnsent(false);
       setResendIn(RESEND_AFTER_S);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't send a new code");
@@ -131,9 +135,17 @@ export function CodeStep({
         submit(code);
       }}
     >
-      <p className="text-footnote text-muted-foreground">
-        We sent a 6-digit code to <span className="text-foreground">{email}</span>. It works for 10 minutes.
-      </p>
+      {unsent ? (
+        <p role="alert" className="text-footnote text-muted-foreground">
+          <span className="text-destructive">We couldn&apos;t send the code</span> to{" "}
+          <span className="text-foreground">{email}</span>. Try sending it again; if it keeps failing, ask whoever
+          runs this Relorum to check its email settings.
+        </p>
+      ) : (
+        <p className="text-footnote text-muted-foreground">
+          We sent a 6-digit code to <span className="text-foreground">{email}</span>. It works for 10 minutes.
+        </p>
+      )}
       <CodeInput value={code} onChange={setCode} onComplete={submit} disabled={busy} invalid={!!error} />
       {children}
       {error && (
@@ -153,7 +165,7 @@ export function CodeStep({
           <span className="tabular-nums">Resend in {resendIn}s</span>
         ) : (
           <button type="button" onClick={resend} className="text-foreground underline-offset-2 hover:underline">
-            Send a new code
+            {unsent ? "Send it again" : "Send a new code"}
           </button>
         )}
       </div>

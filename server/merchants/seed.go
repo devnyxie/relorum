@@ -148,7 +148,7 @@ var merchantCategorySeed = []SeedMerchantPattern{
 
 	// UNCONFIRMED, unlike every pattern above: no real transaction from any
 	// of these has actually been seen in synced data yet (checked - zero
-	// matches across all current bank_transactions). Added proactively for
+	// matches across all current transactions). Added proactively for
 	// the same "office resolves to FSQ Services" failure mode as Tauron,
 	// on the user's explicit call to accept that tradeoff. Short/common
 	// tokens (PGE, ENEA, UPC, PZU, INEA) are WholeWord-guarded - "PGE" alone

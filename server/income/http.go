@@ -33,7 +33,7 @@ func respondError(c *echo.Context, err error) error {
 
 // GET /users/me/income-sources
 func (s *Service) GetIncomeSources(c *echo.Context) error {
-	list, err := List(s.DB, auth.UserIDFromContext(c))
+	list, err := ListWithPayments(s.DB, auth.UserIDFromContext(c))
 	if err != nil {
 		return respondError(c, err)
 	}
@@ -48,6 +48,32 @@ func (s *Service) GetIncomeSuggestions(c *echo.Context) error {
 		return respondError(c, err)
 	}
 	return c.JSON(200, list)
+}
+
+// GET /users/me/income-sources/payments: what an income can come from.
+func (s *Service) GetPaymentChoices(c *echo.Context) error {
+	userID := auth.UserIDFromContext(c)
+	list, err := PaymentChoices(s.DB, userID, time.Now().In(user.Location(s.DB, userID)))
+	if err != nil {
+		return respondError(c, err)
+	}
+	return c.JSON(200, list)
+}
+
+type dismissRequest struct {
+	SeriesIDs []uuid.UUID `json:"series_ids"`
+}
+
+// POST /users/me/income-sources/suggestions/dismissals: "Not this one".
+func (s *Service) DismissSuggestion(c *echo.Context) error {
+	var req dismissRequest
+	if err := c.Bind(&req); err != nil || len(req.SeriesIDs) == 0 {
+		return c.JSON(400, "series_ids is required")
+	}
+	if err := Dismiss(s.DB, auth.UserIDFromContext(c), req.SeriesIDs); err != nil {
+		return respondError(c, err)
+	}
+	return c.NoContent(204)
 }
 
 // POST /users/me/income-sources

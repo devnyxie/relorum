@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/devnyxie/relorum/demo"
 	"github.com/devnyxie/relorum/fsq"
@@ -24,6 +26,8 @@ With no command, migrates the database and serves the API.
   migrate                 apply database migrations and exit
   set-owner <email>       hand the instance to this account
   reset-password <email>  give this account a new random password
+  verify-email <email>    mark this account's address as verified
+  send-test-email <email> send a test email and print the mail server's reply
   reseed-demo             rebuild the demo accounts (SEED_DEV_DATA=true only)
   import-places <country> download and load a country's place data, e.g. pl
   remove-places <country> delete a country's place data
@@ -62,6 +66,30 @@ func (a *App) runCommand(name string, args []string) error {
 			return err
 		}
 		fmt.Printf("New password for %s: %s\nSign in with it, then change it under Settings > Account.\n", email, password)
+		return nil
+	case "verify-email":
+		email, err := arg()
+		if err != nil {
+			return err
+		}
+		if err := a.User.VerifyEmailOffline(email); errors.Is(err, sql.ErrNoRows) {
+			return errors.New("no account with that email")
+		} else if err != nil {
+			return err
+		}
+		fmt.Printf("%s is verified. It can sign in with its password now.\n", email)
+		return nil
+	case "send-test-email":
+		email, err := arg()
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := a.User.SendTestEmail(ctx, email); err != nil {
+			return fmt.Errorf("sending failed: %w", err)
+		}
+		fmt.Printf("Sent. Check %s, including its spam folder.\n", email)
 		return nil
 	case "reseed-demo":
 		if os.Getenv("SEED_DEV_DATA") != "true" {

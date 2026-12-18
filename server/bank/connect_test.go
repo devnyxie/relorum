@@ -23,7 +23,7 @@ func TestStoreSession_ReconnectMovesAccountAndKeepsHistory(t *testing.T) {
 		t.Fatalf("loading account: %v", err)
 	}
 	if _, err := db.Exec(
-		`INSERT INTO bank_transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, created_at)
+		`INSERT INTO transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, created_at)
 		 VALUES ($1,$2,'ext-1',$3,10.00,'PLN','DBIT','Shop',now())`,
 		uuid.New(), accountID, time.Now().UTC().Format("2006-01-02"),
 	); err != nil {
@@ -51,7 +51,7 @@ func TestStoreSession_ReconnectMovesAccountAndKeepsHistory(t *testing.T) {
 	if err := db.QueryRow(`SELECT count(*) FROM bank_connections WHERE user_id=$1`, userID).Scan(&connections); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRow(`SELECT count(*) FROM bank_transactions WHERE account_id=$1`, accountID).Scan(&transactions); err != nil {
+	if err := db.QueryRow(`SELECT count(*) FROM transactions WHERE account_id=$1`, accountID).Scan(&transactions); err != nil {
 		t.Fatal(err)
 	}
 	if accounts != 1 || !sameID {

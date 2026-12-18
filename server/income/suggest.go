@@ -190,17 +190,18 @@ func compareUUID(a, b uuid.UUID) int {
 }
 
 // Suggestions are the likely incomes in the user's last months of credits,
-// leaving out recurring payments already confirmed as income.
+// leaving out recurring payments already confirmed as income or dismissed.
 func Suggestions(q Querier, userID uuid.UUID, today time.Time) ([]Suggestion, error) {
 	rows, err := q.Query(
 		`SELECT t.series_id, t.booking_date, t.amount, t.currency,
 		        COALESCE(NULLIF(m.clean_name, ''), NULLIF(ps.clean_name, ''), NULLIF(btrim(t.counterparty_name), ''), 'Income')
-		 FROM bank_transactions t
+		 FROM transactions t
 		 JOIN payment_series ps ON ps.id = t.series_id AND ps.user_id = $1
 		 LEFT JOIN merchants m ON m.id = ps.merchant_id
 		 WHERE t.credit_debit = 'CRDT' AND t.booking_date >= $2::date AND t.booking_date IS NOT NULL
 		   AND (t.status IS NULL OR t.status IN ('', 'BOOK'))
 		   AND NOT EXISTS (SELECT 1 FROM income_source_series l WHERE l.series_id = t.series_id)
+		   AND NOT EXISTS (SELECT 1 FROM income_suggestion_dismissals d WHERE d.user_id = $1 AND d.series_id = t.series_id)
 		 ORDER BY t.booking_date`,
 		userID, today.AddDate(0, 0, -suggestLookbackDays).Format(time.DateOnly),
 	)

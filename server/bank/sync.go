@@ -203,9 +203,9 @@ func (s *Service) syncAccounts(eb *EnableBankingClient, userID, connID uuid.UUID
 					// alone only sees the post-update row) - the only way to
 					// tell "recategorized" from "rewrote the same category".
 					`WITH existing AS (
-					   SELECT category FROM bank_transactions WHERE account_id = $2 AND external_id = $3
+					   SELECT category FROM transactions WHERE account_id = $2 AND external_id = $3
 					 )
-					 INSERT INTO bank_transactions
+					 INSERT INTO transactions
 					 (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, description, created_at,
 					  status, transaction_id, balance_after_amount, balance_after_currency, debtor_iban, creditor_iban,
 					  category, clean_merchant_name, merchant_category_code, fingerprint, category_generic, merchant_id)
@@ -218,13 +218,13 @@ func (s *Service) syncAccounts(eb *EnableBankingClient, userID, connID uuid.UUID
 					   debtor_iban = EXCLUDED.debtor_iban,
 					   creditor_iban = EXCLUDED.creditor_iban,
 					   counterparty_name = EXCLUDED.counterparty_name,
-					   category = CASE WHEN bank_transactions.category_manual THEN bank_transactions.category ELSE EXCLUDED.category END,
-					   category_generic = CASE WHEN bank_transactions.category_manual THEN bank_transactions.category_generic ELSE EXCLUDED.category_generic END,
-					   clean_merchant_name = CASE WHEN bank_transactions.clean_merchant_name_manual THEN bank_transactions.clean_merchant_name ELSE EXCLUDED.clean_merchant_name END,
+					   category = CASE WHEN transactions.category_manual THEN transactions.category ELSE EXCLUDED.category END,
+					   category_generic = CASE WHEN transactions.category_manual THEN transactions.category_generic ELSE EXCLUDED.category_generic END,
+					   clean_merchant_name = CASE WHEN transactions.clean_merchant_name_manual THEN transactions.clean_merchant_name ELSE EXCLUDED.clean_merchant_name END,
 					   merchant_category_code = EXCLUDED.merchant_category_code,
 					   merchant_id = EXCLUDED.merchant_id,
-					   booking_date = COALESCE(EXCLUDED.booking_date, bank_transactions.booking_date)
-					 RETURNING id, series_id, (xmax = 0), (SELECT category FROM existing), bank_transactions.category`,
+					   booking_date = COALESCE(EXCLUDED.booking_date, transactions.booking_date)
+					 RETURNING id, series_id, (xmax = 0), (SELECT category FROM existing), transactions.category`,
 					// fingerprint is deliberately absent from DO UPDATE SET -
 					// a clustering identity key, computed once, never
 					// reassigned on resync (see merchants.Fingerprint).

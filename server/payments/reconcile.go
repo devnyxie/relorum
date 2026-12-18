@@ -32,7 +32,7 @@ type reconcileMember struct {
 	creditorIBAN sql.NullString
 	category     sql.NullString
 	generic      bool
-	// merchantID is bank_transactions.merchant_id - set only for a
+	// merchantID is transactions.merchant_id - set only for a
 	// transaction resolved through the FSQ Places fallback (see
 	// fsq.Service.CategorizeWithFallback), never for a seed-pattern
 	// merchant (those are resolved from agg.fingerprint via
@@ -191,7 +191,7 @@ func aggregateGroup(groupMembers []reconcileMember) reconcileAggregate {
 // unit's claim on it has zero members remaining and is deleted.
 //
 // RecategorizeAll calls this once per user, right after it rewrites every
-// bank_transactions.fingerprint - so a fingerprinting fix self-heals a
+// transactions.fingerprint - so a fingerprinting fix self-heals a
 // user's already-synced data the next time they hit "Recategorize",
 // without a one-off migration.
 func (s *Service) ReconcileSeries(userID uuid.UUID) error {
@@ -209,7 +209,7 @@ func (s *Service) ReconcileSeries(userID uuid.UUID) error {
 
 	rows, err := tx.Query(
 		`SELECT t.id, t.account_id, t.series_id, t.fingerprint, t.currency, t.credit_debit, t.amount, t.booking_date, t.creditor_iban, t.category, t.category_generic, t.merchant_id
-		 FROM bank_transactions t
+		 FROM transactions t
 		 JOIN accounts ba ON ba.id = t.account_id
 		 WHERE ba.user_id = $1 AND t.series_id IS NOT NULL AND t.fingerprint <> ''
 		 ORDER BY t.booking_date ASC NULLS LAST`,
@@ -361,7 +361,7 @@ func (s *Service) ReconcileSeries(userID uuid.UUID) error {
 		// moment that happens. A seed-pattern merchant resolves straight
 		// from agg.fingerprint; an FSQ-sourced merchant has no pattern to
 		// key off, so it falls back to the member rows' own cached
-		// bank_transactions.merchant_id instead (rep, same representative
+		// transactions.merchant_id instead (rep, same representative
 		// member already used for other per-unit fields below).
 		merchantUUID, merchantOK := s.merchantByPattern[agg.fingerprint]
 		merchantID := uuid.NullUUID{UUID: merchantUUID, Valid: merchantOK}
@@ -403,7 +403,7 @@ func (s *Service) ReconcileSeries(userID uuid.UUID) error {
 			if m.seriesID == canonicalID {
 				continue
 			}
-			if _, err := tx.Exec(`UPDATE bank_transactions SET series_id=$1 WHERE id=$2`, canonicalID, m.txID); err != nil {
+			if _, err := tx.Exec(`UPDATE transactions SET series_id=$1 WHERE id=$2`, canonicalID, m.txID); err != nil {
 				return err
 			}
 		}
@@ -439,7 +439,7 @@ func deleteEmptySeries(tx *sql.Tx, userID uuid.UUID) error {
 	_, err := tx.Exec(
 		`DELETE FROM payment_series ps
 		 WHERE ps.user_id = $1 AND ps.status = 'open'
-		   AND NOT EXISTS (SELECT 1 FROM bank_transactions t WHERE t.series_id = ps.id)
+		   AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.series_id = ps.id)
 		   AND NOT EXISTS (SELECT 1 FROM item_rules r WHERE r.series_id = ps.id)`,
 		userID,
 	)

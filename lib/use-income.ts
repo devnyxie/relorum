@@ -5,28 +5,39 @@ import { useAppState } from "./app-state";
 import {
   createIncomeSource,
   deleteIncomeSource,
+  dismissIncomeSuggestion,
+  getIncomePaymentChoices,
   getIncomeSources,
   getIncomeSuggestions,
   updateIncomeSource,
+  type IncomePayment,
   type IncomeSource,
   type IncomeSourceInput,
   type IncomeSuggestion,
+  type ListedIncome,
 } from "./income-api";
 
-// The user's income and, while there's none, what looks like it. Every
-// change refreshes money, since Flexible projects from it. Mutations throw;
-// callers report them through saveWithFeedback.
+// The user's income, what looks like more of it, and the recurring
+// payments it can come from. Every change reloads all three (links move
+// payments between them) and refreshes money, since Flexible projects from
+// it. Mutations throw; callers report them through saveWithFeedback.
 export function useIncome() {
   const { refreshMoney } = useAppState();
-  const [sources, setSources] = useState<IncomeSource[] | null>(null);
+  const [sources, setSources] = useState<ListedIncome[] | null>(null);
   const [suggestions, setSuggestions] = useState<IncomeSuggestion[]>([]);
+  const [payments, setPayments] = useState<IncomePayment[]>([]);
   const [failed, setFailed] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const [list, suggested] = await Promise.all([getIncomeSources(), getIncomeSuggestions()]);
+      const [list, suggested, choices] = await Promise.all([
+        getIncomeSources(),
+        getIncomeSuggestions(),
+        getIncomePaymentChoices(),
+      ]);
       setSources(list);
       setSuggestions(suggested);
+      setPayments(choices);
       setFailed(false);
     } catch {
       setFailed(true);
@@ -37,35 +48,40 @@ export function useIncome() {
     load();
   }, [load]);
 
+  const changed = useCallback(() => Promise.all([load(), refreshMoney()]), [load, refreshMoney]);
+
   const add = useCallback(
     async (source: IncomeSourceInput) => {
       const saved = await createIncomeSource(source);
-      setSources((prev) => [...(prev ?? []), saved]);
-      // A confirmed suggestion's payments are taken; the rest may still apply.
-      setSuggestions((prev) => prev.filter((s) => !s.series_ids.some((id) => saved.series_ids.includes(id))));
-      await refreshMoney();
+      await changed();
       return saved;
     },
-    [refreshMoney],
+    [changed],
   );
 
   const update = useCallback(
     async (source: IncomeSource) => {
-      const saved = await updateIncomeSource(source);
-      setSources((prev) => (prev ?? []).map((s) => (s.id === saved.id ? saved : s)));
-      await refreshMoney();
+      await updateIncomeSource(source);
+      await changed();
     },
-    [refreshMoney],
+    [changed],
   );
 
   const remove = useCallback(
     async (id: string) => {
       await deleteIncomeSource(id);
-      setSources((prev) => (prev ?? []).filter((s) => s.id !== id));
-      await Promise.all([refreshMoney(), getIncomeSuggestions().then(setSuggestions)]);
+      await changed();
     },
-    [refreshMoney],
+    [changed],
   );
 
-  return { sources, suggestions, failed, retry: load, add, update, remove };
+  const dismiss = useCallback(
+    async (suggestion: IncomeSuggestion) => {
+      setSuggestions((prev) => prev.filter((s) => s !== suggestion));
+      await dismissIncomeSuggestion(suggestion.series_ids);
+    },
+    [],
+  );
+
+  return { sources, suggestions, payments, failed, retry: load, add, update, remove, dismiss };
 }

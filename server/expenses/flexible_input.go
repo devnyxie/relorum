@@ -114,7 +114,7 @@ func (s *Service) billSetups(sc scope.Scope, names map[string]string, today time
 func (s *Service) flexibleTxns(sc scope.Scope, rates *fx.Table, today time.Time) ([]flexible.Txn, error) {
 	rows, err := s.DB.Query(
 		`SELECT t.booking_date, t.amount, t.credit_debit, t.currency, t.series_id::text, ti.id::text
-		 FROM bank_transactions t
+		 FROM transactions t
 		 LEFT JOIN item_events e ON e.transaction_id = t.id
 		 LEFT JOIN tracked_items ti ON ti.id = e.item_id AND ti.type IN ('subscription', 'obligation')
 		 WHERE t.account_id = ANY($1::uuid[]) AND t.booking_date IS NOT NULL

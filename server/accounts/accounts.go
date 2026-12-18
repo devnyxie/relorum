@@ -368,6 +368,51 @@ func (s *Service) Balances(userID, id uuid.UUID) ([]BalanceEntry, error) {
 	return out, rows.Err()
 }
 
+// HistoryPoint is a manual account's balance at the end of a day.
+type HistoryPoint struct {
+	Date    string `json:"date"`
+	Balance string `json:"balance"`
+}
+
+// History is a manual account's balance on each day it was stated or a
+// transaction was logged, oldest first.
+func (s *Service) History(userID, id uuid.UUID) ([]HistoryPoint, error) {
+	var kind string
+	err := s.DB.QueryRow(`SELECT kind FROM accounts WHERE id=$1 AND user_id=$2`, id, userID).Scan(&kind)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if kind != "manual" {
+		return nil, errNotManual
+	}
+	days, err := balance.ManualHistory(s.DB, id)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]HistoryPoint, len(days))
+	for i, d := range days {
+		out[i] = HistoryPoint{Date: d.Date.Format(time.DateOnly), Balance: moneyfmt.FormatAmount(d.Balance)}
+	}
+	return out, nil
+}
+
+// GetAccountHistory - GET /users/me/accounts/:id/history - wrapped in
+// requireAuth.
+func (s *Service) GetAccountHistory(c *echo.Context) error {
+	id, ok := accountID(c)
+	if !ok {
+		return c.JSON(400, "invalid account id")
+	}
+	points, err := s.History(auth.UserIDFromContext(c), id)
+	if err != nil {
+		return errorResponse(c, err)
+	}
+	return c.JSON(200, points)
+}
+
 func errorResponse(c *echo.Context, err error) error {
 	switch {
 	case errors.Is(err, errNotFound):

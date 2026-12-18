@@ -2,9 +2,9 @@
 
 import { DetailSheet } from "@/components/app/detail-sheet";
 import { SheetToolbar, useScrolled } from "@/components/app/sheet-toolbar";
-import { IncomeSetup } from "./income-setup";
+import { IncomeList } from "./income/income-list";
 
-// Where Flexible gets its payday. The same editor lives in Settings → Bank;
+// Where Flexible gets its payday. The same list lives in Settings › Income;
 // this opens it from the card, where the question comes up.
 export function FlexibleSetupSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { scrolled, onScroll } = useScrolled();
@@ -21,7 +21,7 @@ export function FlexibleSetupSheet({ open, onClose }: { open: boolean; onClose: 
             Flexible shows what you can move to savings without running short before your next pay. It only needs to
             know when that is.
           </p>
-          <IncomeSetup />
+          <IncomeList />
         </div>
       </div>
     </DetailSheet>

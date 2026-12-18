@@ -104,7 +104,7 @@ func (s *Service) retireMerchantPatterns(current map[string]uuid.UUID) error {
 			return err
 		}
 		if respelled {
-			_, err = tx.Exec(`UPDATE bank_transactions SET merchant_id = $2 WHERE merchant_id = $1`, r.id, target)
+			_, err = tx.Exec(`UPDATE transactions SET merchant_id = $2 WHERE merchant_id = $1`, r.id, target)
 			if err == nil {
 				_, err = tx.Exec(`UPDATE payment_series SET merchant_id = $2 WHERE merchant_id = $1`, r.id, target)
 			}

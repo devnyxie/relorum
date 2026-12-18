@@ -89,6 +89,41 @@ func TestClaimPay_SideIncomeNeverTakesTheSalary(t *testing.T) {
 	}
 }
 
+func TestClaimPay_UnlinkedIncomeGoesByItsDueDates(t *testing.T) {
+	salary := Income{ID: "salary", Schedule: Schedule{Kind: Monthly, Day: 10}}
+	txns := []Txn{
+		{Date: date(2026, 9, 10), Amount: 5000},
+		{Date: date(2026, 9, 11), Amount: 40},
+		{Date: date(2026, 9, 25), Amount: 3000},
+		{Date: date(2026, 10, 9), Amount: 5100},
+	}
+	ClaimPay(txns, []Income{salary})
+	want := []string{"salary", "", "", "salary"}
+	for i, w := range want {
+		if txns[i].Income != w {
+			t.Errorf("%s %.2f: income %q, want %q", txns[i].Date.Format(time.DateOnly), txns[i].Amount, txns[i].Income, w)
+		}
+	}
+}
+
+func TestClaimPay_UnlinkedIncomeLeavesLinkedPayAlone(t *testing.T) {
+	salary := Income{ID: "salary", Series: []string{"employer"}, Schedule: Schedule{Kind: Monthly, Day: 10}}
+	side := Income{ID: "side", Schedule: Schedule{Kind: Monthly, Day: 12}}
+	txns := []Txn{
+		{Date: date(2026, 9, 10), Amount: 9000, Series: "employer"},
+		{Date: date(2026, 9, 12), Amount: 800},
+		{Date: date(2026, 10, 10), Amount: 9000, Series: "employer"},
+		{Date: date(2026, 10, 12), Amount: 800},
+	}
+	ClaimPay(txns, []Income{side, salary})
+	want := []string{"salary", "side", "salary", "side"}
+	for i, w := range want {
+		if txns[i].Income != w {
+			t.Errorf("%s %.2f: income %q, want %q", txns[i].Date.Format(time.DateOnly), txns[i].Amount, txns[i].Income, w)
+		}
+	}
+}
+
 func TestKnown_AsOf(t *testing.T) {
 	k := Known{Today: date(2026, 11, 5), Balance: 1000, Txns: []Txn{
 		{Date: date(2026, 11, 1), Amount: -100},

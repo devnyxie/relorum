@@ -96,7 +96,7 @@ func (s *Service) ImportTransactions(userID, accountID uuid.UUID, txs []Transact
 		var existingSeriesID uuid.NullUUID
 		var inserted bool
 		err = s.DB.QueryRow(
-			`INSERT INTO bank_transactions
+			`INSERT INTO transactions
 			 (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, description, created_at,
 			  status, transaction_id, balance_after_amount, balance_after_currency, debtor_iban, creditor_iban,
 			  category, clean_merchant_name, merchant_category_code, fingerprint, category_generic, merchant_id)

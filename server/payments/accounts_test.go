@@ -86,7 +86,7 @@ func TestReconcileSeries_SplitsASeriesAcrossAccounts(t *testing.T) {
 	}
 	for _, accountID := range []uuid.UUID{mine, mine, dads, dads} {
 		txID := insertBankTransaction(t, db, accountID, 23.99)
-		if _, err := db.Exec(`UPDATE bank_transactions SET fingerprint='TEST SPOTIFY', series_id=$1 WHERE id=$2`, seriesID, txID); err != nil {
+		if _, err := db.Exec(`UPDATE transactions SET fingerprint='TEST SPOTIFY', series_id=$1 WHERE id=$2`, seriesID, txID); err != nil {
 			t.Fatalf("placing transaction: %v", err)
 		}
 	}
@@ -97,7 +97,7 @@ func TestReconcileSeries_SplitsASeriesAcrossAccounts(t *testing.T) {
 
 	rows, err := db.Query(
 		`SELECT ps.account_id, count(*), bool_and(t.account_id = ps.account_id)
-		 FROM payment_series ps JOIN bank_transactions t ON t.series_id = ps.id
+		 FROM payment_series ps JOIN transactions t ON t.series_id = ps.id
 		 WHERE ps.user_id = $1 GROUP BY ps.id, ps.account_id`, userID,
 	)
 	if err != nil {

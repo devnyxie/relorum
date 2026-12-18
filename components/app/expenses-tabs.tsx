@@ -28,7 +28,7 @@ export function ExpensesTabs({
             onClick={() => onChange(tab.key)}
             aria-current={selected ? "page" : undefined}
             className={cn(
-              "relative flex shrink-0 items-center gap-1.5 px-3 py-2.5 text-footnote outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+              "relative flex shrink-0 items-center gap-1.5 px-3 py-2.5 text-footnote rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
               selected ? "text-foreground" : "text-muted-foreground hover:text-foreground",
               selected && "after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:rounded-full after:bg-foreground",
             )}

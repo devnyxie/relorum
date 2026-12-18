@@ -72,9 +72,15 @@ const dialogContentVariants = cva(
 function DialogContent({
   className,
   size,
+  anchor = "center",
   children,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Popup> & VariantProps<typeof dialogContentVariants>) {
+}: React.ComponentProps<typeof DialogPrimitive.Popup> &
+  VariantProps<typeof dialogContentVariants> & {
+    // "top" for a dialog whose height changes as it's used (steps, revealed
+    // fields): its top edge stays put and only the bottom moves.
+    anchor?: "center" | "top";
+  }) {
   const isPhoneSheet = React.useContext(PhoneSheetContext);
   if (isPhoneSheet) {
     return (
@@ -92,7 +98,12 @@ function DialogContent({
           unclickable despite rendering on top. Explicitly re-asserting
           "auto" here breaks that inheritance regardless of what the drawer
           set on body. */}
-      <div className="pointer-events-auto fixed inset-0 z-(--z-overlay-content) flex items-center justify-center p-4">
+      <div
+        className={cn(
+          "pointer-events-auto fixed inset-0 z-(--z-overlay-content) flex justify-center p-4",
+          anchor === "top" ? "items-start pt-[8dvh]" : "items-center",
+        )}
+      >
         <DialogPrimitive.Backdrop className="scrim absolute inset-0 duration-150" />
         <DialogPrimitive.Popup className={cn(dialogContentVariants({ size }), className)} {...props}>
           {children}
@@ -120,13 +131,14 @@ function DialogClose({ className, children, ...props }: React.ComponentProps<typ
   );
 }
 
-// The scroll area spans the panel's padding (-mx-5 px-5), so rings and
-// focus outlines on full-width content aren't clipped at its edges.
+// The scroll area spans the panel's padding (-mx-5 px-5) and a little above
+// and below (-my-1 py-1), so focus rings on content at its edges aren't
+// clipped.
 function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "-mx-5 flex max-h-[70dvh] px-5 touch-pan-y flex-col gap-4 overflow-x-hidden overflow-y-auto max-md:min-h-0 max-md:max-h-none max-md:flex-1",
+        "-mx-5 -my-1 flex max-h-[70dvh] px-5 py-1 touch-pan-y flex-col gap-4 overflow-x-hidden overflow-y-auto max-md:min-h-0 max-md:max-h-none max-md:flex-1",
         className,
       )}
       {...props}

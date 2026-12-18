@@ -7,7 +7,7 @@ import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
-import { BANK_COUNTRY_OPTIONS } from "@/components/app/country-options";
+import { BANK_COUNTRY_OPTIONS, countryOption } from "@/components/app/country-options";
 import { Select } from "@/components/ui/select";
 import { updateCountry } from "@/lib/auth-api";
 import { useAuth } from "@/lib/auth-context";
@@ -63,14 +63,15 @@ function ConnectableBankPicker({ returnTo }: { returnTo?: string }) {
   const [directory, setDirectory] = useState<BankDirectory | null>(null);
   const [connectingName, setConnectingName] = useState<string | null>(null);
 
-  // The user's country, else the device's region, else Poland.
-  const country = useMemo(() => {
-    const supported = (c: string | null | undefined): c is string =>
-      !!c && (BANK_COUNTRIES as readonly string[]).includes(c);
-    return chosenCountry ?? [user?.country, browserRegion()].find(supported) ?? "PL";
-  }, [chosenCountry, user?.country]);
+  // The user's country, even one no bank covers, so they're told so rather
+  // than shown another country's banks; else the device's region, else Poland.
+  const country = useMemo(
+    () => chosenCountry ?? user?.country ?? [browserRegion()].find(isBankCountry) ?? "PL",
+    [chosenCountry, user?.country],
+  );
 
   useEffect(() => {
+    if (!isBankCountry(country)) return;
     let current = true;
     setDirectory(null);
     listASPSPs(country)
@@ -109,11 +110,17 @@ function ConnectableBankPicker({ returnTo }: { returnTo?: string }) {
     <BankPickerView
       country={country}
       onCountryChange={changeCountry}
-      directory={directory}
+      directory={isBankCountry(country) ? directory : NO_BANKS}
       connectingName={connectingName}
       onConnect={connect}
     />
   );
+}
+
+const NO_BANKS: BankDirectory = { top: [], other: [] };
+
+function isBankCountry(c: string | null | undefined): c is string {
+  return !!c && (BANK_COUNTRIES as readonly string[]).includes(c);
 }
 
 // Same picker as a first connection, opened in place - no extra window.
@@ -161,7 +168,7 @@ export function BankPickerView({
         <Select searchable
           id="bank-country"
           className="sm:w-64"
-          options={BANK_COUNTRY_OPTIONS}
+          options={isBankCountry(country) ? BANK_COUNTRY_OPTIONS : [countryOption(country), ...BANK_COUNTRY_OPTIONS]}
           value={country}
           onChange={onCountryChange}
           searchPlaceholder="Search countries"
@@ -231,7 +238,7 @@ export function BankPickerView({
 // Null when the tiles already are every bank there is.
 function fallbackCopy({ top, other }: BankDirectory, place: string): { title: string; body: string } | null {
   if (top.length === 0 && other.length === 0) {
-    return { title: `No banks in ${place} yet`, body: "Enable Banking doesn't cover this country. Add the account by hand under Other accounts." };
+    return { title: `No banks in ${place} yet`, body: "Enable Banking doesn't cover this country. Add your accounts by hand instead, and update their balance now and then." };
   }
   if (other.length === 0) return null;
   if (top.length === 0) {

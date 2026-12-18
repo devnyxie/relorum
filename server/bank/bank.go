@@ -338,7 +338,7 @@ func (s *Service) GetBankTransactions(c *echo.Context) error {
 		        t.credit_debit, COALESCE(t.counterparty_name, ''), COALESCE(t.description, ''),
 		        t.status, t.transaction_id, t.balance_after_amount, t.balance_after_currency,
 		        t.debtor_iban, t.creditor_iban
-		 FROM bank_transactions t
+		 FROM transactions t
 		 JOIN accounts ba ON ba.id = t.account_id
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
 		 WHERE bc.user_id = $1
@@ -439,7 +439,7 @@ func (s *Service) forgetConnection(userID, connID uuid.UUID) error {
 	}
 	defer tx.Rollback()
 	for _, step := range []struct{ what, query string }{
-		{"transactions", `DELETE FROM bank_transactions WHERE account_id IN (SELECT id FROM accounts WHERE connection_id=$1 AND user_id=$2)`},
+		{"transactions", `DELETE FROM transactions WHERE account_id IN (SELECT id FROM accounts WHERE connection_id=$1 AND user_id=$2)`},
 		{"balances", `DELETE FROM bank_account_balances WHERE account_id IN (SELECT id FROM accounts WHERE connection_id=$1 AND user_id=$2)`},
 		{"payment series", `DELETE FROM payment_series ps WHERE ps.account_id IN (SELECT id FROM accounts WHERE connection_id=$1 AND user_id=$2)
 		   AND NOT EXISTS (SELECT 1 FROM item_rules r WHERE r.series_id = ps.id)`},

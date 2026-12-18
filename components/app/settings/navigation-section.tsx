@@ -1,6 +1,7 @@
 "use client";
 
 import { Check } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { NAV_LAYOUT_IDS, NAV_LAYOUT_INFO, setNavLayout, useNavLayout, type NavLayoutId } from "@/lib/nav-layout";
 import { cn } from "@/lib/utils";
 import { SettingsSection } from "./settings-list";
@@ -28,7 +29,10 @@ export function NavigationSection() {
             >
               <Schematic id={id} selected={selected} />
               <div className="flex items-center justify-between gap-2 px-0.5">
-                <span className="text-footnote font-medium text-foreground">{info.label}</span>
+                <span className="flex items-center gap-1.5 text-footnote font-medium text-foreground">
+                  {info.label}
+                  {info.legacy && <Badge variant="secondary">Legacy</Badge>}
+                </span>
                 {selected && <Check className="size-3.5 text-foreground" aria-label="Active" />}
               </div>
             </button>

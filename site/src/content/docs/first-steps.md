@@ -1,6 +1,6 @@
 ---
 title: First steps
-description: What happens after you sign up, and inviting the people you live with.
+description: The setup, accounts kept by hand, income and goals, and inviting the people you live with.
 ---
 
 ## The setup
@@ -10,12 +10,14 @@ step can be skipped and changed later in Settings.
 
 1. **Profile.** Your primary currency and region. Everything is converted
    to the primary currency for totals.
-2. **Bank.** Connect a bank (see [Connect your bank](../enable-banking/)).
-   You can add more later.
-3. **Payments that repeat**, once a bank is connected. Relorum lists the recurring payments it found
-   in your history: rent, salary, subscriptions, bills. Pick the ones to
-   follow; they appear on Home and in the calendar with their next date.
-4. **Goals.** Optionally, something to save toward.
+2. **Accounts.** Connect a bank (see [Connect your bank](../enable-banking/)),
+   add accounts by hand, or both.
+3. **Payments that repeat**, once a bank is connected. Relorum lists the
+   recurring payments it found in your history: rent, salary,
+   subscriptions, bills. Pick the ones to follow; they appear on Home and in
+   the calendar with their next date.
+4. **Goals**, once you have an account to keep the money on. Optionally,
+   something to save toward.
 
 ## Home
 
@@ -31,6 +33,36 @@ Under **Tracked**, follow anything that recurs:
   their price and dates from real transactions.
 - **Things that run out** (lenses, filters, coffee) learn from each
   purchase how long they last, and predict the next.
+
+## Accounts kept by hand
+
+Cash, or a bank Relorum can't connect to, can be added under
+**Settings › Banks & accounts › Other accounts**. Enter what's in it now,
+then either:
+
+- **Log what you spend.** On the account's page under **Expenses**, **Add**
+  records money spent or received, with a category. The balance follows
+  each entry, and the entries show up in your spending like bank
+  transactions.
+- **Update the balance now and then.** Tap the balance and type what's there.
+  Entries logged before that day are already counted in it.
+
+## Income and payday
+
+Under **Settings › Income**, add how you're paid: a day of the month, the
+last working day, weekly, every two weeks, or irregularly, and what happens
+when payday falls on a weekend. With a bank connected, Relorum suggests your salary from your
+history and links each income to the payments it comes in as.
+
+Payday is what **Flexible** works from: the money you can spend before the
+next one, after the bills due until then and what goals set aside.
+
+## Goals
+
+A goal sets money aside on one of your accounts, so it no longer counts as
+free to spend. Give it a target amount and a date, either, or neither.
+Auto-save can put money toward it each month: a fixed amount, or, when the
+goal has both a target and a date, whatever keeps it on track.
 
 ## Inviting others
 

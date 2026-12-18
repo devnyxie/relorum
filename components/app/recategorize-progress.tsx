@@ -3,39 +3,19 @@
 import { toast } from "sonner";
 import { getRecategorizeRun, startRecategorize, type RecategorizeRun } from "@/lib/bank-api";
 import { followRun } from "@/lib/follow-run";
+import { RunProgress, runToastOptions } from "./run-toast";
 
 const TOAST_ID = "recategorize";
 
-function ProgressBar({ run }: { run: RecategorizeRun }) {
-  const fraction = run.total > 0 ? run.processed / run.total : 0;
-  const finishing = run.total > 0 && run.processed >= run.total;
-  return (
-    <div className="mt-1 flex w-56 flex-col gap-1.5">
-      <div
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={run.total}
-        aria-valuenow={run.processed}
-        className="h-1 overflow-hidden rounded-full bg-foreground/10"
-      >
-        <div
-          className="h-full rounded-full bg-accent transition-[width] duration-500 ease-out"
-          style={{ width: `${Math.round(fraction * 100)}%` }}
-        />
-      </div>
-      <span className="text-caption tabular-nums text-muted-foreground">
-        {run.total === 0
-          ? "Getting started…"
-          : finishing
-            ? "Matching recurring payments…"
-            : `${run.processed} of ${run.total} transactions`}
-      </span>
-    </div>
-  );
+function progress(run: RecategorizeRun) {
+  if (run.total === 0) return <RunProgress fraction={null} detail="Getting started…" />;
+  // The last step after every transaction is through has no count of its own.
+  if (run.processed >= run.total) return <RunProgress fraction={null} detail="Matching recurring payments…" />;
+  return <RunProgress fraction={run.processed / run.total} detail={`${run.processed} of ${run.total} transactions`} />;
 }
 
 function showProgress(run: RecategorizeRun) {
-  toast.loading("Re-categorizing", { id: TOAST_ID, description: <ProgressBar run={run} />, duration: Infinity });
+  toast.loading("Re-categorizing", { ...runToastOptions, id: TOAST_ID, description: progress(run) });
 }
 
 function showResult(run: RecategorizeRun) {
@@ -59,7 +39,7 @@ export async function recategorizeWithProgress(): Promise<RecategorizeRun | null
   try {
     run = await startRecategorize();
   } catch {
-    toast.error("Couldn't start re-categorizing", { id: TOAST_ID });
+    toast.error("Couldn't start re-categorizing", { id: TOAST_ID, description: undefined });
     return null;
   }
   showProgress(run);

@@ -38,7 +38,7 @@ func TestDisconnect_KeepsTheAccountForAReconnect(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := db.Exec(
-			`INSERT INTO bank_transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, series_id, created_at)
+			`INSERT INTO transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, series_id, created_at)
 			 VALUES ($1,$2,$3,$4,10,'PLN','DBIT','Shop',$5,now())`,
 			uuid.New(), accountID, "ext-"+id.String(), time.Now().UTC().Format("2006-01-02"), id,
 		); err != nil {
@@ -58,7 +58,7 @@ func TestDisconnect_KeepsTheAccountForAReconnect(t *testing.T) {
 	var transactions, series int
 	var detached bool
 	if err := db.QueryRow(
-		`SELECT (SELECT count(*) FROM bank_transactions WHERE account_id=$1),
+		`SELECT (SELECT count(*) FROM transactions WHERE account_id=$1),
 		        (SELECT count(*) FROM payment_series WHERE account_id=$1),
 		        (SELECT connection_id IS NULL FROM accounts WHERE id=$1)`, accountID,
 	).Scan(&transactions, &series, &detached); err != nil {

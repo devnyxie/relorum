@@ -29,7 +29,7 @@ func seedTxn(t *testing.T, db *sql.DB, accountID uuid.UUID, day time.Time, amoun
 	t.Helper()
 	id := uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO bank_transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, status, series_id, created_at)
+		`INSERT INTO transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, status, series_id, created_at)
 		 VALUES ($1,$2,$3,$4,$5,'PLN',$6,NULLIF($7,''),$8,now())`,
 		id, accountID, uuid.NewString(), day.Format(time.DateOnly), amount, creditDebit, status, series,
 	); err != nil {

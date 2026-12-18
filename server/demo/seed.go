@@ -154,7 +154,7 @@ func (s Seeder) seedBank(userID uuid.UUID, a account, i int, b demoBank) error {
 func (s Seeder) reportUncategorized(userID uuid.UUID) error {
 	var left []string
 	rows, err := s.DB.Query(
-		`SELECT DISTINCT COALESCE(t.counterparty_name, t.description, '?') FROM bank_transactions t JOIN accounts a ON a.id = t.account_id
+		`SELECT DISTINCT COALESCE(t.counterparty_name, t.description, '?') FROM transactions t JOIN accounts a ON a.id = t.account_id
 		 WHERE a.user_id = $1 AND t.category = $2`,
 		userID, merchants.Uncategorized,
 	)

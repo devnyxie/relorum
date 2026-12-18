@@ -89,7 +89,7 @@ func (f *bankFixture) seriesOn(accountID uuid.UUID, currency string, merchantID 
 	for _, d := range daysAgo {
 		txID := uuid.New()
 		if _, err := f.db.Exec(
-			`INSERT INTO bank_transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, series_id, created_at)
+			`INSERT INTO transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, series_id, created_at)
 			 VALUES ($1,$2,$3,$4,$5,$7,'DBIT','Test Shop',$6,now())`,
 			txID, accountID, "ext-"+txID.String(), f.today.AddDate(0, 0, -d), amount, seriesID, currency,
 		); err != nil {

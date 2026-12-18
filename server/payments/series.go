@@ -12,7 +12,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// errTransactionGone means txID's bank_transactions row was deleted (e.g. by
+// errTransactionGone means txID's transactions row was deleted (e.g. by
 // a concurrent DisconnectBank cascade, see server/bank/bank.go) between
 // AttachTransactionToSeries reading it and writing series_id onto it. The
 // caller logs and moves on (see server/bank/bank.go's call site) - returning
@@ -105,7 +105,7 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 	// A recurring payment belongs to one account, so its identity - and the
 	// lock serializing it - includes the transaction's account.
 	var accountID uuid.UUID
-	if err := tx.QueryRow(`SELECT account_id FROM bank_transactions WHERE id=$1`, txID).Scan(&accountID); err != nil {
+	if err := tx.QueryRow(`SELECT account_id FROM transactions WHERE id=$1`, txID).Scan(&accountID); err != nil {
 		return err
 	}
 	lockKey := fmt.Sprintf("%s:%s:%s:%s", accountID, fp, currency, direction)
@@ -114,7 +114,7 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 	}
 
 	var alreadyAttached bool
-	if err := tx.QueryRow(`SELECT series_id IS NOT NULL FROM bank_transactions WHERE id=$1`, txID).Scan(&alreadyAttached); err != nil {
+	if err := tx.QueryRow(`SELECT series_id IS NOT NULL FROM transactions WHERE id=$1`, txID).Scan(&alreadyAttached); err != nil {
 		return err
 	}
 	if alreadyAttached {
@@ -200,7 +200,7 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 		); err != nil {
 			return err
 		}
-		res, err := tx.Exec(`UPDATE bank_transactions SET series_id=$1 WHERE id=$2`, seriesID, txID)
+		res, err := tx.Exec(`UPDATE transactions SET series_id=$1 WHERE id=$2`, seriesID, txID)
 		if err != nil {
 			return err
 		}
@@ -264,7 +264,7 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 	// it stays resolved through a later resync rather than reverting.
 	if match.category.Valid {
 		res, err := tx.Exec(
-			`UPDATE bank_transactions SET series_id=$1,
+			`UPDATE transactions SET series_id=$1,
 			   category = CASE WHEN category_manual THEN category ELSE $2 END, category_manual=true,
 			   clean_merchant_name = CASE WHEN clean_merchant_name_manual THEN clean_merchant_name ELSE COALESCE($3, clean_merchant_name) END,
 			   clean_merchant_name_manual=true
@@ -282,7 +282,7 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 		return tx.Commit()
 	}
 
-	res, err := tx.Exec(`UPDATE bank_transactions SET series_id=$1 WHERE id=$2`, match.id, txID)
+	res, err := tx.Exec(`UPDATE transactions SET series_id=$1 WHERE id=$2`, match.id, txID)
 	if err != nil {
 		return err
 	}
@@ -295,7 +295,7 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 }
 
 // UpdateSeriesFields partially updates a payment_series' category/clean_name
-// and cascades the change onto every bank_transactions row currently in the
+// and cascades the change onto every transactions row currently in the
 // series, with the same *_manual flags a direct per-transaction edit uses
 // (see server/expenses.UpdateTransaction) so a later resync/recategorize
 // doesn't revert it - same guarantee AttachTransactionToSeries already gives
@@ -323,7 +323,7 @@ func (s *Service) UpdateSeriesFields(seriesID uuid.UUID, category, cleanName *st
 		return err
 	}
 	if _, err := tx.Exec(
-		`UPDATE bank_transactions SET
+		`UPDATE transactions SET
 		   category=COALESCE($1, category),
 		   category_manual = CASE WHEN $1::text IS NOT NULL THEN true ELSE category_manual END,
 		   clean_merchant_name=COALESCE($2, clean_merchant_name),
