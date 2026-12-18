@@ -33,6 +33,22 @@ when someone uses the app.
    corrections you've made.
 3. Updates recurring payments, tracked items and Home.
 
+## Names, categories and what repeats
+
+- **Categories.** Each payment is matched against a built-in list of
+  merchant patterns. When none fits, Relorum reads the payee's name and city
+  from the bank text and looks them up in [place data](../place-data/). A
+  category you set by hand always wins, and the instance's owner sees
+  everyone's corrections as suggestions for the built-in list.
+- **Recurring payments.** Payments to the same payee with a steady amount
+  and rhythm are grouped into a series. That's how subscriptions, rent,
+  loans and salary are spotted and linked to what you track.
+- **Things that run out** learn how long they last from your own purchases,
+  and the estimate sharpens with each one.
+- **Flexible** sets your income schedule against the bills due before
+  payday and your usual everyday spending, and shows what's left to spend
+  or save.
+
 ## When access runs out
 
 A bank connection lasts as long as the bank allows, usually 180 days.
