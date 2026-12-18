@@ -30,6 +30,6 @@ const { painting, size = "short", class: className } = Astro.props;
   <figcaption
     class="absolute right-3 bottom-3 rounded-md bg-background/85 px-2 py-1 text-[11px] leading-tight text-muted-foreground opacity-0 shadow-sm transition-opacity group-hover:opacity-100"
   >
-    <cite class="italic">{painting.title}</cite>, Claude Monet, {painting.year}
+    <cite class="italic">{painting.title}</cite>, {painting.artist}, {painting.year}
   </figcaption>
 </figure>

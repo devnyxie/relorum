@@ -35,7 +35,3 @@ export function neighbours(groups: NavGroup[], id: string) {
   const i = flat.findIndex((d) => d.id === id);
   return { prev: flat[i - 1] ?? null, next: flat[i + 1] ?? null };
 }
-
-export function groupOf(groups: NavGroup[], id: string) {
-  return groups.findIndex((g) => g.docs.some((d) => d.id === id));
-}
