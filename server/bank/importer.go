@@ -11,6 +11,7 @@ import (
 	"github.com/devnyxie/relorum/balance"
 	"github.com/devnyxie/relorum/fx"
 	"github.com/devnyxie/relorum/items"
+	"github.com/devnyxie/relorum/labels"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/google/uuid"
 )
@@ -36,23 +37,8 @@ func (s *Service) ImportTransactions(userID, accountID uuid.UUID, txs []Transact
 	touched := touchedDays{}
 	for _, t := range txs {
 		// transaction_amount.amount is always a positive string; sign comes
-		// only from credit_debit_indicator. The account holder is the
-		// creditor on CRDT and the debtor on DBIT, so pick whichever side is
-		// the *other* party.
-		counterparty := ""
-		if t.CreditDebitIndicator == "CRDT" {
-			if t.Debtor.Name != "" {
-				counterparty = t.Debtor.Name
-			} else {
-				counterparty = t.Creditor.Name
-			}
-		} else {
-			if t.Creditor.Name != "" {
-				counterparty = t.Creditor.Name
-			} else {
-				counterparty = t.Debtor.Name
-			}
-		}
+		// only from credit_debit_indicator.
+		counterparty := t.Counterparty()
 		amount, perr := strconv.ParseFloat(t.TransactionAmount.Amount, 64)
 		if perr != nil {
 			continue
@@ -99,8 +85,8 @@ func (s *Service) ImportTransactions(userID, accountID uuid.UUID, txs []Transact
 			`INSERT INTO transactions
 			 (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, description, created_at,
 			  status, transaction_id, balance_after_amount, balance_after_currency, debtor_iban, creditor_iban,
-			  category, clean_merchant_name, merchant_category_code, fingerprint, category_generic, merchant_id)
-			 VALUES ($1, $2, $3, NULLIF($4, '')::date, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NULLIF($19, ''), $20, $21, $22)
+			  category, clean_merchant_name, merchant_category_code, fingerprint, category_generic, merchant_id, auto_category, auto_title)
+			 VALUES ($1, $2, $3, NULLIF($4, '')::date, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NULLIF($19, ''), $20, $21, $22, $17, $18)
 			 ON CONFLICT (account_id, external_id) DO NOTHING
 			 RETURNING id, series_id, true`,
 			txID, accountID, transactionExternalID(t), t.BookingDate, amount,
@@ -143,6 +129,9 @@ func (s *Service) ImportTransactions(userID, accountID uuid.UUID, txs []Transact
 	}
 	if err := items.ApplyRules(s.DB, userID); err != nil {
 		log.Println("Error giving new charges to items after import:", err)
+	}
+	if err := labels.Apply(s.DB, userID); err != nil {
+		log.Println("Error labelling imported transactions:", err)
 	}
 
 	return newCount, nil

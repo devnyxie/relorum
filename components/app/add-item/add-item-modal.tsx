@@ -6,13 +6,13 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion, type Variants } from "motion/react";
 import { toast } from "sonner";
-import { ChevronRight, Landmark, Search, X } from "lucide-react";
+import { ChevronRight, Gift, Landmark, Search, X } from "lucide-react";
 import type { ItemType } from "@/lib/domain";
 import { useAppState } from "@/lib/app-state";
 import { usePrimaryCurrency } from "@/lib/auth-context";
 import { type BankPick, accountScope, pickFacts } from "@/lib/bank-picks";
 import { useSeveralAccounts } from "@/lib/use-several-accounts";
-import { getBankBillPick, getBankPayees, type BankPayee, type CreateItemDraft } from "@/lib/items-api";
+import { getBankBillPick, type CreateItemDraft } from "@/lib/items-api";
 import {
   KIND_COPY,
   KIND_ORDER,
@@ -30,9 +30,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
-import { Skeleton } from "@/components/ui/skeleton";
 import { MoneyAddon } from "../money-addon";
-import { PayeeList, PayeeSearch, suggestedPayees } from "./bank-payees";
+import { PayeeList, PayeeSearch, PayeesPlaceholder, suggestedPayees } from "./bank-payees";
 import { KindGlyph } from "./kind-glyph";
 import { KindReadout } from "./kind-readout";
 import { MonthStrip } from "./month-strip";
@@ -81,11 +80,10 @@ export function AddItemModal({
   // Opens straight on this bill (Settings' "Track as item").
   initialSeriesId?: string | null;
 }) {
-  const { items, bankState } = useAppState();
+  const { items, bankState, accounts, bankPayees: payees, refreshBankPayees, openAddWish } = useAppState();
   const instance = useInstanceStatus();
   const currency = usePrimaryCurrency();
   const severalAccounts = useSeveralAccounts();
-  const [payees, setPayees] = useState<BankPayee[] | null>(null);
   const [stage, setStage] = useState<"pick" | "form">("pick");
   const [draft, setDraft] = useState<ItemDraft>(() => newItemDraft("subscription"));
   const [pick, setPick] = useState<BankPick | null>(null);
@@ -104,12 +102,10 @@ export function AddItemModal({
     setDraft(newItemDraft("subscription"));
     setPick(null);
     setSearching(false);
-    setPayees(null);
     setPresetLoading(!!initialSeriesId);
     let cancelled = false;
-    getBankPayees()
-      .then((list) => !cancelled && setPayees(list))
-      .catch(() => !cancelled && setPayees([]));
+    // Already in hand; this only catches up in the background.
+    refreshBankPayees();
     if (initialSeriesId) {
       getBankBillPick(initialSeriesId)
         .then(({ payee, bill }) => !cancelled && choose({ kind: "bill", payee, bill }))
@@ -123,7 +119,7 @@ export function AddItemModal({
     return () => {
       cancelled = true;
     };
-  }, [open, initialSeriesId]);
+  }, [open, initialSeriesId, refreshBankPayees]);
 
   const choose = (next: BankPick, kind?: ItemType) => {
     setDraft((d) => {
@@ -151,6 +147,9 @@ export function AddItemModal({
   const save = () => canSave && onSave(toCreateDraft(draft, facts, manualCurrency));
 
   const hasPayees = (payees?.length ?? 0) > 0;
+  // Only somewhere with transactions can have payees: elsewhere there's
+  // nothing to wait for, so no placeholder.
+  const payeesPossible = bankState !== "none" || accounts.some((a) => a.kind === "manual");
   const selectedKey = facts?.key ?? null;
   const suggestions = payees ? suggestedPayees(payees) : [];
   if (pick && !suggestions.some((p) => p.key === pick.payee.key)) suggestions.unshift(pick.payee);
@@ -182,11 +181,8 @@ export function AddItemModal({
           >
           {stage === "pick" ? (
             <DialogBody className="gap-6">
-              {payees === null || presetLoading ? (
-                <div className="flex flex-col gap-2">
-                  <Skeleton className="h-3 w-32" />
-                  <Skeleton className="h-40 w-full rounded-xl" />
-                </div>
+              {(payees === null && payeesPossible) || presetLoading ? (
+                <PayeesPlaceholder />
               ) : (
                 hasPayees && (
                   <section className="flex flex-col gap-2">
@@ -238,6 +234,7 @@ export function AddItemModal({
                     </motion.button>
                   ))}
                 </div>
+                {!pick && <WishTile onClick={() => { onClose(); openAddWish(); }} />}
               </section>
               {bankState === "none" && instance?.features.bank && (
                 <p className="text-footnote text-muted-foreground">
@@ -372,5 +369,28 @@ export function AddItemModal({
         </AnimatePresence>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// Not something you pay for yet: it goes on the wishlist instead.
+function WishTile({ onClick }: { onClick: () => void }) {
+  const tint = (percent: number) => `color-mix(in oklab, var(--accent) ${percent}%, transparent)`;
+  return (
+    <motion.button
+      type="button"
+      whileTap={{ scale: 0.98 }}
+      onClick={onClick}
+      className="flex items-center gap-3 rounded-xl p-4 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      style={{ backgroundColor: tint(6), boxShadow: `inset 0 0 0 1px ${tint(18)}` }}
+    >
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg text-accent" style={{ backgroundColor: tint(14) }}>
+        <Gift className="size-4.5" aria-hidden />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-callout font-medium text-foreground">Something you want</span>
+        <span className="text-caption text-muted-foreground">Not bought yet. It goes on your wishlist</span>
+      </span>
+      <ChevronRight className="size-4 shrink-0 text-faint" aria-hidden />
+    </motion.button>
   );
 }

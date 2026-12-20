@@ -3,15 +3,15 @@
 import Link from "next/link";
 import { notFound, usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
+import { managesInstance } from "@/lib/auth-api";
 import { cn } from "@/lib/utils";
 import { SettingsPage } from "@/components/app/settings/settings-page";
 import { INSTANCE_TABS, instanceTabHref } from "@/components/app/instance/instance-tabs";
 
-// A UX gate only: every owner-only /instance/* API route checks the owner
-// role itself.
+// A UX gate only: every /instance/* API route checks the role itself.
 export default function InstanceLayout({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
-  if (user && user.role !== "owner") notFound();
+  if (user && !managesInstance(user.role)) notFound();
 
   return (
     <SettingsPage title="Instance">

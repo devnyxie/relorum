@@ -33,8 +33,8 @@ func payeeSeries(t *testing.T, db *sql.DB, userID, accountID uuid.UUID, merchant
 	t.Helper()
 	seriesID := uuid.New()
 	if _, err := db.Exec(
-		`INSERT INTO payment_series (id, user_id, fingerprint, clean_name, direction, currency, amount_mean, first_seen, last_seen, category, status, merchant_id, account_id)
-		 VALUES ($1,$2,$3,$3,'DBIT','PLN',$4,current_date,current_date,'Groceries','open',$5,$6)`,
+		`INSERT INTO payment_series (id, user_id, fingerprint, direction, currency, amount_mean, first_seen, last_seen, status, merchant_id, account_id)
+		 VALUES ($1,$2,$3,'DBIT','PLN',$4,current_date,current_date,'open',$5,$6)`,
 		seriesID, userID, fingerprint, charges[0][1], merchant, accountID,
 	); err != nil {
 		t.Fatalf("creating series: %v", err)
@@ -42,9 +42,9 @@ func payeeSeries(t *testing.T, db *sql.DB, userID, accountID uuid.UUID, merchant
 	for _, c := range charges {
 		txID := uuid.New()
 		if _, err := db.Exec(
-			`INSERT INTO transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, series_id, created_at)
-			 VALUES ($1,$2,$3,$4,$5,'PLN','DBIT','Test',$6,now())`,
-			txID, accountID, "ext-"+txID.String(), time.Now().UTC().AddDate(0, 0, -int(c[0])).Format("2006-01-02"), c[1], seriesID,
+			`INSERT INTO transactions (id, account_id, external_id, booking_date, amount, currency, credit_debit, counterparty_name, clean_merchant_name, category, series_id, created_at)
+			 VALUES ($1,$2,$3,$4,$5,'PLN','DBIT','Test',$7,'Groceries',$6,now())`,
+			txID, accountID, "ext-"+txID.String(), time.Now().UTC().AddDate(0, 0, -int(c[0])).Format("2006-01-02"), c[1], seriesID, fingerprint,
 		); err != nil {
 			t.Fatalf("creating transaction: %v", err)
 		}
@@ -110,12 +110,11 @@ func TestBankPayees_SkipsFollowedBill(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO tracked_items (id, user_id, name, type, currency) VALUES ($1,$2,'Rent','obligation','PLN')`, itemID, userID); err != nil {
 		t.Fatalf("creating item: %v", err)
 	}
-	if _, err := db.Exec(
-		`INSERT INTO item_rules (item_id, user_id, kind, series_id) SELECT $1, $2, 'series', id FROM payment_series WHERE user_id=$2`,
-		itemID, userID,
-	); err != nil {
-		t.Fatalf("following the bill: %v", err)
+	var rent uuid.UUID
+	if err := db.QueryRow(`SELECT id FROM payment_series WHERE user_id=$1`, userID).Scan(&rent); err != nil {
+		t.Fatal(err)
 	}
+	followBill(t, db, itemID, userID, rent)
 
 	payees, err := payments.BankPayees(db, userID, time.Now().UTC().Truncate(24*time.Hour))
 	if err != nil {
@@ -167,9 +166,7 @@ func TestBankBillPick_RefusesWhatCantBeTracked(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO tracked_items (id, user_id, name, type, currency) VALUES ($1,$2,'Rent','obligation','PLN')`, itemID, userID); err != nil {
 		t.Fatalf("creating item: %v", err)
 	}
-	if _, err := db.Exec(`INSERT INTO item_rules (item_id, user_id, kind, series_id) VALUES ($1,$2,'series',$3)`, itemID, userID, rent); err != nil {
-		t.Fatalf("following the bill: %v", err)
-	}
+	followBill(t, db, itemID, userID, rent)
 	if _, err := payments.BankBillPick(db, userID, rent, today); !errors.Is(err, payments.ErrBillTracked) {
 		t.Errorf("rent: got %v, want ErrBillTracked", err)
 	}
@@ -208,5 +205,133 @@ func TestSuggestions_AreTrackableBills(t *testing.T) {
 		if _, err := payments.BankBillPick(db, userID, id, today); err != nil {
 			t.Errorf("suggested %v can't be tracked: %v", id, err)
 		}
+	}
+}
+
+// A top-up shop whose every charge an item already holds still opens onto
+// those charges, under that item's name, instead of an empty list.
+func TestBankPayees_ChargesItemsHoldStayListed(t *testing.T) {
+	db := testDB(t)
+	userID, accountID := testBankAccount(t, db)
+	shop := payeeMerchant(t, db, "Test Play")
+	seriesID := payeeSeries(t, db, userID, accountID, shop, "TEST PLAY",
+		[2]float64{200, 30}, [2]float64{150, 30}, [2]float64{90, 30}, [2]float64{75, 30}, [2]float64{30, 30}, [2]float64{12, 30}, [2]float64{3, 49.99})
+
+	itemID := uuid.New()
+	if _, err := db.Exec(`INSERT INTO tracked_items (id, user_id, name, type, currency) VALUES ($1,$2,'Play top-up','subscription','PLN')`, itemID, userID); err != nil {
+		t.Fatalf("creating item: %v", err)
+	}
+	if _, err := db.Exec(
+		`INSERT INTO item_events (id, item_id, occurred_at, kind, price, currency, transaction_id)
+		 SELECT gen_random_uuid(), $1, t.booking_date, 'renewal', abs(t.amount), t.currency, t.id
+		 FROM transactions t WHERE t.series_id=$2 AND abs(t.amount) = 30`,
+		itemID, seriesID,
+	); err != nil {
+		t.Fatalf("assigning charges: %v", err)
+	}
+
+	payees, err := payments.BankPayees(db, userID, time.Now().UTC().Truncate(24*time.Hour))
+	if err != nil {
+		t.Fatalf("BankPayees: %v", err)
+	}
+	var play *payments.Payee
+	for i := range payees {
+		if payees[i].Name == "Test Play" {
+			play = &payees[i]
+		}
+	}
+	if play == nil {
+		t.Fatal("Test Play missing from payees")
+	}
+	if len(play.Amounts) != 2 {
+		t.Fatalf("amounts = %+v, want the free 49.99 then the six 30s on the item", play.Amounts)
+	}
+	free, held := play.Amounts[0], play.Amounts[1]
+	if free.Item != nil || free.Amount != 49.99 {
+		t.Errorf("first amount = %v on %v, want 49.99 free", free.Amount, free.Item)
+	}
+	if held.Item == nil || held.Item.ID != itemID || held.Item.Name != "Play top-up" || held.Amount != 30 || len(held.Charges) != 6 {
+		t.Errorf("second amount = %v ×%d on %+v, want 30 ×6 on Play top-up", held.Amount, len(held.Charges), held.Item)
+	}
+}
+
+// A steady bill whose charges were all put on an item by hand says so,
+// so following it reads as following it on that item.
+func TestBankPayees_BillChargesOnAnItem(t *testing.T) {
+	db := testDB(t)
+	userID, accountID := testBankAccount(t, db)
+	shop := payeeMerchant(t, db, "Test Play Monthly")
+	seriesID := payeeSeries(t, db, userID, accountID, shop, "TEST PLAY M", [2]float64{120, 30}, [2]float64{90, 30}, [2]float64{60, 30}, [2]float64{30, 30})
+	payeeSeries(t, db, userID, accountID, shop, "TEST PLAY X", [2]float64{80, 12.5}, [2]float64{45, 71}, [2]float64{8, 19.9})
+	itemID := uuid.New()
+	if _, err := db.Exec(`INSERT INTO tracked_items (id, user_id, name, type, currency) VALUES ($1,$2,'Play top-up','subscription','PLN')`, itemID, userID); err != nil {
+		t.Fatalf("creating item: %v", err)
+	}
+	if _, err := db.Exec(
+		`INSERT INTO item_events (id, item_id, occurred_at, kind, price, currency, transaction_id)
+		 SELECT gen_random_uuid(), $1, t.booking_date, 'renewal', abs(t.amount), t.currency, t.id FROM transactions t WHERE t.series_id=$2`,
+		itemID, seriesID,
+	); err != nil {
+		t.Fatalf("assigning charges: %v", err)
+	}
+	payees, err := payments.BankPayees(db, userID, time.Now().UTC().Truncate(24*time.Hour))
+	if err != nil {
+		t.Fatalf("BankPayees: %v", err)
+	}
+	for _, p := range payees {
+		if p.Name != "Test Play Monthly" {
+			continue
+		}
+		if len(p.Bills) != 1 || p.Bills[0].Item != nil || p.Bills[0].ChargesOn == nil || p.Bills[0].ChargesOn.ID != itemID {
+			t.Fatalf("bills = %+v, want the 30 free to follow, its charges on Play top-up", p.Bills)
+		}
+		return
+	}
+	t.Fatal("Test Play Monthly missing from payees")
+}
+
+// A bill an item follows stays on its payee, under the item, after the
+// free bills.
+func TestBankPayees_FollowedBillsStayListed(t *testing.T) {
+	db := testDB(t)
+	userID, accountID := testBankAccount(t, db)
+	shop := payeeMerchant(t, db, "Test Play Bills")
+	followed := payeeSeries(t, db, userID, accountID, shop, "TEST PLAY 30", [2]float64{120, 30}, [2]float64{90, 30}, [2]float64{60, 30}, [2]float64{30, 30})
+	payeeSeries(t, db, userID, accountID, shop, "TEST PLAY 55", [2]float64{100, 55}, [2]float64{70, 55}, [2]float64{40, 55}, [2]float64{10, 55})
+
+	itemID := uuid.New()
+	if _, err := db.Exec(`INSERT INTO tracked_items (id, user_id, name, type, currency) VALUES ($1,$2,'Play top-up','subscription','PLN')`, itemID, userID); err != nil {
+		t.Fatalf("creating item: %v", err)
+	}
+	followBill(t, db, itemID, userID, followed)
+
+	payees, err := payments.BankPayees(db, userID, time.Now().UTC().Truncate(24*time.Hour))
+	if err != nil {
+		t.Fatalf("BankPayees: %v", err)
+	}
+	for _, p := range payees {
+		if p.Name != "Test Play Bills" {
+			continue
+		}
+		if len(p.Bills) != 2 || p.Bills[0].Item != nil || p.Bills[0].Amount != 55 || p.Bills[1].Item == nil || p.Bills[1].Item.ID != itemID {
+			t.Fatalf("bills = %+v, want the free 55 then the 30 on Play top-up", p.Bills)
+		}
+		return
+	}
+	t.Fatal("Test Play Bills missing from payees")
+}
+
+// followBill makes the item follow a bill's payee at its amount, as
+// following it from the app does.
+func followBill(t *testing.T, db *sql.DB, itemID, userID, seriesID uuid.UUID) {
+	t.Helper()
+	if _, err := db.Exec(
+		`INSERT INTO item_rules (item_id, user_id, merchant_id, payee_fingerprint, account_id, amount_min, amount_max)
+		 SELECT $1, $2, ps.merchant_id, CASE WHEN ps.merchant_id IS NULL THEN ps.fingerprint END, ps.account_id,
+		        round(ps.amount_mean * 0.95, 2), round(ps.amount_mean * 1.05, 2)
+		 FROM payment_series ps WHERE ps.id = $3`,
+		itemID, userID, seriesID,
+	); err != nil {
+		t.Fatalf("following the bill: %v", err)
 	}
 }

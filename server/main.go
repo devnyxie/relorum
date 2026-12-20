@@ -23,15 +23,18 @@ import (
 	"github.com/devnyxie/relorum/expenses"
 	"github.com/devnyxie/relorum/fsq"
 	"github.com/devnyxie/relorum/fx"
-	"github.com/devnyxie/relorum/goals"
 	"github.com/devnyxie/relorum/income"
 	"github.com/devnyxie/relorum/instance"
+	"github.com/devnyxie/relorum/items"
+	"github.com/devnyxie/relorum/labels"
 	"github.com/devnyxie/relorum/mail"
 	"github.com/devnyxie/relorum/merchants"
+	"github.com/devnyxie/relorum/notes"
 	"github.com/devnyxie/relorum/oauth"
 	"github.com/devnyxie/relorum/payments"
 	"github.com/devnyxie/relorum/tags"
 	"github.com/devnyxie/relorum/user"
+	"github.com/devnyxie/relorum/wishes"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"
 	"github.com/labstack/echo/v5"
@@ -47,10 +50,12 @@ type App struct {
 	OAuth       *oauth.Service
 	User        *user.Service
 	Instance    *instance.Service
-	Goals       *goals.Service
+	Wishes      *wishes.Service
 	Accounts    *accounts.Service
+	Notes       *notes.Service
 	Tags        *tags.Service
 	Income      *income.Service
+	Labels      *labels.Service
 	Merchants   *merchants.Service
 	FSQ         *fsq.Service
 	FX          *fx.Service
@@ -119,10 +124,12 @@ func (a *App) init() error {
 	mailer := mail.FromEnv()
 	a.User = user.NewService(db, a.Auth, a.OAuth, google, github, mailer)
 	a.FX = fx.NewService(db)
-	a.Goals = goals.NewService(db, a.FX)
+	a.Wishes = wishes.NewService(db, a.FX)
 	a.Accounts = accounts.NewService(db, a.FX)
+	a.Notes = notes.NewService(db)
 	a.Tags = tags.NewService(db)
 	a.Income = income.NewService(db)
+	a.Labels = labels.NewService(db)
 	a.Merchants = merchants.NewService(db)
 
 	a.FSQ = fsq.NewService(db)
@@ -141,7 +148,7 @@ func (a *App) init() error {
 		Bank: eb != nil, Mail: mailer != nil, Google: google != nil, GitHub: github != nil,
 	}}
 
-	a.Expenses = expenses.NewService(db, a.Goals, a.FSQ, a.Payments, a.FX)
+	a.Expenses = expenses.NewService(db, a.Wishes, a.FSQ, a.Payments, a.FX)
 	if err := a.Expenses.FailInterruptedRecategorizeRuns(); err != nil {
 		log.Printf("Clearing interrupted recategorize runs failed: %v", err)
 	}
@@ -159,6 +166,11 @@ func (a *App) init() error {
 	// clustering itself is unaffected), so it must not block startup.
 	if err := a.Payments.SyncMerchantCatalog(); err != nil {
 		log.Printf("Merchant catalog sync failed: %v", err)
+	}
+	// Best-effort like the catalog: charges a changed rule now matches
+	// arrive on boot instead of waiting for the next sync.
+	if err := items.ApplyRulesForAll(db); err != nil {
+		log.Printf("Applying item rules failed: %v", err)
 	}
 
 	// Dev-only, idempotent. Never set in production's env - absence is the
@@ -225,12 +237,14 @@ func main() {
 	e.GET("/instance", app.Instance.Status)
 	e.GET("/instance/invites/preview", app.Instance.PreviewInvite)
 	owner := func(h echo.HandlerFunc) echo.HandlerFunc { return app.Auth.RequireAuth(app.Instance.RequireOwner(h)) }
-	e.GET("/instance/invites", owner(app.Instance.ListInvites))
-	e.POST("/instance/invites", owner(app.Instance.HandleCreateInvite))
-	e.DELETE("/instance/invites/:id", owner(app.Instance.RevokeInvite))
-	e.GET("/instance/members", owner(app.Instance.ListMembers))
-	e.DELETE("/instance/members/:id", owner(app.removeMember))
-	e.POST("/instance/mail/test", owner(app.User.HandleSendTestEmail))
+	manager := func(h echo.HandlerFunc) echo.HandlerFunc { return app.Auth.RequireAuth(app.Instance.RequireManager(h)) }
+	e.GET("/instance/invites", manager(app.Instance.ListInvites))
+	e.POST("/instance/invites", manager(app.Instance.HandleCreateInvite))
+	e.DELETE("/instance/invites/:id", manager(app.Instance.RevokeInvite))
+	e.GET("/instance/members", manager(app.Instance.ListMembers))
+	e.DELETE("/instance/members/:id", manager(app.removeMember))
+	e.PUT("/instance/members/:id/role", owner(app.Instance.UpdateMemberRole))
+	e.POST("/instance/mail/test", manager(app.User.HandleSendTestEmail))
 
 	e.POST("/auth/signup", app.User.Signup)
 	e.POST("/auth/login", app.User.Login)
@@ -270,16 +284,24 @@ func main() {
 	e.POST("/transactions", app.Auth.RequireAuth(app.Accounts.CreateTransaction))
 	e.PUT("/transactions/:id", app.Auth.RequireAuth(app.Accounts.UpdateTransaction))
 	e.DELETE("/transactions/:id", app.Auth.RequireAuth(app.Accounts.DeleteLoggedTransaction))
-	e.GET("/users/me/goals", app.Auth.RequireAuth(app.Goals.GetGoals))
-	e.POST("/users/me/goals", app.Auth.RequireAuth(app.Goals.CreateGoal))
-	e.PATCH("/users/me/goals/:id", app.Auth.RequireAuth(app.Goals.UpdateGoal))
-	e.DELETE("/users/me/goals/:id", app.Auth.RequireAuth(app.Goals.DeleteGoal))
-	e.POST("/users/me/goals/:id/contribute", app.Auth.RequireAuth(app.Goals.ContributeGoal))
-	e.PUT("/users/me/goals/:id/holdings", app.Auth.RequireAuth(app.Goals.SetGoalHoldings))
-	e.PUT("/users/me/goals/:id/schedule", app.Auth.RequireAuth(app.Goals.SetGoalSchedule))
-	e.POST("/users/me/goals/:id/schedule/pause", app.Auth.RequireAuth(app.Goals.PauseGoalSchedule))
-	e.POST("/users/me/goals/:id/complete", app.Auth.RequireAuth(app.Goals.CompleteGoal))
-	e.DELETE("/users/me/goals/:id/complete", app.Auth.RequireAuth(app.Goals.ReopenGoal))
+	e.PUT("/transactions/:id/note", app.Auth.RequireAuth(app.Notes.PutNote))
+	e.GET("/users/me/wishes", app.Auth.RequireAuth(app.Wishes.GetWishes))
+	e.POST("/users/me/wishes", app.Auth.RequireAuth(app.Wishes.CreateWish))
+	e.PATCH("/users/me/wishes/:id", app.Auth.RequireAuth(app.Wishes.UpdateWish))
+	e.DELETE("/users/me/wishes/:id", app.Auth.RequireAuth(app.Wishes.DeleteWish))
+	e.POST("/users/me/wishes/:id/prices", app.Auth.RequireAuth(app.Wishes.SetPrice))
+	e.POST("/users/me/wishes/:id/contribute", app.Auth.RequireAuth(app.Wishes.Contribute))
+	e.PUT("/users/me/wishes/:id/holdings", app.Auth.RequireAuth(app.Wishes.SetHoldings))
+	e.PUT("/users/me/wishes/:id/schedule", app.Auth.RequireAuth(app.Wishes.SetSchedule))
+	e.POST("/users/me/wishes/:id/schedule/pause", app.Auth.RequireAuth(app.Wishes.PauseSchedule))
+	e.POST("/users/me/wishes/:id/outcome", app.Auth.RequireAuth(app.Wishes.Decide))
+	e.DELETE("/users/me/wishes/:id/outcome", app.Auth.RequireAuth(app.Wishes.Reopen))
+	e.POST("/users/me/wishes/:id/outcome/undo", app.Auth.RequireAuth(app.Wishes.UndoDecision))
+	e.DELETE("/users/me/wishes/:id/saving", app.Auth.RequireAuth(app.Wishes.StopSaving))
+	e.POST("/users/me/wishes/:id/item", app.Auth.RequireAuth(app.Wishes.Track))
+	e.PUT("/users/me/wishes/:id/photo", app.Auth.RequireAuth(app.Wishes.SetPhoto))
+	e.DELETE("/users/me/wishes/:id/photo", app.Auth.RequireAuth(app.Wishes.DeletePhoto))
+	e.GET("/users/me/wishes/:id/photo/:size", app.Auth.RequireAuth(app.Wishes.ServePhoto))
 	e.PATCH("/users/me/preferences", app.Auth.RequireAuth(app.User.UpdatePreferences))
 	e.GET("/users/me/security", app.Auth.RequireAuth(app.User.GetAccountSecurity))
 	e.PATCH("/users/me/profile", app.Auth.RequireAuth(app.User.UpdateProfile))
@@ -304,6 +326,12 @@ func main() {
 	e.GET("/bank/transactions", app.Auth.RequireAuth(app.Bank.GetBankTransactions))
 	e.PATCH("/bank/transactions/:id", app.Auth.RequireAuth(app.Expenses.UpdateTransaction))
 	e.POST("/bank/transactions/:id/report", app.Auth.RequireAuth(app.Expenses.ReportTransaction))
+	e.GET("/bank/transactions/:id/similar", app.Auth.RequireAuth(app.Expenses.GetSimilar))
+	e.GET("/bank/transactions/:id/similar/:match", app.Auth.RequireAuth(app.Expenses.GetSimilarTransactions))
+	e.POST("/bank/label-batches/:id/undo", app.Auth.RequireAuth(app.Labels.UndoBatch))
+	e.GET("/bank/label-rules", app.Auth.RequireAuth(app.Labels.GetRules))
+	e.PUT("/bank/label-rules/:id", app.Auth.RequireAuth(app.Labels.PutRule))
+	e.DELETE("/bank/label-rules/:id", app.Auth.RequireAuth(app.Labels.DeleteRule))
 
 	e.GET("/bank/expenses", app.Auth.RequireAuth(app.Expenses.GetExpensesPage))
 	e.GET("/bank/expenses/export", app.Auth.RequireAuth(app.Expenses.ExportExpenses))
@@ -325,6 +353,8 @@ func main() {
 	e.GET("/items/bank-payees/bills/:seriesId", app.Auth.RequireAuth(app.getBankBillPick))
 	e.POST("/items/:id/rules", app.Auth.RequireAuth(app.addItemRule))
 	e.DELETE("/items/:id/rules/:ruleId", app.Auth.RequireAuth(app.removeItemRule))
+	e.PATCH("/items/:id/rules/:ruleId", app.Auth.RequireAuth(app.updateItemRule))
+	e.POST("/items/:id/questions/:transactionId", app.Auth.RequireAuth(app.answerItemQuestion))
 	e.POST("/items/:id/charges", app.Auth.RequireAuth(app.assignItemCharges))
 	e.POST("/items/:id/log", app.Auth.RequireAuth(app.logItemEvent))
 	e.POST("/items/:id/ending", app.Auth.RequireAuth(app.endItem))
@@ -358,11 +388,11 @@ func main() {
 	// Merchant categories are read-only; the pattern list lives in
 	// server/merchants/seed.go, edited via pull request.
 	e.GET("/me/export/bank", app.Auth.RequireAuth(app.Bank.ExportEnableBanking))
-	e.GET("/instance/reports", owner(app.Instance.ListReportedTransactions))
-	e.DELETE("/instance/reports/:id", owner(app.Instance.DismissReportedTransaction))
-	e.GET("/instance/category-suggestions", owner(app.Merchants.GetCorrectionSuggestions))
-	e.GET("/instance/places", owner(app.FSQ.ListDatasets))
-	e.GET("/instance/fx", owner(app.FX.Status))
+	e.GET("/instance/reports", manager(app.Instance.ListReportedTransactions))
+	e.DELETE("/instance/reports/:id", manager(app.Instance.DismissReportedTransaction))
+	e.GET("/instance/category-suggestions", manager(app.Merchants.GetCorrectionSuggestions))
+	e.GET("/instance/places", manager(app.FSQ.ListDatasets))
+	e.GET("/instance/fx", manager(app.FX.Status))
 
 	app.FX.Start(ctx)
 	if os.Getenv("BANK_SYNC_BACKGROUND") != "off" {

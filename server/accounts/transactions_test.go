@@ -2,11 +2,14 @@ package accounts
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/devnyxie/relorum/fx"
+	"github.com/devnyxie/relorum/notes"
 	"github.com/devnyxie/relorum/user"
 )
 
@@ -89,3 +92,59 @@ func TestLoggedTransactions(t *testing.T) {
 }
 
 func strPtr(s string) *string { return &s }
+
+func TestLoggedTransactionNote(t *testing.T) {
+	db := testDB(t)
+	svc := NewService(db, fx.NewService(db))
+	me, other := testUser(t, db), testUser(t, db)
+	cash, err := svc.Create(me, "Cash", "PLN", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := user.Today(db, me).Format(time.DateOnly)
+	in := TransactionInput{AccountID: cash, Direction: "out", Amount: 40, Date: today, Title: "Decathlon", Note: "  running shoes + socks \n"}
+	id, err := svc.LogTransaction(me, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	noteIs := func(want string) {
+		t.Helper()
+		var got string
+		err := db.QueryRow(`SELECT body FROM transaction_notes WHERE transaction_id=$1`, id).Scan(&got)
+		if want == "" {
+			if !errors.Is(err, sql.ErrNoRows) {
+				t.Fatalf("note = %q (%v), want none", got, err)
+			}
+			return
+		}
+		if err != nil || got != want {
+			t.Fatalf("note = %q (%v), want %q", got, err, want)
+		}
+	}
+	noteIs("running shoes + socks")
+
+	if err := notes.Set(db, other, id, "mine now"); !errors.Is(err, notes.ErrNotFound) {
+		t.Errorf("another user's note: err = %v", err)
+	}
+	if err := notes.Set(db, me, id, strings.Repeat("x", notes.MaxLength+1)); !errors.Is(err, notes.ErrTooLong) {
+		t.Errorf("long note: err = %v", err)
+	}
+	noteIs("running shoes + socks")
+
+	in.Note = ""
+	if err := svc.EditTransaction(me, id, in); err != nil {
+		t.Fatal(err)
+	}
+	noteIs("")
+
+	if err := notes.Set(db, me, id, "back"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteTransaction(me, id); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := db.QueryRow(`SELECT count(*) FROM transaction_notes WHERE transaction_id=$1`, id).Scan(&left); err != nil || left != 0 {
+		t.Errorf("notes left after delete = %d (%v)", left, err)
+	}
+}

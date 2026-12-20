@@ -14,6 +14,7 @@ function item(over: Partial<Item>): Item {
     name: "Loan",
     type: "obligation",
     tags: [],
+    questions: [],
     avgIntervalDays: 30,
     stockCount: 0,
     lastLogged: day(-20),

@@ -43,6 +43,8 @@ export function DataTable<T extends object>({
   rowSelection,
   onRowSelectionChange,
   activeRowId,
+  dense,
+  className,
 }: {
   data: T[];
   columns: DataTableColumn<T>[];
@@ -52,6 +54,10 @@ export function DataTable<T extends object>({
   rowSelection?: RowSelectionState;
   onRowSelectionChange?: OnChangeFn<RowSelectionState>;
   activeRowId?: string | null;
+  // Thin rows, for long lists read at a glance.
+  dense?: boolean;
+  // Set --table-inset to match the edge padding of whatever holds the table.
+  className?: string;
 }) {
   const selectable = rowSelection !== undefined;
   const allColumns = useMemo(() => (selectable ? [selectionColumn<T>(), ...columns] : columns), [selectable, columns]);
@@ -69,8 +75,8 @@ export function DataTable<T extends object>({
   });
 
   return (
-    <table data-slot="table" className="w-full border-collapse text-sm">
-      <TableHeader className="sticky top-0 z-10 bg-background">
+    <table data-slot="table" className={cn("w-full border-collapse text-sm [--table-inset:--spacing(6)]", className)}>
+      <TableHeader className={cn("sticky top-0 z-10 bg-background", dense && "bg-transparent [&_tr]:border-b-0")}>
         {table.getHeaderGroups().map((group) => (
           <TableRow key={group.id} className="hover:bg-transparent">
             {group.headers.map((header) => {
@@ -80,7 +86,8 @@ export function DataTable<T extends object>({
                   key={header.id}
                   aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
                   className={cn(
-                    "px-3 text-caption2 font-medium uppercase tracking-widest text-faint first:pl-6 last:pr-6",
+                    "px-3 text-caption2 font-medium uppercase tracking-widest text-faint first:pl-(--table-inset) last:pr-(--table-inset)",
+                    dense && "h-8",
                     header.column.columnDef.meta?.headerClassName,
                   )}
                 >
@@ -117,15 +124,21 @@ export function DataTable<T extends object>({
             key={row.id}
             data-state={row.getIsSelected() ? "selected" : undefined}
             // relative: a cell may stretch its control over the whole row.
+            // raised, not the stock muted: muted is darker than a card.
             className={cn(
-              "relative",
+              "relative hover:bg-raised/60 data-[state=selected]:bg-raised",
+              dense && "border-border/50",
               row.id === activeRowId && "bg-card ring-1 ring-inset ring-accent/50",
             )}
           >
             {row.getAllCells().map((cell) => (
               <TableCell
                 key={cell.id}
-                className={cn("px-3 py-2.5 first:pl-6 last:pr-6", cell.column.columnDef.meta?.cellClassName)}
+                className={cn(
+                  "px-3 first:pl-(--table-inset) last:pr-(--table-inset)",
+                  dense ? "py-1.5" : "py-2.5",
+                  cell.column.columnDef.meta?.cellClassName,
+                )}
               >
                 <table.FlexRender cell={cell} />
               </TableCell>

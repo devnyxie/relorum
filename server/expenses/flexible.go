@@ -35,19 +35,19 @@ const (
 	flexibleNotEnoughHistory flexibleStatus = "not_enough_history"
 )
 
-// flexibleSummary is how much the user can move toward a goal or savings
+// flexibleSummary is how much the user can set aside for a wish or savings
 // without running short before payday: the lowest the balance is projected
-// to go before the next pay (server/flexible), minus what goals hold and
+// to go before the next pay (server/flexible), minus what wishes hold and
 // the safety cushion. It's projected from the payday the user gave: that
 // beat every inferred pay cycle in the flexible/bench backtests.
 type flexibleSummary struct {
 	Projection flexible.Projection
 	// StaleSince is the last bank update when it is over staleSyncDays
 	// old, zero otherwise: the number then describes that day, not today.
-	StaleSince   time.Time
-	BillNames    map[string]string
-	GoalsReserve float64
-	Cushion      float64
+	StaleSince time.Time
+	BillNames  map[string]string
+	SetAside   float64
+	Cushion    float64
 	// AutoCushion is what "Automatic" gives, always populated so the UI can
 	// show it even while a custom amount is in effect.
 	AutoCushion float64
@@ -65,7 +65,7 @@ type flexibleSummary struct {
 
 // computeFlexible has a summary only when ready. customCushion nil means
 // automatic.
-func computeFlexible(in flexibleInput, goalsReserve, avgMonthlySpend float64, customCushion *float64) (flexibleStatus, *flexibleSummary) {
+func computeFlexible(in flexibleInput, setAside, avgMonthlySpend float64, customCushion *float64) (flexibleStatus, *flexibleSummary) {
 	if len(in.known.Setup.Income) == 0 {
 		return flexibleNeedsSetup, nil
 	}
@@ -84,13 +84,13 @@ func computeFlexible(in flexibleInput, goalsReserve, avgMonthlySpend float64, cu
 	out := &flexibleSummary{
 		Projection:        p,
 		BillNames:         in.billNames,
-		GoalsReserve:      goalsReserve,
+		SetAside:          setAside,
 		Cushion:           cushion,
 		AutoCushion:       autoCushion,
 		TypicalMonthSpend: avgMonthlySpend,
 		AutoCushionShare:  autoCushionShare,
 		CushionIsAuto:     isAuto,
-		ReadyNow:          max(0, p.Low-goalsReserve-cushion),
+		ReadyNow:          max(0, p.Low-setAside-cushion),
 	}
 	if synced := dateOnly(in.syncedAt); !in.syncedAt.IsZero() && synced.AddDate(0, 0, staleSyncDays).Before(in.today) {
 		out.StaleSince = synced
@@ -139,7 +139,7 @@ func (c *cushion) in(currency string, rates *fx.Table, today time.Time) *float64
 
 type flexibleResponse struct {
 	ProjectedLow      string  `json:"projected_low"`
-	GoalsReserve      string  `json:"goals_reserve"`
+	SetAside          string  `json:"set_aside"`
 	Cushion           string  `json:"cushion"`
 	AutoCushion       string  `json:"auto_cushion"`
 	TypicalMonthSpend string  `json:"typical_month_spend"`
@@ -164,6 +164,9 @@ type billDueResponse struct {
 	Name   string `json:"name"`
 	Amount string `json:"amount"`
 	Due    string `json:"due"`
+	// Tracked: a tracked item; otherwise a payment Flexible found
+	// recurring in the bank data.
+	Tracked bool `json:"tracked"`
 }
 
 func newFlexibleResponse(f *flexibleSummary) *flexibleResponse {
@@ -188,11 +191,11 @@ func newFlexibleResponse(f *flexibleSummary) *flexibleResponse {
 	}
 	bills := make([]billDueResponse, len(p.Bills))
 	for i, b := range p.Bills {
-		bills[i] = billDueResponse{ID: b.ID, Name: f.BillNames[b.ID], Amount: moneyfmt.FormatAmount(b.Amount), Due: b.Due.Format(time.DateOnly)}
+		bills[i] = billDueResponse{ID: b.ID, Name: f.BillNames[b.ID], Amount: moneyfmt.FormatAmount(b.Amount), Due: b.Due.Format(time.DateOnly), Tracked: !b.Untracked}
 	}
 	return &flexibleResponse{
 		ProjectedLow:      moneyfmt.FormatAmount(p.Low),
-		GoalsReserve:      moneyfmt.FormatAmount(f.GoalsReserve),
+		SetAside:          moneyfmt.FormatAmount(f.SetAside),
 		Cushion:           moneyfmt.FormatAmount(f.Cushion),
 		AutoCushion:       moneyfmt.FormatAmount(f.AutoCushion),
 		TypicalMonthSpend: moneyfmt.FormatAmount(f.TypicalMonthSpend),

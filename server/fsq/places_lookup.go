@@ -2,6 +2,7 @@ package fsq
 
 import (
 	"database/sql"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -113,10 +114,11 @@ func (s *Service) lookupPlace(name, city, country string) (*fsqPlaceMatch, error
 // fsq_places.locality carries real diacritics ("Wrocław", "Č") while
 // extracted city tokens are plain ASCII ("Wroclaw").
 //
-// LIMIT 5, not 1: extra rows are what let selectBestPlaceMatch tell an
+// LIMIT 20, not 1: extra rows are what let selectBestPlaceMatch tell an
 // unambiguous match from a name-ambiguous one, a category-tied one with a
-// clear majority, or a genuinely category-ambiguous one. 5 is a practical
-// cap - the IKEA-in-Janki case ties five ways, so 2 was already too few.
+// clear majority, or a genuinely category-ambiguous one. Common names tie
+// by the hundred, so the vote needs a fair sample, and fsq_place_id last
+// makes it the same sample on every server.
 func (s *Service) queryPlaceCandidates(name, city, country string, scopedToCity bool) ([]fsqPlaceMatch, error) {
 	query := `SELECT fsq_place_id, name, category_label,
 	                 word_similarity(fsq_immutable_unaccent(lower($1)), fsq_immutable_unaccent(lower(name))) AS word_sim
@@ -127,7 +129,9 @@ func (s *Service) queryPlaceCandidates(name, city, country string, scopedToCity 
 		query += ` AND fsq_immutable_unaccent(lower(locality)) = fsq_immutable_unaccent(lower($3))`
 		args = append(args, city)
 	}
-	query += ` ORDER BY word_sim DESC LIMIT 5`
+	// Ties on word_sim are common ("Esselunga" scores 1.0 in "Bar Atlantic
+	// Esselunga" too), so the closest whole name breaks them.
+	query += ` ORDER BY word_sim DESC, similarity(fsq_immutable_unaccent(lower($1)), fsq_immutable_unaccent(lower(name))) DESC, fsq_place_id LIMIT 20`
 
 	rows, err := s.DB.Query(query, args...)
 	if err != nil {
@@ -157,6 +161,14 @@ func (s *Service) queryPlaceCandidates(name, city, country string, scopedToCity 
 // near-tied group. A method on *Service (not a free function) because the
 // no-local-majority branch needs a further DB query.
 func (s *Service) selectBestPlaceMatch(name, country string, matches []fsqPlaceMatch) (*fsqPlaceMatch, error) {
+	// Places named exactly what was paid outvote ones that only contain
+	// it: in Janki, "IKEA" is the store, not the IKEA Café and Grill.
+	exact := slices.DeleteFunc(slices.Clone(matches), func(m fsqPlaceMatch) bool {
+		return normalizeMatchWord(m.Name) != normalizeMatchWord(name)
+	})
+	if len(exact) > 0 {
+		matches = exact
+	}
 	best := matches[0]
 	topScore := best.WordSim
 
@@ -267,16 +279,19 @@ func (s *Service) selectBestPlaceMatch(name, country string, matches []fsqPlaceM
 }
 
 // minChainPlaces: without a city, a name only identifies a merchant if it's
-// a chain. A one-off name ("SOFORA") found once across the country is as
-// likely an unrelated business as the one that was paid.
-const minChainPlaces = 3
+// a chain: that many places carry exactly its name, and most of them are
+// the same kind of business. Places that merely contain the name don't
+// count ("Global" is in 971 Polish names), nor do unrelated companies that
+// share a word for a name (the six Polish "Global"s are a bakery, a phone
+// shop, a finance firm...), while even IKEA has 10 alike.
+const minChainPlaces = 5
 
 func (s *Service) isChain(name, country string) bool {
 	rows, err := s.DB.Query(
-		`SELECT name FROM fsq_places
+		`SELECT name, category_label FROM fsq_places
 		 WHERE country = $1 AND fsq_immutable_unaccent(lower($2)) <% fsq_immutable_unaccent(lower(name))
 		   AND word_similarity(fsq_immutable_unaccent(lower($2)), fsq_immutable_unaccent(lower(name))) >= $3
-		 ORDER BY word_similarity(fsq_immutable_unaccent(lower($2)), fsq_immutable_unaccent(lower(name))) DESC
+		 ORDER BY similarity(fsq_immutable_unaccent(lower($2)), fsq_immutable_unaccent(lower(name))) DESC, fsq_place_id
 		 LIMIT 50`,
 		country, name, fsqWordSimThreshold,
 	)
@@ -284,15 +299,38 @@ func (s *Service) isChain(name, country string) bool {
 		return false
 	}
 	defer rows.Close()
+	want := coreName(name)
 	branches := 0
+	kinds := map[string]int{}
 	for rows.Next() {
 		var place string
-		// Look-alikes ("Sofra" for "Sofora") aren't branches.
-		if rows.Scan(&place) == nil && allQueryWordsPresent(name, place) {
-			branches++
+		var label sql.NullString
+		if rows.Scan(&place, &label) != nil || coreName(place) != want {
+			continue
+		}
+		branches++
+		if cat, ok := mapFSQCategoryToAppCategory(label.String); label.Valid && ok {
+			kinds[cat]++
 		}
 	}
-	return branches >= minChainPlaces
+	if branches < minChainPlaces {
+		return false
+	}
+	for _, n := range kinds {
+		if n*2 > branches {
+			return true
+		}
+	}
+	return false
+}
+
+// coreName compares names without case, accents, punctuation or legal form:
+// "Ikea Retail Sp. z o.o." and "IKEA" are the same name.
+func coreName(name string) string {
+	if stripped, ok := stripCorporateSuffixVariant(name); ok {
+		name = stripped
+	}
+	return normalizeMatchWord(name)
 }
 
 // countryWideCategoryPlurality returns the largest single app-category
@@ -381,8 +419,8 @@ func isSatisfyingMatch(m *fsqPlaceMatch) bool {
 // non-satisfying one regardless of score - a non-satisfying but
 // high-scoring country-wide match (e.g. a trailing store code still
 // attached) would otherwise permanently block a later, correct,
-// lower-scoring city-scoped match. Once satisfying, only a higher score
-// displaces it.
+// lower-scoring city-scoped match. Once satisfying, only a higher score,
+// or an equal one found in the payment's own town, displaces it.
 func isBetterCandidate(m, best *fsqPlaceMatch) bool {
 	if best == nil {
 		return true
@@ -391,15 +429,23 @@ func isBetterCandidate(m, best *fsqPlaceMatch) bool {
 	if mSatisfying != bestSatisfying {
 		return mSatisfying
 	}
+	if m.WordSim == best.WordSim {
+		// The shop in the payment's own town beats a namesake elsewhere.
+		return best.CountryWide && !m.CountryWide
+	}
 	return m.WordSim > best.WordSim
 }
 
 // nonDecomposingLetterFold handles Latin-script letters that carry no
 // Unicode canonical decomposition, so foldDiacritics' NFD-based strip
 // below can't reach them the normal way - just the ones that actually
-// show up in supported countries' names (currently Polish Ł/ł), not a
-// blanket transliteration table for every language.
-var nonDecomposingLetterFold = strings.NewReplacer("ł", "l", "Ł", "L")
+// show up in supported countries' names, folded like Postgres' unaccent
+// folds them SQL-side.
+var nonDecomposingLetterFold = strings.NewReplacer(
+	"ł", "l", "Ł", "L", "ø", "o", "Ø", "O", "æ", "ae", "Æ", "AE", "ß", "ss",
+	"đ", "d", "Đ", "D", "œ", "oe", "Œ", "OE", "þ", "th", "Þ", "TH", "ð", "d", "Ð", "D",
+	"ħ", "h", "Ħ", "H", "ı", "i",
+)
 
 // foldDiacritics strips diacritics for a plain Go string comparison
 // (allQueryWordsPresent) - the Go-side equivalent of
@@ -548,7 +594,15 @@ func (s *Service) bestPlaceMatch(name, city, country string) (*fsqPlaceMatch, er
 	if !isSatisfyingMatch(best) {
 		tryCandidateCityScoped := func(candidate string) {
 			matches, err := s.queryPlaceCandidates(candidate, city, country, city != "")
-			if err != nil || len(matches) == 0 {
+			if err != nil {
+				return
+			}
+			// A leftover is trusted only as a place's whole name: bare
+			// "Klub" from "Klub Wedrowki" must not settle on "Klub Karate".
+			matches = slices.DeleteFunc(matches, func(m fsqPlaceMatch) bool {
+				return normalizeMatchWord(m.Name) != normalizeMatchWord(candidate)
+			})
+			if len(matches) == 0 {
 				return
 			}
 			m, err := s.selectBestPlaceMatch(candidate, country, matches)
@@ -628,35 +682,12 @@ func (s *Service) CategorizeWithFallback(patterns []merchants.MerchantPattern, c
 		return category, cleanName, generic, nil
 	}
 
-	name := counterparty
-	city, ok := extractCity(counterparty, description, s.knownLocalities())
+	payee, ok := readPayee(counterparty, description, s.knownLocalities(country))
 	if !ok {
-		name, city, ok = extractRefundCity(description, s.knownLocalities())
-		if !ok {
-			name, city, ok = extractBlikCity(description, s.knownLocalities())
-			if !ok {
-				// Without a city, look country-wide for payees that are
-				// surely a shop: a BLIK purchase, or a shop behind a
-				// payment gateway ("Klarna*X-Kom Stockholm", where the city
-				// is the gateway's). isChain below keeps it to chains.
-				if shop, gw := stripGatewayPrefixVariant(counterparty); gw {
-					name, ok = shop, true
-				} else {
-					name, ok = extractBlikPayee(description)
-				}
-				if !ok {
-					return category, cleanName, generic, nil
-				}
-				city = ""
-			}
-		}
-	}
-
-	match, err := s.bestPlaceMatch(name, city, country)
-	if err != nil || !isSatisfyingMatch(match) {
 		return category, cleanName, generic, nil
 	}
-	if city == "" && !s.isChain(match.QueryName, country) {
+	match := s.matchPayee(payee, country)
+	if match == nil {
 		return category, cleanName, generic, nil
 	}
 
@@ -678,4 +709,54 @@ func (s *Service) CategorizeWithFallback(patterns []merchants.MerchantPattern, c
 	}
 
 	return appCategory, cleanName, false, fsqPlaceID
+}
+
+// readPayee reads who was paid, and where, trying the formats of Polish
+// banks first and then readCardPayee's bank-agnostic reading.
+func readPayee(counterparty, description string, localities map[string]bool) (cardPayee, bool) {
+	if city, ok := extractCity(counterparty, description, localities); ok {
+		return cardPayee{name: counterparty, city: city, whole: counterparty, card: true}, true
+	}
+	if name, city, ok := extractRefundCity(description, localities); ok {
+		return cardPayee{name: name, city: city, whole: name, card: true}, true
+	}
+	if name, city, ok := extractBlikCity(description, localities); ok {
+		return cardPayee{name: name, city: city, whole: name, card: true}, true
+	}
+	// A shop behind a payment gateway: the city is the gateway's
+	// ("Klarna*X-Kom Stockholm").
+	if shop, ok := stripGatewayPrefixVariant(counterparty); ok {
+		return cardPayee{name: shop, whole: shop, card: true}, true
+	}
+	if name, ok := extractBlikPayee(description); ok {
+		return cardPayee{name: name, whole: name, card: true}, true
+	}
+	return readCardPayee(counterparty, description, localities)
+}
+
+// matchPayee looks payee up, in its town when it names one. A match found
+// country-wide must be a chain: a one-off business of the same name
+// elsewhere is not who was paid.
+func (s *Service) matchPayee(p cardPayee, country string) *fsqPlaceMatch {
+	// Only a card purchase may resolve outside its town, and then only to a
+	// chain.
+	accept := func(m *fsqPlaceMatch) bool {
+		return isSatisfyingMatch(m) && (!m.CountryWide || p.card && s.isChain(m.QueryName, country))
+	}
+	if p.city != "" {
+		if m, err := s.bestPlaceMatch(p.name, p.city, country); err == nil && accept(m) {
+			return m
+		}
+		// The "town" may have been a word of the name.
+		if p.whole == p.name {
+			return nil
+		}
+	}
+	if !p.card {
+		return nil
+	}
+	if m, err := s.bestPlaceMatch(p.whole, "", country); err == nil && accept(m) {
+		return m
+	}
+	return nil
 }

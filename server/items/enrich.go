@@ -68,8 +68,10 @@ type Item struct {
 	// per-log prices.
 	Price   *float64       `json:"price,omitempty"`
 	History []HistoryEvent `json:"history"`
-	// Rules are what the item follows at the bank (see charges.go).
-	Rules []Rule `json:"rules"`
+	// Rules are what the item follows at the bank (see rules.go), and
+	// Questions the charges they ask the user about.
+	Rules     []Rule           `json:"rules"`
+	Questions []ChargeQuestion `json:"questions"`
 	// MonthlySpend is set for an item following a whole shop: an average
 	// month of its real charges (see spend.Monthly), which is what it costs,
 	// rather than one receipt stretched over the gap between visits.
@@ -236,6 +238,10 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	questionsByItem, err := loadQuestions(q, today, placeholders, idArgs)
+	if err != nil {
+		return nil, err
+	}
 
 	endingsByItem, err := loadEndings(q, placeholders, idArgs, today)
 	if err != nil {
@@ -322,7 +328,7 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 		rules := rulesByItem[r.ID]
 		followsShop := false
 		for _, rule := range rules {
-			followsShop = followsShop || rule.Kind == "shop"
+			followsShop = followsShop || rule.TakesEverything()
 		}
 		out := Item{
 			ID:                   r.ID,
@@ -340,6 +346,9 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 		}
 		if out.Tags == nil {
 			out.Tags = []tags.Tag{}
+		}
+		if out.Questions = questionsByItem[r.ID]; out.Questions == nil {
+			out.Questions = []ChargeQuestion{}
 		}
 		if out.Rules == nil {
 			out.Rules = []Rule{}
@@ -389,43 +398,6 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 	}
 
 	return result, nil
-}
-
-// loadRules names what each item follows: a bill by its series' name, a
-// shop by its merchant's.
-func loadRules(q Querier, placeholders string, idArgs []any) (map[uuid.UUID][]Rule, error) {
-	rows, err := q.Query(
-		fmt.Sprintf(`SELECT r.item_id, r.id, r.kind, COALESCE(ps.resolved_name, m.clean_name, ''),
-		        ba.id IS NOT NULL, COALESCE(NULLIF(ba.name, ''), ba.iban, ''), COALESCE(bc.custom_name, bc.aspsp_name, '')
-		 FROM item_rules r
-		 LEFT JOIN payment_series_resolved ps ON ps.id = r.series_id
-		 LEFT JOIN merchants m ON m.id = r.merchant_id
-		 LEFT JOIN accounts ba ON ba.id = COALESCE(r.account_id, ps.account_id)
-		 LEFT JOIN bank_connections bc ON bc.id = ba.connection_id
-		 WHERE r.item_id IN (%s) ORDER BY r.created_at`, placeholders),
-		idArgs...,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[uuid.UUID][]Rule{}
-	for rows.Next() {
-		var itemID uuid.UUID
-		var rule Rule
-		var kind string
-		var hasAccount bool
-		var account RuleAccount
-		if err := rows.Scan(&itemID, &rule.ID, &kind, &rule.Name, &hasAccount, &account.Name, &account.Bank); err != nil {
-			return nil, err
-		}
-		if hasAccount {
-			rule.Account = &account
-		}
-		rule.Kind = apiRuleKind(kind)
-		out[itemID] = append(out[itemID], rule)
-	}
-	return out, rows.Err()
 }
 
 // loadPrimaryRates is today's rate from each item's currency to its owner's

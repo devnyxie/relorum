@@ -217,7 +217,16 @@ export interface BankBill {
   chargeCount: number;
   lastSeen: string;
   suggestedType: ItemType;
+  // The item already following this bill; null when it's free.
+  item: ItemRef | null;
+  // The item its charges were put on by hand, when nothing follows it yet.
+  chargesOn: ItemRef | null;
   charges: Charge[];
+}
+
+export interface ItemRef {
+  id: string;
+  name: string;
 }
 
 export interface BankReceipt {
@@ -226,9 +235,11 @@ export interface BankReceipt {
   amount: number;
 }
 
-// Charges no item owns yet that came to the same cent, newest first.
+// Charges that came to the same cent and share an owner, newest first.
+// item is the item already holding them; null when they're free.
 export interface BankAmount {
   amount: number;
+  item: ItemRef | null;
   charges: BankReceipt[];
 }
 
@@ -236,8 +247,10 @@ export interface BankPayee {
   key: string;
   name: string;
   kind: "bills" | "shop" | "rare";
-  // Set when everything from the payee can be followed.
+  // A known shop; else seriesId, one of its series on one account, stands
+  // for the payee when following everything from it.
   merchantId?: string;
+  seriesId?: string;
   // The account its charges came from; null on the every-account row of a
   // shop several accounts pay.
   account: BankPayeeAccount | null;
@@ -275,12 +288,29 @@ export function getBankBillPick(seriesId: string): Promise<{ payee: BankPayee; b
 // What an item starts from, or takes on, at the bank: a bill, every charge
 // from a shop (on one account, or every account without accountId), or
 // specific charges.
-export type ShopSource = { merchantId: string; accountId?: string };
-export type BankSource = { seriesId: string } | ShopSource | { transactionIds: string[] };
+// amountMin/Max: only payments between them, exactly.
+type SetAmounts = { amountMin?: number; amountMax?: number };
+export type ShopSource = { merchantId: string; accountId?: string } & SetAmounts;
+// A bill: its payee at its usual amount, or everything from it (whole).
+export type BillSource = { seriesId: string; whole?: boolean } & SetAmounts;
+export type RuleSource = BillSource | ShopSource;
+export type BankSource = RuleSource | { transactionIds: string[] };
 
-// The item follows a bill or a shop from now on.
-export function addItemRule(itemId: string, source: { seriesId: string } | ShopSource): Promise<Item> {
+// The item follows a payee from now on.
+export function addItemRule(itemId: string, source: RuleSource): Promise<Item> {
   return request(`/items/${itemId}/rules`, { method: "POST", body: JSON.stringify(source) });
+}
+
+// Whether a charge the item asked about belongs to it.
+export function answerItemQuestion(itemId: string, transactionId: string, belongs: boolean): Promise<Item> {
+  return request(`/items/${itemId}/questions/${transactionId}`, { method: "POST", body: JSON.stringify({ belongs }) });
+}
+
+// The user's own amounts for a rule (both, taken exactly), or whether its
+// payee's other amounts ask.
+export type RuleEdit = { amountMin?: number; amountMax?: number; askOutside?: boolean };
+export function updateItemRule(itemId: string, ruleId: string, edit: RuleEdit): Promise<Item> {
+  return request(`/items/${itemId}/rules/${ruleId}`, { method: "PATCH", body: JSON.stringify(edit) });
 }
 
 // Stops following it; charges it already brought stay in the history.

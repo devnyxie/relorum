@@ -254,7 +254,7 @@ func TestDeleteMany_OnlyTheCallersItems(t *testing.T) {
 	mine1, mine2, kept := create(owner, "One"), create(owner, "Two"), create(owner, "Kept")
 	theirs := create(other, "Theirs")
 
-	deleted, _, err := items.DeleteMany(db, owner, []uuid.UUID{mine1, mine2, theirs, uuid.New()})
+	deleted, err := items.DeleteMany(db, owner, []uuid.UUID{mine1, mine2, theirs, uuid.New()})
 	if err != nil {
 		t.Fatalf("DeleteMany: %v", err)
 	}

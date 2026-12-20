@@ -1,5 +1,5 @@
 import type { IncomeSource, IncomeSourceInput, PaySchedule, WeekendRule } from "./income-api";
-import { ordinal } from "./goal-pace";
+import { ordinal } from "./wish-pace";
 
 // The choices a person picks from, in the order they're offered. Weekly
 // and fortnightly are both "every_days" underneath.

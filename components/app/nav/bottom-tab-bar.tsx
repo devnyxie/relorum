@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 // Reminders/Notes put "+" in the relevant list's own nav bar rather than
 // in the tab bar. Search/⌘K is intentionally not represented here either;
 // it stays desktop-only.
-const TABS = [...NAV, SETTINGS_LINK];
+const TABS = [...NAV.filter((item) => !item.sidebarOnly), SETTINGS_LINK];
 
 // Phone-width replacement for the desktop navigation layouts - translucent,
 // safe-area-padded.

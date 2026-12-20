@@ -15,12 +15,12 @@ export const ICON_TILE_SIZES = {
 export type IconSize = keyof typeof ICON_TILE_SIZES;
 
 // The one place a ResolvedIcon (or a custom upload) actually becomes
-// pixels - shared by ItemIcon below and GoalIcon (goal-icon.tsx), which is
-// the point: items and goals pick icons through the exact same
+// pixels - shared by ItemIcon below and WishIcon (wishlist/wish-parts.tsx), which is
+// the point: items and wishes pick icons through the exact same
 // IconPickerModal and render the result through this exact same tile, not
 // two look-alike implementations. `tint` is the color the tile's
 // background wash and any monochrome icon draw in - ItemIcon derives it
-// from the item's type (TYPE_META). Without one (goals, which have no type
+// from the item's type (TYPE_META). Without one (wishes, which have no type
 // to tint by) the tile is neutral: a soft wash and the icon in the text
 // color, like a brand logo's.
 export function IconTile({

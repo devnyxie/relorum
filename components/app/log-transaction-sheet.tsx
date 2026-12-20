@@ -1,17 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Select } from "@/components/ui/select";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import type { Account, LoggedTransactionInput } from "@/lib/accounts-api";
+import { MAX_TRANSACTION_NOTE_LENGTH, type Account, type LoggedTransactionInput } from "@/lib/accounts-api";
 import { useAppState } from "@/lib/app-state";
 import type { ExpenseTransaction } from "@/lib/bank-api";
 import { EDITABLE_CATEGORIES } from "@/lib/expense-categories";
-import { saveWithFeedback } from "@/lib/save";
+import { fetchSimilar, relabelTransaction, undoRelabel } from "@/lib/labels-api";
+import { SAVE_TOAST_ID, saveWithFeedback } from "@/lib/save";
 import { useConfirm } from "@/lib/use-confirm";
 import { DateField } from "./date-field";
 import { DetailSheet } from "./detail-sheet";
@@ -22,7 +26,8 @@ const todayISO = () => new Date().toLocaleDateString("en-CA");
 
 // What the sheet opens on: a new transaction on an account, or one already
 // logged.
-export type LogTarget = { kind: "new"; accountId: string } | { kind: "edit"; id: string; input: LoggedTransactionInput };
+export type LogTarget =
+  { kind: "new"; accountId: string } | { kind: "edit"; id: string; input: LoggedTransactionInput };
 
 const NO_CATEGORY = "none";
 
@@ -38,49 +43,133 @@ export function editTarget(tx: ExpenseTransaction): LogTarget {
       date: tx.booking_date ?? "",
       title: tx.clean_merchant_name ?? tx.counterparty_name,
       category: tx.category,
+      note: tx.note ?? "",
     },
   };
 }
 
-export function LogTransactionSheet({ target, onClose }: { target: LogTarget | null; onClose: () => void }) {
+// onSaved: after a save or delete, before onClose; closing alone changes nothing.
+export function LogTransactionSheet({
+  target,
+  onClose,
+  onSaved,
+}: {
+  target: LogTarget | null;
+  onClose: () => void;
+  onSaved?: () => void;
+}) {
   // Kept through the exit animation.
   const [shown, setShown] = useState(target);
   if (target && target !== shown) setShown(target);
 
   return (
     <DetailSheet open={target !== null} onOpenChange={(open) => !open && onClose()} title="Transaction">
-      {shown && <LogTransactionBody key={shown.kind === "edit" ? shown.id : `new-${shown.accountId}`} target={shown} onClose={onClose} />}
+      {shown && (
+        <LogTransactionBody
+          key={shown.kind === "edit" ? shown.id : `new-${shown.accountId}`}
+          target={shown}
+          onClose={onClose}
+          onSaved={onSaved}
+        />
+      )}
     </DetailSheet>
   );
 }
 
-function LogTransactionBody({ target, onClose }: { target: LogTarget; onClose: () => void }) {
+// How many other entries on its account have the edited entry's name, to
+// change along with it.
+function useSameNameEntries(target: LogTarget): number {
+  const id = target.kind === "edit" ? target.id : null;
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (!id) return;
+    let live = true;
+    fetchSimilar(id)
+      .then((s) => live && setCount(s.by_name ? (s.options[0]?.count ?? 0) : 0))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  return count;
+}
+
+function LogTransactionBody({
+  target,
+  onClose,
+  onSaved,
+}: {
+  target: LogTarget;
+  onClose: () => void;
+  onSaved?: () => void;
+}) {
   const { accounts, logTransaction, editLoggedTransaction, deleteLoggedTransaction } = useAppState();
   const manual = accounts.filter((a) => a.kind === "manual");
   const initial: LoggedTransactionInput =
     target.kind === "edit"
       ? target.input
-      : { account_id: target.accountId, direction: "out", amount: 0, date: todayISO(), title: "", category: null };
+      : {
+          account_id: target.accountId,
+          direction: "out",
+          amount: 0,
+          date: todayISO(),
+          title: "",
+          category: null,
+          note: "",
+        };
   const [draft, setDraft] = useState(initial);
   const [amount, setAmount] = useState(target.kind === "edit" ? String(target.input.amount) : "");
   const [busy, setBusy] = useState(false);
   const { scrolled, onScroll } = useScrolled();
   const { confirm, dialog } = useConfirm();
 
+  const sameName = useSameNameEntries(target);
+  const [alsoSameName, setAlsoSameName] = useState(true);
+  const original = target.kind === "edit" ? target.input : null;
+  const relabel = original && {
+    ...(draft.title.trim() !== original.title && draft.title.trim() !== "" && { title: draft.title.trim() }),
+    ...(draft.category !== original.category && draft.category && { category: draft.category }),
+  };
+  const offerSameName = sameName > 0 && !!relabel && Object.keys(relabel).length > 0;
+
   const account: Account | undefined = manual.find((a) => a.id === draft.account_id);
   const parsed = Number(amount.replace(",", "."));
-  const valid = amount.trim() !== "" && Number.isFinite(parsed) && parsed > 0 && draft.title.trim() !== "" && !!draft.date;
+  const valid =
+    amount.trim() !== "" && Number.isFinite(parsed) && parsed > 0 && draft.title.trim() !== "" && !!draft.date;
 
   async function save() {
     if (!valid) return;
     setBusy(true);
     const input = { ...draft, amount: parsed, title: draft.title.trim() };
+    // The others are found by the name this one has now, so they go first.
+    let batchId: string | null = null;
     const ok = await saveWithFeedback(
-      () => (target.kind === "edit" ? editLoggedTransaction(target.id, input) : logTransaction(input)),
+      async () => {
+        if (target.kind !== "edit") return logTransaction(input);
+        if (offerSameName && alsoSameName && relabel) {
+          batchId = (
+            await relabelTransaction(target.id, relabel, { match: "payee", exclude: [], overwrite: [], future: false })
+          ).batch_id;
+        }
+        return editLoggedTransaction(target.id, input);
+      },
       target.kind === "edit" ? "Couldn't save it" : "Couldn't add it",
     );
+    if (ok && batchId) {
+      const id: string = batchId;
+      toast.success(`Updated ${sameName + 1} entries`, {
+        id: SAVE_TOAST_ID,
+        action: {
+          label: "Undo",
+          onClick: () => void saveWithFeedback(() => undoRelabel(id), "Couldn't undo it").then(() => onSaved?.()),
+        },
+      });
+    }
     setBusy(false);
-    if (ok) onClose();
+    if (ok) {
+      onSaved?.();
+      onClose();
+    }
   }
 
   async function remove() {
@@ -91,7 +180,10 @@ function LogTransactionBody({ target, onClose }: { target: LogTarget; onClose: (
       confirmLabel: "Delete",
       destructive: true,
     });
-    if (ok && (await saveWithFeedback(() => deleteLoggedTransaction(target.id), "Couldn't delete it"))) onClose();
+    if (ok && (await saveWithFeedback(() => deleteLoggedTransaction(target.id), "Couldn't delete it"))) {
+      onSaved?.();
+      onClose();
+    }
   }
 
   return (
@@ -167,6 +259,12 @@ function LogTransactionBody({ target, onClose }: { target: LogTarget; onClose: (
               onChange={(c) => setDraft({ ...draft, category: c === NO_CATEGORY ? null : c })}
             />
           </SettingsRow>
+          {offerSameName && original && (
+            <label htmlFor="log-same-name" className="flex items-center gap-3 text-footnote text-foreground">
+              <Checkbox id="log-same-name" checked={alsoSameName} onCheckedChange={setAlsoSameName} />
+              Also change the {sameName === 1 ? "other entry" : `${sameName} other entries`} named “{original.title}”
+            </label>
+          )}
           <SettingsRow label="Date">
             <DateField
               ariaLabel="Date"
@@ -188,6 +286,14 @@ function LogTransactionBody({ target, onClose }: { target: LogTarget; onClose: (
             </SettingsRow>
           )}
         </SettingsSection>
+        <Textarea
+          aria-label="Note"
+          placeholder="Note: what exactly was it? (optional)"
+          maxLength={MAX_TRANSACTION_NOTE_LENGTH}
+          value={draft.note}
+          onChange={(e) => setDraft({ ...draft, note: e.target.value })}
+          rows={2}
+        />
         <Button type="submit" size="action" className="justify-center" disabled={busy || !valid}>
           {busy && <Loader2 className="animate-spin" />}
           {target.kind === "edit" ? "Save" : draft.direction === "out" ? "Add spending" : "Add money in"}

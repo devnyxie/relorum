@@ -49,7 +49,7 @@ function suggestionsFor(name: string, emoji: Section<EmojiCatalogItem>[], icons:
   });
 }
 
-// The one icon picker for items and goals. One search over everything,
+// The one icon picker for items and wishes. One search over everything,
 // results in sections: suggestions for the name, your own uploads (upload
 // here too; manage them in Settings), emoji, brands and icons. The filter
 // narrows to one kind; searching hides empty sections.

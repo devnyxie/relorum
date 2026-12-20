@@ -145,7 +145,7 @@ func TestRecategorizationIsStable(t *testing.T) {
 		 JOIN accounts ba ON ba.id = t.account_id
 		 JOIN bank_connections bc ON bc.id = ba.connection_id
 		 JOIN users u ON u.id = bc.user_id
-		 WHERE t.category_manual = false`,
+		 WHERE t.category_source = 'auto'`,
 	)
 	if err != nil {
 		t.Fatalf("query transactions: %v", err)

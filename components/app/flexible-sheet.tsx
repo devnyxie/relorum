@@ -26,7 +26,7 @@ export function FlexibleSheet({
   onEditPayday: () => void;
 }) {
   const low = parseFloat(flexible.projected_low);
-  const goals = parseFloat(flexible.goals_reserve);
+  const setAside = parseFloat(flexible.set_aside);
   const cushion = parseFloat(flexible.cushion);
   const readyNow = parseFloat(flexible.ready_now);
   const monthlyExtra = flexible.monthly_extra === null ? null : parseFloat(flexible.monthly_extra);
@@ -49,7 +49,7 @@ export function FlexibleSheet({
                 <AnimatedNumber value={readyNow} currency={currency} delay={0.15} />
               </span>
               <p className="text-footnote leading-relaxed text-muted-foreground">
-                Money you can move to a goal or savings without running short before your next payday.
+                Money you can set aside for a wish or savings without running short before your next payday.
               </p>
             </div>
           </div>
@@ -65,8 +65,8 @@ export function FlexibleSheet({
             <Working flexible={flexible} currency={currency} onEditPayday={onEditPayday} />
             <FlexibleAllocationBar flexible={flexible} className="h-3" />
             <div className="flex flex-col gap-2 text-footnote">
-              {goals > 0 && (
-                <LegendRow color="var(--goals)" label="Kept for your goals" value={formatPrice(goals, currency)} />
+              {setAside > 0 && (
+                <LegendRow color="var(--set-aside)" label="Set aside for wishes" value={formatPrice(setAside, currency)} />
               )}
               <LegendRow color="var(--expected-spend)" label="Safety cushion" value={formatPrice(cushion, currency)} />
               <LegendRow color="var(--type-consumable)" label="Ready to move" value={formatPrice(readyNow, currency)} />
@@ -132,6 +132,7 @@ function Working({
           <div key={`${bill.id}-${bill.due}`} className="flex items-center justify-between gap-3">
             <dt className="min-w-0 truncate text-muted-foreground">
               {bill.name || "Bill"} · {shortDate(bill.due)}
+              {!bill.tracked && <span className="text-faint"> · not tracked</span>}
             </dt>
             <dd className="shrink-0 tabular-nums text-foreground">{formatPrice(parseFloat(bill.amount), currency)}</dd>
           </div>

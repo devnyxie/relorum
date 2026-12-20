@@ -268,6 +268,12 @@ function toBrandSvg(hint: BrandRenderHint): ResolvedIcon {
  * icon → generic type icon. Always returns something —
  * never a blank/broken icon.
  */
+// A brand logo for a name, when the name is a known brand.
+export function resolveBrandIcon(name: string): ResolvedIcon | null {
+  const brand = BRAND_MATCHER.best(name);
+  return brand ? toBrandSvg(brand) : null;
+}
+
 export function resolveItemIcon(
   item: Pick<Item, "name" | "type">,
 ): ResolvedIcon {

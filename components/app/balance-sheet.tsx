@@ -7,10 +7,10 @@ import { LegendRow } from "./legend-row";
 import { DetailSheet } from "@/components/app/detail-sheet";
 import { SheetToolbar, useScrolled } from "@/components/app/sheet-toolbar";
 import { accountColor, accountLabel, type Account } from "@/lib/accounts-api";
-import type { Goal } from "@/lib/goals-api";
+import type { Wish } from "@/lib/wishes-api";
 import { formatPrice } from "@/lib/domain";
 
-const GOALS = "var(--goals)";
+const SET_ASIDE = "var(--set-aside)";
 
 type AccountShare = {
   account: Account;
@@ -19,36 +19,36 @@ type AccountShare = {
   balance: number;
   // In the primary currency, for the bar.
   weight: number;
-  holdings: { goal: Goal; amount: number }[];
+  holdings: { wish: Wish; amount: number }[];
   free: number;
 };
 
-// Where the balance is: each account, what open goals hold on it, and
+// Where the balance is: each account, what open wishes hold on it, and
 // what's left free there - every amount in the account's own currency.
 export function BalanceSheet({
   open,
   onClose,
   balance,
-  goalsReserve,
+  setAside,
   pending,
   currency,
   accounts,
-  goals,
+  wishes,
 }: {
   open: boolean;
   onClose: () => void;
   balance: number;
-  goalsReserve: number;
+  setAside: number;
   pending: number;
   currency: string;
   accounts: Account[];
-  goals: Goal[];
+  wishes: Wish[];
 }) {
   const { scrolled, onScroll } = useScrolled();
-  const free = balance - goalsReserve;
-  const shares = accountShares(accounts, goals);
+  const free = balance - setAside;
+  const shares = accountShares(accounts, wishes);
   const excluded = accounts.filter((a) => a.excluded);
-  const openGoals = goals.filter((g) => !g.completed && g.holdings.some((h) => parseFloat(h.amount) > 0)).length;
+  const saving = wishes.filter((w) => !w.outcome && w.holdings.some((h) => parseFloat(h.amount) > 0)).length;
 
   return (
     <DetailSheet open={open} onOpenChange={(open) => !open && onClose()} title="Balance">
@@ -63,14 +63,14 @@ export function BalanceSheet({
             <span className="text-display font-semibold leading-tight tracking-tight tabular-nums text-foreground">
               <AnimatedNumber value={free} currency={currency} delay={0.15} />
             </span>
-            <FreeOfTotal free={free} balance={balance} goals={goalsReserve} pending={pending} currency={currency} />
-            {goalsReserve > 0 && (
+            <FreeOfTotal free={free} balance={balance} setAside={setAside} pending={pending} currency={currency} />
+            {setAside > 0 && (
               <span className="mt-2 flex items-baseline gap-1.5">
-                <span className="text-title3 font-semibold tabular-nums" style={{ color: GOALS }}>
-                  {formatPrice(goalsReserve, currency)}
+                <span className="text-title3 font-semibold tabular-nums" style={{ color: SET_ASIDE }}>
+                  {formatPrice(setAside, currency)}
                 </span>
                 <span className="text-caption text-muted-foreground">
-                  set aside for {openGoals === 1 ? "1 goal" : `${openGoals} goals`}
+                  set aside for {saving === 1 ? "1 wish" : `${saving} wishes`}
                 </span>
               </span>
             )}
@@ -87,9 +87,9 @@ export function BalanceSheet({
                 <span className="text-muted-foreground">In total</span>
                 <span className="font-medium tabular-nums text-foreground">{formatPrice(balance, currency)}</span>
               </div>
-              {goalsReserve > 0 && (
+              {setAside > 0 && (
                 <>
-                  <LegendRow color={GOALS} label="Set aside for goals" value={`−${formatPrice(goalsReserve, currency)}`} />
+                  <LegendRow color={SET_ASIDE} label="Set aside for wishes" value={`−${formatPrice(setAside, currency)}`} />
                   <div className="flex items-center justify-between gap-3 border-t pt-2.5">
                     <span className="font-medium text-foreground">Free</span>
                     <span className={`font-semibold tabular-nums ${free < 0 ? "text-destructive" : "text-foreground"}`}>
@@ -120,8 +120,8 @@ export function BalanceSheet({
   );
 }
 
-function accountShares(accounts: Account[], goals: Goal[]): AccountShare[] {
-  const open = goals.filter((g) => !g.completed);
+function accountShares(accounts: Account[], wishes: Wish[]): AccountShare[] {
+  const open = wishes.filter((w) => !w.outcome);
   return accounts
     .filter((a) => !a.excluded && a.balance !== null)
     .map((account) => {
@@ -133,9 +133,9 @@ function accountShares(accounts: Account[], goals: Goal[]): AccountShare[] {
         balance,
         weight: Math.max(0, balance * (account.primaryRate ?? 1)),
         holdings: open
-          .map((goal) => ({
-            goal,
-            amount: parseFloat(goal.holdings.find((h) => h.accountId === account.id)?.amount ?? "0"),
+          .map((wish) => ({
+            wish,
+            amount: parseFloat(wish.holdings.find((h) => h.accountId === account.id)?.amount ?? "0"),
           }))
           .filter((h) => h.amount > 0),
         free: balance - parseFloat(account.setAside),
@@ -177,11 +177,11 @@ function AccountBreakdown({ share }: { share: AccountShare }) {
         </dt>
         <dd className="shrink-0 font-medium tabular-nums text-foreground">{money(balance)}</dd>
       </div>
-      {holdings.map(({ goal, amount }) => (
-        <div key={goal.id} className="flex items-center justify-between gap-3">
+      {holdings.map(({ wish, amount }) => (
+        <div key={wish.id} className="flex items-center justify-between gap-3">
           <dt className="flex min-w-0 items-center gap-2 text-muted-foreground">
-            <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: GOALS }} aria-hidden />
-            <span className="truncate">For {goal.name}</span>
+            <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: SET_ASIDE }} aria-hidden />
+            <span className="truncate">For {wish.name}</span>
           </dt>
           <dd className="shrink-0 tabular-nums text-muted-foreground">−{money(amount)}</dd>
         </div>

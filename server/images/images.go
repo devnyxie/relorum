@@ -1,4 +1,5 @@
-// Package images turns uploaded pictures into small PNGs: PNG, JPEG and
+// Package images turns uploads into what is stored: small PNGs for icons and
+// avatars, JPEG photos for wishes (photo.go). PNG, JPEG and
 // WebP in, pure Go throughout (no cgo), so output is identical everywhere.
 package images
 

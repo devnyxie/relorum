@@ -275,6 +275,9 @@ var recurringEligibleCategories = map[string]bool{
 	"Entertainment":         true,
 	"Health":                true,
 	"Services":              true,
+	// Loan installments, and rent or standing orders paid by transfer.
+	"Debt & Loans": true,
+	"Transfer":     true,
 }
 
 // RecurringEligible reports whether a transaction's resolved category is

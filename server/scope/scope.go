@@ -1,6 +1,6 @@
 // Package scope says which bank accounts a money figure covers and the
 // currency it is expressed in: every account in the user's primary currency
-// (All - the Overview, and the only scope money facts like goals use), or
+// (All - the Overview, and the only scope money facts like wishes use), or
 // one bank's accounts (Bank). Accounts in a currency no exchange rate covers
 // can't be added to anything and are listed instead of silently dropped.
 package scope

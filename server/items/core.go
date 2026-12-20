@@ -161,45 +161,34 @@ func LoadOwned(q Querier, userID, itemID uuid.UUID) (*Row, error) {
 	return &r, nil
 }
 
-// Delete removes an item, cascading to its schedule, history and rules,
-// and returns the bills it followed so the caller can put them back among
-// suggestions.
-func Delete(q Querier, userID, itemID uuid.UUID) ([]uuid.UUID, error) {
-	deleted, series, err := DeleteMany(q, userID, []uuid.UUID{itemID})
+// Delete removes an item, cascading to its schedule, history and rules.
+func Delete(q Querier, userID, itemID uuid.UUID) error {
+	deleted, err := DeleteMany(q, userID, []uuid.UUID{itemID})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if len(deleted) == 0 {
-		return nil, ErrNotFound
+		return ErrNotFound
 	}
-	return series, nil
+	return nil
 }
 
 // DeleteMany removes whichever of ids are the user's items - others are
-// ignored - and returns the ids deleted and the bills they followed. Run it
-// in a transaction: the bills are read before the cascade removes the rules.
-func DeleteMany(q Querier, userID uuid.UUID, ids []uuid.UUID) (deleted, series []uuid.UUID, err error) {
+// ignored - and returns the ids deleted. The bills they followed go back
+// among suggestions.
+func DeleteMany(q Querier, userID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error) {
 	idStrings := make([]string, len(ids))
 	for i, id := range ids {
 		idStrings[i] = id.String()
 	}
-	series, err = scanIDs(q.Query(
-		`SELECT DISTINCT r.series_id FROM item_rules r
-		 JOIN tracked_items t ON t.id = r.item_id
-		 WHERE t.user_id = $1 AND t.id = ANY($2::uuid[]) AND r.series_id IS NOT NULL`,
-		userID, idStrings,
-	))
-	if err != nil {
-		return nil, nil, err
-	}
-	deleted, err = scanIDs(q.Query(
+	deleted, err := scanIDs(q.Query(
 		`DELETE FROM tracked_items WHERE user_id = $1 AND id = ANY($2::uuid[]) RETURNING id`,
 		userID, idStrings,
 	))
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return deleted, series, nil
+	return deleted, syncTrackedSeries(q, userID)
 }
 
 func scanIDs(rows *sql.Rows, err error) ([]uuid.UUID, error) {

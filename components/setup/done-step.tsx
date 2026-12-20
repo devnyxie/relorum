@@ -14,7 +14,7 @@ function plural(n: number, one: string, many: string): string {
 
 export function DoneStep() {
   const { user } = useAuth();
-  const { bankConnections, accounts, items, goals } = useAppState();
+  const { bankConnections, accounts, items, wishes } = useAppState();
   if (!user) return null;
 
   const accountNames = [
@@ -38,9 +38,9 @@ export function DoneStep() {
       detail: items.length > 0 ? plural(items.length, "item", "items") : "None yet. Add one with + whenever you like.",
     },
     {
-      label: "Goals",
-      done: goals.length > 0,
-      detail: goals.length > 0 ? plural(goals.length, "goal", "goals") : "None yet. Goals live on Home.",
+      label: "Wishlist",
+      done: wishes.length > 0,
+      detail: wishes.length > 0 ? plural(wishes.length, "wish", "wishes") : "Nothing yet. Add one from the Wishlist page.",
     },
   ];
 

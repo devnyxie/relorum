@@ -441,8 +441,7 @@ func (s *Service) forgetConnection(userID, connID uuid.UUID) error {
 	for _, step := range []struct{ what, query string }{
 		{"transactions", `DELETE FROM transactions WHERE account_id IN (SELECT id FROM accounts WHERE connection_id=$1 AND user_id=$2)`},
 		{"balances", `DELETE FROM bank_account_balances WHERE account_id IN (SELECT id FROM accounts WHERE connection_id=$1 AND user_id=$2)`},
-		{"payment series", `DELETE FROM payment_series ps WHERE ps.account_id IN (SELECT id FROM accounts WHERE connection_id=$1 AND user_id=$2)
-		   AND NOT EXISTS (SELECT 1 FROM item_rules r WHERE r.series_id = ps.id)`},
+		{"payment series", `DELETE FROM payment_series ps WHERE ps.account_id IN (SELECT id FROM accounts WHERE connection_id=$1 AND user_id=$2)`},
 		{"sync state", `UPDATE accounts SET last_synced_at=NULL WHERE connection_id=$1 AND user_id=$2`},
 		{"connection", `DELETE FROM bank_connections WHERE id=$1 AND user_id=$2`},
 	} {

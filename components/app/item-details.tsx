@@ -1,5 +1,6 @@
 "use client";
 
+import type { RuleEdit } from "@/lib/items-api";
 import { Select } from "@/components/ui/select";
 import { useEffect, useState } from "react";
 import {
@@ -40,12 +41,14 @@ export function ItemDetails({
   onAdjustStockCount,
   onLinkBank,
   onUnfollow,
+  onUpdateRule,
 }: {
   item: Item;
   onEdit: (input: EditPayload) => Promise<void>;
   onAdjustStockCount: (count: number) => Promise<void>;
   onLinkBank: () => void;
   onUnfollow: (ruleId: string) => void;
+  onUpdateRule: (ruleId: string, edit: RuleEdit) => Promise<void>;
 }) {
   const stock = hasStockRange(item);
   const active = item.lifecycle === "active";
@@ -88,7 +91,7 @@ export function ItemDetails({
           </Row>
         )}
         <Row label="Paid from">
-          <ItemBankSection item={item} onAdd={onLinkBank} onUnfollow={onUnfollow} />
+          <ItemBankSection item={item} onAdd={onLinkBank} onUnfollow={onUnfollow} onUpdateRule={onUpdateRule} />
         </Row>
         <Row label="Show on Calendar">
           <Select

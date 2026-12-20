@@ -68,11 +68,20 @@ func stripDomainSuffixVariant(name string) (variant string, ok bool) {
 	return stripped, true
 }
 
-// corporateSuffixRe matches a trailing Polish corporate entity suffix,
+// corporateSuffixRe matches a trailing legal form of any supported
+// country ("Sp. z o.o.", "GmbH & Co. KG", "Ltd", "S.r.l.", "B.V."),
 // optionally preceded by a "Retail" qualifier (part of some real
 // registered entity names, e.g. "IKEA Retail Sp. z o.o", not a separate
 // generic descriptor - stripped together with the suffix).
-var corporateSuffixRe = regexp.MustCompile(`(?i)\s+(retail\s+)?(sp\.?\s*z\s*o\.?\s*o\.?|s\.a\.?)\s*$`)
+var corporateSuffixRe = regexp.MustCompile(`(?i)\s+(retail\s+)?(` +
+	`sp\.?\s*z\s*o\.?\s*o\.?|s\.a\.?|` + // pl
+	`gmbh(\s*&\s*co\.?\s*kg)?|ag|kg|ohg|ug|e\.\s?k\.|` + // de, at
+	`ltd\.?|limited|plc|llp|` + // gb, ie
+	`s\.?a\.?r\.?l\.?|s\.?a\.?s\.?|s\.?r\.?l\.?|s\.?p\.?a\.?|s\.?l\.?u?\.?|lda\.?|` + // fr, it, es, pt
+	`b\.?v\.?|n\.?v\.?|` + // nl, be
+	`a/?s|aps|asa|ab|oy|oyj|` + // nordics
+	`s\.?r\.?o\.?|a\.?s\.?|kft\.?|zrt\.?|nyrt\.?|d\.?o\.?o\.?|d\.?d\.?|ou|sia|uab|e?ood` + // cee, baltics
+	`)\s*$`)
 
 func stripCorporateSuffixVariant(name string) (variant string, ok bool) {
 	loc := corporateSuffixRe.FindStringIndex(name)
@@ -233,13 +242,21 @@ func applyCityAwareVariants(name, city string) string {
 	return current
 }
 
+// hyphenJoin binds words joined by a hyphen into one: "FOTO - PANEK" is
+// one name, and dropping either half finds an unrelated business.
+var hyphenJoin = regexp.MustCompile(`\s*-\s*`)
+
+func nameWords(name string) []string {
+	return strings.Fields(hyphenJoin.ReplaceAllString(name, "-"))
+}
+
 // progressiveLeadingWordDrops is progressiveTrailingWordDrops from the
 // front, for a leading word the bank adds that the place's own name lacks:
 // a kind ("Klub Wedrowki" for the pub "Wędrówki") or an owning company
 // ("LPP CROPP" for "Cropp"). Only tried within a known city, where a short
 // leftover can't wander off to an unrelated place across the country.
 func progressiveLeadingWordDrops(name string) []string {
-	words := strings.Fields(name)
+	words := nameWords(name)
 	var out []string
 	for start := 1; start < len(words); start++ {
 		candidate := strings.Join(words[start:], " ")
@@ -263,7 +280,7 @@ func progressiveLeadingWordDrops(name string) []string {
 // "MEDIA" matches an unrelated business at word_sim 1.0, which would tie
 // the correct "MEDIA MARKT" result under a naive "keep the max" rule).
 func progressiveTrailingWordDrops(name string) []string {
-	words := strings.Fields(name)
+	words := nameWords(name)
 	var out []string
 	for end := len(words) - 1; end >= 1; end-- {
 		candidate := strings.Join(words[:end], " ")

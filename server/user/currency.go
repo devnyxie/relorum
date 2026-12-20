@@ -11,7 +11,7 @@ import (
 )
 
 // A user's primary currency is the one totals add up in: every amount
-// keeps its own currency (accounts, items, goals, the cushion) and converts
+// keeps its own currency (accounts, items, wishes, the cushion) and converts
 // to it at reference rates (see server/fx) only where amounts are added
 // together, so a switch relabels nothing. The first bank connected
 // suggests it.

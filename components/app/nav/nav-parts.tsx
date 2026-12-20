@@ -73,10 +73,10 @@ export function SearchField({
   );
 }
 
-export function AddButton({ onClick }: { onClick: () => void }) {
+export function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <IconTooltip
-      label="Add item"
+      label={label}
       side="bottom"
       onClick={onClick}
       className={cn(

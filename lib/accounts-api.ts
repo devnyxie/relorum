@@ -98,6 +98,7 @@ export interface LoggedTransactionInput {
   date: string;
   title: string;
   category: string | null;
+  note: string;
 }
 
 export function logTransaction(input: LoggedTransactionInput): Promise<{ id: string }> {
@@ -110,4 +111,11 @@ export function editLoggedTransaction(id: string, input: LoggedTransactionInput)
 
 export function deleteLoggedTransaction(id: string): Promise<void> {
   return apiRequest(`/transactions/${id}`, { method: "DELETE" });
+}
+
+export const MAX_TRANSACTION_NOTE_LENGTH = 1000;
+
+// The user's note on any of their transactions; "" removes it.
+export function setTransactionNote(id: string, note: string): Promise<void> {
+  return apiRequest(`/transactions/${id}/note`, jsonInit("PUT", { note }));
 }

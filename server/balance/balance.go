@@ -1,6 +1,6 @@
 // Package balance owns "what is this user's balance": right now, over time,
-// how much of it is on hold, and how much goals set aside. It's a leaf - plain functions over
-// *sql.DB, depending on nothing else in this module - so server/goals
+// how much of it is on hold, and how much wishes set aside. It's a leaf - plain functions over
+// *sql.DB, depending on nothing else in this module - so server/wishes
 // (deposit guardrail) and server/expenses (summary) share one definition
 // without importing each other.
 //
@@ -196,7 +196,7 @@ func Pending(db *sql.DB, s scope.Scope, rates Rates, today time.Time) (float64, 
 	return total, nil
 }
 
-// SetAsideByAccount is what open goals hold on each of the scope's
+// SetAsideByAccount is what open wishes hold on each of the scope's
 // accounts, in the account's own currency (account_set_aside).
 func SetAsideByAccount(db *sql.DB, s scope.Scope) (map[uuid.UUID]float64, error) {
 	rows, err := db.Query(
@@ -209,7 +209,7 @@ func SetAsideByAccount(db *sql.DB, s scope.Scope) (map[uuid.UUID]float64, error)
 	return scanAccountBalances(rows)
 }
 
-// SetAside is what open goals hold across the scope's accounts, worth today.
+// SetAside is what open wishes hold across the scope's accounts, worth today.
 // Each account's share stays in its own currency, so with no conversion
 // involved it never moves on its own.
 func SetAside(db *sql.DB, s scope.Scope, rates Rates, today time.Time) (float64, error) {

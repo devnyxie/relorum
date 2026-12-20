@@ -1,3 +1,5 @@
+import { toISO } from "./domain";
+
 // Pure filter/sort state for the expenses transactions table - no JSX, so
 // it's trivial to unit-test and to share between the URL-sync logic and
 // the API client. Mirrors server/expenses/expenses.go's query param
@@ -8,13 +10,9 @@ export type SortField = "date" | "amount" | "merchant" | "category";
 export type SortDir = "asc" | "desc";
 export type Direction = "credit" | "debit" | undefined;
 
-export const PAGE_SIZE_OPTIONS = [25, 50, 100, 200] as const;
-export type PageSize = (typeof PAGE_SIZE_OPTIONS)[number];
-
 export interface ExpensesFilterState {
   sort: SortField;
   dir: SortDir;
-  limit: PageSize;
   categories: string[];
   q: string;
   dateFrom: string; // "" = unset, else "YYYY-MM-DD"
@@ -43,7 +41,6 @@ export function defaultSortDir(field: SortField): SortDir {
 export const DEFAULT_FILTERS: ExpensesFilterState = {
   sort: "date",
   dir: "desc",
-  limit: 50,
   categories: [],
   q: "",
   dateFrom: "",
@@ -57,13 +54,9 @@ export const DEFAULT_FILTERS: ExpensesFilterState = {
   manual: null,
 };
 
-// Every filter off; the sort and page size stay.
+// Every filter off; the sort and the tab stay.
 export function clearFilters(f: ExpensesFilterState): ExpensesFilterState {
-  return { ...DEFAULT_FILTERS, sort: f.sort, dir: f.dir, limit: f.limit, bank: f.bank, manual: f.manual };
-}
-
-function isPageSize(n: number): n is PageSize {
-  return (PAGE_SIZE_OPTIONS as readonly number[]).includes(n);
+  return { ...DEFAULT_FILTERS, sort: f.sort, dir: f.dir, bank: f.bank, manual: f.manual };
 }
 
 export function parseFiltersFromSearchParams(params: URLSearchParams): ExpensesFilterState {
@@ -72,15 +65,12 @@ export function parseFiltersFromSearchParams(params: URLSearchParams): ExpensesF
     sortRaw === "amount" || sortRaw === "merchant" || sortRaw === "category" ? sortRaw : "date";
   const dirRaw = params.get("dir");
   const dir: SortDir = dirRaw === "asc" || dirRaw === "desc" ? dirRaw : defaultSortDir(sort);
-  const limitRaw = Number(params.get("limit"));
-  const limit: PageSize = isPageSize(limitRaw) ? limitRaw : DEFAULT_FILTERS.limit;
   const directionRaw = params.get("direction");
   const reportedRaw = params.get("reported");
 
   return {
     sort,
     dir,
-    limit,
     categories: params.getAll("category"),
     q: params.get("q") ?? "",
     dateFrom: params.get("date_from") ?? "",
@@ -99,7 +89,6 @@ export function filtersToSearchParams(f: ExpensesFilterState): URLSearchParams {
   const params = new URLSearchParams();
   if (f.sort !== "date") params.set("sort", f.sort);
   if (f.dir !== defaultSortDir(f.sort)) params.set("dir", f.dir);
-  if (f.limit !== DEFAULT_FILTERS.limit) params.set("limit", String(f.limit));
   for (const c of f.categories) params.append("category", c);
   if (f.q) params.set("q", f.q);
   if (f.dateFrom) params.set("date_from", f.dateFrom);
@@ -135,35 +124,28 @@ export function hasActiveFilters(f: ExpensesFilterState): boolean {
   );
 }
 
-function todayISO(offsetDays = 0): string {
+// Local calendar days: a UTC date is a day off near midnight.
+function daysAgo(n: number): string {
   const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return d.toISOString().slice(0, 10);
+  d.setDate(d.getDate() - n);
+  return toISO(d);
 }
 
-function monthStartISO(monthOffset: number): string {
+function monthStart(monthOffset: number): string {
   const d = new Date();
-  d.setDate(1);
-  d.setMonth(d.getMonth() + monthOffset);
-  return d.toISOString().slice(0, 10);
+  return toISO(new Date(d.getFullYear(), d.getMonth() + monthOffset, 1));
 }
 
-function monthEndISO(monthOffset: number): string {
+function monthEnd(monthOffset: number): string {
   const d = new Date();
-  d.setDate(1);
-  d.setMonth(d.getMonth() + monthOffset + 1);
-  d.setDate(0);
-  return d.toISOString().slice(0, 10);
+  return toISO(new Date(d.getFullYear(), d.getMonth() + monthOffset + 1, 0));
 }
 
 export const DATE_PRESETS: { label: string; range: () => { dateFrom: string; dateTo: string } }[] = [
-  { label: "Last 7 days", range: () => ({ dateFrom: todayISO(-7), dateTo: todayISO() }) },
-  { label: "Last 30 days", range: () => ({ dateFrom: todayISO(-30), dateTo: todayISO() }) },
-  { label: "This month", range: () => ({ dateFrom: monthStartISO(0), dateTo: todayISO() }) },
-  {
-    label: "Last month",
-    range: () => ({ dateFrom: monthStartISO(-1), dateTo: monthEndISO(-1) }),
-  },
+  { label: "Last 7 days", range: () => ({ dateFrom: daysAgo(7), dateTo: daysAgo(0) }) },
+  { label: "Last 30 days", range: () => ({ dateFrom: daysAgo(30), dateTo: daysAgo(0) }) },
+  { label: "This month", range: () => ({ dateFrom: monthStart(0), dateTo: daysAgo(0) }) },
+  { label: "Last month", range: () => ({ dateFrom: monthStart(-1), dateTo: monthEnd(-1) }) },
 ];
 
 // One removable chip per active filter, for the "what's applied right

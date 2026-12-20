@@ -30,13 +30,12 @@ import { pickGreeting } from "@/lib/greeting";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ItemRow } from "./item-list";
-import { GoalsWidget } from "./goals-widget";
+import { WishlistWidget } from "./wishlist/wishlist-widget";
 import { NoBankEmpty } from "./no-bank-empty";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { useAppState } from "@/lib/app-state";
 import { useExpensesView } from "@/lib/use-expenses-view";
 import { BalanceCard } from "./balance-card";
-import type { Goal } from "@/lib/goals-api";
 
 interface HomeStats {
   monthlySpend: number;
@@ -171,16 +170,10 @@ export function HomeView({
   items,
   loading,
   selectedId,
-  goals,
-  onNewGoal,
-  onOpenGoal,
 }: {
   items: Item[];
   loading: boolean;
   selectedId?: string | null;
-  goals: Goal[];
-  onNewGoal: () => void;
-  onOpenGoal: (id: string) => void;
 }) {
   const { user } = useAuth();
   const currency = usePrimaryCurrency();
@@ -205,7 +198,7 @@ export function HomeView({
           into content below: the hero number gets its own widget, "due
           this week" is a self-contained tinted chip beside the greeting
           rather than a subtitle line implying it continues the sentence. */}
-      <PageHeader title={greeting}>
+      <PageHeader title={greeting} column="2xl">
         {items.length > 0 && (
         <span className="flex shrink-0 items-center gap-1 rounded-full bg-accent/10 px-2.5 py-1 text-caption2 font-medium text-accent">
           <Clock className="h-3 w-3" />
@@ -243,12 +236,7 @@ export function HomeView({
             ) : (
               <NothingTracked />
             )}
-            <GoalsWidget
-              variant="compact"
-              goals={goals}
-              onOpen={onOpenGoal}
-              onNew={onNewGoal}
-            />
+            <WishlistWidget />
             {items.length > 0 && (
               <>
                 <DueList items={stats.dueSoon} selectedId={selectedId} />
@@ -307,7 +295,7 @@ function HomeBalance() {
     <BalanceCard
       balance={parseFloat(view.current_balance)}
       pending={parseFloat(view.pending_amount)}
-      goals={parseFloat(view.goals_reserve)}
+      setAside={parseFloat(view.set_aside)}
       currency={view.currency}
       primaryRate={view.primary_rate}
     />

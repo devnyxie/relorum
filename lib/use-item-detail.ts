@@ -2,7 +2,7 @@
 
 import { useAppState } from "./app-state";
 import type { IconSelection } from "./icon-selection";
-import type { EndingInput, ShopSource } from "./items-api";
+import type { EndingInput, RuleEdit, RuleSource } from "./items-api";
 import type { EditPayload } from "@/components/app/item-edit-payload";
 
 // Everything ItemDetailBody needs besides `onClose` - one place owning this
@@ -24,8 +24,11 @@ export type ItemDetailProps = {
   onRemoveHistoryEvent: (eventId: string) => void;
   onRemoveHistoryEvents: (eventIds: string[]) => void;
   onDelete: () => void;
-  onFollow: (source: { seriesId: string } | ShopSource) => void;
+  onFollow: (source: RuleSource) => void;
   onUnfollow: (ruleId: string) => void;
+  // Reject on failure; the caller reports them.
+  onAnswer: (transactionId: string, belongs: boolean) => Promise<void>;
+  onUpdateRule: (ruleId: string, edit: RuleEdit) => Promise<void>;
   onAddCharges: (transactionIds: string[]) => void;
   onSetIcon: (selection: IconSelection) => Promise<void>;
   onSetPinned: (pinned: boolean) => void;
@@ -52,6 +55,8 @@ export function useItemDetail(id: string): ItemDetailResult {
     removeItem,
     followAtBank,
     unfollowAtBank,
+    answerQuestion,
+    updateRule,
     addCharges,
     extendInterval,
     addStock,
@@ -84,6 +89,8 @@ export function useItemDetail(id: string): ItemDetailResult {
     onDelete: () => removeItem(item.id),
     onFollow: (source) => followAtBank(item.id, source),
     onUnfollow: (ruleId) => unfollowAtBank(item.id, ruleId),
+    onAnswer: (transactionId, belongs) => answerQuestion(item.id, transactionId, belongs),
+    onUpdateRule: (ruleId, edit) => updateRule(item.id, ruleId, edit),
     onAddCharges: (transactionIds) => addCharges(item.id, transactionIds),
     onSetIcon: (selection) => setIcon(item.id, selection),
     onSetPinned: (pinned) => setPinned(item.id, pinned),

@@ -18,7 +18,7 @@ import (
 )
 
 // DatasetURL is where `relorum import-places` downloads a country's place
-// data: one Parquet file per country, made by db/fsq_import/extract.sql
+// data: one Parquet file per country, made by db/fsq_import/build.sh
 // from Foursquare's open FSQ OS Places dataset (Apache 2.0).
 var DatasetURL = func(country string) string {
 	return "https://github.com/devnyxie/relorum/releases/download/places/places-" + strings.ToLower(country) + ".parquet"

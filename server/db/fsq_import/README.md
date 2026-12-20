@@ -1,44 +1,47 @@
-# Making a country's place data file
+# Making the place data files
 
 Self-hosters load place data with `relorum import-places <country>`, which
 downloads `places-<cc>.parquet` from the
 [`places` release](https://github.com/devnyxie/relorum/releases/tag/places).
 This directory makes those files from Foursquare's open
 [FSQ OS Places](https://docs.foursquare.com/data-products/docs/access-fsq-os-places)
-dataset (Apache 2.0).
+dataset (Apache 2.0), through its official
+[Hugging Face mirror](https://huggingface.co/datasets/foursquare/fsq-os-places).
 
-## Make one
+## Make them
 
-You need DuckDB and a Places Portal token (places.foursquare.com) with the
-"OS Places" dataset enabled. The country must have a row in
-`extract.sql`'s `country_locality_suffixes`.
+You need DuckDB, curl and a Hugging Face read token:
+
+1. Accept the dataset's terms on its Hugging Face page (approved at once).
+2. Create a token of type Read under Settings › Access Tokens.
 
 ```bash
 cd server/db/fsq_import
-FSQ_COUNTRY=CZ FSQ_PLACES_TOKEN=... duckdb < extract.sql
-mv fsq_places_extract.parquet places-cz.parquet
-duckdb -c "SELECT country, count(*) FROM 'places-cz.parquet' GROUP BY 1"
+HF_TOKEN=hf_... ./build.sh            # latest release
+HF_TOKEN=hf_... ./build.sh 2026-12-17 # a given one
 ```
 
-`compose.yml` runs the same in a Debian container if your DuckDB
-misbehaves:
+It downloads the release's places (about 11 GB, cached in
+`~/.cache/fsq-os-places`, or `$FSQ_CACHE`), writes a file per country of
+`countries.csv` to `out/` and prints their counts. About two minutes after
+the download.
+
+A country is added with a row in `countries.csv`: its code, name, and the
+ways its own name trails a city in the data ("Wrocław Polska").
+
+## Publish them
 
 ```bash
-FSQ_COUNTRY=CZ docker compose run --rm -T -e FSQ_COUNTRY duckdb < extract.sql
+gh release upload places out/places-*.parquet --clobber --repo devnyxie/relorum
 ```
 
-DuckDB's Iceberg extension sometimes hangs reading the data (it resolves a
-nonexistent S3 host, see duckdb/duckdb-iceberg#792). Running it again, or
-on another Linux machine, has worked.
+Then update the counts in the release notes and on the docs' Place data
+page, and try one with `relorum import-places <cc>` on a local install.
 
-## Publish it
+## Cleaning
 
-Upload the file to the `places` release, replacing an older one with the
-same name, and add the country to the list on the docs' Place data page.
-Test it with `relorum import-places cz` on a local install.
-
-## Notes
-
-- `locality` is cleaned at extract time: leading postal codes and trailing
-  country names are stripped, because lookups match it exactly.
-- Every lookup is scoped to the user's country, so countries never mix.
+Lookups match `locality` exactly after folding, so `extract.sql` cleans it:
+it drops leading postal codes, anything after a comma, Italian province
+codes and trailing country names, and folds numbered districts ("Praha 2",
+"Paris 12eme Arrondissement") into their city. Places Foursquare marks
+closed, duplicate or otherwise unresolved are left out.

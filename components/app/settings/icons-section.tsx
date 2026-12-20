@@ -20,7 +20,7 @@ export function IconsSection() {
   const removeIcon = async (icon: CustomIcon) => {
     const ok = await confirm({
       title: "Delete this icon?",
-      description: "Items and goals using it go back to their automatic icon.",
+      description: "Items and wishes using it go back to their automatic icon.",
       confirmLabel: "Delete icon",
       destructive: true,
     });
@@ -31,7 +31,7 @@ export function IconsSection() {
     <>
       <SettingsSection
         title="Your icons"
-        description="Images you can pick for any item or goal. PNG, JPEG or WebP."
+        description="Images you can pick for any item or wish. PNG, JPEG or WebP."
         action={
           <Button variant="outline" size="sm" disabled={uploading} onClick={() => fileInputRef.current?.click()}>
             {uploading && <Loader2 className="size-3.5 animate-spin" />}

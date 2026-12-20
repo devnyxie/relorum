@@ -48,24 +48,25 @@ func TestDisconnect_KeepsTheAccountForAReconnect(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO tracked_items (id, user_id, name, type, currency) VALUES ($1,$2,'Bill','obligation','PLN')`, itemID, userID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO item_rules (item_id, user_id, kind, series_id) VALUES ($1,$2,'series',$3)`, itemID, userID, followed); err != nil {
+	if _, err := db.Exec(`INSERT INTO item_rules (item_id, user_id, payee_fingerprint, amount_min, amount_max) VALUES ($1,$2,$3,9,11)`, itemID, userID, "TEST "+followed.String()); err != nil {
 		t.Fatal(err)
 	}
 
 	if err := s.forgetConnection(userID, connID); err != nil {
 		t.Fatalf("forgetConnection: %v", err)
 	}
-	var transactions, series int
+	var transactions, series, rules int
 	var detached bool
 	if err := db.QueryRow(
 		`SELECT (SELECT count(*) FROM transactions WHERE account_id=$1),
 		        (SELECT count(*) FROM payment_series WHERE account_id=$1),
-		        (SELECT connection_id IS NULL FROM accounts WHERE id=$1)`, accountID,
-	).Scan(&transactions, &series, &detached); err != nil {
+		        (SELECT count(*) FROM item_rules WHERE item_id=$2),
+		        (SELECT connection_id IS NULL FROM accounts WHERE id=$1)`, accountID, itemID,
+	).Scan(&transactions, &series, &rules, &detached); err != nil {
 		t.Fatalf("after disconnect: %v", err)
 	}
-	if transactions != 0 || series != 1 || !detached {
-		t.Fatalf("after disconnect: %d transactions, %d series, detached %v; want 0, the followed one, true", transactions, series, detached)
+	if transactions != 0 || series != 0 || rules != 1 || !detached {
+		t.Fatalf("after disconnect: %d transactions, %d series, %d rules, detached %v; want 0, 0, the followed payee, true", transactions, series, rules, detached)
 	}
 
 	if _, err := s.storeSession(userID, "Test Bank", "PL", session("sess-b")); err != nil {

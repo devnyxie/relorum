@@ -195,11 +195,10 @@
      two greens to be confused across. */
   --chart-balance: #30d158;
 
-  /* Goals' one identity color - progress bars, icon tint, calendar chips,
-     and the Balance card's goals pill all use it,
-     so "money set aside for a goal" reads as the same thing everywhere. */
-  --goals: #5e5ce6; /* systemIndigo (dark) */
-  /* Caution/secondary amount: the Flexible safety cushion, goal schedule notes. */
+  /* Money set aside for wishes - progress bars, calendar chips and the
+     Balance card all use it, so it reads as the same thing everywhere. */
+  --set-aside: #5e5ce6; /* systemIndigo (dark) */
+  /* Caution/secondary amount: the Flexible safety cushion, auto-save notes. */
   --expected-spend: #ff9f0a; /* systemOrange (dark) */
 
   /* Tag colours: Apple's system palette (dark), one per key the server
@@ -219,15 +218,13 @@
   --tag-gray: #8e8e93;
 }
 
-/* What every modal overlay puts over the page: a dim and a light blur.
-   It fades in to 0.9999, never 1: Chrome draws a blurred layer one way while
-   it's translucent and another once it's fully opaque, and switching between
-   the two as a fade ends or starts flickers on some GPUs. Set --scrim-level
-   (0-1) to follow a gesture. */
+/* What every modal overlay puts over the page: a plain dim. No backdrop-filter:
+   a fading full-screen blur flickers the page beneath it (Firefox re-blurs it
+   per tile every frame, Chrome switches render paths). Set --scrim-level (0-1)
+   to follow a gesture. */
 @utility scrim {
-  background-color: rgb(0 0 0 / 0.4);
-  backdrop-filter: blur(4px);
-  opacity: calc(0.9999 * var(--scrim-level, 1));
+  background-color: rgb(0 0 0 / 0.5);
+  opacity: var(--scrim-level, 1);
   will-change: opacity;
   transition-property: opacity;
   &[data-starting-style],

@@ -82,3 +82,61 @@ func TestJoin(t *testing.T) {
 	}
 	db.Exec(`DELETE FROM invites WHERE id = $1 OR token_hash IN ($2, $3)`, invite.ID, hashToken(revoked), hashToken(expired))
 }
+
+func TestAdminRoles(t *testing.T) {
+	db := testdb.Open(t)
+	svc := &Service{DB: db}
+	var owner uuid.UUID
+	if err := db.QueryRow(`SELECT id FROM users WHERE role = 'owner'`).Scan(&owner); errors.Is(err, sql.ErrNoRows) {
+		if owner, _, err = newAccount(t, db, ""); err != nil {
+			t.Fatal(err)
+		}
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	join := func() uuid.UUID {
+		t.Helper()
+		token, _, err := CreateInvite(db, owner, "", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, _, err := newAccount(t, db, token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	admin, other, member := join(), join(), join()
+
+	if err := svc.SetRole(admin, Admin); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SetRole(other, Admin); err != nil {
+		t.Fatal(err)
+	}
+	if role, _ := svc.RoleOf(admin); !role.ManagesInstance() {
+		t.Errorf("admin's role = %q", role)
+	}
+	if err := svc.SetRole(owner, Member); !errors.Is(err, ErrOwnerRole) {
+		t.Errorf("demoting the owner = %v", err)
+	}
+	if err := svc.SetRole(member, "owner"); !errors.Is(err, ErrUnknownRole) {
+		t.Errorf("making an owner = %v", err)
+	}
+
+	for name, c := range map[string]struct {
+		actor, target uuid.UUID
+		want          error
+	}{
+		"admin removes a member":  {admin, member, nil},
+		"admin removes an admin":  {admin, other, ErrRemoveAdmin},
+		"admin removes the owner": {admin, owner, ErrRemoveOwner},
+		"owner removes an admin":  {owner, other, nil},
+		"removing yourself":       {admin, admin, ErrNoSuchMember},
+		"nobody":                  {owner, uuid.New(), ErrNoSuchMember},
+	} {
+		if err := svc.RemovableMember(c.actor, c.target); !errors.Is(err, c.want) {
+			t.Errorf("%s = %v, want %v", name, err, c.want)
+		}
+	}
+}

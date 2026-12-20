@@ -92,7 +92,7 @@ export function DateField({
   clearable?: boolean;
   disabled?: boolean;
   format?: (iso: string) => ReactNode;
-  // How many years ahead the calendar can go (a goal's far-off date).
+  // How many years ahead the calendar can go (a far-off save-by date).
   yearsAhead?: number;
 }) {
   const finePointer = useFinePointer();

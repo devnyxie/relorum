@@ -6,11 +6,12 @@ import (
 )
 
 // Thresholds that turn errors into counts, as shares of a typical month's
-// spending so they mean the same on any account.
+// everyday spending (Scenario.MonthSpend) so they mean the same on any
+// account.
 const (
-	// overShare: an answer this far above the truth over-promises - past the
-	// automatic cushion, moving what Flexible shows would really dig in.
-	overShare = 0.15
+	// cushionShare of a month's money out is the automatic cushion: an
+	// answer above the truth by more than that over-promises (Scenario.Cushion).
+	cushionShare = 0.15
 	// freeShare: the truth leaves at least this much free.
 	freeShare = 0.25
 	// jumpShare: a move this big on a quiet day is a jump.
@@ -36,7 +37,8 @@ type Metrics struct {
 	// month was really free.
 	WrongZeroRate float64
 	// Jumps: quiet days where the answer moved, beyond what the balance
-	// itself moved, by more than jumpShare.
+	// itself moved less the recurring payments that were due, by more
+	// than jumpShare.
 	Jumps int
 
 	MeanAbsErrShare, WorstOverShare, WorstUnderShare float64
@@ -53,9 +55,10 @@ func (r Result) metrics(keep func(Day) bool) Metrics {
 	var prev *Day
 	for i := range r.Days {
 		d := r.Days[i]
-		// Spending today lowers the low by as much: only the rest is a jump.
+		// Spending today lowers the low by as much, and a payment that was
+		// due not at all: only the rest is a jump.
 		if d.OK && prev != nil && prev.OK && d.Quiet && keep(d) &&
-			math.Abs((d.Low-prev.Low)-(d.Balance-prev.Balance)) > jumpShare*r.MonthSpend {
+			math.Abs((d.Low-prev.Low)-(d.Balance-prev.Balance-d.Scheduled)) > jumpShare*r.MonthSpend {
 			m.Jumps++
 		}
 		prev = &r.Days[i]
@@ -70,7 +73,7 @@ func (r Result) metrics(keep func(Day) bool) Metrics {
 		e := d.Err()
 		sumAbs += math.Abs(e)
 		m.WorstUnder = math.Min(m.WorstUnder, e)
-		isOver := e > overShare*r.MonthSpend
+		isOver := e > r.Cushion
 		if d.Surprise {
 			surprises++
 			if isOver {

@@ -11,16 +11,10 @@ import (
 
 // An item owns bank charges: each one is an item_events row pointing at its
 // transaction, so a bank-fed item keeps its own schedule like any other and
-// its charges move it along. Charges arrive by a rule (a bill, or every
-// charge from one shop) or by hand. A transaction belongs to at most one
+// its charges move it along. Charges arrive by a rule (see rules.go) or by
+// hand. A transaction belongs to at most one
 // item (item_events_transaction_id_idx), so no monthly total counts it twice.
 // See 00034_items_own_charges.sql.
-
-// Rule kinds as stored, and as the API names them.
-const (
-	ruleBill = "series"
-	ruleShop = "merchant"
-)
 
 var ErrRuleTaken = errors.New("another item already follows this")
 var ErrRuleNotFound = errors.New("rule not found")
@@ -30,8 +24,12 @@ var ErrChargeFromBank = errors.New("a bank charge's date and amount come from th
 // BankSource is what a new item starts from at the bank: a bill, a whole
 // shop, or specific charges.
 type BankSource struct {
-	SeriesID   uuid.NullUUID
-	MerchantID uuid.NullUUID
+	SeriesID uuid.NullUUID
+	// Whole follows everything from the bill's payee, not just the bill;
+	// AmountMin/Max only its payments between those amounts, exactly.
+	Whole                bool
+	AmountMin, AmountMax *float64
+	MerchantID           uuid.NullUUID
 	// AccountID scopes a shop to one account (one person's); unset is
 	// every account.
 	AccountID      uuid.NullUUID
@@ -75,7 +73,7 @@ func CreateFromBank(q Querier, userID uuid.UUID, itemType, name string, page sql
 		return uuid.Nil, err
 	}
 	if source.SeriesID.Valid || source.MerchantID.Valid {
-		if err := AddRule(q, userID, itemID, source.SeriesID, source.MerchantID, source.AccountID, today); err != nil {
+		if err := AddRule(q, userID, itemID, source, today); err != nil {
 			return uuid.Nil, err
 		}
 	}
@@ -111,28 +109,6 @@ func sourceCurrency(q Querier, userID uuid.UUID, source BankSource) (sql.NullStr
 	return currency, err
 }
 
-// Rule is what an item follows at the bank, as shown on the item.
-type Rule struct {
-	ID   uuid.UUID `json:"id"`
-	Kind string    `json:"kind"` // "bill" | "shop"
-	Name string    `json:"name"`
-	// Account is whose charges it follows; nil for a shop on every account.
-	Account *RuleAccount `json:"account"`
-}
-
-type RuleAccount struct {
-	Name string `json:"name"`
-	// The bank's name: the user's own for it, else the bank's.
-	Bank string `json:"bank"`
-}
-
-func apiRuleKind(kind string) string {
-	if kind == ruleShop {
-		return "shop"
-	}
-	return "bill"
-}
-
 // chargeKindSQL is the history kind a charge becomes for the item's type:
 // paying for a consumable is buying more of it, for everything else it's
 // the type's own cycle event.
@@ -145,60 +121,54 @@ const ownChargesSQL = `
 	JOIN accounts ba ON ba.id = t.account_id
 	WHERE ba.user_id = $1 AND t.credit_debit = 'DBIT' AND t.booking_date IS NOT NULL`
 
-// ApplyRules gives every rule the user's charges it matches that no item
-// owns yet and the rule's item hasn't excluded. The most specific claims
-// first: bills, then a shop followed on one account (one person's), then a
-// shop followed on every account - so a household rule never takes a
+// ApplyRules gives every rule the charges it takes (rules.go) that no item
+// owns yet and the rule's item hasn't turned down. The most specific claims
+// first: a rule at one amount, then a payee followed on one account (one
+// person's), then on every account - so a household rule never takes a
 // charge someone's own item follows. Run after every sync and whenever a
-// rule is added.
+// rule changes.
 func ApplyRules(q Querier, userID uuid.UUID) error {
 	touched := map[uuid.UUID]bool{}
-	passes := []struct{ kind, scope string }{
-		{ruleBill, `TRUE`},
-		{ruleShop, `r.account_id IS NOT NULL`},
-		{ruleShop, `r.account_id IS NULL`},
-	}
-	for _, pass := range passes {
-		kind := pass.kind
-		match := `ps.id = r.series_id`
-		if kind == ruleShop {
-			match = `ps.merchant_id = r.merchant_id AND ps.user_id = r.user_id AND (r.account_id IS NULL OR ps.account_id = r.account_id)`
-		}
-		// The rule's unclaimed charges, $1 the user, $2 the rule kind.
+	for _, scope := range []string{
+		`r.amount_min IS NOT NULL`,
+		`r.amount_min IS NULL AND r.account_id IS NOT NULL`,
+		`r.amount_min IS NULL AND r.account_id IS NULL`,
+	} {
 		claimFrom := `
 			FROM item_rules r
 			JOIN tracked_items ti ON ti.id = r.item_id
-			JOIN payment_series ps ON ` + match + `
+			JOIN payment_series ps ON ps.user_id = r.user_id AND ` + rulePayeeSQL + `
 			JOIN transactions t ON t.series_id = ps.id
-			JOIN accounts ba ON ba.id = t.account_id`
+			JOIN accounts ba ON ba.id = t.account_id
+			` + ruleMedianSQL
 		claimWhere := `
-			WHERE r.user_id = $1 AND r.kind = $2 AND ba.user_id = $1 AND ` + pass.scope + `
+			WHERE r.user_id = $1 AND ba.user_id = $1 AND ` + scope + ` AND ` + ruleAccountSQL + `
 			  AND t.credit_debit = 'DBIT' AND t.booking_date IS NOT NULL
-			  AND NOT EXISTS (SELECT 1 FROM item_events e WHERE e.transaction_id = t.id)
-			  AND NOT EXISTS (SELECT 1 FROM item_charge_exclusions x WHERE x.item_id = r.item_id AND x.transaction_id = t.id)`
+			  AND ` + unclaimedSQL + ` AND ` + ruleTakesSQL
 		// A charge the item already has an entry for (logged by hand, or a
 		// charge whose transaction a bank disconnect deleted) is that entry:
 		// link it rather than add the same payment twice. One entry per
 		// charge and one charge per entry.
 		if err := collectItems(q, touched,
-			`UPDATE item_events e SET transaction_id = m.tx_id
+			`UPDATE item_events e SET transaction_id = m.tx_id, occurred_at = m.booked, price = m.amount, currency = m.currency
 			 FROM (
-			   SELECT DISTINCT ON (c.tx_id) c.tx_id, c.event_id FROM (
-			     SELECT DISTINCT ON (e2.id) e2.id AS event_id, t.id AS tx_id `+claimFrom+`
-			     JOIN item_events e2 ON e2.item_id = r.item_id AND e2.transaction_id IS NULL
-			       AND e2.occurred_at = t.booking_date AND e2.price = abs(t.amount) AND e2.currency = t.currency `+claimWhere+`
-			     ORDER BY e2.id, t.id
-			   ) c ORDER BY c.tx_id, c.event_id
+			   SELECT DISTINCT ON (c.tx_id) c.* FROM (
+			     SELECT DISTINCT ON (e2.id) e2.id AS event_id, t.id AS tx_id, t.booking_date AS booked,
+			            abs(t.amount) AS amount, t.currency, abs(e2.occurred_at - t.booking_date) AS gap `+claimFrom+`
+			     JOIN item_events e2 ON e2.item_id = r.item_id AND `+handEntrySQL+claimWhere+`
+			     ORDER BY e2.id, gap, t.id
+			   ) c ORDER BY c.tx_id, c.gap, c.event_id
 			 ) m
 			 WHERE e.id = m.event_id
-			 RETURNING e.item_id`, userID, kind); err != nil {
+			 RETURNING e.item_id`, userID); err != nil {
 			return err
 		}
 		if err := collectItems(q, touched,
 			`INSERT INTO item_events (id, item_id, occurred_at, kind, price, currency, transaction_id)
-			 SELECT gen_random_uuid(), r.item_id, t.booking_date, `+chargeKindSQL+`, abs(t.amount), t.currency, t.id `+claimFrom+claimWhere+`
+			 SELECT DISTINCT ON (t.id) gen_random_uuid(), r.item_id, t.booking_date, `+chargeKindSQL+`, abs(t.amount), t.currency, t.id `+claimFrom+claimWhere+`
+			 ORDER BY t.id, r.created_at
 			 ON CONFLICT DO NOTHING
-			 RETURNING item_id`, userID, kind); err != nil {
+			 RETURNING item_id`, userID); err != nil {
 			return err
 		}
 	}
@@ -207,8 +177,37 @@ func ApplyRules(q Querier, userID uuid.UUID) error {
 			return err
 		}
 	}
+	return syncTrackedSeries(q, userID)
+}
+
+// ApplyRulesForAll runs ApplyRules for everyone who follows something: on
+// boot, so a change to how rules match reaches charges already synced.
+func ApplyRulesForAll(db *sql.DB) error {
+	userIDs, err := scanIDs(db.Query(`SELECT DISTINCT user_id FROM item_rules`))
+	if err != nil {
+		return err
+	}
+	for _, userID := range userIDs {
+		tx, err := db.Begin()
+		if err != nil {
+			return err
+		}
+		if err := ApplyRules(tx, userID); err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
+
+// handEntrySQL matches a hand-logged entry e2 to the bank charge t it
+// records: within a few days, at about its amount or with none given.
+const handEntrySQL = `e2.transaction_id IS NULL
+	AND e2.occurred_at BETWEEN t.booking_date - 5 AND t.booking_date + 5
+	AND (e2.price IS NULL OR (e2.currency = t.currency AND abs(e2.price - abs(t.amount)) <= abs(t.amount) * 0.05))`
 
 // collectItems runs a statement returning item ids and adds them to touched.
 func collectItems(q Querier, touched map[uuid.UUID]bool, query string, args ...any) error {
@@ -225,103 +224,6 @@ func collectItems(q Querier, touched map[uuid.UUID]bool, query string, args ...a
 		touched[id] = true
 	}
 	return rows.Err()
-}
-
-// AddRule makes the item follow a bill (seriesID) or every charge from a
-// shop (merchantID) - on one account (accountID) or all - then claims what
-// it matches.
-func AddRule(q Querier, userID, itemID uuid.UUID, seriesID, merchantID, accountID uuid.NullUUID, today time.Time) error {
-	if _, err := LoadOwned(q, userID, itemID); err != nil {
-		return err
-	}
-	var owned bool
-	var err error
-	switch {
-	case seriesID.Valid:
-		err = q.QueryRow(`SELECT EXISTS(SELECT 1 FROM payment_series WHERE id=$1 AND user_id=$2)`, seriesID.UUID, userID).Scan(&owned)
-	case merchantID.Valid:
-		err = q.QueryRow(
-			`SELECT EXISTS(SELECT 1 FROM payment_series WHERE merchant_id=$1 AND user_id=$2 AND ($3::uuid IS NULL OR account_id=$3))`,
-			merchantID.UUID, userID, accountID,
-		).Scan(&owned)
-	default:
-		return ErrRuleNotFound
-	}
-	if err != nil {
-		return err
-	}
-	if !owned {
-		return ErrRuleNotFound
-	}
-
-	kind := ruleBill
-	if merchantID.Valid {
-		kind = ruleShop
-	} else {
-		accountID = uuid.NullUUID{} // a bill's account is its series'
-	}
-	var taken bool
-	if err := q.QueryRow(
-		`SELECT EXISTS(SELECT 1 FROM item_rules WHERE user_id=$1
-		   AND (series_id=$2 OR (merchant_id=$3 AND account_id IS NOT DISTINCT FROM $4)))`,
-		userID, seriesID, merchantID, accountID,
-	).Scan(&taken); err != nil {
-		return err
-	}
-	if taken {
-		return ErrRuleTaken
-	}
-	if _, err := q.Exec(
-		`INSERT INTO item_rules (item_id, user_id, kind, series_id, merchant_id, account_id) VALUES ($1,$2,$3,$4,$5,$6)`,
-		itemID, userID, kind, seriesID, merchantID, accountID,
-	); err != nil {
-		return err
-	}
-	// An item with no bank charges yet takes the currency its new source
-	// charges in: binding a manual item to a bank prices it like the bank.
-	// Its set price converts along; logged entries keep their own currency.
-	currency, err := sourceCurrency(q, userID, BankSource{SeriesID: seriesID, MerchantID: merchantID, AccountID: accountID})
-	if err != nil {
-		return err
-	}
-	if currency.Valid {
-		if _, err := q.Exec(
-			`UPDATE tracked_items ti SET currency=$2, price=round(ti.price * fx_rate(ti.currency, $2, $3), 2)
-			 WHERE ti.id=$1 AND ti.currency <> $2
-			 AND (ti.price IS NULL OR fx_rate(ti.currency, $2, $3) IS NOT NULL)
-			 AND NOT EXISTS (SELECT 1 FROM item_events e WHERE e.item_id = ti.id AND e.transaction_id IS NOT NULL)`,
-			itemID, currency.String, today,
-		); err != nil {
-			return err
-		}
-	}
-	if seriesID.Valid {
-		// A followed bill is no longer a suggestion and goes by the item's
-		// name; reconcile also keeps a tracked series as the canonical one
-		// when it re-clusters.
-		if _, err := q.Exec(
-			`UPDATE payment_series SET status='tracked', clean_name=(SELECT name FROM tracked_items WHERE id=$2), updated_at=now() WHERE id=$1`,
-			seriesID.UUID, itemID,
-		); err != nil {
-			return err
-		}
-	}
-	return ApplyRules(q, userID)
-}
-
-// RemoveRule stops the item following something. Charges it already owns
-// stay in its history: they happened. Returns the bill's series, if it was
-// one, so the caller can put it back among suggestions.
-func RemoveRule(q Querier, userID, itemID, ruleID uuid.UUID) (uuid.NullUUID, error) {
-	var seriesID uuid.NullUUID
-	err := q.QueryRow(
-		`DELETE FROM item_rules WHERE id=$1 AND item_id=$2 AND user_id=$3 RETURNING series_id`,
-		ruleID, itemID, userID,
-	).Scan(&seriesID)
-	if err == sql.ErrNoRows {
-		return uuid.NullUUID{}, ErrRuleNotFound
-	}
-	return seriesID, err
 }
 
 // AssignCharges puts specific charges on an item by hand. A charge another
@@ -352,11 +254,10 @@ func AssignCharges(q Querier, userID, itemID uuid.UUID, transactionIDs []uuid.UU
 		// The same payment already in the history (logged by hand) becomes
 		// this charge rather than a second entry.
 		res, err := q.Exec(
-			`UPDATE item_events SET transaction_id=$2 WHERE id = (
-			   SELECT e.id FROM item_events e, transactions t
-			   WHERE e.item_id=$1 AND t.id=$2 AND e.transaction_id IS NULL
-			     AND e.occurred_at=t.booking_date AND e.price=abs(t.amount) AND e.currency=t.currency
-			   LIMIT 1)`,
+			`UPDATE item_events e SET transaction_id=t.id, occurred_at=t.booking_date, price=abs(t.amount), currency=t.currency
+			 FROM transactions t WHERE t.id=$2 AND e.id = (
+			   SELECT e2.id FROM item_events e2 WHERE e2.item_id=$1 AND `+handEntrySQL+`
+			   ORDER BY abs(e2.occurred_at - t.booking_date) LIMIT 1)`,
 			itemID, txID,
 		)
 		if err != nil {
@@ -379,7 +280,10 @@ func AssignCharges(q Querier, userID, itemID uuid.UUID, transactionIDs []uuid.UU
 			return err
 		}
 	}
-	return nil
+	if err := followPicked(q, userID, itemID); err != nil {
+		return err
+	}
+	return syncTrackedSeries(q, userID)
 }
 
 // RemoveCharge takes a charge off an item. If one of the item's rules
@@ -406,7 +310,10 @@ func RemoveCharge(q Querier, userID, itemID, eventID uuid.UUID) error {
 			return err
 		}
 	}
-	return refreshFromCharges(q, itemID)
+	if err := refreshFromCharges(q, itemID); err != nil {
+		return err
+	}
+	return syncTrackedSeries(q, userID)
 }
 
 // IsCharge reports whether a history entry is a bank charge (as opposed to
@@ -451,38 +358,25 @@ func refreshFromCharges(q Querier, itemID uuid.UUID) error {
 		return RecomputeStockStats(q, itemID, minDays, maxDays, EventKindForType(itemType))
 	}
 
-	var billInterval sql.NullFloat64
+	// A followed bill's rhythm is its charges' own: the median gap
+	// between them, ignoring a second charge days after the first.
+	var interval sql.NullFloat64
 	if err := q.QueryRow(
-		`SELECT ps.avg_interval_days FROM item_rules r JOIN payment_series ps ON ps.id = r.series_id
-		 WHERE r.item_id = $1 LIMIT 1`,
+		`SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY g.gap) FROM (
+		   SELECT e.occurred_at - lag(e.occurred_at) OVER (ORDER BY e.occurred_at) AS gap
+		   FROM item_events e WHERE e.item_id = $1 AND e.transaction_id IS NOT NULL
+		 ) g
+		 WHERE g.gap >= 5 AND EXISTS (SELECT 1 FROM item_rules r WHERE r.item_id = $1)
+		 HAVING count(*) >= 2`,
 		itemID,
-	).Scan(&billInterval); err != nil && err != sql.ErrNoRows {
+	).Scan(&interval); err != nil && err != sql.ErrNoRows {
 		return err
 	}
-	if !billInterval.Valid || billInterval.Float64 < 1 {
+	if !interval.Valid {
 		return nil
 	}
-	_, err := q.Exec(`UPDATE item_cadence_schedules SET interval_days=$1 WHERE item_id=$2`, int(math.Round(billInterval.Float64)), itemID)
+	_, err := q.Exec(`UPDATE item_cadence_schedules SET interval_days=$1 WHERE item_id=$2`, int(math.Round(interval.Float64)), itemID)
 	return err
-}
-
-// FollowedSeries lists the bills an item follows, so the caller can put
-// them back among suggestions after the item is deleted.
-func FollowedSeries(q Querier, itemID uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := q.Query(`SELECT series_id FROM item_rules WHERE item_id=$1 AND series_id IS NOT NULL`, itemID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
 }
 
 // editablePrice resolves the price an item edit stores. An item that follows

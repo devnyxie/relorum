@@ -103,7 +103,7 @@ export function ItemNotices({
   return null;
 }
 
-function Notice({
+export function Notice({
   icon: Icon,
   tone,
   title,

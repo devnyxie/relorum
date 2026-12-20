@@ -1,20 +1,19 @@
 import type { BankState } from "@/lib/use-bank-status";
 
-export type SetupStepId = "profile" | "bank" | "recurring" | "goals" | "done";
+export type SetupStepId = "profile" | "bank" | "recurring" | "wishlist" | "done";
 
 // What the steps are derived from - real data, never stored wizard progress.
 export interface SetupFacts {
   bankState: BankState;
   // Bank and manual accounts; null while they load.
   accountCount: number | null;
-  goalCount: number;
+  wishCount: number;
 }
 
 interface SetupStep {
   id: SetupStepId;
   label: string;
-  // Left out of the flow when false; recurring payments need a bank, goals
-  // an account to keep their money on.
+  // Left out of the flow when false; recurring payments need a bank.
   available: (facts: SetupFacts) => boolean;
   // Whether the step's own action is done, so the footer offers Continue
   // rather than Skip for now.
@@ -39,11 +38,10 @@ const STEPS: SetupStep[] = [
     satisfied: always,
   },
   {
-    id: "goals",
-    label: "Goals",
-    // Kept while accounts load, like recurring above.
-    available: (f) => f.accountCount !== 0,
-    satisfied: (f) => f.goalCount > 0,
+    id: "wishlist",
+    label: "Wishlist",
+    available: always,
+    satisfied: (f) => f.wishCount > 0,
   },
   { id: "done", label: "Done", available: always, satisfied: always },
 ];

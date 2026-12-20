@@ -21,10 +21,10 @@ import { IconTooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { ItemIcon } from "@/components/app/item-icon";
 import { SidebarNavGroup, type NavChild } from "./sidebar-nav-group";
 import { SidebarReleaseNotes } from "./release-notes";
-import { useAppNav } from "./use-app-nav";
+import { useAppNav, type AppNav } from "./use-app-nav";
 
 export function AppSidebar() {
-  const { currentPage, activeItem, tracked, settings, openAdd: onAdd, openPalette: onOpenPalette, unpin: onUnpin } =
+  const { currentPage, activeItem, tracked, settings, add, openPalette: onOpenPalette, unpin: onUnpin } =
     useAppNav();
   const [settingsOpen, setSettingsOpen] = useNavGroupOpen(currentPage, "settings");
 
@@ -68,7 +68,7 @@ export function AppSidebar() {
               Relorum
             </span>
           </div>
-          <QuickActions onAdd={onAdd} onOpenPalette={onOpenPalette} />
+          <QuickActions add={add} onOpenPalette={onOpenPalette} />
         </SidebarHeader>
 
         <SidebarContent>
@@ -126,7 +126,7 @@ export function AppSidebar() {
 }
 
 // Search + add, right below the brand so neither needs a scroll past the nav.
-function QuickActions({ onAdd, onOpenPalette }: { onAdd: () => void; onOpenPalette: () => void }) {
+function QuickActions({ add, onOpenPalette }: { add: AppNav["add"]; onOpenPalette: () => void }) {
   const { state } = useSidebar();
   const addClass =
     "bg-accent text-accent-foreground hover:bg-accent/90 hover:text-accent-foreground active:bg-accent active:text-accent-foreground";
@@ -141,9 +141,9 @@ function QuickActions({ onAdd, onOpenPalette }: { onAdd: () => void; onOpenPalet
           </SidebarMenuButton>
         </SidebarMenuItem>
         <SidebarMenuItem>
-          <SidebarMenuButton tooltip="Add item" onClick={onAdd} className={addClass}>
+          <SidebarMenuButton tooltip={add.label} onClick={add.run} className={addClass}>
             <Plus />
-            <span>Add item</span>
+            <span>{add.label}</span>
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
@@ -165,8 +165,8 @@ function QuickActions({ onAdd, onOpenPalette }: { onAdd: () => void; onOpenPalet
       </button>
       <button
         type="button"
-        onClick={onAdd}
-        aria-label="Add item"
+        onClick={add.run}
+        aria-label={add.label}
         className={`flex size-8 shrink-0 items-center justify-center rounded-md transition-colors ${addClass}`}
       >
         <Plus className="h-4 w-4" />

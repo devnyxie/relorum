@@ -5,7 +5,7 @@ import { ChevronDown } from "lucide-react";
 import { Select } from "@/components/ui/select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { pickerFieldClass } from "@/components/app/date-field";
-import { DAY_OPTIONS, ordinal } from "@/lib/goal-pace";
+import { DAY_OPTIONS, ordinal } from "@/lib/wish-pace";
 import { useFinePointer } from "@/lib/use-fine-pointer";
 import { cn } from "@/lib/utils";
 

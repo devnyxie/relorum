@@ -60,12 +60,36 @@ export interface Ending {
 // but is in effect until its end; "paused" comes back on resumesOn.
 export type Lifecycle = "active" | "ending" | "paused" | "ended";
 
+// A payee the item follows at the bank (server/items/rules.go).
 export interface ItemRule {
   id: string;
-  kind: "bill" | "shop";
-  name: string;
-  // Whose charges it follows; null for a shop on every account.
+  payee: string;
+  // The amounts it takes, in currency; null takes any.
+  amountMin: number | null;
+  amountMax: number | null;
+  currency: string;
+  // Asks about each new charge until enough were confirmed (settled).
+  checkEach: boolean;
+  settled: boolean;
+  // Asks about the payee's charges near, but outside, its amounts.
+  askOutside: boolean;
+  // Amounts learned from charges (with slack); false once set by hand.
+  learned: boolean;
+  // Whose charges it follows; null for every account.
   account: { name: string; bank: string } | null;
+}
+
+// A charge from a followed payee the item won't take without a yes.
+export interface ChargeQuestion {
+  transactionId: string;
+  ruleId: string;
+  date: string;
+  amount: number;
+  currency: string;
+  payee: string;
+  // check: the payee is still being checked; amount: outside the usual
+  // amount; unusual: far from what it usually charges.
+  reason: "check" | "amount" | "unusual";
 }
 
 export interface Item {
@@ -102,6 +126,7 @@ export interface Item {
   price?: number;
   history: HistoryEvent[];
   rules: ItemRule[];
+  questions: ChargeQuestion[];
   // Set for an item following a whole shop: an average month of its real
   // charges, which is what it costs (see monthlyEquivalent).
   monthlySpend?: number;
@@ -649,13 +674,11 @@ export function isTentativeOccurrence(o: Occurrence): boolean {
   return o.kind === "predicted" && (o.item.type === "consumable" || o.item.type === "durable");
 }
 
-// A goal's next auto-save contribution landing on `date`, deliberately
-// not folded into Occurrence/occurrencesOn above - a goal isn't an Item
-// (no type/category/TYPE_META), and the backend already computed the one
-// next date per goal (server/goals/goals.go's nextScheduledDate), so there
-// is no recurrence rule to expand here, just a same-day check.
-export function goalContributionsOn(
-  goals: {
+// A wish's next auto-save landing on `date`. Not an Occurrence: a wish
+// isn't an Item, and the server already worked out the one next date per
+// wish, so this is a same-day check, not a recurrence to expand.
+export function wishContributionsOn(
+  wishes: {
     id: string;
     name: string;
     iconKey?: string;
@@ -664,14 +687,14 @@ export function goalContributionsOn(
   }[],
   date: Date,
 ): { id: string; name: string; iconKey?: string; customIconId?: string; amount: string }[] {
-  return goals
-    .filter((g) => g.nextContribution && sameDay(fromISO(g.nextContribution.date), date))
-    .map((g) => ({
-      id: g.id,
-      name: g.name,
-      iconKey: g.iconKey,
-      customIconId: g.customIconId,
-      amount: g.nextContribution!.amount,
+  return wishes
+    .filter((w) => w.nextContribution && sameDay(fromISO(w.nextContribution.date), date))
+    .map((w) => ({
+      id: w.id,
+      name: w.name,
+      iconKey: w.iconKey,
+      customIconId: w.customIconId,
+      amount: w.nextContribution!.amount,
     }));
 }
 
@@ -705,7 +728,7 @@ export function isBankFed(item: Item): boolean {
 
 // How an item's amounts arrive: what it follows at the bank, or by hand.
 export function trackingLabel(item: Item): string {
-  return item.rules.length ? item.rules.map((r) => r.name).join(", ") : "Manual";
+  return item.rules.length ? item.rules.map((r) => r.payee).join(", ") : "Manual";
 }
 
 // Consumable/durable use a stored min/max day range (edited as a range),

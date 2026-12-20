@@ -10,7 +10,7 @@ import (
 )
 
 // The rules on top of the projection (server/flexible): status, the
-// month-over-month trend, goals and the cushion.
+// month-over-month trend, wishes and the cushion.
 
 var flexStart = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 

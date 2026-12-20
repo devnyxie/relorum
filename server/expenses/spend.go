@@ -257,7 +257,7 @@ func (l spendLedger) byMonthAndCategory(from, to time.Time) []monthlyTrendPoint 
 		// zero eligible spend (e.g. no bank connected at all) - a nil
 		// slice marshals to JSON null, which crashes the frontend's
 		// `for (const c of point.by_category)` (see day-agenda-list.tsx's
-		// goal_contributions fix for the same nil-slice pattern).
+		// wish_contributions fix for the same nil-slice pattern).
 		point := monthlyTrendPoint{Month: mk, ByCategory: []categoryAmount{}}
 		for _, cat := range cats {
 			point.ByCategory = append(point.ByCategory, categoryAmount{

@@ -90,7 +90,7 @@ func TestAddRule_ConvertsAManualPrice(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CadenceCreate: %v", err)
 	}
-	if err := items.AddRule(f.db, f.userID, manual, uuid.NullUUID{}, valid(shop), valid(eur), f.today); err != nil {
+	if err := items.AddRule(f.db, f.userID, manual, items.BankSource{MerchantID: valid(shop), AccountID: valid(eur)}, f.today); err != nil {
 		t.Fatalf("AddRule: %v", err)
 	}
 

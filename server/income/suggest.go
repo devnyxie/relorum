@@ -194,7 +194,8 @@ func compareUUID(a, b uuid.UUID) int {
 func Suggestions(q Querier, userID uuid.UUID, today time.Time) ([]Suggestion, error) {
 	rows, err := q.Query(
 		`SELECT t.series_id, t.booking_date, t.amount, t.currency,
-		        COALESCE(NULLIF(m.clean_name, ''), NULLIF(ps.clean_name, ''), NULLIF(btrim(t.counterparty_name), ''), 'Income')
+		        COALESCE(CASE WHEN t.title_source <> 'auto' THEN NULLIF(t.clean_merchant_name, '') END,
+		                 NULLIF(m.clean_name, ''), NULLIF(btrim(t.counterparty_name), ''), 'Income')
 		 FROM transactions t
 		 JOIN payment_series ps ON ps.id = t.series_id AND ps.user_id = $1
 		 LEFT JOIN merchants m ON m.id = ps.merchant_id

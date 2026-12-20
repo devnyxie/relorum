@@ -39,14 +39,7 @@ export function SheetToolbar({
       <div className="flex min-w-0 items-center gap-1">{leading}</div>
       <div className="flex shrink-0 items-center gap-1">
         {actions}
-        {menu && (
-          <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="ghost" size="icon-lg" aria-label="More actions" />}>
-              <MoreHorizontal />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">{menu}</DropdownMenuContent>
-          </DropdownMenu>
-        )}
+        {menu && <MoreActionsMenu>{menu}</MoreActionsMenu>}
         {onClose && (
           <Button variant="ghost" size="icon-lg" aria-label="Close" onClick={onClose}>
             <X />
@@ -54,5 +47,16 @@ export function SheetToolbar({
         )}
       </div>
     </header>
+  );
+}
+
+export function MoreActionsMenu({ children }: { children: React.ReactNode }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-lg" aria-label="More actions" />}>
+        <MoreHorizontal />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">{children}</DropdownMenuContent>
+    </DropdownMenu>
   );
 }

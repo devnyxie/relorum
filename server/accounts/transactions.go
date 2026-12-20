@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/devnyxie/relorum/auth"
+	"github.com/devnyxie/relorum/notes"
 	"github.com/devnyxie/relorum/user"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -39,6 +40,7 @@ type TransactionInput struct {
 	Date      string  `json:"date"`
 	Title     string  `json:"title"`
 	Category  *string `json:"category"`
+	Note      string  `json:"note"`
 }
 
 type validTransaction struct {
@@ -47,6 +49,7 @@ type validTransaction struct {
 	date        time.Time
 	title       string
 	category    *string
+	note        string
 }
 
 func (in TransactionInput) validate(today time.Time) (validTransaction, error) {
@@ -75,6 +78,9 @@ func (in TransactionInput) validate(today time.Time) (validTransaction, error) {
 	if in.Category != nil && *in.Category != "" {
 		v.category = in.Category
 	}
+	if v.note, err = notes.Normalize(in.Note); err != nil {
+		return v, err
+	}
 	return v, nil
 }
 
@@ -88,12 +94,16 @@ func (s *Service) LogTransaction(userID uuid.UUID, in TransactionInput) (uuid.UU
 	err = s.inManual(userID, in.AccountID, func(tx *sql.Tx) error {
 		_, err := tx.Exec(
 			`INSERT INTO transactions (id, account_id, account_kind, booking_date, amount, currency, credit_debit,
-			   counterparty_name, clean_merchant_name, clean_merchant_name_manual, category, category_manual, created_at)
-			 SELECT $1, a.id, 'manual', $3, $4, a.currency, $5, $6, $6, true, $7::text, $7::text IS NOT NULL, now()
+			   counterparty_name, clean_merchant_name, title_source, category, category_source, created_at)
+			 SELECT $1, a.id, 'manual', $3, $4, a.currency, $5, $6, $6, 'manual', $7::text,
+			        CASE WHEN $7::text IS NOT NULL THEN 'manual' ELSE 'auto' END, now()
 			 FROM accounts a WHERE a.id = $2`,
 			id, in.AccountID, v.date, v.amount, v.creditDebit, v.title, v.category,
 		)
-		return categoryError(err)
+		if err := categoryError(err); err != nil {
+			return err
+		}
+		return notes.Set(tx, userID, id, v.note)
 	})
 	return id, err
 }
@@ -108,8 +118,8 @@ func (s *Service) EditTransaction(userID, id uuid.UUID, in TransactionInput) err
 	return s.inManual(userID, in.AccountID, func(tx *sql.Tx) error {
 		res, err := tx.Exec(
 			`UPDATE transactions t SET account_id = a.id, currency = a.currency, booking_date = $4, amount = $5,
-			   credit_debit = $6, counterparty_name = $7, clean_merchant_name = $7, clean_merchant_name_manual = true, category = $8::text,
-			   category_manual = $8::text IS NOT NULL
+			   credit_debit = $6, counterparty_name = $7, clean_merchant_name = $7, title_source = 'manual', category = $8::text,
+			   category_source = CASE WHEN $8::text IS NOT NULL THEN 'manual' ELSE 'auto' END
 			 FROM accounts a
 			 WHERE a.id = $3 AND t.id = $1 AND t.account_kind = 'manual'
 			   AND t.account_id IN (SELECT id FROM accounts WHERE user_id = $2)`,
@@ -121,7 +131,7 @@ func (s *Service) EditTransaction(userID, id uuid.UUID, in TransactionInput) err
 		if n, _ := res.RowsAffected(); n == 0 {
 			return errTxNotFound
 		}
-		return nil
+		return notes.Set(tx, userID, id, v.note)
 	})
 }
 
@@ -154,7 +164,7 @@ func transactionError(c *echo.Context, err error) error {
 	case errors.Is(err, errTxNotFound):
 		return c.JSON(404, err.Error())
 	case errors.Is(err, errTxAmount), errors.Is(err, errTxDate), errors.Is(err, errTxTitle),
-		errors.Is(err, errTxDirection), errors.Is(err, errTxCategory):
+		errors.Is(err, errTxDirection), errors.Is(err, errTxCategory), errors.Is(err, notes.ErrTooLong):
 		return c.JSON(400, err.Error())
 	}
 	return errorResponse(c, err)

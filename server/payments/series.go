@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/devnyxie/relorum/recurrence"
 	"math"
 	"time"
 
@@ -53,7 +54,7 @@ func seriesConfidence(occurrenceCount int, avgIntervalDays float64, amountCV flo
 	occurrenceSignal := min(1, float64(occurrenceCount-1)/3.0)
 
 	intervalSignal := 0.0
-	if occurrenceCount >= 2 && avgIntervalDays >= minTwoChargeGapDays {
+	if occurrenceCount >= 2 && avgIntervalDays >= recurrence.MinTwoChargeGapDays {
 		intervalSignal = min(1, avgIntervalDays/30.0)
 	}
 
@@ -129,12 +130,10 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 		firstSeen       time.Time
 		lastSeen        time.Time
 		repIBAN         sql.NullString
-		category        sql.NullString
-		cleanName       sql.NullString
 	}
 
 	rows, err := tx.Query(
-		`SELECT id, occurrence_count, amount_mean, amount_stddev, first_seen, last_seen, representative_creditor_iban, category, clean_name
+		`SELECT id, occurrence_count, amount_mean, amount_stddev, first_seen, last_seen, representative_creditor_iban
 		 FROM payment_series
 		 WHERE account_id = $1 AND fingerprint = $2 AND currency = $3 AND direction = $4`,
 		accountID, fp, currency, direction,
@@ -145,7 +144,7 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 	var candidates []candidate
 	for rows.Next() {
 		var c candidate
-		if err := rows.Scan(&c.id, &c.occurrenceCount, &c.amountMean, &c.amountStddev, &c.firstSeen, &c.lastSeen, &c.repIBAN, &c.category, &c.cleanName); err != nil {
+		if err := rows.Scan(&c.id, &c.occurrenceCount, &c.amountMean, &c.amountStddev, &c.firstSeen, &c.lastSeen, &c.repIBAN); err != nil {
 			rows.Close()
 			return err
 		}
@@ -258,30 +257,6 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 		return err
 	}
 
-	// A series the user already resolved (POST /payment-series/:id/categorize)
-	// carries its own category/clean_name - propagate it onto this newly-
-	// attached transaction too (same *_manual flags a manual edit uses), so
-	// it stays resolved through a later resync rather than reverting.
-	if match.category.Valid {
-		res, err := tx.Exec(
-			`UPDATE transactions SET series_id=$1,
-			   category = CASE WHEN category_manual THEN category ELSE $2 END, category_manual=true,
-			   clean_merchant_name = CASE WHEN clean_merchant_name_manual THEN clean_merchant_name ELSE COALESCE($3, clean_merchant_name) END,
-			   clean_merchant_name_manual=true
-			 WHERE id=$4`,
-			match.id, match.category.String, match.cleanName, txID,
-		)
-		if err != nil {
-			return err
-		}
-		if n, err := res.RowsAffected(); err != nil {
-			return err
-		} else if n == 0 {
-			return errTransactionGone
-		}
-		return tx.Commit()
-	}
-
 	res, err := tx.Exec(`UPDATE transactions SET series_id=$1 WHERE id=$2`, match.id, txID)
 	if err != nil {
 		return err
@@ -292,62 +267,4 @@ func (s *Service) AttachTransactionToSeries(txID, userID uuid.UUID, fp, currency
 		return errTransactionGone
 	}
 	return tx.Commit()
-}
-
-// UpdateSeriesFields partially updates a payment_series' category/clean_name
-// and cascades the change onto every transactions row currently in the
-// series, with the same *_manual flags a direct per-transaction edit uses
-// (see server/expenses.UpdateTransaction) so a later resync/recategorize
-// doesn't revert it - same guarantee AttachTransactionToSeries already gives
-// a transaction that joins the series later. Nil fields are left unchanged
-// (COALESCE), matching UpdateTransaction's own partial-update contract at
-// the single-row level - unlike CategorizePaymentSeries's all-fields-required
-// write, this is meant for editing an already-resolved series, not just
-// resolving an open one.
-func (s *Service) UpdateSeriesFields(seriesID uuid.UUID, category, cleanName *string) error {
-	tx, err := s.DB.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	if _, err := tx.Exec(
-		`UPDATE payment_series SET
-		   category=COALESCE($1, category),
-		   clean_name=COALESCE($2, clean_name),
-		   status = CASE WHEN status IN ('open', 'dismissed') THEN 'categorized' ELSE status END,
-		   updated_at=now()
-		 WHERE id=$3`,
-		category, cleanName, seriesID,
-	); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(
-		`UPDATE transactions SET
-		   category=COALESCE($1, category),
-		   category_manual = CASE WHEN $1::text IS NOT NULL THEN true ELSE category_manual END,
-		   clean_merchant_name=COALESCE($2, clean_merchant_name),
-		   clean_merchant_name_manual = CASE WHEN $2::text IS NOT NULL THEN true ELSE clean_merchant_name_manual END
-		 WHERE series_id=$3`,
-		category, cleanName, seriesID,
-	); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// DetachSeriesFromItem is called once the item's own series_id has
-// already been cleared/deleted (items.go). The series goes back to
-// 'categorized' if it carries its own category, else 'open' - never
-// 'dismissed', which would block a re-link after an accidental delete.
-func (s *Service) DetachSeriesFromItem(seriesID uuid.UUID) error {
-	_, err := s.DB.Exec(
-		`UPDATE payment_series SET
-		   status = CASE WHEN category IS NOT NULL THEN 'categorized' ELSE 'open' END,
-		   clean_name = CASE WHEN category IS NOT NULL THEN clean_name END,
-		   updated_at=now()
-		 WHERE id=$1`,
-		seriesID,
-	)
-	return err
 }

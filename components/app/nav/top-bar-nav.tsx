@@ -76,7 +76,7 @@ export function TopBarNav() {
       </NavigationMenu>
       <div className="ml-auto flex items-center gap-2">
         <SearchField onClick={nav.openPalette} className="w-56" />
-        <AddButton onClick={nav.openAdd} />
+        <AddButton label={nav.add.label} onClick={nav.add.run} />
         <ProfileMenu />
       </div>
     </header>

@@ -3,9 +3,10 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { TODAY } from "./domain";
 import { useItems } from "./use-items";
-import { useGoals } from "./use-goals";
+import { useWishes } from "./use-wishes";
 import { useTags } from "./use-tags";
 import { useMoney } from "./use-money";
+import { useBankPayees } from "./use-bank-payees";
 import { useBankStatus } from "./use-bank-status";
 import { useAccounts } from "./use-accounts";
 import { useCommandPalette } from "@/components/app/command-palette";
@@ -14,16 +15,17 @@ export type ViewMode = "week" | "month" | "year";
 
 type AppState = ReturnType<typeof useItems> &
   ReturnType<typeof useTags> &
-  ReturnType<typeof useGoals> &
+  ReturnType<typeof useWishes> &
   ReturnType<typeof useMoney> &
   ReturnType<typeof useBankStatus> &
+  ReturnType<typeof useBankPayees> &
   ReturnType<typeof useAccounts> & {
     cursor: Date;
     setCursor: (d: Date) => void;
     view: ViewMode;
     setView: (v: ViewMode) => void;
     palette: ReturnType<typeof useCommandPalette>;
-    // An uploaded icon was deleted: items and goals using it fall back to automatic.
+    // An uploaded icon was deleted: items and wishes using it fall back to automatic.
     forgetCustomIcon: (id: string) => void;
   };
 
@@ -59,17 +61,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     },
     [setItemTagsOnly, rememberTags],
   );
-  const goalsState = useGoals();
+  const wishesState = useWishes({ onItemsChanged: itemsState.refreshItems });
   const { applyCustomIconDelete: forgetIconOnItems } = itemsState;
-  const { applyCustomIconDeleteToGoals: forgetIconOnGoals } = goalsState;
+  const { applyCustomIconDeleteToWishes: forgetIconOnWishes } = wishesState;
   const forgetCustomIcon = useCallback(
     (id: string) => {
       forgetIconOnItems(id);
-      forgetIconOnGoals(id);
+      forgetIconOnWishes(id);
     },
-    [forgetIconOnItems, forgetIconOnGoals],
+    [forgetIconOnItems, forgetIconOnWishes],
   );
-  const moneyState = useMoney(goalsState.goals);
+  const moneyState = useMoney(wishesState.wishes);
   const { refreshMoney } = moneyState;
   const { refreshItems } = itemsState;
   const accountsState = useAccounts({ onChanged: refreshMoney });
@@ -81,12 +83,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     refreshAccounts();
   }, [refreshMoney, refreshItems, refreshAccounts]);
   const bankState = useBankStatus({ onSynced: onBankSynced });
-  // Connecting a bank adds accounts; a goal change moves what's set aside.
+  const bankPayeesState = useBankPayees(itemsState.items);
+  // Connecting a bank adds accounts; a wish's money moves what's set aside.
   const { bankConnections } = bankState;
-  const { goals } = goalsState;
+  const { wishes } = wishesState;
   useEffect(() => {
     refreshAccounts();
-  }, [bankConnections, goals, refreshAccounts]);
+  }, [bankConnections, wishes, refreshAccounts]);
   const [cursor, setCursor] = useState<Date>(TODAY);
   const [view, setView] = useState<ViewMode>("month");
   const palette = useCommandPalette();
@@ -97,10 +100,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         ...itemsState,
         ...tagsState,
         setTags,
-        ...goalsState,
+        ...wishesState,
         forgetCustomIcon,
         ...moneyState,
         ...bankState,
+        ...bankPayeesState,
         ...accountsState,
         cursor,
         setCursor,

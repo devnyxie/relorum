@@ -4,13 +4,13 @@ import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { formatPrice, formatWholePrice, shortDate } from "@/lib/domain";
-import { formatInterval } from "@/lib/interval";
-import type { BankAmount, BankBill, BankPayee } from "@/lib/items-api";
+import { every, times } from "@/lib/payee-text";
+import type { BankAmount, BankBill, BankPayee, ItemRef } from "@/lib/items-api";
 import { type BankPick, accountScope, pickKey } from "@/lib/bank-picks";
 import { useSeveralAccounts } from "@/lib/use-several-accounts";
 import { cn, normalizeForSearch } from "@/lib/utils";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import { ItemIcon } from "../item-icon";
+import { PayeeIcon } from "../payee-icon";
 
 const SUGGESTED = 4;
 // Rows shown before "Show all": a shop can have hundreds of charges.
@@ -21,26 +21,57 @@ const expand = { type: "spring", bounce: 0, duration: 0.3 } as const;
 // spend, then rare buys.
 export const suggestedPayees = (payees: BankPayee[]) => payees.slice(0, SUGGESTED);
 
-const every = (days: number) => formatInterval(Math.max(1, Math.round(days))).toLowerCase();
-const times = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-function payeeDetail(payee: BankPayee): string {
+// The item holding everything left in a payee, when one does.
+function heldBy(payee: BankPayee, itemId: string | undefined): string | null {
+  const holders = [...payee.bills.map((b) => b.item ?? b.chargesOn), ...payee.amounts.map((a) => a.item)];
+  if (holders.length === 0 || holders.some((h) => !h)) return null;
+  const names = new Set(holders.map((h) => h!.name));
+  if (holders.every((h) => h!.id === itemId)) return "all added";
+  return names.size === 1 ? `on ${[...names][0]}` : "all on items";
+}
+
+// What picking a row does: add it, nothing (already on this item), move
+// charges another item holds, or follow a bill whose charges are already
+// here. A bill another item follows can't move.
+type RowAction = "Add" | "Added" | "Move" | "Follow" | "Track all" | null;
+
+// Who holds a row, named only when it isn't the item being added to.
+const elsewhere = (holder: ItemRef | null, itemId: string | undefined) => (holder && holder.id !== itemId ? `on ${holder.name}` : null);
+
+function billAction(bill: BankBill, itemId: string | undefined): RowAction {
+  if (bill.item) return rowAction(bill.item, itemId, false);
+  return bill.chargesOn && bill.chargesOn.id === itemId ? "Follow" : "Add";
+}
+
+function rowAction(holder: ItemRef | null, itemId: string | undefined, movable: boolean): RowAction {
+  if (!holder) return "Add";
+  if (holder.id === itemId) return "Added";
+  return movable ? "Move" : null;
+}
+
+function payeeDetail(payee: BankPayee, itemId: string | undefined): string {
   if (payee.kind === "bills" && payee.bills.length > 1) return times(payee.bills.length, "bill");
   if (payee.kind === "bills") {
     const bill = payee.bills[0];
     return [formatPrice(bill.amount, payee.currency), every(bill.avgIntervalDays), times(bill.chargeCount, "charge")].join(" · ");
   }
-  const only = payee.kind === "rare" && payee.amounts.length === 1 && payee.amounts[0].charges.length === 1 ? payee.amounts[0].charges[0] : null;
+  const only =
+    payee.kind === "rare" && payee.bills.length === 0 && payee.amounts.length === 1 && payee.amounts[0].charges.length === 1 ? payee.amounts[0].charges[0] : null;
   if (only) return `${formatPrice(only.amount, payee.currency)} · ${shortDate(only.date)}`;
   const parts = [times(payee.chargeCount, payee.kind === "rare" ? "purchase" : "charge")];
-  if (payee.kind === "shop" && payee.monthlySpend > 0) parts.push(`~${formatWholePrice(payee.monthlySpend, payee.currency)}/mo`);
+  const held = heldBy(payee, itemId);
+  if (held) parts.push(held);
+  else if (payee.kind === "shop" && payee.monthlySpend > 0) parts.push(`~${formatWholePrice(payee.monthlySpend, payee.currency)}/mo`);
   return parts.join(" · ");
 }
 
 // A payee you add as one thing: a single bill, or a single rare purchase.
 function singlePick(payee: BankPayee): BankPick | null {
-  if (payee.kind === "bills" && payee.bills.length === 1) return { kind: "bill", payee, bill: payee.bills[0] };
-  if (payee.kind === "rare" && payee.amounts.length === 1) return { kind: "charges", payee, charges: payee.amounts[0].charges };
+  if (payee.kind === "bills" && payee.bills.length === 1 && !payee.bills[0].item) return { kind: "bill", payee, bill: payee.bills[0] };
+  // Bills here are followed ones, kept on show.
+  if (payee.kind === "rare" && payee.bills.length === 0 && payee.amounts.length === 1 && !payee.amounts[0].item)
+    return { kind: "charges", payee, charges: payee.amounts[0].charges };
   return null;
 }
 
@@ -49,28 +80,49 @@ const rowButton =
 const divided =
   "relative not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:left-15 not-first:before:h-px not-first:before:bg-border";
 
-function Action({ selected, label }: { selected: boolean; label: string }) {
-  return selected ? (
+function Action({ selected, label }: { selected: boolean; label: RowAction }) {
+  if (!label && !selected) return null;
+  return selected || label === "Added" ? (
     <span className="flex shrink-0 items-center gap-1 text-footnote font-medium text-accent">
       <Check className="size-3.5" aria-hidden />
-      Picked
+      {selected ? "Picked" : label}
     </span>
   ) : (
     <span className="shrink-0 text-footnote font-medium text-accent">{label}</span>
   );
 }
 
-// A row inside an opened payee: no icon, a lighter line.
-function InnerRow({ title, detail, selected, onPick }: { title: string; detail: string; selected: boolean; onPick: () => void }) {
+// A row inside an opened payee: no icon, a lighter line. Charges already on
+// the item being added to can't be picked again.
+function InnerRow({
+  title,
+  detail,
+  label,
+  selected,
+  onPick,
+}: {
+  title: string;
+  detail: string;
+  label: RowAction;
+  selected: boolean;
+  onPick: () => void;
+}) {
+  const inert = label === "Added" || label === null;
   return (
     <li className={divided}>
-      <button type="button" onClick={onPick} aria-current={selected || undefined} className={cn(rowButton, "w-full py-2.5", selected && "bg-raised")}>
+      <button
+        type="button"
+        onClick={onPick}
+        disabled={inert}
+        aria-current={selected || undefined}
+        className={cn(rowButton, "w-full py-2.5 disabled:pointer-events-none", selected && "bg-raised")}
+      >
         <span className="w-9 shrink-0" aria-hidden />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-footnote tabular-nums text-foreground">{title}</span>
           <span className="truncate text-caption tabular-nums text-muted-foreground">{detail}</span>
         </span>
-        <Action selected={selected} label="Add" />
+        <Action selected={selected} label={label} />
       </button>
     </li>
   );
@@ -78,7 +130,7 @@ function InnerRow({ title, detail, selected, onPick }: { title: string; detail: 
 
 // Bills, then charges grouped by exact amount: repeats on top, then single
 // charges, newest first.
-function PayeeContents({ payee, selectedKey, onPick }: { payee: BankPayee; selectedKey: string | null; onPick: (pick: BankPick) => void }) {
+function PayeeContents({ payee, itemId, selectedKey, onPick }: PayeeProps) {
   const [showAll, setShowAll] = useState(false);
   const money = (n: number) => formatPrice(n, payee.currency);
   const billPick = (bill: BankBill): BankPick => ({ kind: "bill", payee, bill });
@@ -87,22 +139,37 @@ function PayeeContents({ payee, selectedKey, onPick }: { payee: BankPayee; selec
     ...payee.bills.map((bill) => ({
       key: bill.seriesId,
       title: money(bill.amount),
-      detail: `${every(bill.avgIntervalDays)} · ${times(bill.chargeCount, "charge")}`,
+      detail: [every(bill.avgIntervalDays), times(bill.chargeCount, "charge"), elsewhere(bill.item ?? bill.chargesOn, itemId)]
+        .filter(Boolean)
+        .join(" · "),
+      label: billAction(bill, itemId),
       pick: billPick(bill),
     })),
-    ...payee.amounts.map((amount) => ({
-      key: amount.charges[0].transactionId,
-      title: money(amount.amount),
-      detail: amount.charges.length > 1 ? `${times(amount.charges.length, "time")} · last ${shortDate(amount.charges[0].date)}` : shortDate(amount.charges[0].date),
-      pick: amountPick(amount),
-    })),
+    ...payee.amounts.map((amount) => {
+      const when = amount.charges.length > 1 ? `${times(amount.charges.length, "time")} · last ${shortDate(amount.charges[0].date)}` : shortDate(amount.charges[0].date);
+      return {
+        key: amount.charges[0].transactionId,
+        title: money(amount.amount),
+        detail: [when, elsewhere(amount.item, itemId)].filter(Boolean).join(" · "),
+        // Picking charges another item holds moves them here.
+        label: rowAction(amount.item, itemId, true),
+        pick: amountPick(amount),
+      };
+    }),
   ];
   const shown = showAll ? rows : rows.slice(0, ROWS_SHOWN);
 
   return (
     <ul className="border-t border-border">
       {shown.map((row) => (
-        <InnerRow key={row.key} title={row.title} detail={row.detail} selected={selectedKey === pickKey(row.pick)} onPick={() => onPick(row.pick)} />
+        <InnerRow
+          key={row.key}
+          title={row.title}
+          detail={row.detail}
+          label={row.label}
+          selected={selectedKey === pickKey(row.pick)}
+          onPick={() => onPick(row.pick)}
+        />
       ))}
       {!showAll && rows.length > ROWS_SHOWN && (
         <li>
@@ -122,22 +189,32 @@ function PayeeContents({ payee, selectedKey, onPick }: { payee: BankPayee; selec
 // One payee. A single bill or purchase is one row; anything with more in it
 // opens to show its charges. A shop's row follows everything from it when it
 // can.
-function PayeeRow({ payee, selectedKey, onPick }: { payee: BankPayee; selectedKey: string | null; onPick: (pick: BankPick) => void }) {
+type PayeeProps = {
+  payee: BankPayee;
+  // The item being added to, when there is one.
+  itemId?: string;
+  selectedKey: string | null;
+  onPick: (pick: BankPick) => void;
+};
+
+function PayeeRow({ payee, itemId, selectedKey, onPick }: PayeeProps) {
   const scope = accountScope(payee.account, useSeveralAccounts());
   const single = singlePick(payee);
   const whole: BankPick | null = payee.kind === "shop" && payee.merchantId ? { kind: "shop", payee } : null;
   // Opens on its own when what's picked is inside it.
   const [open, setOpen] = useState(() => !single && selectedKey !== null && containsPick(payee, selectedKey));
   const headPick = single ?? whole;
+  // The every-account row of a shared shop holds only the shop itself.
+  const hasContents = payee.bills.length + payee.amounts.length > 0;
   const selected = headPick !== null && selectedKey === pickKey(headPick);
-  const icon = <ItemIcon item={{ name: payee.name, type: payee.suggestedType }} size="md" />;
+  const icon = <PayeeIcon name={payee.name} />;
   const text = (
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="truncate text-subhead text-foreground">
         {payee.name}
         {scope && <span className="text-muted-foreground"> · {scope}</span>}
       </span>
-      <span className="truncate text-footnote tabular-nums text-muted-foreground">{payeeDetail(payee)}</span>
+      <span className="truncate text-footnote tabular-nums text-muted-foreground">{payeeDetail(payee, itemId)}</span>
     </span>
   );
 
@@ -167,6 +244,7 @@ function PayeeRow({ payee, selectedKey, onPick }: { payee: BankPayee; selectedKe
           {text}
           {whole && <Action selected={selected} label="Track all" />}
         </button>
+        {hasContents && (
         <button
           type="button"
           aria-label={open ? `Hide ${payee.name}` : `Show what's in ${payee.name}`}
@@ -176,11 +254,12 @@ function PayeeRow({ payee, selectedKey, onPick }: { payee: BankPayee; selectedKe
         >
           <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden />
         </button>
+        )}
       </div>
       <AnimatePresence initial={false}>
         {open && (
           <motion.div initial={{ height: 0 }} animate={{ height: "auto" }} exit={{ height: 0 }} transition={expand} className="overflow-hidden">
-            <PayeeContents payee={payee} selectedKey={selectedKey} onPick={onPick} />
+            <PayeeContents payee={payee} itemId={itemId} selectedKey={selectedKey} onPick={onPick} />
           </motion.div>
         )}
       </AnimatePresence>
@@ -192,11 +271,46 @@ function containsPick(payee: BankPayee, key: string): boolean {
   return payee.bills.some((b) => key === `bill:${b.seriesId}`) || payee.amounts.some((a) => a.charges.some((c) => key.includes(c.transactionId)));
 }
 
-export function PayeeList({ payees, selectedKey, onPick }: { payees: BankPayee[]; selectedKey: string | null; onPick: (pick: BankPick) => void }) {
+type ListProps = Omit<PayeeProps, "payee"> & { payees: BankPayee[] };
+
+const bar = "animate-pulse rounded-full bg-foreground/[0.06]";
+
+// The first load only - later opens have the list in hand. Laid out like
+// the list it stands in for (heading, SUGGESTED rows, the search link), so
+// the swap changes what's shown, not where anything is.
+export function PayeesPlaceholder() {
+  return (
+    <div className="flex flex-col gap-2" aria-busy aria-label="Loading payments">
+      <span className="flex h-4 items-center">
+        <span className={cn(bar, "h-2 w-28")} />
+      </span>
+      <ul className="flex flex-col overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
+        {Array.from({ length: SUGGESTED }, (_, i) => (
+          <li key={i} className={cn(divided, "flex items-center gap-3 px-3 py-3")}>
+            <span className="size-9 shrink-0 animate-pulse rounded-lg bg-foreground/[0.06]" />
+            <span className="flex flex-1 flex-col">
+              <span className="flex h-[22.5px] items-center">
+                <span className={cn(bar, "h-2.5")} style={{ width: `${[46, 38, 52, 34][i]}%` }} />
+              </span>
+              <span className="flex h-[19.5px] items-center">
+                <span className={cn(bar, "h-2")} style={{ width: `${[28, 34, 24, 30][i]}%` }} />
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <span className="flex h-[27.5px] items-center px-1">
+        <span className={cn(bar, "h-2 w-36")} />
+      </span>
+    </div>
+  );
+}
+
+export function PayeeList({ payees, itemId, selectedKey, onPick }: ListProps) {
   return (
     <ul className="flex flex-col overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
       {payees.map((payee) => (
-        <PayeeRow key={payee.key} payee={payee} selectedKey={selectedKey} onPick={onPick} />
+        <PayeeRow key={payee.key} payee={payee} itemId={itemId} selectedKey={selectedKey} onPick={onPick} />
       ))}
     </ul>
   );
@@ -204,7 +318,7 @@ export function PayeeList({ payees, selectedKey, onPick }: { payees: BankPayee[]
 
 // Everything the bank found, searchable. The list grows with its results
 // instead of scrolling inside a fixed box; the sheet itself scrolls.
-export function PayeeSearch({ payees, selectedKey, onPick }: { payees: BankPayee[]; selectedKey: string | null; onPick: (pick: BankPick) => void }) {
+export function PayeeSearch({ payees, itemId, selectedKey, onPick }: ListProps) {
   const [query, setQuery] = useState("");
   const needle = normalizeForSearch(query.trim());
   const results = payees.filter(
@@ -223,7 +337,7 @@ export function PayeeSearch({ payees, selectedKey, onPick }: { payees: BankPayee
         <InputGroupInput autoFocus aria-label="Search payments" placeholder="Search payments" value={query} onChange={(e) => setQuery(e.target.value)} />
       </InputGroup>
       {results.length ? (
-        <PayeeList payees={results} selectedKey={selectedKey} onPick={onPick} />
+        <PayeeList payees={results} itemId={itemId} selectedKey={selectedKey} onPick={onPick} />
       ) : (
         <p className="py-3 text-footnote text-muted-foreground">No payment matches &ldquo;{query.trim()}&rdquo;.</p>
       )}

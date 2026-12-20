@@ -54,6 +54,8 @@ type DueBill struct {
 	ID     string
 	Amount float64 // positive: money out
 	Due    time.Time
+	// Untracked: found from its charges, not from a tracked item.
+	Untracked bool
 }
 
 // Project is the projected low; see Explain.
@@ -63,12 +65,13 @@ func Project(k Known) (float64, bool) {
 }
 
 // Explain projects the balance: from today's, money goes out as everyday
-// spending at its recent daily rate and as each tracked bill falls due
-// again, and other income comes in on schedule, up to the day the main
+// spending at its recent daily rate and as each bill - tracked, or a
+// series that charges like one - falls due again, and other income comes in on schedule, up to the day the main
 // income next arrives. Whether a bill or pay already came this cycle is
 // read from its own payments, never from the calendar, so neither moving a
 // day or two changes the answer. Needs the income from the user's setup.
 func Explain(k Known) (Projection, bool) {
+	k, untracked := labelUntrackedBills(k)
 	main, ok := mainIncome(k)
 	if !ok {
 		return Projection{}, false
@@ -92,7 +95,7 @@ func Explain(k Known) (Projection, bool) {
 	for _, b := range bills(k) {
 		for _, d := range b.dueBefore(today, end) {
 			moves[d] -= b.amount
-			p.Bills = append(p.Bills, DueBill{ID: b.id, Amount: b.amount, Due: d})
+			p.Bills = append(p.Bills, DueBill{ID: b.id, Amount: b.amount, Due: d, Untracked: untracked[b.id]})
 		}
 	}
 	slices.SortStableFunc(p.Bills, func(a, b DueBill) int { return a.Due.Compare(b.Due) })
@@ -394,7 +397,7 @@ func everydaySpending(k Known) (spending, bool) {
 	var everyday []Txn
 	total := 0.0
 	for _, t := range k.Txns {
-		if t.Income == "" && t.Bill == "" && t.Date.After(from) && !t.Date.After(today) {
+		if t.Income == "" && t.Bill == "" && !t.Wish && t.Date.After(from) && !t.Date.After(today) {
 			everyday = append(everyday, t)
 			total -= t.Amount
 		}

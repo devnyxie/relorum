@@ -4,17 +4,17 @@ import { motion } from "motion/react";
 import type { FlexibleSummary } from "@/lib/bank-api";
 import { cn } from "@/lib/utils";
 
-// How the expected low splits: what goals keep, the safety cushion, and
+// How the expected low splits: what wishes keep set aside, the safety cushion, and
 // what's ready to move - the same bar on the Flexible card and in its sheet.
 export function FlexibleAllocationBar({ flexible, className }: { flexible: FlexibleSummary; className?: string }) {
   const lowest = parseFloat(flexible.projected_low);
   if (lowest <= 0) return null;
-  const goalsShare = Math.min(parseFloat(flexible.goals_reserve), lowest);
-  const cushionShare = Math.min(parseFloat(flexible.cushion), lowest - goalsShare);
-  const ready = Math.max(0, lowest - goalsShare - cushionShare);
+  const setAsideShare = Math.min(parseFloat(flexible.set_aside), lowest);
+  const cushionShare = Math.min(parseFloat(flexible.cushion), lowest - setAsideShare);
+  const ready = Math.max(0, lowest - setAsideShare - cushionShare);
   const pct = (n: number) => `${(n / lowest) * 100}%`;
   const segments = [
-    { value: goalsShare, color: "var(--goals)" },
+    { value: setAsideShare, color: "var(--set-aside)" },
     { value: cushionShare, color: "var(--expected-spend)" },
     { value: ready, color: "var(--type-consumable)" },
   ].filter((seg) => seg.value > 0);

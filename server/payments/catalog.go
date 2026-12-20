@@ -114,7 +114,7 @@ func (s *Service) retireMerchantPatterns(current map[string]uuid.UUID) error {
 				_, err = tx.Exec(`
 					UPDATE item_rules r SET merchant_id = $2 WHERE r.merchant_id = $1
 					  AND NOT EXISTS (SELECT 1 FROM item_rules d WHERE d.merchant_id = $2
-					    AND d.user_id = r.user_id AND d.account_id IS NOT DISTINCT FROM r.account_id)`, r.id, target)
+					    AND d.item_id = r.item_id AND d.account_id IS NOT DISTINCT FROM r.account_id)`, r.id, target)
 			}
 			if err == nil {
 				_, err = tx.Exec(`DELETE FROM merchants WHERE id = $1`, r.id)

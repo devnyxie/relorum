@@ -7,6 +7,7 @@ function item(over: Partial<Item>): Item {
     name: "Item",
     type: "subscription",
     tags: [],
+    questions: [],
     avgIntervalDays: 30,
     stockCount: 0,
     lastLogged: "2026-01-01",

@@ -3,7 +3,7 @@
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 
-// Building blocks shared by the item and goal detail pages.
+// Building blocks shared by the item and wish detail sheets.
 
 export function DetailIdentity({
   icon,

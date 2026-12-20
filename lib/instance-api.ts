@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { apiRequest, apiUrl } from "./api-config";
+import type { Role } from "./auth-api";
 import type { ReportReason } from "./bank-api";
 
 // What this self-hosted instance offers; see server/instance.
@@ -60,7 +61,7 @@ export interface Member {
   first_name: string;
   last_name: string;
   email: string;
-  role: "owner" | "member";
+  role: Role;
   created_at: string;
   avatar_updated_at: string | null;
 }
@@ -73,12 +74,15 @@ export const createInvite = (input: { note?: string; days?: number }) =>
 export const revokeInvite = (id: string) => apiRequest<void>(`/instance/invites/${id}`, { method: "DELETE" });
 export const listMembers = () => apiRequest<Member[]>("/instance/members");
 export const removeMember = (id: string) => apiRequest<void>(`/instance/members/${id}`, { method: "DELETE" });
+// Owner only.
+export const setMemberRole = (id: string, role: Exclude<Role, "owner">) =>
+  apiRequest<void>(`/instance/members/${id}/role`, { method: "PUT", body: JSON.stringify({ role }) });
 
 export function inviteLink(token: string): string {
   return `${window.location.origin}/signup?invite=${encodeURIComponent(token)}`;
 }
 
-// Owner only, like every /instance route except the status and invite preview.
+// Owner and admins, like every /instance route except the status and invite preview.
 export interface ReportedTransaction {
   id: string;
   reporter_email: string;

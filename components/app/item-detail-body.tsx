@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import type { BankPick } from "@/lib/bank-picks";
 import { openEnding } from "@/lib/domain";
 import type { ItemDetailProps } from "@/lib/use-item-detail";
 import { saveWithFeedback } from "@/lib/save";
 import { cn } from "@/lib/utils";
-import { AddFromBankModal } from "./add-from-bank-modal";
+import { LinkBankDialog } from "./link-bank/link-bank-dialog";
 import { DetailSection } from "./detail-layout";
 import { IconPickerModal } from "./icon-picker-modal";
 import { useDeleteItem } from "./item-delete";
@@ -18,6 +17,7 @@ import { ItemHistory } from "./item-history";
 import { ItemMetrics } from "./item-metrics";
 import { EndBanner, EndDialog, resumeItem } from "./item-ending";
 import { ItemNotices } from "./item-notices";
+import { ChargeQuestions } from "./charge-questions";
 import { ItemNotesField } from "./item-notes-field";
 import { useScrolled } from "./sheet-toolbar";
 
@@ -48,6 +48,8 @@ export function ItemDetailBody({
   onDelete,
   onFollow,
   onUnfollow,
+  onAnswer,
+  onUpdateRule,
   onAddCharges,
   onSetIcon,
   onSetPinned,
@@ -90,12 +92,6 @@ export function ItemDetailBody({
     onDelete: requestDelete,
     onPickIcon: () => setIconPickerOpen(true),
     onEdit,
-  };
-
-  const pickFromBank = (pick: BankPick) => {
-    if (pick.kind === "bill") onFollow({ seriesId: pick.bill.seriesId });
-    else if (pick.kind === "shop") onFollow({ merchantId: pick.payee.merchantId!, accountId: pick.payee.account?.id });
-    else onAddCharges(pick.charges.map((c) => c.transactionId));
   };
 
   // An item that's over steps its numbers and record back; its notes don't.
@@ -141,6 +137,7 @@ export function ItemDetailBody({
           onExtend={onExtend}
           onLog={onLog}
         />
+        <ChargeQuestions item={item} onAnswer={onAnswer} onUpdateRule={onUpdateRule} />
 
         <div className={quiet}>
           <ItemMetrics item={item} onEdit={onEdit} />
@@ -150,6 +147,7 @@ export function ItemDetailBody({
             onAdjustStockCount={onAdjustStockCount}
             onLinkBank={() => setBankPickerOpen(true)}
             onUnfollow={onUnfollow}
+            onUpdateRule={onUpdateRule}
           />
         </div>
 
@@ -182,7 +180,14 @@ export function ItemDetailBody({
         onRemove={onRemoveEnding}
         onClose={() => setEnding(null)}
       />
-      <AddFromBankModal item={item} open={bankPickerOpen} onClose={() => setBankPickerOpen(false)} onPick={pickFromBank} />
+      <LinkBankDialog
+        item={item}
+        open={bankPickerOpen}
+        onClose={() => setBankPickerOpen(false)}
+        onFollow={onFollow}
+        onUnfollow={onUnfollow}
+        onAddCharges={onAddCharges}
+      />
       <IconPickerModal
         name={item.name}
         open={iconPickerOpen}

@@ -17,17 +17,17 @@ import { ApproxPrimary } from "./approx-primary";
 import { AutosaveText } from "./autosave-field";
 import { BalanceOverTimeCard } from "./balance-over-time";
 import type { TooltipActivation } from "./chart-tooltip-activation";
-import { GoalIcon } from "./goal-icon";
+import { WishIcon } from "./wishlist/wish-picture";
 import { GLASS } from "./glass";
 import { editTarget, LogTransactionSheet, type LogTarget } from "./log-transaction-sheet";
 
 const cardStyle = { "--card-spacing": "1.5rem" } as React.CSSProperties;
 
 // A manual account's page on Expenses: the balance its owner states (tap
-// to update), what's free after goals, how it moved, the transactions they
+// to update), what's free after wishes, how it moved, the transactions they
 // logged by hand and each balance update.
 export function ManualAccountView({ account, activation }: { account: Account; activation: TooltipActivation }) {
-  const { setAccountBalance, goals, openGoalDetail } = useAppState();
+  const { setAccountBalance, wishes, openWish } = useAppState();
   const [entries, setEntries] = useState<BalanceEntry[] | null>(null);
   const [history, setHistory] = useState<HistoryPoint[]>([]);
   const [logged, setLogged] = useState<ExpenseTransaction[] | null>(null);
@@ -54,11 +54,11 @@ export function ManualAccountView({ account, activation }: { account: Account; a
   const balance = parseFloat(account.balance ?? "0");
   const setAside = parseFloat(account.setAside);
   const updated = entries?.[0]?.date;
-  const goalsHere = goals
-    .filter((g) => !g.completed)
-    .flatMap((g) => {
-      const h = g.holdings.find((h) => h.accountId === account.id);
-      return h ? [{ goal: g, amount: parseFloat(h.amount) }] : [];
+  const wishesHere = wishes
+    .filter((w) => !w.outcome)
+    .flatMap((w) => {
+      const h = w.holdings.find((h) => h.accountId === account.id);
+      return h ? [{ wish: w, amount: parseFloat(h.amount) }] : [];
     });
   const points = history.map((p) => ({ date: p.date, balance: parseFloat(p.balance) }));
 
@@ -97,20 +97,20 @@ export function ManualAccountView({ account, activation }: { account: Account; a
             <span className="mt-1 text-display font-semibold tracking-tight tabular-nums text-foreground">
               <AnimatedNumber value={Math.max(0, balance - setAside)} currency={account.currency} />
             </span>
-            {goalsHere.length === 0 ? (
-              <span className="text-caption text-muted-foreground">Nothing set aside for goals here</span>
+            {wishesHere.length === 0 ? (
+              <span className="text-caption text-muted-foreground">Nothing set aside for wishes here</span>
             ) : (
               <ul className="mt-1 flex flex-col gap-1.5">
-                {goalsHere.map(({ goal, amount }) => (
-                  <li key={goal.id}>
+                {wishesHere.map(({ wish, amount }) => (
+                  <li key={wish.id}>
                     <button
                       type="button"
-                      onClick={() => openGoalDetail(goal.id)}
+                      onClick={() => openWish(wish.id)}
                       className="flex w-full items-center justify-between gap-3 text-left text-caption outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                     >
                       <span className="flex min-w-0 items-center gap-2">
-                        <GoalIcon iconKey={goal.iconKey} customIconId={goal.customIconId} size="sm" />
-                        <span className="truncate text-muted-foreground">{goal.name}</span>
+                        <WishIcon wish={wish} size="sm" />
+                        <span className="truncate text-muted-foreground">{wish.name}</span>
                       </span>
                       <span className="shrink-0 tabular-nums text-foreground">{formatPrice(amount, account.currency)}</span>
                     </button>

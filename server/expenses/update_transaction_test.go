@@ -1,14 +1,10 @@
 package expenses
 
-// Connects to the same dev Postgres as server/payments/series_test.go's
-// testDB (same skip-cleanly-if-unreachable convention) - UpdateTransaction's
-// series/tracked-item branching is exactly the SQL join logic this bug fix
-// is about, so it's worth exercising through the real handler rather than
-// only through payments.UpdateSeriesFields in isolation.
+// Exercises PATCH /bank/transactions/:id through the real handler, against
+// the test Postgres (testdb).
 
 import (
 	"database/sql"
-	"encoding/json"
 	"github.com/devnyxie/relorum/internal/testdb"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devnyxie/relorum/labels"
 	"github.com/devnyxie/relorum/payments"
 	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -101,7 +98,7 @@ func updateTxInsertTrackedItem(t *testing.T, db *sql.DB, userID, seriesID uuid.U
 		t.Fatalf("creating test tracked item: %v", err)
 	}
 	if _, err := db.Exec(
-		`INSERT INTO item_rules (item_id, user_id, kind, series_id) VALUES ($1,$2,'series',$3)`,
+		`INSERT INTO item_rules (item_id, user_id, payee_fingerprint) SELECT $1, $2, fingerprint FROM payment_series WHERE id=$3`,
 		itemID, userID, seriesID,
 	); err != nil {
 		t.Fatalf("making test item follow its bill: %v", err)
@@ -154,178 +151,133 @@ func TestUpdateTransaction_NoSeries_UpdatesOnlyThatRow(t *testing.T) {
 	}
 }
 
-// TestUpdateTransaction_SeriesWithoutTrackedItem_CascadesToSibling is the
-// bug this fix addresses: editing a recurring payment (e.g. rent, clustered
-// into a payment_series but not yet tracked as an item) must update every
-// transaction already in the cluster, not just the one edited.
-func TestUpdateTransaction_SeriesWithoutTrackedItem_CascadesToSibling(t *testing.T) {
-	db := updateTxTestDB(t)
+// updateTxInSeries is two of the same recurring payment, clustered together.
+func updateTxInSeries(t *testing.T, db *sql.DB) (userID, seriesID, tx1, tx2 uuid.UUID) {
+	t.Helper()
 	userID, accountID := updateTxFixture(t, db)
-	seriesID := updateTxInsertSeries(t, db, userID)
-	tx1 := updateTxInsertTransaction(t, db, accountID)
-	tx2 := updateTxInsertTransaction(t, db, accountID)
-	if _, err := db.Exec(`UPDATE transactions SET series_id=$1 WHERE id IN ($2,$3)`, seriesID, tx1, tx2); err != nil {
+	seriesID = updateTxInsertSeries(t, db, userID)
+	tx1 = updateTxInsertTransaction(t, db, accountID)
+	tx2 = updateTxInsertTransaction(t, db, accountID)
+	if _, err := db.Exec(`UPDATE transactions SET series_id=$1, fingerprint='RENT FINGERPRINT' WHERE id IN ($2,$3)`, seriesID, tx1, tx2); err != nil {
 		t.Fatalf("linking transactions to series: %v", err)
 	}
-	svc := &Service{DB: db, Payments: &payments.Service{DB: db}}
+	return userID, seriesID, tx1, tx2
+}
 
-	c, rec := newPatchContext(t, userID, tx1, `{"category":"Bills & Subscriptions","title":"Rent"}`)
+func patch(t *testing.T, svc *Service, userID, txID uuid.UUID, body string) {
+	t.Helper()
+	c, rec := newPatchContext(t, userID, txID, body)
 	if err := svc.UpdateTransaction(c); err != nil {
-		t.Fatalf("UpdateTransaction: %v", err)
+		t.Fatalf("UpdateTransaction %s: %v", body, err)
 	}
 	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-
-	rows, err := db.Query(`SELECT category, clean_merchant_name FROM transactions WHERE id IN ($1,$2)`, tx1, tx2)
-	if err != nil {
-		t.Fatalf("reading transactions: %v", err)
-	}
-	defer rows.Close()
-	count := 0
-	for rows.Next() {
-		count++
-		var category, name string
-		if err := rows.Scan(&category, &name); err != nil {
-			t.Fatalf("scanning row: %v", err)
-		}
-		if category != "Bills & Subscriptions" || name != "Rent" {
-			t.Errorf("transaction = (%q, %q), want (%q, %q) on both clustered rows", category, name, "Bills & Subscriptions", "Rent")
-		}
-	}
-	if count != 2 {
-		t.Fatalf("expected 2 transactions to reflect the edit, scanned %d", count)
+		t.Fatalf("%s: status = %d, body = %s", body, rec.Code, rec.Body.String())
 	}
 }
 
-// TestUpdateTransaction_TrackedItem_TitleRejectedCategoryCascades covers the
-// item-linked case: the tracked item's name is canonical, so a title edit
-// on one of its transactions is rejected (409, pointing at the item)
-// instead of silently drifting from the item's name - but a category edit,
-// a separate taxonomy from the item's own category, still cascades.
-func TestUpdateTransaction_TrackedItem_TitleRejectedCategoryCascades(t *testing.T) {
+func label(t *testing.T, db *sql.DB, txID uuid.UUID) (category, title, categorySource, titleSource string) {
+	t.Helper()
+	var cat, name sql.NullString
+	if err := db.QueryRow(`SELECT category, clean_merchant_name, category_source, title_source FROM transactions WHERE id=$1`, txID).
+		Scan(&cat, &name, &categorySource, &titleSource); err != nil {
+		t.Fatalf("reading transaction: %v", err)
+	}
+	return cat.String, name.String, categorySource, titleSource
+}
+
+// Editing a recurring payment for the whole payee relabels the payments
+// already there and, through the rule it saves, the next ones.
+func TestUpdateTransaction_PayeeScope_RelabelsPastAndFuture(t *testing.T) {
 	db := updateTxTestDB(t)
-	userID, accountID := updateTxFixture(t, db)
-	seriesID := updateTxInsertSeries(t, db, userID)
+	userID, seriesID, tx1, tx2 := updateTxInSeries(t, db)
+	svc := &Service{DB: db, Payments: &payments.Service{DB: db}}
+
+	patch(t, svc, userID, tx1, `{"category":"Bills & Subscriptions","title":"Rent","scope":{"match":"payee","future":true}}`)
+	for _, id := range []uuid.UUID{tx1, tx2} {
+		if cat, name, cs, ts := label(t, db, id); cat != "Bills & Subscriptions" || name != "Rent" || cs != "rule" || ts != "rule" {
+			t.Errorf("transaction = (%q, %q, %s, %s), want the rule's label", cat, name, cs, ts)
+		}
+	}
+
+	_, accountID := updateTxAccount(t, db, userID)
+	next := updateTxInsertTransaction(t, db, accountID)
+	if _, err := db.Exec(`UPDATE transactions SET series_id=$1 WHERE id=$2`, seriesID, next); err != nil {
+		t.Fatal(err)
+	}
+	if err := labels.Apply(db, userID); err != nil {
+		t.Fatalf("labels.Apply: %v", err)
+	}
+	if cat, name, _, _ := label(t, db, next); cat != "Bills & Subscriptions" || name != "Rent" {
+		t.Errorf("next payment = (%q, %q), want the rule's label", cat, name)
+	}
+}
+
+// A payment an item follows keeps its item's name: renaming it relabels the
+// payments and leaves the item alone.
+func TestUpdateTransaction_TrackedItem_KeepsItemName(t *testing.T) {
+	db := updateTxTestDB(t)
+	userID, seriesID, tx1, tx2 := updateTxInSeries(t, db)
 	itemID := updateTxInsertTrackedItem(t, db, userID, seriesID, "Rent")
-	tx1 := updateTxInsertTransaction(t, db, accountID)
-	tx2 := updateTxInsertTransaction(t, db, accountID)
-	if _, err := db.Exec(`UPDATE transactions SET series_id=$1 WHERE id IN ($2,$3)`, seriesID, tx1, tx2); err != nil {
-		t.Fatalf("linking transactions to series: %v", err)
-	}
 	svc := &Service{DB: db, Payments: &payments.Service{DB: db}}
 
-	titleC, titleRec := newPatchContext(t, userID, tx1, `{"title":"Apartment Rent"}`)
-	if err := svc.UpdateTransaction(titleC); err != nil {
-		t.Fatalf("UpdateTransaction (title): %v", err)
+	patch(t, svc, userID, tx1, `{"title":"Apartment Rent","scope":{"match":"payee","future":true}}`)
+	patch(t, svc, userID, tx1, `{"category":"Bills & Subscriptions","scope":{"match":"payee","future":true}}`)
+	var itemName string
+	if err := db.QueryRow(`SELECT name FROM tracked_items WHERE id=$1`, itemID).Scan(&itemName); err != nil {
+		t.Fatal(err)
 	}
-	if titleRec.Code != http.StatusConflict {
-		t.Fatalf("status = %d, want 409, body = %s", titleRec.Code, titleRec.Body.String())
-	}
-	var body map[string]any
-	if err := json.Unmarshal(titleRec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decoding response: %v", err)
-	}
-	if body["trackedItemId"] != itemID.String() {
-		t.Errorf("trackedItemId = %v, want %v", body["trackedItemId"], itemID)
-	}
-	if body["trackedItemName"] != "Rent" {
-		t.Errorf("trackedItemName = %v, want %q", body["trackedItemName"], "Rent")
-	}
-
-	catC, catRec := newPatchContext(t, userID, tx1, `{"category":"Bills & Subscriptions"}`)
-	if err := svc.UpdateTransaction(catC); err != nil {
-		t.Fatalf("UpdateTransaction (category): %v", err)
-	}
-	if catRec.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", catRec.Code, catRec.Body.String())
-	}
-	var cat2 string
-	if err := db.QueryRow(`SELECT category FROM transactions WHERE id=$1`, tx2).Scan(&cat2); err != nil {
-		t.Fatalf("reading tx2: %v", err)
-	}
-	if cat2 != "Bills & Subscriptions" {
-		t.Errorf("sibling transaction category = %q, want the category edit to have cascaded to it too", cat2)
+	if cat, name, _, _ := label(t, db, tx2); cat != "Bills & Subscriptions" || name != "Apartment Rent" || itemName != "Rent" {
+		t.Errorf("sibling (%q, %q), item %q; want the edits on the payments and the item untouched", cat, name, itemName)
 	}
 }
 
-// TestUpdateTransaction_ApplyToSeriesFalse_UpdatesOnlyThatRow: opting out of
-// the series-wide edit relabels the clicked row alone, leaving the series'
-// own label and its other members untouched.
-func TestUpdateTransaction_ApplyToSeriesFalse_UpdatesOnlyThatRow(t *testing.T) {
+// Without a scope the edit is the clicked row's alone, by hand.
+func TestUpdateTransaction_NoScope_UpdatesOnlyThatRow(t *testing.T) {
 	db := updateTxTestDB(t)
-	userID, accountID := updateTxFixture(t, db)
-	seriesID := updateTxInsertSeries(t, db, userID)
-	tx1 := updateTxInsertTransaction(t, db, accountID)
-	tx2 := updateTxInsertTransaction(t, db, accountID)
-	if _, err := db.Exec(`UPDATE transactions SET series_id=$1 WHERE id IN ($2,$3)`, seriesID, tx1, tx2); err != nil {
-		t.Fatalf("linking transactions to series: %v", err)
-	}
+	userID, _, tx1, tx2 := updateTxInSeries(t, db)
 	svc := &Service{DB: db, Payments: &payments.Service{DB: db}}
 
-	c, rec := newPatchContext(t, userID, tx1, `{"category":"Dining","title":"Birthday dinner","apply_to_series":false}`)
-	if err := svc.UpdateTransaction(c); err != nil {
-		t.Fatalf("UpdateTransaction: %v", err)
+	patch(t, svc, userID, tx1, `{"category":"Dining","title":"Birthday dinner"}`)
+	if cat, name, cs, ts := label(t, db, tx1); cat != "Dining" || name != "Birthday dinner" || cs != "manual" || ts != "manual" {
+		t.Errorf("tx1 = (%q, %q, %s, %s), want the edit, by hand", cat, name, cs, ts)
 	}
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	if cat, _, cs, _ := label(t, db, tx2); cat != "" || cs != "auto" {
+		t.Errorf("sibling = (%q, %s), want untouched", cat, cs)
 	}
-
-	var cat1, name1, cat2, seriesCat sql.NullString
-	if err := db.QueryRow(`SELECT category, clean_merchant_name FROM transactions WHERE id=$1`, tx1).Scan(&cat1, &name1); err != nil {
-		t.Fatalf("reading tx1: %v", err)
-	}
-	if err := db.QueryRow(`SELECT category FROM transactions WHERE id=$1`, tx2).Scan(&cat2); err != nil {
-		t.Fatalf("reading tx2: %v", err)
-	}
-	if err := db.QueryRow(`SELECT category FROM payment_series WHERE id=$1`, seriesID).Scan(&seriesCat); err != nil {
-		t.Fatalf("reading series: %v", err)
-	}
-	if cat1.String != "Dining" || name1.String != "Birthday dinner" {
-		t.Errorf("tx1 = (%q, %q), want (%q, %q)", cat1.String, name1.String, "Dining", "Birthday dinner")
-	}
-	if cat2.Valid {
-		t.Errorf("sibling category = %q, want untouched (NULL)", cat2.String)
-	}
-	if seriesCat.Valid {
-		t.Errorf("series category = %q, want untouched (NULL)", seriesCat.String)
+	var rules int
+	if err := db.QueryRow(`SELECT count(*) FROM label_rules WHERE user_id=$1`, userID).Scan(&rules); err != nil || rules != 0 {
+		t.Errorf("rules = %d (%v), want none", rules, err)
 	}
 }
 
-// TestUpdateTransaction_ReEdit_Applies guards against a manual edit being
-// frozen forever: a second edit of an already hand-edited row (and a second
-// series-wide edit) must land, not be clamped back to the first one.
+// A second edit lands on rows the first one labelled: a rule's label is
+// the user's to change.
 func TestUpdateTransaction_ReEdit_Applies(t *testing.T) {
 	db := updateTxTestDB(t)
-	userID, accountID := updateTxFixture(t, db)
-	seriesID := updateTxInsertSeries(t, db, userID)
-	tx1 := updateTxInsertTransaction(t, db, accountID)
-	tx2 := updateTxInsertTransaction(t, db, accountID)
-	if _, err := db.Exec(`UPDATE transactions SET series_id=$1 WHERE id IN ($2,$3)`, seriesID, tx1, tx2); err != nil {
-		t.Fatalf("linking transactions to series: %v", err)
-	}
+	userID, _, tx1, tx2 := updateTxInSeries(t, db)
 	svc := &Service{DB: db, Payments: &payments.Service{DB: db}}
 
 	for _, category := range []string{"Dining", "Groceries"} {
-		c, rec := newPatchContext(t, userID, tx1, `{"category":"`+category+`"}`)
-		if err := svc.UpdateTransaction(c); err != nil {
-			t.Fatalf("UpdateTransaction: %v", err)
-		}
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
-		}
+		patch(t, svc, userID, tx1, `{"category":"`+category+`","scope":{"match":"payee","future":true}}`)
 	}
-
-	var cat1, cat2 string
-	if err := db.QueryRow(`SELECT category FROM transactions WHERE id=$1`, tx1).Scan(&cat1); err != nil {
-		t.Fatalf("reading tx1: %v", err)
-	}
-	if err := db.QueryRow(`SELECT category FROM transactions WHERE id=$1`, tx2).Scan(&cat2); err != nil {
-		t.Fatalf("reading tx2: %v", err)
-	}
+	cat1, _, _, _ := label(t, db, tx1)
+	cat2, _, _, _ := label(t, db, tx2)
 	if cat1 != "Groceries" || cat2 != "Groceries" {
-		t.Errorf("categories = (%q, %q), want the second series-wide edit on both", cat1, cat2)
+		t.Errorf("categories = (%q, %q), want the second edit on both", cat1, cat2)
 	}
+	var rules int
+	if err := db.QueryRow(`SELECT count(*) FROM label_rules WHERE user_id=$1`, userID).Scan(&rules); err != nil || rules != 1 {
+		t.Errorf("rules = %d (%v), want the one rule, updated", rules, err)
+	}
+}
+
+func updateTxAccount(t *testing.T, db *sql.DB, userID uuid.UUID) (uuid.UUID, uuid.UUID) {
+	t.Helper()
+	var accountID uuid.UUID
+	if err := db.QueryRow(`SELECT id FROM accounts WHERE user_id=$1`, userID).Scan(&accountID); err != nil {
+		t.Fatal(err)
+	}
+	return userID, accountID
 }
 
 // TestReportTransaction_StoresReasonAndSuggestedFix: the report keeps the

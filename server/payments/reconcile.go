@@ -439,8 +439,7 @@ func deleteEmptySeries(tx *sql.Tx, userID uuid.UUID) error {
 	_, err := tx.Exec(
 		`DELETE FROM payment_series ps
 		 WHERE ps.user_id = $1 AND ps.status = 'open'
-		   AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.series_id = ps.id)
-		   AND NOT EXISTS (SELECT 1 FROM item_rules r WHERE r.series_id = ps.id)`,
+		   AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.series_id = ps.id)`,
 		userID,
 	)
 	return err

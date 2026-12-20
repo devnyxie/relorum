@@ -8,17 +8,17 @@ import {
   addDays,
   sameDay,
   occurrencesOn,
-  goalContributionsOn,
+  wishContributionsOn,
   monthName,
 } from "@/lib/domain";
 import { cn } from "@/lib/utils";
-import type { Goal } from "@/lib/goals-api";
+import type { Wish } from "@/lib/wishes-api";
 import { DayAgendaList } from "./day-agenda-list";
-import { DayIconStack, GoalChip, ItemChip } from "./calendar-chips";
+import { DayIconStack, WishChip, ItemChip } from "./calendar-chips";
 
 export function WeekView({
   items,
-  goals,
+  wishes,
   cursor,
   selectedDay,
   onSelectDay,
@@ -26,7 +26,7 @@ export function WeekView({
   compact,
 }: {
   items: Item[];
-  goals: Goal[];
+  wishes: Wish[];
   cursor: Date;
   selectedDay: Date;
   onSelectDay: (d: Date) => void;
@@ -47,7 +47,7 @@ export function WeekView({
             const isToday = sameDay(day, TODAY);
             const isSelected = sameDay(day, selectedDay);
             const occ = occurrencesOn(items, day);
-            const goalOcc = goalContributionsOn(goals, day);
+            const wishOcc = wishContributionsOn(wishes, day);
             return (
               <button
                 type="button"
@@ -70,7 +70,7 @@ export function WeekView({
                 >
                   {day.getDate()}
                 </span>
-                <DayIconStack occurrences={occ} goals={goalOcc} />
+                <DayIconStack occurrences={occ} wishes={wishOcc} />
               </button>
             );
           })}
@@ -80,7 +80,7 @@ export function WeekView({
           <div className="mb-2 text-footnote font-medium text-foreground">
             {monthName(selectedDay.getMonth())} {selectedDay.getDate()}
           </div>
-          <DayAgendaList date={selectedDay} items={items} goals={goals} onSelectItem={onSelectItem} />
+          <DayAgendaList date={selectedDay} items={items} wishes={wishes} onSelectItem={onSelectItem} />
         </div>
       </div>
     );
@@ -92,7 +92,7 @@ export function WeekView({
         const isToday = sameDay(day, TODAY);
         const isSelected = sameDay(day, selectedDay);
         const occ = occurrencesOn(items, day);
-        const goalOcc = goalContributionsOn(goals, day);
+        const wishOcc = wishContributionsOn(wishes, day);
         return (
           <div
             key={day.toISOString()}
@@ -125,8 +125,8 @@ export function WeekView({
               {occ.map((o, idx) => (
                 <ItemChip key={`${o.item.id}-${o.kind}-${idx}`} occurrence={o} onSelect={onSelectItem} />
               ))}
-              {goalOcc.map((g) => (
-                <GoalChip key={`goal-${g.id}`} goal={g} />
+              {wishOcc.map((g) => (
+                <WishChip key={`wish-${g.id}`} wish={g} />
               ))}
             </div>
           </div>

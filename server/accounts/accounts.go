@@ -52,7 +52,7 @@ type Account struct {
 	PrimaryRate *float64 `json:"primaryRate"`
 	// Balance is in Currency; nil when nothing reports one yet.
 	Balance *string `json:"balance"`
-	// SetAside is what open goals hold on it, in Currency.
+	// SetAside is what open wishes hold on it, in Currency.
 	SetAside string `json:"setAside"`
 	// Excluded: no exchange rate covers Currency, so it's left out of totals.
 	Excluded bool `json:"excluded"`
@@ -133,10 +133,10 @@ var (
 	errCurrency  = errors.New("unsupported currency")
 	errAmount    = errors.New("balance is out of range")
 	errColor     = errors.New("unknown colour")
-	errInUse     = errors.New("a goal still uses this account")
+	errInUse     = errors.New("a wish still uses this account")
 )
 
-// inUseError names the goal holding the account and what to do about it.
+// inUseError names the wish holding the account and what to do about it.
 type inUseError struct{ msg string }
 
 func (e inUseError) Error() string        { return e.msg }
@@ -242,8 +242,8 @@ func (s *Service) SetBalance(userID, id uuid.UUID, amount float64) error {
 	})
 }
 
-// Delete removes a manual account, unless a goal's money or auto-save is on
-// it: that would silently drop what the goal holds.
+// Delete removes a manual account, unless a wish's money or auto-save is on
+// it: that would silently drop what the wish holds.
 // SetColor recolours any of the user's accounts, bank or manual.
 func (s *Service) SetColor(userID, id uuid.UUID, color string) error {
 	ok, err := palette.Accounts.Valid(s.DB, color)
@@ -265,15 +265,15 @@ func (s *Service) SetColor(userID, id uuid.UUID, color string) error {
 
 func (s *Service) Delete(userID, id uuid.UUID) error {
 	return s.inManual(userID, id, func(tx *sql.Tx) error {
-		if err := checkFreeOfGoals(tx, id); err != nil {
+		if err := checkFreeOfWishes(tx, id); err != nil {
 			return err
 		}
-		// What's left is history that nets to zero per goal and paused
-		// auto-saves, so no goal's progress changes.
-		if _, err := tx.Exec(`DELETE FROM goal_schedules WHERE account_id=$1`, id); err != nil {
+		// What's left is history that nets to zero per wish and paused
+		// auto-saves, so no wish's progress changes.
+		if _, err := tx.Exec(`DELETE FROM wish_schedules WHERE account_id=$1`, id); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`DELETE FROM goal_contributions WHERE account_id=$1`, id); err != nil {
+		if _, err := tx.Exec(`DELETE FROM wish_contributions WHERE account_id=$1`, id); err != nil {
 			return err
 		}
 		_, err := tx.Exec(`DELETE FROM accounts WHERE id=$1`, id)
@@ -281,32 +281,32 @@ func (s *Service) Delete(userID, id uuid.UUID) error {
 	})
 }
 
-// checkFreeOfGoals refuses while a goal holds money on the account or an
+// checkFreeOfWishes refuses while a wish holds money on the account or an
 // active auto-save pays into it.
-func checkFreeOfGoals(tx *sql.Tx, id uuid.UUID) error {
+func checkFreeOfWishes(tx *sql.Tx, id uuid.UUID) error {
 	var account, currency string
 	if err := tx.QueryRow(`SELECT name, currency FROM accounts WHERE id=$1`, id).Scan(&account, &currency); err != nil {
 		return err
 	}
-	var goal string
+	var wish string
 	var held float64
 	err := tx.QueryRow(
-		`SELECT g.name, SUM(c.amount) FROM goal_contributions c JOIN goals g ON g.id = c.goal_id
+		`SELECT g.name, SUM(c.amount) FROM wish_contributions c JOIN wishes g ON g.id = c.wish_id
 		 WHERE c.account_id=$1 GROUP BY g.id, g.name HAVING SUM(c.amount) <> 0
 		 ORDER BY g.name LIMIT 1`, id,
-	).Scan(&goal, &held)
+	).Scan(&wish, &held)
 	if err == nil {
-		return inUseError{goal + " holds " + moneyfmt.FormatAmount(held) + " " + currency + " on " + account + " - move it to another account first"}
+		return inUseError{wish + " holds " + moneyfmt.FormatAmount(held) + " " + currency + " on " + account + " - move it to another account first"}
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 	err = tx.QueryRow(
-		`SELECT g.name FROM goal_schedules s JOIN goals g ON g.id = s.goal_id
+		`SELECT g.name FROM wish_schedules s JOIN wishes g ON g.id = s.wish_id
 		 WHERE s.account_id=$1 AND s.active ORDER BY g.name LIMIT 1`, id,
-	).Scan(&goal)
+	).Scan(&wish)
 	if err == nil {
-		return inUseError{"Auto-save for " + goal + " goes into " + account + " - pick another account first"}
+		return inUseError{"Auto-save for " + wish + " goes into " + account + " - pick another account first"}
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil

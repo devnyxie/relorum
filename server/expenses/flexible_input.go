@@ -1,12 +1,14 @@
 package expenses
 
 import (
+	"cmp"
 	"database/sql"
 	"time"
 
 	"github.com/devnyxie/relorum/flexible"
 	"github.com/devnyxie/relorum/fx"
 	"github.com/devnyxie/relorum/income"
+	"github.com/devnyxie/relorum/merchants"
 	"github.com/devnyxie/relorum/scope"
 )
 
@@ -42,7 +44,7 @@ func (s *Service) flexibleKnown(sc scope.Scope, rates *fx.Table, today time.Time
 	if k.Setup.Bills, err = s.billSetups(sc, in.billNames, in.today); err != nil {
 		return in, err
 	}
-	if k.Txns, err = s.flexibleTxns(sc, rates, today); err != nil {
+	if k.Txns, err = s.flexibleTxns(sc, rates, today, in.billNames); err != nil {
 		return in, err
 	}
 	var synced sql.NullTime
@@ -110,10 +112,15 @@ func (s *Service) billSetups(sc scope.Scope, names map[string]string, today time
 
 // flexibleTxns are the scope's booked transactions of the last
 // flexibleHistoryDays, oldest first, in the scope's currency at each day's
-// rate. A charge a bill owns is labelled with it.
-func (s *Service) flexibleTxns(sc scope.Scope, rates *fx.Table, today time.Time) ([]flexible.Txn, error) {
+// rate. A charge a bill owns is labelled with it, and so is a wish bought.
+// Each series is named after its payee, for the bills Flexible finds among
+// them.
+func (s *Service) flexibleTxns(sc scope.Scope, rates *fx.Table, today time.Time, names map[string]string) ([]flexible.Txn, error) {
 	rows, err := s.DB.Query(
-		`SELECT t.booking_date, t.amount, t.credit_debit, t.currency, t.series_id::text, ti.id::text
+		`SELECT t.booking_date, t.amount, t.credit_debit, t.currency, t.series_id::text, ti.id::text,
+		        COALESCE(t.clean_merchant_name, t.counterparty_name, ''),
+		        EXISTS (SELECT 1 FROM wish_outcomes wo WHERE wo.transaction_id = t.id),
+		        COALESCE(t.category, ''), t.category_generic
 		 FROM transactions t
 		 LEFT JOIN item_events e ON e.transaction_id = t.id
 		 LEFT JOIN tracked_items ti ON ti.id = e.item_id AND ti.type IN ('subscription', 'obligation')
@@ -133,7 +140,9 @@ func (s *Service) flexibleTxns(sc scope.Scope, rates *fx.Table, today time.Time)
 		var amount float64
 		var creditDebit, currency string
 		var series, bill sql.NullString
-		if err := rows.Scan(&t.Date, &amount, &creditDebit, &currency, &series, &bill); err != nil {
+		var payee, category string
+		var generic bool
+		if err := rows.Scan(&t.Date, &amount, &creditDebit, &currency, &series, &bill, &payee, &t.Wish, &category, &generic); err != nil {
 			return nil, err
 		}
 		rate, ok := rates.Rate(currency, sc.Currency, t.Date)
@@ -146,6 +155,14 @@ func (s *Service) flexibleTxns(sc scope.Scope, rates *fx.Table, today time.Time)
 			t.Amount = -t.Amount
 		}
 		t.Series, t.Bill = series.String, bill.String
+		// Flexible finds bills among series the way the suggestions do: a
+		// shop's same-price buys a month apart aren't one.
+		if creditDebit == "DBIT" && !merchants.RecurringEligible(cmp.Or(category, merchants.Uncategorized), generic) {
+			t.Series = ""
+		}
+		if t.Series != "" && payee != "" {
+			names[t.Series] = payee
+		}
 		out = append(out, t)
 	}
 	return out, rows.Err()

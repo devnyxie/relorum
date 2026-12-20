@@ -28,14 +28,15 @@ type Payment struct {
 // has booked credits; callers add their own filter and order.
 const paymentSelect = `
 	SELECT ps.id,
-	       COALESCE(NULLIF(m.clean_name, ''), NULLIF(ps.clean_name, ''), NULLIF(btrim(stats.counterparty), ''), 'Income'),
+	       COALESCE(NULLIF(stats.named, ''), NULLIF(m.clean_name, ''), NULLIF(btrim(stats.counterparty), ''), 'Income'),
 	       recent.typical, ps.currency, to_char(stats.last_paid, 'YYYY-MM-DD'), stats.n, l.income_source_id
 	FROM payment_series ps
 	LEFT JOIN merchants m ON m.id = ps.merchant_id
 	LEFT JOIN income_source_series l ON l.series_id = ps.id
 	CROSS JOIN LATERAL (
 	  SELECT count(*) AS n, max(t.booking_date) AS last_paid,
-	         (array_agg(t.counterparty_name ORDER BY t.booking_date DESC))[1] AS counterparty
+	         (array_agg(t.counterparty_name ORDER BY t.booking_date DESC))[1] AS counterparty,
+	         (array_agg(t.clean_merchant_name ORDER BY t.booking_date DESC) FILTER (WHERE t.title_source <> 'auto'))[1] AS named
 	  FROM transactions t
 	  WHERE t.series_id = ps.id AND t.credit_debit = 'CRDT' AND t.booking_date IS NOT NULL
 	    AND (t.status IS NULL OR t.status IN ('', 'BOOK'))

@@ -39,17 +39,12 @@ func TestCategorizeWithFallback_RealTransactionShapes(t *testing.T) {
 		wantCategory string
 	}{
 		{
-			// Not Uncategorized is the actual bug fixed here. The specific
-			// bucket among Shopping/Health depends on which real Łódź
-			// Rossmann branches FSQ has tagged Cosmetics Store vs Pharmacy
-			// (3 branches tie in word_sim; 2 are Cosmetics Store -> Shopping,
-			// 1 is Pharmacy -> Health, so Shopping wins the local majority
-			// vote) - a property of the underlying Places data and the
-			// app's existing category_map.go rules, not of this fix.
+			// Most Łódź places named exactly "Rossmann" are Drugstore, which
+			// category_map.go files under Health.
 			name:         "PayU-gateway-prefixed domain resolves via FSQ",
 			counterparty: "PayU*rossmann.pl",
 			description:  "DOP. MC 400000******0000 PŁATNOŚĆ KARTĄ 51.23 PLN  PayU*rossmann.pl Lodz TRANSAKCJA KARTĄ",
-			wantCategory: "Shopping",
+			wantCategory: "Health",
 		},
 		{
 			name:         "www-prefixed domain with corrupted city resolves via FSQ",
@@ -85,6 +80,18 @@ func TestCategorizeWithFallback_RealTransactionShapes(t *testing.T) {
 			name:         "BLIK without a city never settles on a one-off business elsewhere",
 			counterparty: "SOFORA ANNA NAWARA Wojska",
 			description:  "Zakup BLIK SOFORA ANNA NAWARA Wojska Polskiego 2 ref:00000000000 OBCIĄŻENIE",
+			wantCategory: "Uncategorized",
+		},
+		{
+			name:         "a word many unrelated companies share is no chain",
+			counterparty: "Global Gaming Service Strmec",
+			description:  "Zakup BLIK Global Gaming Service Strmec Stubicki 124 ref:00000000000 OBCIĄŻENIE",
+			wantCategory: "Entertainment",
+		},
+		{
+			name:         "a hyphenated name is not split into an unrelated business",
+			counterparty: "FOTO - PANEK",
+			description:  "DOP. MC 400000******0000 PŁATNOŚĆ KARTĄ 60.00 PLN  FOTO - PANEK Wroclaw TRANSAKCJA KARTĄ",
 			wantCategory: "Uncategorized",
 		},
 		{

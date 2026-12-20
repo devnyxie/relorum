@@ -182,6 +182,8 @@ export function downloadTransactions(transactions: BankTransaction[]): void {
   saveBlob(blob, "relorum-transactions.json");
 }
 
+export type LabelSource = "auto" | "rule" | "manual";
+
 export interface ExpenseTransaction extends BankTransaction {
   account_id: string;
   // "" for a manual account's.
@@ -190,19 +192,19 @@ export interface ExpenseTransaction extends BankTransaction {
   manual: boolean;
   category: string | null;
   clean_merchant_name: string | null;
-  category_manual: boolean;
-  clean_merchant_name_manual: boolean;
+  // Where each half of its label came from: the categorizer, a label rule,
+  // or the user.
+  category_source: LabelSource;
+  title_source: LabelSource;
+  // The rule that labelled it, if one did.
+  label_rule_id: string | null;
   reported: boolean;
-  // Non-null when this transaction is clustered into a recurring
-  // payment_series (see server UpdateTransaction) - an edit can then apply to
-  // the whole series (series_size transactions) instead of just this row.
-  series_id: string | null;
-  series_size: number;
   // Non-null when that series backs a real tracked item (e.g. "Rent") - the
   // item's name is canonical then, so the edit modal points at the item
   // instead of offering its own title field.
   tracked_item_id: string | null;
   tracked_item_name: string | null;
+  note: string | null;
 }
 
 export interface CategoryAmount {
@@ -226,7 +228,7 @@ export interface FlexibleSummary {
   // The lowest the balance is projected to go before the next pay
   // (server/flexible).
   projected_low: string;
-  goals_reserve: string;
+  set_aside: string;
   cushion: string;
   // What "Automatic" would give, even while a custom amount is in effect.
   auto_cushion: string;
@@ -256,6 +258,9 @@ export interface FlexibleBillDue {
   name: string;
   amount: string;
   due: string;
+  // False for a payment Flexible found recurring in the bank data that no
+  // tracked item covers.
+  tracked: boolean;
 }
 
 // needs_setup: no payday yet; not_enough_history: under a week of spending,
@@ -276,8 +281,8 @@ export interface ExpensesSummary {
   converted: boolean;
   // Today's rate from currency to the primary one when they differ; null otherwise.
   primary_rate: number | null;
-  // What open goals set aside on this view's accounts, in currency.
-  goals_reserve: string;
+  // What open wishes set aside on this view's accounts, in currency.
+  set_aside: string;
   // Accounts in a currency no exchange rate covers: left out of every figure.
   excluded_accounts: number;
   // has_transactions is all-time; month_transaction_count is this calendar
@@ -306,8 +311,8 @@ export async function getExpensesSummary(bank: string | null): Promise<ExpensesS
 export interface Money {
   current_balance: string;
   pending_amount: string;
-  // Total across every non-completed goal (see lib/goals-api.ts).
-  goals_reserve: string;
+  // What open wishes set aside across every account (lib/wishes-api.ts).
+  set_aside: string;
   flexible: FlexibleSummary | null;
   flexible_status: FlexibleStatus;
   currency: string;
@@ -322,12 +327,16 @@ export async function getMoney(): Promise<Money> {
   return res.json();
 }
 
+// limit: one of the server's page sizes (25, 50, 100, 200); its default
+// otherwise.
 export async function getExpensesPage(
   filters: ExpensesFilterState,
   cursor?: string,
+  limit?: 25 | 50 | 100 | 200,
 ): Promise<ExpensesPage> {
   const params = filtersToSearchParams(filters);
   if (cursor) params.set("cursor", cursor);
+  if (limit) params.set("limit", String(limit));
   const query = params.toString();
   const res = await fetch(apiUrl(`/bank/expenses${query ? `?${query}` : ""}`), {
     credentials: "include",
@@ -381,31 +390,9 @@ export async function getRecategorizeRun(id: string): Promise<RecategorizeRun> {
   return res.json();
 }
 
-export interface UpdateTransactionResult {
-  category?: string;
-  category_manual?: boolean;
-  clean_merchant_name?: string;
-  clean_merchant_name_manual?: boolean;
-}
-
 export interface TransactionEdit {
   category?: string;
   title?: string;
-}
-
-export async function updateTransaction(
-  id: string,
-  edit: TransactionEdit,
-  applyToSeries: boolean,
-): Promise<UpdateTransactionResult> {
-  const res = await fetch(apiUrl(`/bank/transactions/${encodeURIComponent(id)}`), {
-    method: "PATCH",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...edit, apply_to_series: applyToSeries }),
-  });
-  if (!res.ok) throw new Error("failed to update transaction");
-  return res.json();
 }
 
 export const REPORT_REASONS = [

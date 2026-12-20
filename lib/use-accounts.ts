@@ -17,7 +17,7 @@ import {
   type LoggedTransactionInput,
 } from "./accounts-api";
 
-// Shared: Settings edits manual accounts, goals pick the account money is
+// Shared: Settings edits manual accounts, wishes pick the account money is
 // set aside on. A changed balance changes the totals, so onChanged follows.
 // The provider loads it, and again whenever the bank connections change.
 export function useAccounts({ onChanged }: { onChanged: () => void }) {

@@ -12,16 +12,16 @@ import { useAuth } from "@/lib/auth-context";
 import { cn } from "@/lib/utils";
 import { BankStep } from "./bank-step";
 import { DoneStep } from "./done-step";
-import { GoalsStep } from "./goals-step";
 import { ProfileStep } from "./profile-step";
 import { RecurringStep } from "./recurring-step";
+import { WishlistStep } from "./wishlist-step";
 import { resolveSetupStep, setupSteps, type SetupStepId } from "./setup-steps";
 
 const STEP_CONTENT: Record<SetupStepId, React.ComponentType> = {
   profile: ProfileStep,
   bank: BankStep,
   recurring: RecurringStep,
-  goals: GoalsStep,
+  wishlist: WishlistStep,
   done: DoneStep,
 };
 
@@ -40,8 +40,8 @@ export function SetupWizard() {
   const requested = params.step?.[0];
   const router = useRouter();
   const { refresh } = useAuth();
-  const { bankState, goals, accounts, accountsLoading } = useAppState();
-  const facts = { bankState, accountCount: accountsLoading ? null : accounts.length, goalCount: goals.length };
+  const { bankState, wishes, accounts, accountsLoading } = useAppState();
+  const facts = { bankState, accountCount: accountsLoading ? null : accounts.length, wishCount: wishes.length };
   const steps = setupSteps(facts);
   const step = resolveSetupStep(requested, facts);
   const index = steps.findIndex((s) => s.id === step.id);

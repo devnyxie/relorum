@@ -3,4 +3,5 @@
 tmp
 jinsei-loop
 db/fsq_import/*.parquet
+db/fsq_import/out
 flexible/bench/testdata/private

@@ -1,7 +1,7 @@
 "use client";
 
-import { type Item, monthName, occurrencesOn, goalContributionsOn } from "@/lib/domain";
-import type { Goal } from "@/lib/goals-api";
+import { type Item, monthName, occurrencesOn, wishContributionsOn } from "@/lib/domain";
+import type { Wish } from "@/lib/wishes-api";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import { DayAgendaList } from "./day-agenda-list";
 
@@ -14,7 +14,7 @@ export function DayPopover({
   date,
   anchor,
   items,
-  goals,
+  wishes,
   onClose,
   onSelectItem,
 }: {
@@ -22,11 +22,11 @@ export function DayPopover({
   date: Date | null;
   anchor: HTMLElement | null;
   items: Item[];
-  goals: Goal[];
+  wishes: Wish[];
   onClose: () => void;
   onSelectItem: (id: string) => void;
 }) {
-  const count = date ? occurrencesOn(items, date).length + goalContributionsOn(goals, date).length : 0;
+  const count = date ? occurrencesOn(items, date).length + wishContributionsOn(wishes, date).length : 0;
 
   return (
     <Popover open={open && anchor !== null && date !== null} onOpenChange={(o) => !o && onClose()}>
@@ -45,7 +45,7 @@ export function DayPopover({
                 {count} {count === 1 ? "item" : "items"}
               </span>
             </div>
-            <DayAgendaList date={date} items={items} goals={goals} onSelectItem={onSelectItem} />
+            <DayAgendaList date={date} items={items} wishes={wishes} onSelectItem={onSelectItem} />
           </>
         )}
       </PopoverContent>

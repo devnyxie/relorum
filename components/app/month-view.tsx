@@ -9,19 +9,19 @@ import {
   sameDay,
   diffDays,
   occurrencesOn,
-  goalContributionsOn,
+  wishContributionsOn,
 } from "@/lib/domain";
-import type { Goal } from "@/lib/goals-api";
+import type { Wish } from "@/lib/wishes-api";
 import { cn } from "@/lib/utils";
 import { DayAgendaList } from "./day-agenda-list";
-import { DayIconStack, GoalChip, ItemChip } from "./calendar-chips";
+import { DayIconStack, WishChip, ItemChip } from "./calendar-chips";
 
 // Past this, a day shows its first few and a "+N more" that opens the popover.
 const MAX_CHIPS_PER_DAY = 6;
 
 export function MonthView({
   items,
-  goals,
+  wishes,
   cursor,
   selectedDay,
   onSelectItem,
@@ -29,7 +29,7 @@ export function MonthView({
   compact,
 }: {
   items: Item[];
-  goals: Goal[];
+  wishes: Wish[];
   cursor: Date;
   selectedDay: Date;
   onSelectItem: (id: string) => void;
@@ -61,7 +61,7 @@ export function MonthView({
             const isToday = sameDay(day, TODAY);
             const isSelected = sameDay(day, selectedDay);
             const occ = occurrencesOn(items, day);
-            const goalOcc = goalContributionsOn(goals, day);
+            const wishOcc = wishContributionsOn(wishes, day);
 
             return (
               <button
@@ -85,7 +85,7 @@ export function MonthView({
                 >
                   {day.getDate()}
                 </span>
-                <DayIconStack occurrences={occ} goals={goalOcc} />
+                <DayIconStack occurrences={occ} wishes={wishOcc} />
               </button>
             );
           })}
@@ -95,7 +95,7 @@ export function MonthView({
           <div className="mb-2 text-footnote font-medium text-foreground">
             {monthName(selectedDay.getMonth())} {selectedDay.getDate()}
           </div>
-          <DayAgendaList date={selectedDay} items={items} goals={goals} onSelectItem={onSelectItem} />
+          <DayAgendaList date={selectedDay} items={items} wishes={wishes} onSelectItem={onSelectItem} />
         </div>
       </div>
     );
@@ -123,10 +123,10 @@ export function MonthView({
           const isPast = diffDays(day, TODAY) < 0;
           const isSelected = sameDay(day, selectedDay);
           const occ = occurrencesOn(items, day);
-          const goalOcc = goalContributionsOn(goals, day);
+          const wishOcc = wishContributionsOn(wishes, day);
           const visible = occ.slice(0, MAX_CHIPS_PER_DAY);
-          const visibleGoals = goalOcc.slice(0, Math.max(0, MAX_CHIPS_PER_DAY - visible.length));
-          const overflow = occ.length + goalOcc.length - visible.length - visibleGoals.length;
+          const visibleWishes = wishOcc.slice(0, Math.max(0, MAX_CHIPS_PER_DAY - visible.length));
+          const overflow = occ.length + wishOcc.length - visible.length - visibleWishes.length;
 
           return (
             <div
@@ -163,8 +163,8 @@ export function MonthView({
                 {visible.map((o, idx) => (
                   <ItemChip key={`${o.item.id}-${o.kind}-${idx}`} occurrence={o} onSelect={onSelectItem} />
                 ))}
-                {visibleGoals.map((g) => (
-                  <GoalChip key={`goal-${g.id}`} goal={g} />
+                {visibleWishes.map((g) => (
+                  <WishChip key={`wish-${g.id}`} wish={g} />
                 ))}
                 {overflow > 0 && (
                   <button

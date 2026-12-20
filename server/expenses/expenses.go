@@ -20,33 +20,33 @@ import (
 	"github.com/devnyxie/relorum/auth"
 	"github.com/devnyxie/relorum/fsq"
 	"github.com/devnyxie/relorum/fx"
-	"github.com/devnyxie/relorum/goals"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/devnyxie/relorum/moneyfmt"
 	"github.com/devnyxie/relorum/payments"
 	"github.com/devnyxie/relorum/scope"
 	"github.com/devnyxie/relorum/user"
+	"github.com/devnyxie/relorum/wishes"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )
 
 type Service struct {
 	DB       *sql.DB
-	Goals    *goals.Service
+	Wishes   *wishes.Service
 	FSQ      *fsq.Service
 	Payments *payments.Service
 	FX       *fx.Service
 }
 
-func NewService(db *sql.DB, goalsSvc *goals.Service, fsqSvc *fsq.Service, paymentsSvc *payments.Service, fxSvc *fx.Service) *Service {
-	return &Service{DB: db, Goals: goalsSvc, FSQ: fsqSvc, Payments: paymentsSvc, FX: fxSvc}
+func NewService(db *sql.DB, wishesSvc *wishes.Service, fsqSvc *fsq.Service, paymentsSvc *payments.Service, fxSvc *fx.Service) *Service {
+	return &Service{DB: db, Wishes: wishesSvc, FSQ: fsqSvc, Payments: paymentsSvc, FX: fxSvc}
 }
 
-const defaultExpensesPageSize = 50
+// The app loads transactions in chunks of this size as the list scrolls.
+const defaultExpensesPageSize = 100
 
-// allowedExpensesPageSizes backs the page-size selector in the expenses
-// table UI - an allowlist (not an arbitrary client-supplied int) so a
-// request can never force an unbounded LIMIT.
+// An allowlist, not any client-supplied int, so a request can never force
+// an unbounded LIMIT.
 var allowedExpensesPageSizes = map[int]bool{25: true, 50: true, 100: true, 200: true}
 
 // exportRowCap is a safety net, not a feature limit - CSV export has no
@@ -54,155 +54,6 @@ var allowedExpensesPageSizes = map[int]bool{25: true, 50: true, 100: true, 200: 
 const exportRowCap = 20000
 
 const maxTransactionTitleLength = 120
-
-type updateTransactionRequest struct {
-	Category *string `json:"category"`
-	Title    *string `json:"title"`
-	// Defaults to true: a series-wide edit is what users want for recurring
-	// payments, so only an explicit false narrows it to this one row.
-	ApplyToSeries *bool `json:"apply_to_series"`
-}
-
-// UpdateTransaction - PATCH /bank/transactions/:id - wrapped in
-// requireAuth. Validates the request and maps EditTransaction's outcome to
-// HTTP.
-func (s *Service) UpdateTransaction(c *echo.Context) error {
-	userID := auth.UserIDFromContext(c)
-	txID := c.Param("id")
-
-	var req updateTransactionRequest
-	if err := c.Bind(&req); err != nil {
-		return c.JSON(400, "invalid request body")
-	}
-	if req.Category == nil && req.Title == nil {
-		return c.JSON(400, "category or title is required")
-	}
-	if req.Category != nil && !merchants.AllowedEditCategories[*req.Category] {
-		return c.JSON(400, "unsupported category")
-	}
-	if req.Title != nil {
-		trimmed := strings.TrimSpace(*req.Title)
-		if trimmed == "" {
-			return c.JSON(400, "title cannot be empty")
-		}
-		if len(trimmed) > maxTransactionTitleLength {
-			return c.JSON(400, "title is too long")
-		}
-		req.Title = &trimmed
-	}
-
-	applyToSeries := req.ApplyToSeries == nil || *req.ApplyToSeries
-	var tracked *TrackedByItemError
-	switch err := s.EditTransaction(userID, txID, req.Category, req.Title, applyToSeries); {
-	case errors.Is(err, ErrTransactionNotFound):
-		return c.JSON(404, "transaction not found")
-	case errors.As(err, &tracked):
-		return c.JSON(409, map[string]any{
-			"error":           "tracked_by_item",
-			"trackedItemId":   tracked.ItemID,
-			"trackedItemName": tracked.ItemName,
-		})
-	case err != nil:
-		log.Println("Error updating transaction:", err)
-		return c.JSON(500, "internal server error")
-	}
-
-	resp := map[string]any{}
-	if req.Category != nil {
-		resp["category"] = *req.Category
-		resp["category_manual"] = true
-	}
-	if req.Title != nil {
-		resp["clean_merchant_name"] = *req.Title
-		resp["clean_merchant_name_manual"] = true
-	}
-	return c.JSON(200, resp)
-}
-
-var ErrTransactionNotFound = errors.New("transaction not found")
-
-// TrackedByItemError: a title edit on a transaction whose payment is
-// followed by a tracked item - the item's name is the canonical one.
-type TrackedByItemError struct {
-	ItemID   uuid.UUID
-	ItemName string
-}
-
-func (e *TrackedByItemError) Error() string {
-	return "transaction is tracked by item " + e.ItemName
-}
-
-// EditTransaction is a user's manual edit of a transaction's category
-// and/or display title, each pinned with its own *_manual flag so a later
-// sync/recategorize doesn't overwrite it. With applyToSeries, an edit on a
-// recurring payment relabels the whole series, including future charges.
-// A category correction is recorded in category_corrections for review (if
-// opted in) but never auto-promoted into the shared pattern list; a title
-// edit is a personal label, never shared. Inputs are assumed validated.
-func (s *Service) EditTransaction(userID uuid.UUID, txID string, category, title *string, applyToSeries bool) error {
-	var seriesID uuid.NullUUID
-	var counterparty, description sql.NullString
-	var manual bool
-	err := s.DB.QueryRow(
-		`SELECT t.series_id, t.counterparty_name, t.description, t.account_kind = 'manual' FROM transactions t
-		 WHERE t.id=$1 AND t.account_id IN (SELECT id FROM accounts WHERE user_id = $2)`,
-		txID, userID,
-	).Scan(&seriesID, &counterparty, &description, &manual)
-	if err == sql.ErrNoRows {
-		return ErrTransactionNotFound
-	}
-	if err != nil {
-		return fmt.Errorf("loading transaction: %w", err)
-	}
-
-	if seriesID.Valid && title != nil {
-		var itemID uuid.UUID
-		var itemName string
-		err := s.DB.QueryRow(
-			`SELECT ti.id, ti.name FROM item_rules r JOIN tracked_items ti ON ti.id = r.item_id WHERE r.series_id=$1`,
-			seriesID.UUID,
-		).Scan(&itemID, &itemName)
-		if err == nil {
-			return &TrackedByItemError{ItemID: itemID, ItemName: itemName}
-		}
-		if err != sql.ErrNoRows {
-			return fmt.Errorf("checking tracked item link: %w", err)
-		}
-	}
-
-	if seriesID.Valid && applyToSeries {
-		if err := s.Payments.UpdateSeriesFields(seriesID.UUID, category, title); err != nil {
-			return fmt.Errorf("updating series fields: %w", err)
-		}
-	} else if _, err := s.DB.Exec(
-		`UPDATE transactions t SET
-		   category = COALESCE($1, t.category),
-		   category_manual = CASE WHEN $1::text IS NOT NULL THEN true ELSE t.category_manual END,
-		   clean_merchant_name = COALESCE($2, t.clean_merchant_name),
-		   clean_merchant_name_manual = CASE WHEN $2::text IS NOT NULL THEN true ELSE t.clean_merchant_name_manual END
-		 WHERE t.id=$3`,
-		category, title, txID,
-	); err != nil {
-		return fmt.Errorf("updating transaction: %w", err)
-	}
-
-	// A logged transaction's title is the user's own words, not bank text
-	// worth teaching the categorizer.
-	if category != nil && !manual {
-		var shareCorrections bool
-		if err := s.DB.QueryRow("SELECT share_categorization_corrections FROM users WHERE id=$1", userID).Scan(&shareCorrections); err != nil {
-			log.Println("Error checking categorization opt-in:", err)
-		} else if shareCorrections {
-			if _, err := s.DB.Exec(
-				"INSERT INTO category_corrections (user_id, counterparty_name, description, category) VALUES ($1, $2, $3, $4)",
-				userID, counterparty.String, description, *category,
-			); err != nil {
-				log.Println("Error recording category correction:", err)
-			}
-		}
-	}
-	return nil
-}
 
 var reportReasons = map[string]bool{
 	"wrong_merchant": true,
@@ -284,28 +135,28 @@ type expenseTransaction struct {
 	BankName    string    `json:"bank_name"`
 	// Manual: logged by hand on a manual account, so it can be edited and
 	// deleted.
-	Manual                  bool       `json:"manual"`
-	BookingDate             *string    `json:"booking_date"`
-	Amount                  string     `json:"amount"`
-	Currency                string     `json:"currency"`
-	CreditDebit             string     `json:"credit_debit"`
-	Counterparty            string     `json:"counterparty_name"`
-	Description             string     `json:"description"`
-	Status                  *string    `json:"status"`
-	TransactionID           *string    `json:"transaction_id"`
-	BalanceAfterAmount      *string    `json:"balance_after_amount"`
-	BalanceAfterCurrency    *string    `json:"balance_after_currency"`
-	DebtorIBAN              *string    `json:"debtor_iban"`
-	CreditorIBAN            *string    `json:"creditor_iban"`
-	Category                *string    `json:"category"`
-	CleanMerchantName       *string    `json:"clean_merchant_name"`
-	CategoryManual          bool       `json:"category_manual"`
-	CleanMerchantNameManual bool       `json:"clean_merchant_name_manual"`
-	Reported                bool       `json:"reported"`
-	SeriesID                *uuid.UUID `json:"series_id"`
-	SeriesSize              int        `json:"series_size"`
-	TrackedItemID           *uuid.UUID `json:"tracked_item_id"`
-	TrackedItemName         *string    `json:"tracked_item_name"`
+	Manual               bool       `json:"manual"`
+	BookingDate          *string    `json:"booking_date"`
+	Amount               string     `json:"amount"`
+	Currency             string     `json:"currency"`
+	CreditDebit          string     `json:"credit_debit"`
+	Counterparty         string     `json:"counterparty_name"`
+	Description          string     `json:"description"`
+	Status               *string    `json:"status"`
+	TransactionID        *string    `json:"transaction_id"`
+	BalanceAfterAmount   *string    `json:"balance_after_amount"`
+	BalanceAfterCurrency *string    `json:"balance_after_currency"`
+	DebtorIBAN           *string    `json:"debtor_iban"`
+	CreditorIBAN         *string    `json:"creditor_iban"`
+	Category             *string    `json:"category"`
+	CleanMerchantName    *string    `json:"clean_merchant_name"`
+	CategorySource       string     `json:"category_source"`
+	TitleSource          string     `json:"title_source"`
+	LabelRuleID          *uuid.UUID `json:"label_rule_id"`
+	Reported             bool       `json:"reported"`
+	TrackedItemID        *uuid.UUID `json:"tracked_item_id"`
+	TrackedItemName      *string    `json:"tracked_item_name"`
+	Note                 *string    `json:"note"`
 }
 
 // sortField/sortDir/sortSpecs are the allowlist that makes dynamic
@@ -639,16 +490,14 @@ func appendExpensesFilters(where string, args []any, f expensesFilters) (string,
 	}
 	if f.Query != "" {
 		like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(f.Query) + "%"
-		// ti (tracked_items) is already LEFT JOINed in expensesFromClause for
-		// the series_id/tracked_item_id columns - matching its name here too
-		// means searching "rent" finds the transaction even though its own
-		// clean_merchant_name still says "Autopay" until the series gets
-		// renamed (see UpdateTransaction/UpdateSeriesFields).
+		// The owning item's name too: "rent" finds a charge whose own name
+		// still says "Autopay". And the user's note: "shoes" finds where they
+		// bought them.
 		where += fmt.Sprintf(
-			" AND (t.counterparty_name ILIKE $%d OR t.clean_merchant_name ILIKE $%d OR ti.name ILIKE $%d)",
-			len(args)+1, len(args)+2, len(args)+3,
+			" AND (t.counterparty_name ILIKE $%[1]d OR t.clean_merchant_name ILIKE $%[1]d OR ti.name ILIKE $%[1]d OR n.body ILIKE $%[1]d)",
+			len(args)+1,
 		)
-		args = append(args, like, like, like)
+		args = append(args, like)
 	}
 	if f.DateFrom != "" {
 		where += fmt.Sprintf(" AND t.booking_date >= $%d::date", len(args)+1)
@@ -689,10 +538,9 @@ const expensesSelectColumns = `t.id, ba.id, COALESCE(ba.name, ''), COALESCE(bc.c
 	       t.credit_debit, COALESCE(t.counterparty_name, ''), COALESCE(t.description, ''),
 	       t.status, t.transaction_id, t.balance_after_amount, t.balance_after_currency,
 	       t.debtor_iban, t.creditor_iban, t.category, t.clean_merchant_name, t.created_at,
-	       t.category_manual, t.clean_merchant_name_manual,
+	       t.category_source, t.title_source, t.label_rule_id,
 	       EXISTS(SELECT 1 FROM transaction_reports r WHERE r.transaction_id = t.id),
-	       t.series_id, ti.id, ti.name,
-	       (SELECT count(*) FROM transactions st WHERE st.series_id = t.series_id)`
+	       ti.id, ti.name, n.body`
 
 // The item join surfaces, per row, which tracked item (e.g. "Rent") owns
 // this charge, if any - see 00034_items_own_charges.sql.
@@ -700,7 +548,8 @@ const expensesFromClause = `FROM transactions t
 	JOIN accounts ba ON ba.id = t.account_id
 	LEFT JOIN bank_connections bc ON bc.id = ba.connection_id
 	LEFT JOIN item_events ie ON ie.transaction_id = t.id
-	LEFT JOIN tracked_items ti ON ti.id = ie.item_id`
+	LEFT JOIN tracked_items ti ON ti.id = ie.item_id
+	LEFT JOIN transaction_notes n ON n.transaction_id = t.id`
 
 type scannedExpenseRow struct {
 	tx      expenseTransaction
@@ -720,14 +569,14 @@ func scanExpenseRows(rows *sql.Rows) []scannedExpenseRow {
 		var bookingDate sql.NullTime
 		var createdAt time.Time
 		var status, transactionID, balanceAmount, balanceCurrency, debtorIBAN, creditorIBAN, category, cleanName sql.NullString
-		var seriesID, trackedItemID uuid.NullUUID
-		var trackedItemName sql.NullString
+		var trackedItemID, labelRuleID uuid.NullUUID
+		var trackedItemName, note sql.NullString
 		if err := rows.Scan(
 			&r.tx.ID, &r.tx.AccountID, &r.tx.AccountName, &r.tx.BankName, &r.tx.Manual, &bookingDate, &r.tx.Amount, &r.tx.Currency,
 			&r.tx.CreditDebit, &r.tx.Counterparty, &r.tx.Description,
 			&status, &transactionID, &balanceAmount, &balanceCurrency, &debtorIBAN, &creditorIBAN,
-			&category, &cleanName, &createdAt, &r.tx.CategoryManual, &r.tx.CleanMerchantNameManual,
-			&r.tx.Reported, &seriesID, &trackedItemID, &trackedItemName, &r.tx.SeriesSize,
+			&category, &cleanName, &createdAt, &r.tx.CategorySource, &r.tx.TitleSource, &labelRuleID,
+			&r.tx.Reported, &trackedItemID, &trackedItemName, &note,
 			&r.sortKey, &r.tieKey,
 		); err != nil {
 			log.Println("Error scanning expense row:", err)
@@ -761,14 +610,17 @@ func scanExpenseRows(rows *sql.Rows) []scannedExpenseRow {
 		if cleanName.Valid {
 			r.tx.CleanMerchantName = &cleanName.String
 		}
-		if seriesID.Valid {
-			r.tx.SeriesID = &seriesID.UUID
+		if labelRuleID.Valid {
+			r.tx.LabelRuleID = &labelRuleID.UUID
 		}
 		if trackedItemID.Valid {
 			r.tx.TrackedItemID = &trackedItemID.UUID
 		}
 		if trackedItemName.Valid {
 			r.tx.TrackedItemName = &trackedItemName.String
+		}
+		if note.Valid {
+			r.tx.Note = &note.String
 		}
 		scanned = append(scanned, r)
 	}
@@ -966,7 +818,7 @@ type expensesViewResponse struct {
 	// Converted figures mix in other currencies at reference rates.
 	Converted             bool                `json:"converted"`
 	PrimaryRate           *float64            `json:"primary_rate"`
-	GoalsReserve          string              `json:"goals_reserve"`
+	SetAside              string              `json:"set_aside"`
 	ExcludedAccounts      int                 `json:"excluded_accounts"`
 	HasTransactions       bool                `json:"has_transactions"`
 	MonthTransactionCount int                 `json:"month_transaction_count"`
@@ -1014,7 +866,7 @@ func (s *Service) GetExpensesSummary(c *echo.Context) error {
 		Currency:              view.Currency,
 		Converted:             view.Converted,
 		PrimaryRate:           view.PrimaryRate,
-		GoalsReserve:          moneyfmt.FormatAmount(view.GoalsReserve),
+		SetAside:              moneyfmt.FormatAmount(view.SetAside),
 		ExcludedAccounts:      view.ExcludedAccounts,
 		HasTransactions:       view.HasTransactions,
 		MonthTransactionCount: view.MonthTransactionCount,
@@ -1027,10 +879,10 @@ func (s *Service) GetExpensesSummary(c *echo.Context) error {
 type moneyResponse struct {
 	CurrentBalance string `json:"current_balance"`
 	PendingAmount  string `json:"pending_amount"`
-	// GoalsReserve is the total across every non-completed goal (see
-	// server/goals) - per-goal detail lives in GET /users/me/goals.
-	GoalsReserve string            `json:"goals_reserve"`
-	Flexible     *flexibleResponse `json:"flexible"`
+	// SetAside is what open wishes hold across every account (see
+	// server/wishes) - per-wish detail lives in GET /users/me/wishes.
+	SetAside string            `json:"set_aside"`
+	Flexible *flexibleResponse `json:"flexible"`
 	// FlexibleStatus says why Flexible is null: ready, needs_setup (no
 	// payday yet) or not_enough_history.
 	FlexibleStatus   flexibleStatus `json:"flexible_status"`
@@ -1041,7 +893,7 @@ type moneyResponse struct {
 }
 
 // GetMoney - GET /users/me/money - wrapped in requireAuth. What the user
-// has across every bank, in their primary currency: what goals and
+// has across every bank, in their primary currency: what wishes and
 // Flexible measure against.
 func (s *Service) GetMoney(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
@@ -1053,7 +905,7 @@ func (s *Service) GetMoney(c *echo.Context) error {
 	return c.JSON(200, moneyResponse{
 		CurrentBalance:   moneyfmt.FormatAmount(m.CurrentBalance),
 		PendingAmount:    moneyfmt.FormatAmount(m.PendingAmount),
-		GoalsReserve:     moneyfmt.FormatAmount(m.GoalsReserve),
+		SetAside:         moneyfmt.FormatAmount(m.SetAside),
 		Flexible:         newFlexibleResponse(m.Flexible),
 		FlexibleStatus:   m.FlexibleStatus,
 		Currency:         m.Currency,

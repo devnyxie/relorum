@@ -153,7 +153,7 @@ func TestCreateValidates(t *testing.T) {
 	}
 }
 
-// An account can't be deleted while a goal holds money on it or an active
+// An account can't be deleted while a wish holds money on it or an active
 // auto-save pays into it; history that nets to zero doesn't hold it back.
 func TestDeleteWithGoals(t *testing.T) {
 	cases := []struct {
@@ -181,23 +181,23 @@ func TestDeleteWithGoals(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var goalID uuid.UUID
-			if err := db.QueryRow(`INSERT INTO goals (user_id, name, currency) VALUES ($1,'Trip','PLN') RETURNING id`, userID).Scan(&goalID); err != nil {
+			var wishID uuid.UUID
+			if err := db.QueryRow(`INSERT INTO wishes (user_id, name, currency) VALUES ($1,'Trip','PLN') RETURNING id`, userID).Scan(&wishID); err != nil {
 				t.Fatal(err)
 			}
 			for _, amount := range c.contribs {
-				if _, err := db.Exec(`INSERT INTO goal_contributions (goal_id, account_id, amount, source) VALUES ($1,$2,$3,'manual')`, goalID, cash, amount); err != nil {
+				if _, err := db.Exec(`INSERT INTO wish_contributions (wish_id, account_id, amount, source) VALUES ($1,$2,$3,'manual')`, wishID, cash, amount); err != nil {
 					t.Fatal(err)
 				}
 			}
 			// Money elsewhere must survive the delete untouched.
-			if _, err := db.Exec(`INSERT INTO goal_contributions (goal_id, account_id, amount, source) VALUES ($1,$2,250,'adjustment')`, goalID, wallet); err != nil {
+			if _, err := db.Exec(`INSERT INTO wish_contributions (wish_id, account_id, amount, source) VALUES ($1,$2,250,'adjustment')`, wishID, wallet); err != nil {
 				t.Fatal(err)
 			}
 			if c.schedule != "" {
 				if _, err := db.Exec(
-					`INSERT INTO goal_schedules (goal_id, account_id, amount, mode, day_of_month, active) VALUES ($1,$2,10,'fixed',1,$3)`,
-					goalID, cash, c.schedule == "active",
+					`INSERT INTO wish_schedules (wish_id, account_id, amount, mode, day_of_month, active) VALUES ($1,$2,10,'fixed',1,$3)`,
+					wishID, cash, c.schedule == "active",
 				); err != nil {
 					t.Fatal(err)
 				}

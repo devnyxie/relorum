@@ -60,8 +60,8 @@ func Report(title string, rs []Result) string {
 	fmt.Fprintln(&b, rule)
 	fmt.Fprintln(&b, row("ALL · first 60 days", Overall(cold)))
 	fmt.Fprintln(&b, row("ALL · settled", Overall(settled)))
-	fmt.Fprintln(&b, "m = share of a typical month's spending; over% = foreseeable days the answer beat the real low by more than the 15% cushion;")
-	fmt.Fprintln(&b, "surp% = days with something unforeseeable ahead (first bill payment, big one-off, missed pay); s.over% = how many of those over-promised")
+	fmt.Fprintln(&b, "m = share of a typical month's everyday spending (no recurring payments or one-offs); over% = foreseeable days spending what Flexible shows would overdraw (beat the real low by more than its cushion);")
+	fmt.Fprintln(&b, "surp% = days with something unforeseeable ahead (first bill payment, one-off, missed pay); s.over% = how many of those over-promised")
 	return b.String()
 }
 

@@ -111,7 +111,7 @@ func (s Seeder) seedAccount(a account) error {
 	if err := s.seedItems(userID, len(a.banks) > 0); err != nil {
 		return err
 	}
-	if err := s.seedGoal(userID); err != nil {
+	if err := s.seedWishes(userID); err != nil {
 		return err
 	}
 	if len(a.banks) > 0 {
@@ -273,9 +273,11 @@ func (s Seeder) seedIncome(userID uuid.UUID) error {
 	return err
 }
 
-// seedGoal: one goal with a few top-ups and a monthly auto-save, set aside
-// on the user's account in their currency, a bank one if they have one.
-func (s Seeder) seedGoal(userID uuid.UUID) error {
+// seedWishes: a short wishlist - a laptop being saved for (a few top-ups
+// and a monthly auto-save, set aside on the user's account in their
+// currency, a bank one if they have one), one waiting out a price drop, a
+// cheap one and one let go.
+func (s Seeder) seedWishes(userID uuid.UUID) error {
 	var currency string
 	if err := s.DB.QueryRow(`SELECT primary_currency FROM users WHERE id=$1`, userID).Scan(&currency); err != nil {
 		return err
@@ -286,29 +288,71 @@ func (s Seeder) seedGoal(userID uuid.UUID) error {
 	).Scan(&accountID); err != nil {
 		return err
 	}
-
-	now := time.Now().UTC()
-	var goalID uuid.UUID
-	if err := s.DB.QueryRow(
-		`INSERT INTO goals (user_id, name, icon_key, target, currency, created_at) VALUES ($1, 'New laptop', 'brand:apple', 5500, $2, $3) RETURNING id`,
-		userID, currency, now.AddDate(0, -3, 0),
-	).Scan(&goalID); err != nil {
-		return err
+	type seedPrice struct {
+		amount  float64
+		daysAgo int
 	}
+	now := time.Now().UTC()
+	for _, w := range []struct {
+		name, icon, priority string
+		waitDays             int
+		saving, dropped      bool
+		prices               []seedPrice
+	}{
+		{name: "New laptop", icon: "brand:apple", priority: "high", saving: true, prices: []seedPrice{{5500, 95}}},
+		{name: "Espresso machine", icon: "lucide:coffee", priority: "normal", waitDays: 9, prices: []seedPrice{{1400, 40}, {1190, 3}}},
+		{name: "Trail running shoes", icon: "lucide:footprints", priority: "low", prices: []seedPrice{{420, 12}}},
+		{name: "Smartwatch", icon: "lucide:watch", priority: "normal", dropped: true, prices: []seedPrice{{1600, 60}}},
+	} {
+		var id uuid.UUID
+		var decideAfter any
+		if w.waitDays > 0 {
+			decideAfter = now.AddDate(0, 0, w.waitDays)
+		}
+		if err := s.DB.QueryRow(
+			`INSERT INTO wishes (user_id, name, icon_key, priority, decide_after, currency, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+			userID, w.name, w.icon, w.priority, decideAfter, currency, now.AddDate(0, 0, -w.prices[0].daysAgo),
+		).Scan(&id); err != nil {
+			return err
+		}
+		for _, p := range w.prices {
+			if _, err := s.DB.Exec(
+				`INSERT INTO wish_prices (wish_id, recorded_on, amount) VALUES ($1,$2,$3)`, id, now.AddDate(0, 0, -p.daysAgo), p.amount,
+			); err != nil {
+				return err
+			}
+		}
+		if w.saving {
+			if err := s.seedSaving(id, accountID, now); err != nil {
+				return err
+			}
+		}
+		if w.dropped {
+			if _, err := s.DB.Exec(
+				`INSERT INTO wish_outcomes (wish_id, user_id, kind, decided_on) VALUES ($1,$2,'dropped',$3)`, id, userID, now.AddDate(0, 0, -20),
+			); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (s Seeder) seedSaving(wishID, accountID uuid.UUID, now time.Time) error {
 	for _, c := range []struct {
 		amount  float64
 		daysAgo int
 	}{{500, 74}, {400, 45}, {600, 16}} {
 		if _, err := s.DB.Exec(
-			`INSERT INTO goal_contributions (goal_id, account_id, amount, occurred_at, source) VALUES ($1, $2, $3, $4, 'manual')`,
-			goalID, accountID, c.amount, now.AddDate(0, 0, -c.daysAgo),
+			`INSERT INTO wish_contributions (wish_id, account_id, amount, occurred_at, source) VALUES ($1, $2, $3, $4, 'manual')`,
+			wishID, accountID, c.amount, now.AddDate(0, 0, -c.daysAgo),
 		); err != nil {
 			return err
 		}
 	}
 	_, err := s.DB.Exec(
-		`INSERT INTO goal_schedules (goal_id, account_id, amount, day_of_month, mode, last_fired_month) VALUES ($1, $2, 400, 1, 'fixed', $3)`,
-		goalID, accountID, time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC),
+		`INSERT INTO wish_schedules (wish_id, account_id, amount, day_of_month, mode, last_fired_month) VALUES ($1, $2, 400, 1, 'fixed', $3)`,
+		wishID, accountID, time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC),
 	)
 	return err
 }

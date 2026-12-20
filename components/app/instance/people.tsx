@@ -13,12 +13,14 @@ import {
   listMembers,
   removeMember,
   revokeInvite,
+  setMemberRole,
   type Invite,
   type Member,
 } from "@/lib/instance-api";
 import { useConfirm } from "@/lib/use-confirm";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { SettingsLoading, SettingsRow, SettingsSection } from "@/components/app/settings/settings-list";
 
 const day = (timestamp: string) => shortDate(timestamp.slice(0, 10));
@@ -29,6 +31,11 @@ function inviteState(invite: Invite): string {
   if (new Date(invite.expires_at) < new Date()) return `Expired ${day(invite.expires_at)}`;
   return `Open until ${day(invite.expires_at)}`;
 }
+
+const ROLE_OPTIONS = [
+  { value: "member", label: "Member", detail: "Their own money only" },
+  { value: "admin", label: "Admin", detail: "Also runs this instance" },
+] as const;
 
 const isOpen = (invite: Invite) => !invite.accepted_at && !invite.revoked_at && new Date(invite.expires_at) > new Date();
 
@@ -70,6 +77,20 @@ export function InstancePeople() {
     }
   }
 
+  async function changeRole(member: Member, role: "admin" | "member") {
+    try {
+      await setMemberRole(member.id, role);
+      setMembers((prev) => prev?.map((m) => (m.id === member.id ? { ...m, role } : m)) ?? null);
+      toast.success(`${member.first_name} is now ${role === "admin" ? "an admin" : "a member"}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't change their role");
+    }
+  }
+
+  // Only the owner changes roles or removes an admin; nobody removes the owner.
+  const isOwner = user?.role === "owner";
+  const canRemove = (m: Member) => m.id !== user?.id && m.role !== "owner" && (m.role === "member" || isOwner);
+
   async function revoke(invite: Invite) {
     try {
       await revokeInvite(invite.id);
@@ -93,11 +114,24 @@ export function InstancePeople() {
               label={`${m.first_name} ${m.last_name}`.trim()}
               description={`${m.email} · ${m.role === "owner" ? "Owner" : `Joined ${day(m.created_at)}`}`}
             >
-              {m.role !== "owner" && m.id !== user?.id && (
-                <Button variant="ghost" size="sm" onClick={() => remove(m)}>
-                  Remove
-                </Button>
-              )}
+              <div className="flex items-center gap-1">
+                {isOwner && m.role !== "owner" ? (
+                  <Select
+                    appearance="pill"
+                    ariaLabel={`${m.first_name}'s role`}
+                    value={m.role}
+                    options={[...ROLE_OPTIONS]}
+                    onChange={(role) => changeRole(m, role as "admin" | "member")}
+                  />
+                ) : (
+                  m.role === "admin" && <span className="px-2 text-caption text-muted-foreground">Admin</span>
+                )}
+                {canRemove(m) && (
+                  <Button variant="ghost" size="sm" onClick={() => remove(m)}>
+                    Remove
+                  </Button>
+                )}
+              </div>
             </SettingsRow>
           ))
         )}

@@ -14,7 +14,7 @@ import {
   startOfWeek,
 } from "@/lib/domain";
 import type { ViewMode } from "@/lib/app-state";
-import type { Goal } from "@/lib/goals-api";
+import type { Wish } from "@/lib/wishes-api";
 import { cn } from "@/lib/utils";
 import { useIsDesktop } from "@/lib/use-is-desktop";
 import { useElementWidth } from "@/lib/use-element-width";
@@ -57,7 +57,7 @@ const FULL_GRID_MIN_WIDTH = 760;
 
 export function MainCalendar({
   items,
-  goals,
+  wishes,
   view,
   setView,
   cursor,
@@ -68,7 +68,7 @@ export function MainCalendar({
   hasItems,
 }: {
   items: Item[];
-  goals: Goal[];
+  wishes: Wish[];
   allCount: number;
   view: ViewMode;
   setView: (v: ViewMode) => void;
@@ -198,7 +198,7 @@ export function MainCalendar({
         {view === "month" ? (
           <MonthView
             items={items}
-            goals={goals}
+            wishes={wishes}
             cursor={cursor}
             selectedDay={cursor}
             onSelectItem={onSelectItem}
@@ -208,7 +208,7 @@ export function MainCalendar({
         ) : view === "week" ? (
           <WeekView
             items={items}
-            goals={goals}
+            wishes={wishes}
             cursor={cursor}
             selectedDay={cursor}
             onSelectDay={setCursor}
@@ -230,7 +230,7 @@ export function MainCalendar({
         date={shownDayPopover?.date ?? null}
         anchor={shownDayPopover?.anchor ?? null}
         items={items}
-        goals={goals}
+        wishes={wishes}
         onClose={() => setDayPopover(null)}
         onSelectItem={(id) => {
           setDayPopover(null);

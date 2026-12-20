@@ -381,6 +381,16 @@ type Transaction struct {
 	CreditorAccountAdditionalIdentification any `json:"creditor_account_additional_identification"`
 }
 
+// Counterparty is the other party: the debtor of money received, the
+// creditor of money paid. Never the account holder's own side, which some
+// banks fill in alone when they leave the other out (a card refund, a fee).
+func (t Transaction) Counterparty() string {
+	if t.CreditDebitIndicator == "CRDT" {
+		return t.Debtor.Name
+	}
+	return t.Creditor.Name
+}
+
 type transactionsResponse struct {
 	Transactions    []Transaction `json:"transactions"`
 	ContinuationKey string        `json:"continuation_key"`

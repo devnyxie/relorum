@@ -43,11 +43,13 @@ func (a *App) removeMember(c *echo.Context) error {
 	if err != nil {
 		return c.JSON(400, "invalid member id")
 	}
-	switch err := a.Instance.RemovableMember(id); {
+	switch err := a.Instance.RemovableMember(auth.UserIDFromContext(c), id); {
 	case errors.Is(err, instance.ErrNoSuchMember):
 		return c.JSON(404, err.Error())
 	case errors.Is(err, instance.ErrRemoveOwner):
 		return c.JSON(409, err.Error())
+	case errors.Is(err, instance.ErrRemoveAdmin):
+		return c.JSON(403, err.Error())
 	case err != nil:
 		log.Println("Error checking member:", err)
 		return c.JSON(500, "internal server error")

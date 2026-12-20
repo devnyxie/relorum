@@ -173,6 +173,72 @@ var shapes = []shape{
 		b.spending(150, time.Time{}, time.Time{})
 		return 3000
 	}},
+	// What the app can't see: payments nobody tracked, money moved by
+	// choice, cash. Most users track few bills or none.
+	{"untracked loan after payday", func(b *builder) float64 {
+		b.pay(pay{ID: "salary", Schedule: monthly(28), Amount: 8800})
+		b.bill(bill{ID: "rent", Day: 4, Amount: 3455, Drift: 1})
+		b.bill(bill{ID: "loan", Day: 5, Amount: 1160, Drift: 2, Untracked: true})
+		subscriptions(b)
+		b.spending(100, time.Time{}, time.Time{})
+		return 2000
+	}},
+	{"no tracked bills", func(b *builder) float64 {
+		b.pay(pay{ID: "salary", Schedule: monthly(10), Amount: 9000})
+		b.bill(bill{ID: "rent", Day: 15, Amount: 3000, Untracked: true})
+		b.bill(bill{ID: "streaming", Day: 7, Amount: 49, Untracked: true})
+		b.bill(bill{ID: "phone", Day: 21, Amount: 60, Drift: 1, Untracked: true})
+		b.spending(150, time.Time{}, time.Time{})
+		return 3000
+	}},
+	{"weekly pay, untracked rent", func(b *builder) float64 {
+		b.pay(pay{ID: "wages", Schedule: fx.Schedule{Kind: fx.EveryDays, Every: 7, Anchor: b.day(6)}, Amount: 1900})
+		b.bill(bill{ID: "rent", Day: 5, Amount: 2200, Untracked: true})
+		subscriptions(b)
+		b.spending(120, time.Time{}, time.Time{})
+		return 1500
+	}},
+	{"family transfers", func(b *builder) float64 {
+		b.pay(pay{ID: "salary", Schedule: monthly(28), Amount: 8000})
+		b.bill(bill{ID: "rent", Day: 4, Amount: 3000, Drift: 1})
+		subscriptions(b)
+		b.spending(110, time.Time{}, time.Time{})
+		b.every(20, 50, func(d time.Time) { b.once(d, -1000) })
+		// Cash paid in and passed straight on.
+		b.plain(b.day(150), 3050)
+		b.once(b.day(150), -1000)
+		b.once(b.day(150), -1000)
+		return 3000
+	}},
+	{"refunds and reimbursements", func(b *builder) float64 {
+		b.pay(pay{ID: "salary", Schedule: monthly(10), Amount: 9000})
+		b.bill(bill{ID: "rent", Day: 15, Amount: 3000})
+		subscriptions(b)
+		b.spending(150, time.Time{}, time.Time{})
+		b.every(14, 35, func(d time.Time) {
+			v := b.between(400, 900)
+			b.plain(d, -v)
+			b.plain(d.AddDate(0, 0, 1+b.r.Intn(5)), v)
+		})
+		b.every(25, 45, func(d time.Time) { b.plain(d, b.between(300, 700)) })
+		return 3000
+	}},
+	{"cash withdrawals", func(b *builder) float64 {
+		b.pay(pay{ID: "salary", Schedule: monthly(10), Amount: 7000})
+		b.bill(bill{ID: "rent", Day: 15, Amount: 2500})
+		subscriptions(b)
+		b.spending(80, time.Time{}, time.Time{})
+		b.every(6, 12, func(d time.Time) { b.plain(d, -100*float64(3+b.r.Intn(3))) })
+		return 2500
+	}},
+	{"saver with a standing order", func(b *builder) float64 {
+		b.pay(pay{ID: "salary", Schedule: monthly(10), Amount: 12000})
+		b.bill(bill{ID: "rent", Day: 15, Amount: 3000})
+		b.bill(bill{ID: "savings", Day: 11, Amount: 3000, Untracked: true})
+		subscriptions(b)
+		b.spending(150, time.Time{}, time.Time{})
+		return 3000
+	}},
 	{"no setup given", func(b *builder) float64 {
 		b.pay(pay{ID: "salary", Schedule: monthly(28), Amount: 8800, Unstated: true})
 		b.bill(bill{ID: "rent", Day: 4, Amount: 3455, Drift: 1})

@@ -3,6 +3,7 @@ package bench
 import (
 	"bufio"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -18,7 +19,8 @@ import (
 //	open,<balance before the first transaction>
 //	income,<id>,monthly,<day>,<weekend rule>
 //	bill,<id>,<interval days the user set, 0 none>,<1 if ended>
-//	<YYYY-MM-DD>,<signed amount>,<income:id | bill:id | empty>
+//	untracked,<bill id>            (it recurs, but the app never knew it)
+//	<YYYY-MM-DD>,<signed amount>,<income:id | bill:id | oneoff | empty>
 func LoadFixture(path string) (Scenario, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -27,15 +29,24 @@ func LoadFixture(path string) (Scenario, error) {
 	defer f.Close()
 
 	s := Scenario{Name: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))}
+	untracked := map[string]bool{}
 	sc := bufio.NewScanner(f)
 	for n := 1; sc.Scan(); n++ {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		if err := s.parse(strings.Split(line, ",")); err != nil {
+		fields := strings.Split(line, ",")
+		if fields[0] == "untracked" && len(fields) == 2 {
+			untracked[fields[1]] = true
+			continue
+		}
+		if err := s.parse(fields); err != nil {
 			return Scenario{}, fmt.Errorf("%s:%d: %w", path, n, err)
 		}
+	}
+	for i, t := range s.Txns {
+		s.Txns[i].Untracked = untracked[t.Bill]
 	}
 	return s, sc.Err()
 }
@@ -79,13 +90,15 @@ func (s *Scenario) parse(f []string) error {
 	if err != nil {
 		return err
 	}
-	t := flexible.Txn{Date: date, Amount: amount}
+	t := Entry{Txn: flexible.Txn{Date: date, Amount: amount}}
 	kind, id, _ := strings.Cut(f[2], ":")
 	switch kind {
 	case "income":
 		t.Income = id
 	case "bill":
 		t.Bill = id
+	case "oneoff":
+		t.OneOff = true
 	case "":
 	default:
 		return fmt.Errorf("unknown label %q", f[2])
@@ -94,19 +107,17 @@ func (s *Scenario) parse(f []string) error {
 	return nil
 }
 
-// Fixtures are every recorded history in dir.
+// Fixtures are every recorded history in dir and below it: recordings of
+// real accounts sit in its private folder.
 func Fixtures(dir string) ([]Scenario, error) {
-	paths, err := filepath.Glob(filepath.Join(dir, "*.csv"))
-	if err != nil {
-		return nil, err
-	}
 	var out []Scenario
-	for _, p := range paths {
-		s, err := LoadFixture(p)
-		if err != nil {
-			return nil, err
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(p) != ".csv" {
+			return err
 		}
+		s, err := LoadFixture(p)
 		out = append(out, s)
-	}
-	return out, nil
+		return err
+	})
+	return out, err
 }

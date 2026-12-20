@@ -56,6 +56,8 @@ func mapItemError(c *echo.Context, err error) error {
 	switch {
 	case errors.Is(err, items.ErrNotFound):
 		return c.JSON(404, "item not found")
+	case errors.Is(err, items.ErrBadAmounts):
+		return c.JSON(400, err.Error())
 	case errors.Is(err, items.ErrRuleTaken), errors.Is(err, items.ErrChargeFromBank),
 		errors.Is(err, items.ErrAlreadyEnding), errors.Is(err, items.ErrNotEnding), errors.Is(err, items.ErrEnded),
 		errors.Is(err, items.ErrOverlap):
@@ -704,7 +706,7 @@ func (a *App) bulkDeleteItems(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 	defer tx.Rollback()
-	deleted, followed, err := items.DeleteMany(tx, userIDFromContext(c), req.IDs)
+	deleted, err := items.DeleteMany(tx, userIDFromContext(c), req.IDs)
 	if err != nil {
 		log.Println("Error bulk deleting items:", err)
 		return c.JSON(500, "internal server error")
@@ -712,11 +714,6 @@ func (a *App) bulkDeleteItems(c *echo.Context) error {
 	if err := tx.Commit(); err != nil {
 		log.Println("Error committing bulk delete:", err)
 		return c.JSON(500, "internal server error")
-	}
-	for _, seriesID := range followed {
-		if err := a.Payments.DetachSeriesFromItem(seriesID); err != nil {
-			log.Println("Error reverting payment series after item delete:", err)
-		}
 	}
 	if deleted == nil {
 		deleted = []uuid.UUID{}
@@ -734,16 +731,18 @@ func (a *App) deleteItem(c *echo.Context) error {
 		return c.JSON(400, "invalid item id")
 	}
 
-	followed, err := items.Delete(a.DB, userID, itemID)
+	tx, err := a.DB.Begin()
 	if err != nil {
+		log.Println("Error starting item delete:", err)
+		return c.JSON(500, "internal server error")
+	}
+	defer tx.Rollback()
+	if err := items.Delete(tx, userID, itemID); err != nil {
 		return mapItemError(c, err)
 	}
-	for _, seriesID := range followed {
-		// Recomputes the bill's own status rather than a hardcoded
-		// 'dismissed', which would keep it from being offered again.
-		if err := a.Payments.DetachSeriesFromItem(seriesID); err != nil {
-			log.Println("Error reverting payment series after item delete:", err)
-		}
+	if err := tx.Commit(); err != nil {
+		log.Println("Error committing item delete:", err)
+		return c.JSON(500, "internal server error")
 	}
 	return c.JSON(200, map[string]string{"status": "deleted"})
 }

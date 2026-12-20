@@ -1,9 +1,0 @@
-# DuckDB on Linux for extract.sql (see README):
-#   docker compose -f server/db/fsq_import/compose.yml run --rm -T duckdb < server/db/fsq_import/extract.sql
-services:
-  duckdb:
-    build: .
-    volumes:
-      - .:/work
-    environment:
-      FSQ_PLACES_TOKEN: ${FSQ_PLACES_TOKEN:-}

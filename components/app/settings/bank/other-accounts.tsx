@@ -26,7 +26,7 @@ function parseAmount(raw: string): string | null {
 }
 
 // Cash or a bank Relorum can't reach: the user states what's there, and it
-// counts toward totals and can hold goal money like a bank account.
+// counts toward totals and can hold money set aside for wishes like a bank account.
 export function OtherAccountsSection({
   title = "Other accounts",
   description = "Cash, or a bank Relorum can't connect to. Update the balance when it changes.",

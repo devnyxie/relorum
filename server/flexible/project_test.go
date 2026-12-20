@@ -2,6 +2,7 @@ package flexible
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 )
@@ -33,6 +34,39 @@ func project(t *testing.T, k Known) float64 {
 		t.Fatal("no answer")
 	}
 	return low
+}
+
+// Buying a wish lowers the low by its price and no more: it doesn't raise
+// the everyday rate the rest of the cycle is projected at.
+func TestProject_WishBoughtCostsItsPriceOnly(t *testing.T) {
+	today := date(2026, 11, 10)
+	k := history(today, 4)
+	before := project(t, k)
+	k.Txns = append(k.Txns, Txn{Date: today, Amount: -1500, Wish: true})
+	k.Balance -= 1500
+	if got := project(t, k); math.Abs(got-(before-1500)) > 0.005 {
+		t.Errorf("low %.2f after buying, want %.2f", got, before-1500)
+	}
+}
+
+// A loan nobody tracked, charged like a bill, is due on its own date
+// rather than spread over every day: once paid, it's not owed again.
+func TestProject_UntrackedLoanIsDueNotDaily(t *testing.T) {
+	today := date(2026, 11, 10)
+	k := history(today, 4)
+	tracked := project(t, k)
+	for _, d := range []time.Time{date(2026, 9, 5), date(2026, 10, 5), date(2026, 11, 5)} {
+		k.Txns = append(k.Txns, Txn{Date: d, Amount: -1160, Series: "loan"})
+		k.Balance -= 1160
+	}
+	slices.SortStableFunc(k.Txns, func(a, b Txn) int { return a.Date.Compare(b.Date) })
+	p, _ := Explain(k)
+	if math.Abs(p.Low-(tracked-3*1160)) > 0.005 {
+		t.Errorf("low %.2f, want %.2f: the loans paid, not a higher daily rate (%.2f a day)", p.Low, tracked-3*1160, p.DailyRate)
+	}
+	if len(p.Bills) != 0 {
+		t.Errorf("bills due %+v: the next loan comes after payday", p.Bills)
+	}
 }
 
 // The −809.75 bug: rent came a day early and was taken off twice.

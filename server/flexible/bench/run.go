@@ -14,7 +14,7 @@ const (
 	// estimator has little history, so it's scored on its own.
 	ColdStartDays = 60
 	// oneOffShare: a single everyday payment this big, as a share of a
-	// month's spending, couldn't have been seen coming.
+	// month's everyday spending, couldn't have been seen coming.
 	oneOffShare = 0.4
 	// payMatchDays: pay this close to a due date in the setup is on time
 	// enough to have been expected.
@@ -30,8 +30,12 @@ type Day struct {
 	Truth   float64 // the lowest the balance really went before money came in
 	Scored  bool    // the truth is complete: the history reaches the next income
 	Cold    bool
-	// Quiet: no income or bill landed, so a big move in Low has no cause.
+	// Quiet: no income and no new bill landed, so a move in Low beyond
+	// what the balance did has no cause.
 	Quiet bool
+	// Scheduled is what recurring payments took today, tracked or not
+	// (≤ 0). They were due, so paying them shouldn't move Low.
+	Scheduled float64
 	// Surprise: before the real low came something nothing could foresee -
 	// a bill's first payment, a big one-off, or pay that didn't come when
 	// the setup said. Over-promising on such a day isn't the estimator's
@@ -44,13 +48,14 @@ func (d Day) Err() float64 { return d.Low - d.Truth }
 type Result struct {
 	Scenario   string
 	MonthSpend float64
+	Cushion    float64
 	Days       []Day
 }
 
 // Run asks est about every day of s, from the day after its first
 // transaction, using only what had been booked by then.
 func Run(est flexible.Estimator, s Scenario) Result {
-	r := Result{Scenario: s.Name, MonthSpend: s.MonthSpend()}
+	r := Result{Scenario: s.Name, MonthSpend: s.MonthSpend(), Cushion: s.Cushion()}
 	if len(s.Txns) == 0 {
 		return r
 	}
@@ -67,7 +72,8 @@ func Run(est flexible.Estimator, s Scenario) Result {
 			Truth:    truth,
 			Scored:   scored,
 			Cold:     i < ColdStartDays,
-			Quiet:    !tl.event[i],
+			Quiet:     !tl.event[i],
+			Scheduled: tl.scheduled[i],
 			Surprise: tl.surpriseIn(i+1, end),
 		})
 	}
@@ -79,15 +85,16 @@ func Run(est flexible.Estimator, s Scenario) Result {
 type timeline struct {
 	first    time.Time
 	eod      []float64
-	pay      []bool // the main income arrived
-	event    []bool // any income or bill landed
-	surprise []bool
+	pay       []bool // the main income arrived
+	event     []bool // income or a bill's first payment landed
+	scheduled []float64
+	surprise  []bool
 }
 
 func newTimeline(s Scenario, monthSpend float64) timeline {
 	first, last := s.Txns[0].Date, s.Txns[len(s.Txns)-1].Date
 	n := int(last.Sub(first).Hours()/24) + 1
-	tl := timeline{first: first, eod: make([]float64, n), pay: make([]bool, n), event: make([]bool, n), surprise: make([]bool, n)}
+	tl := timeline{first: first, eod: make([]float64, n), pay: make([]bool, n), event: make([]bool, n), scheduled: make([]float64, n), surprise: make([]bool, n)}
 	main := s.MainIncome()
 	billSeen := map[string]bool{}
 	var received []time.Time
@@ -97,12 +104,14 @@ func newTimeline(s Scenario, monthSpend float64) timeline {
 			t := s.Txns[j]
 			bal += t.Amount
 			tl.pay[i] = tl.pay[i] || t.Income == main
-			tl.event[i] = tl.event[i] || t.Income != "" || t.Bill != ""
+			tl.event[i] = tl.event[i] || t.Income != ""
 			switch {
 			case t.Bill != "" && !billSeen[t.Bill]:
 				billSeen[t.Bill] = true
-				tl.surprise[i] = true
-			case t.Income == "" && t.Bill == "" && -t.Amount > oneOffShare*monthSpend:
+				tl.surprise[i], tl.event[i] = true, true
+			case t.Bill != "":
+				tl.scheduled[i] += t.Amount
+			case t.OneOff, t.everyday() && -t.Amount > oneOffShare*monthSpend:
 				tl.surprise[i] = true
 			case t.Income == main:
 				received = append(received, t.Date)

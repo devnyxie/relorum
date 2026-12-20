@@ -27,9 +27,7 @@ export function IncomeList() {
     <div className="flex flex-col gap-8">
       <SettingsSection
         title="Your income"
-        description={
-          sources.length === 0 ? "Add when you get paid, and Flexible counts down to your next payday." : undefined
-        }
+        description={sources.length === 0 ? "Add when you get paid." : undefined}
       >
         {sources.map((source) => (
           <IncomeRow key={source.id} income={source} onOpen={() => setTarget({ kind: "edit", income: source })} />

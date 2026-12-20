@@ -11,7 +11,7 @@ import { leaveForSession } from "@/lib/session-nav";
 
 const WHAT_GOES = [
   "Every tracked item, its history and page",
-  "Goals and their progress",
+  "Your wishlist and what you set aside",
   "Bank connections, synced transactions and your categorizations",
   "Tags and uploaded icons",
 ];

@@ -70,8 +70,16 @@ export function ItemRow({ item, selected }: { item: Item; selected?: boolean }) 
       <ItemLink itemId={item.id} className="flex min-w-0 items-center gap-3 px-4 py-3 text-left">
         <ItemIcon item={item} size="md" className={cn(ended && "opacity-50 grayscale")} />
         <span className="min-w-0 flex-1">
-          <span className={cn("block truncate text-subhead", ended ? "text-muted-foreground" : "text-foreground")}>
-            {item.name}
+          <span className="flex min-w-0 items-center gap-2">
+            <span className={cn("truncate text-subhead", ended ? "text-muted-foreground" : "text-foreground")}>{item.name}</span>
+            {item.questions.length > 0 && (
+              <span
+                className="shrink-0 rounded-full bg-accent/12 px-1.5 text-caption2 font-medium tabular-nums text-accent"
+                title={`${item.questions.length} bank ${item.questions.length === 1 ? "charge" : "charges"} to check`}
+              >
+                {item.questions.length} to check
+              </span>
+            )}
           </span>
           <span className="flex items-center truncate text-footnote text-muted-foreground">
             {item.price != null && (

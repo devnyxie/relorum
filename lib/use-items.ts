@@ -9,6 +9,8 @@ import type { IconSelection } from "./icon-selection";
 import {
   addStockPurchase as apiAddStockPurchase,
   addItemRule as apiAddItemRule,
+  answerItemQuestion as apiAnswerItemQuestion,
+  updateItemRule as apiUpdateItemRule,
   assignItemCharges as apiAssignItemCharges,
   removeItemRule as apiRemoveItemRule,
   createItem as apiCreateItem,
@@ -31,7 +33,8 @@ import {
   resumeItem as apiResumeItem,
   type EndingInput,
   type CreateItemDraft,
-  type ShopSource,
+  type RuleEdit,
+  type RuleSource,
 } from "./items-api";
 
 // The standalone /tracked/[id] page is the one place an item is "selected" by
@@ -258,7 +261,7 @@ export function useItems() {
   }, []);
 
   // What an item follows at the bank, and charges put on it by hand.
-  const followAtBank = useCallback(async (id: string, source: { seriesId: string } | ShopSource) => {
+  const followAtBank = useCallback(async (id: string, source: RuleSource) => {
     try {
       replaceItem(await apiAddItemRule(id, source));
     } catch (err) {
@@ -272,6 +275,15 @@ export function useItems() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't stop following this");
     }
+  }, []);
+
+  // Answers throw; the caller reports them.
+  const answerQuestion = useCallback(async (id: string, transactionId: string, belongs: boolean) => {
+    replaceItem(await apiAnswerItemQuestion(id, transactionId, belongs));
+  }, []);
+
+  const updateRule = useCallback(async (id: string, ruleId: string, edit: RuleEdit) => {
+    replaceItem(await apiUpdateItemRule(id, ruleId, edit));
   }, []);
 
   // A charge another item owned moves here, so every item refreshes.
@@ -405,6 +417,8 @@ export function useItems() {
     removeItems,
     followAtBank,
     unfollowAtBank,
+    answerQuestion,
+    updateRule,
     addCharges,
     extendInterval,
     addStock,

@@ -29,15 +29,17 @@ export function toIconPatchBody(
   selection: IconSelection,
 ): { iconKey?: string; customIconId?: string } {
   switch (selection.kind) {
+    // Both keys always named, so spreading it over stored fields clears the other.
     case "catalog":
-      return { iconKey: selection.iconKey };
+      return { iconKey: selection.iconKey, customIconId: undefined };
     case "custom":
-      return { customIconId: selection.customIconId };
+      return { iconKey: undefined, customIconId: selection.customIconId };
     // Encoded through the same iconKey channel as "catalog" - see
     // lib/icon-map.ts's emojiIconKey/decodeEmojiIconKey.
     case "emoji":
-      return { iconKey: emojiIconKey(selection.emoji) };
+      return { iconKey: emojiIconKey(selection.emoji), customIconId: undefined };
     case "auto":
-      return {};
+      return { iconKey: undefined, customIconId: undefined };
   }
 }
+

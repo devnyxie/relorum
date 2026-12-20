@@ -20,7 +20,7 @@ type Service struct {
 	checkedAt  time.Time
 	stamp      string
 	countries  map[string]bool
-	localities map[string]bool
+	localities map[string]map[string]bool // per country, folded and upper-cased
 }
 
 func NewService(db *sql.DB) *Service {
@@ -43,7 +43,7 @@ func (s *Service) refresh() {
 	if err != nil {
 		log.Println("Error loading place datasets:", err)
 		if s.countries == nil {
-			s.countries, s.localities = map[string]bool{}, map[string]bool{}
+			s.countries, s.localities = map[string]bool{}, map[string]map[string]bool{}
 		}
 		return
 	}
@@ -63,18 +63,22 @@ func (s *Service) refresh() {
 		return
 	}
 
-	localities := map[string]bool{}
+	localities := map[string]map[string]bool{}
 	if len(countries) > 0 {
-		lrows, err := s.DB.Query(`SELECT DISTINCT fsq_immutable_unaccent(lower(locality)) FROM fsq_places WHERE locality IS NOT NULL`)
+		lrows, err := s.DB.Query(`SELECT DISTINCT country, fsq_immutable_unaccent(lower(locality)) FROM fsq_places WHERE locality IS NOT NULL`)
 		if err != nil {
 			log.Println("Error loading known place localities:", err)
 			return
 		}
 		for lrows.Next() {
-			var locality string
-			if err := lrows.Scan(&locality); err == nil {
-				localities[strings.ToUpper(locality)] = true
+			var country, locality string
+			if err := lrows.Scan(&country, &locality); err != nil {
+				continue
 			}
+			if localities[country] == nil {
+				localities[country] = map[string]bool{}
+			}
+			localities[country][strings.ToUpper(locality)] = true
 		}
 		lrows.Close()
 	}
@@ -88,9 +92,11 @@ func (s *Service) hasCountry(country string) bool {
 	return s.countries[country]
 }
 
-func (s *Service) knownLocalities() map[string]bool {
+// knownLocalities is country's localities only, so a payment can't
+// resolve to a town of the same name elsewhere.
+func (s *Service) knownLocalities(country string) map[string]bool {
 	s.refresh()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.localities
+	return s.localities[country]
 }

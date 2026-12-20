@@ -6,7 +6,7 @@ package expenses
 // before Candidate 2 of the architecture review, nobody had ever tested
 // GetExpensesSummary as a whole, because the only way in was through the
 // full HTTP handler. It still needs a real Postgres (currentBalance,
-// balanceAtMonthStart and TotalGoalsReserve aren't pure functions, only
+// balanceAtMonthStart and TotalSetAside aren't pure functions, only
 // the spend-ledger arithmetic inside is - see spend_test.go for that), so
 // this connects to the same dev Postgres server/main.go uses (see
 // server/.env) and skips cleanly if it isn't reachable.
@@ -21,10 +21,10 @@ import (
 	"github.com/devnyxie/relorum/flexible"
 	"github.com/devnyxie/relorum/fsq"
 	"github.com/devnyxie/relorum/fx"
-	"github.com/devnyxie/relorum/goals"
 	"github.com/devnyxie/relorum/income"
 	"github.com/devnyxie/relorum/payments"
 	"github.com/devnyxie/relorum/scope"
+	"github.com/devnyxie/relorum/wishes"
 	"github.com/google/uuid"
 )
 
@@ -43,7 +43,7 @@ func seedTransactionWithBalance(t *testing.T, db *sql.DB, accountID uuid.UUID, b
 
 func newTestService(db *sql.DB) *Service {
 	rates := fx.NewService(db)
-	return &Service{DB: db, Goals: &goals.Service{DB: db, FX: rates}, FSQ: fsq.NewService(db), Payments: payments.NewService(db), FX: rates}
+	return &Service{DB: db, Wishes: &wishes.Service{DB: db, FX: rates}, FSQ: fsq.NewService(db), Payments: payments.NewService(db), FX: rates}
 }
 
 func overview(t *testing.T, svc *Service, userID uuid.UUID, now time.Time) expensesView {
@@ -125,7 +125,7 @@ func TestComputeView_EndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("computeMoney: %v", err)
 	}
-	if !near(m.CurrentBalance, 3900) || m.GoalsReserve != 0 || m.Flexible != nil || m.FlexibleStatus != flexibleNeedsSetup {
+	if !near(m.CurrentBalance, 3900) || m.SetAside != 0 || m.Flexible != nil || m.FlexibleStatus != flexibleNeedsSetup {
 		t.Errorf("money = %+v, want balance 3900, no reserve, Flexible waiting for a payday", m)
 	}
 
@@ -166,7 +166,7 @@ func TestComputeView_EmptyCurrentMonthStillHasTransactions(t *testing.T) {
 }
 
 // The Overview adds a EUR bank at each day's rate; that bank's own tab
-// stays in EUR; money (goals, Flexible) is the converted total.
+// stays in EUR; money (wishes, Flexible) is the converted total.
 func TestComputeView_ConvertsOtherCurrenciesIntoTheOverview(t *testing.T) {
 	db := testDB(t)
 	userID := testUser(t, db)

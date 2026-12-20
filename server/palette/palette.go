@@ -19,7 +19,7 @@ type Set struct {
 var (
 	Tags = Set{colors: "palette_colors", rows: "tags"}
 	// Accounts can't take the colours that already mean something next to
-	// them (account_colors leaves out goals' and negatives').
+	// them (account_colors leaves out wishes' and negatives').
 	Accounts = Set{colors: "account_colors", rows: "accounts"}
 )
 

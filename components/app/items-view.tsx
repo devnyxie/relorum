@@ -3,7 +3,6 @@
 import { LoadError } from "./load-error";
 import { useMemo } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Plus } from "lucide-react";
 import { type Item, type Tag } from "@/lib/domain";
 import { type PaletteColor } from "@/lib/palette";
 import {
@@ -15,10 +14,9 @@ import {
   type ItemSortId,
 } from "@/lib/item-sort";
 import { ItemsTable } from "./items-table";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TagFilterBar } from "./tag-filter-bar";
-import { PageHeader } from "./page-header";
+import { PageAddButton, PageHeader } from "./page-header";
 import { ItemCompactList } from "./item-compact-list";
 import { cn } from "@/lib/utils";
 import { EmptyState, ItemsViewToggle, type ItemsViewMode } from "./item-list";
@@ -130,7 +128,7 @@ export function ItemsView({
 
   return (
     <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-      <PageHeader section="tracked" detail={showControls ? sorted.length : undefined}>
+      <PageHeader section="tracked" column={view === "list" ? "2xl" : undefined} detail={showControls ? sorted.length : undefined}>
         {showControls && (
           <>
             <Select
@@ -141,20 +139,6 @@ export function ItemsView({
               onChange={(key) => setSort(parseItemSort(key))}
             />
             <ItemsViewToggle view={view} onChange={setView} />
-            {/* Add's mobile entry point - no raised tab bar button for it
-                (see bottom-tab-bar.tsx), so it lives in the page header the
-                way Reminders/Notes put "+" in the list's own header. Desktop
-                has the sidebar's button. Filled and a size up: it's the one
-                primary action here, not another view option. */}
-            <Button
-              variant="default"
-              size="icon-lg"
-              aria-label="Add item"
-              onClick={onAdd}
-              className="ml-1 rounded-full md:hidden"
-            >
-              <Plus className="h-4 w-4" />
-            </Button>
           </>
         )}
       </PageHeader>
@@ -173,7 +157,7 @@ export function ItemsView({
               <EmptyState onAdd={onAdd} filtered={filtered} className="h-full" />
             ) : (
               <>
-                <div className={cn("mb-5", view === "list" ? "mx-auto max-w-2xl" : "max-md:mx-auto max-md:max-w-2xl")}>
+                <div className={cn("mb-5", view === "list" ? "mx-auto max-w-[39rem]" : "max-md:mx-auto max-md:max-w-[39rem]")}>
                   <TagFilterBar
                     tags={tags}
                     items={allItems}
@@ -181,13 +165,14 @@ export function ItemsView({
                     filter={filter}
                     onFilter={onFilter}
                     onCreateTag={onCreateTag}
+                    action={<PageAddButton label="Add" onClick={onAdd} />}
                   />
                 </div>
                 {sorted.length === 0 ? (
                   <EmptyState onAdd={onAdd} onClearFilter={() => onFilter(null)} filtered={filtered} />
                 ) : (
                   <>
-                <div className={cn("mx-auto max-w-2xl", view === "table" && "md:hidden")}>
+                <div className={cn("mx-auto max-w-[39rem]", view === "table" && "md:hidden")}>
                   <ItemCompactList
                     items={sorted}
                     selectedId={selectedId}
@@ -226,3 +211,4 @@ function ItemsSkeleton() {
     </div>
   );
 }
+

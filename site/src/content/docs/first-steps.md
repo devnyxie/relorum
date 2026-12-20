@@ -1,6 +1,6 @@
 ---
 title: First steps
-description: The setup, accounts kept by hand, income and goals, and inviting the people you live with.
+description: The setup, accounts kept by hand, income and the wishlist, and inviting the people you live with.
 ---
 
 ## The setup
@@ -16,8 +16,8 @@ step can be skipped and changed later in Settings.
    recurring payments it found in your history: rent, salary,
    subscriptions, bills. Pick the ones to follow; they appear on Home and in
    the calendar with their next date.
-4. **Goals**, once you have an account to keep the money on. Optionally,
-   something to save toward.
+4. **Wishlist**. Optionally, something you want, to see when it fits what's
+   free.
 
 ## Home
 
@@ -55,14 +55,28 @@ when payday falls on a weekend. With a bank connected, Relorum suggests your sal
 history and links each income to the payments it comes in as.
 
 Payday is what **Flexible** works from: the money you can spend before the
-next one, after the bills due until then and what goals set aside.
+next one, after the bills due until then and what you set aside for wishes.
 
-## Goals
+## Wishlist
 
-A goal sets money aside on one of your accounts, so it no longer counts as
-free to spend. Give it a target amount and a date, either, or neither.
-Auto-save can put money toward it each month: a fixed amount, or, when the
-goal has both a target and a date, whatever keeps it on track.
+The wishlist holds what you'd like to buy, sorted into **Wanted**,
+**Saving** and **Done**. Give a wish a price, and it shows whether it fits
+what's free before payday, or roughly how many months until it does. A link,
+a note, a priority and a pause before buying ("wait until") are optional.
+Price changes are kept, so you can see a price drop while you wait. Paste,
+drop or choose a photo for a wish, and show the list as a gallery.
+
+**Saving** for a wish sets money aside on one of your accounts, so it no
+longer counts as free to spend; no money moves. Auto-save can add to it each
+month: a fixed amount, or, with a save-by date, whatever keeps it on track.
+Savings that aren't a purchase, like an emergency fund, work the same way.
+
+When you buy it, mark it bought, optionally with the payment. What was set
+aside is released, and the purchase can become a tracked item, so you see
+when it's due for replacing. A wish you no longer want can be let go. Either
+decision can be undone for a few minutes; after that, putting a wish back on
+the wishlist starts it fresh as wanted. **Stop saving** frees what's set
+aside and returns a wish to Wanted.
 
 ## Inviting others
 

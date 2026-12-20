@@ -16,6 +16,9 @@ type Txn struct {
 	Income string
 	Bill   string
 	Series string
+	// Wish: bought for a wish. Spending what Flexible showed isn't a habit
+	// to plan for, so it stays out of the everyday rate.
+	Wish bool
 }
 
 // Known is everything the app knows at the end of Today.

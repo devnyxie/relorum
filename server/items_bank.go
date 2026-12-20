@@ -50,13 +50,18 @@ func (a *App) getBankBillPick(c *echo.Context) error {
 }
 
 type addItemRuleRequest struct {
-	SeriesID   *uuid.UUID `json:"seriesId"`
+	SeriesID *uuid.UUID `json:"seriesId"`
+	// Whole follows everything from the bill's payee; amountMin/Max only
+	// its payments between those amounts, exactly.
+	Whole      bool       `json:"whole"`
+	AmountMin  *float64   `json:"amountMin"`
+	AmountMax  *float64   `json:"amountMax"`
 	MerchantID *uuid.UUID `json:"merchantId"`
 	AccountID  *uuid.UUID `json:"accountId"`
 }
 
-// POST /items/:id/rules - wrapped in requireAuth. The item follows a bill
-// or every charge from a shop from now on.
+// POST /items/:id/rules - wrapped in requireAuth. The item follows a bill's
+// payee at its usual amount, or everything from a payee, from now on.
 func (a *App) addItemRule(c *echo.Context) error {
 	userID := userIDFromContext(c)
 	itemID, err := uuid.Parse(c.Param("id"))
@@ -68,11 +73,12 @@ func (a *App) addItemRule(c *echo.Context) error {
 		return c.JSON(400, "invalid JSON body")
 	}
 	source := (&bankSourceRequest{SeriesID: req.SeriesID, MerchantID: req.MerchantID, AccountID: req.AccountID}).source()
+	source.Whole, source.AmountMin, source.AmountMax = req.Whole, req.AmountMin, req.AmountMax
 	if source.SeriesID.Valid == source.MerchantID.Valid {
 		return c.JSON(400, "give exactly one of seriesId or merchantId")
 	}
 	return a.mutateItem(c, userID, itemID, func(q items.Querier) error {
-		return items.AddRule(q, userID, itemID, source.SeriesID, source.MerchantID, source.AccountID, a.userToday(userID))
+		return items.AddRule(q, userID, itemID, source, a.userToday(userID))
 	})
 }
 
@@ -88,19 +94,57 @@ func (a *App) removeItemRule(c *echo.Context) error {
 	if err != nil {
 		return c.JSON(400, "invalid rule id")
 	}
-	var seriesID uuid.NullUUID
-	if err := a.mutateItem(c, userID, itemID, func(q items.Querier) error {
-		seriesID, err = items.RemoveRule(q, userID, itemID, ruleID)
-		return err
-	}); err != nil {
-		return err
+	return a.mutateItem(c, userID, itemID, func(q items.Querier) error {
+		return items.RemoveRule(q, userID, itemID, ruleID)
+	})
+}
+
+// PATCH /items/:id/rules/:ruleId - wrapped in requireAuth. Sets the
+// amounts a rule takes (both, exactly) and whether other amounts ask.
+func (a *App) updateItemRule(c *echo.Context) error {
+	userID := userIDFromContext(c)
+	itemID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return c.JSON(400, "invalid item id")
 	}
-	if seriesID.Valid {
-		if err := a.Payments.DetachSeriesFromItem(seriesID.UUID); err != nil {
-			log.Println("Error reverting payment series after rule removal:", err)
-		}
+	ruleID, err := uuid.Parse(c.Param("ruleId"))
+	if err != nil {
+		return c.JSON(400, "invalid rule id")
 	}
-	return nil
+	var req struct {
+		AmountMin  *float64 `json:"amountMin"`
+		AmountMax  *float64 `json:"amountMax"`
+		AskOutside *bool    `json:"askOutside"`
+	}
+	if err := decodeStrict(c, &req); err != nil {
+		return c.JSON(400, "invalid JSON body")
+	}
+	return a.mutateItem(c, userID, itemID, func(q items.Querier) error {
+		return items.UpdateRule(q, userID, itemID, ruleID, items.RuleEdit{AmountMin: req.AmountMin, AmountMax: req.AmountMax, AskOutside: req.AskOutside})
+	})
+}
+
+// POST /items/:id/questions/:transactionId - wrapped in requireAuth. The
+// user's answer to whether a charge belongs to the item.
+func (a *App) answerItemQuestion(c *echo.Context) error {
+	userID := userIDFromContext(c)
+	itemID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return c.JSON(400, "invalid item id")
+	}
+	txID, err := uuid.Parse(c.Param("transactionId"))
+	if err != nil {
+		return c.JSON(400, "invalid transaction id")
+	}
+	var req struct {
+		Belongs *bool `json:"belongs"`
+	}
+	if err := decodeStrict(c, &req); err != nil || req.Belongs == nil {
+		return c.JSON(400, "belongs is required")
+	}
+	return a.mutateItem(c, userID, itemID, func(q items.Querier) error {
+		return items.AnswerCharge(q, userID, itemID, txID, *req.Belongs)
+	})
 }
 
 type assignChargesRequest struct {

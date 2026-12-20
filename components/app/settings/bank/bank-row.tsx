@@ -79,7 +79,7 @@ export function BankRow({ connection }: { connection: BankConnection }) {
     const ok = await confirm({
       title: `Disconnect ${label}?`,
       description:
-        "This deletes its synced transactions too. Reconnect and sync to get them back; its accounts and the bills your items follow stay.",
+        "This deletes its synced transactions too, with any notes you wrote on them. Reconnect and sync to get the transactions back; its accounts and the bills your items follow stay.",
       confirmLabel: "Disconnect",
       destructive: true,
     });

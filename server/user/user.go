@@ -50,9 +50,6 @@ var AllowedCountries = map[string]bool{
 	"SK": true, "SI": true, "ES": true, "SE": true,
 }
 
-// Savings config lives in its own table (server/savings) - a user can
-// have several goals, so it's not a field here. Fetch via
-// GET /users/me/savings-goals.
 type User struct {
 	ID        uuid.UUID `json:"id"`
 	FirstName string    `json:"first_name"`

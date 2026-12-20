@@ -1,9 +1,12 @@
 import { apiRequest, apiUrl } from "./api-config";
 import { signupRegion } from "./regions";
 
-// Goals config lives in its own resource now - see lib/goals-api.ts - a
-// user can have several goals, so it's not a field on AuthUser, same as
-// items aren't embedded here either.
+// The owner runs this instance; admins help run it (Settings > Instance),
+// and only the owner makes them.
+export type Role = "owner" | "admin" | "member";
+
+export const managesInstance = (role: Role | undefined) => role === "owner" || role === "admin";
+
 export interface AuthUser {
   id: string;
   first_name: string;
@@ -18,8 +21,7 @@ export interface AuthUser {
   // IANA zone ("Europe/Berlin"): month boundaries and "today" follow it.
   timezone: string;
   preferences: Preferences;
-  // The owner runs this instance and invites everyone else.
-  role: "owner" | "member";
+  role: Role;
   // The release whose notes were last dismissed (see lib/changelog.ts).
   last_seen_version: string | null;
   // null until the setup wizard (/setup) is finished or skipped.

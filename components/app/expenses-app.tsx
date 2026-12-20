@@ -4,12 +4,6 @@ import { PageHeader } from "./page-header";
 import { GLASS } from "./glass";
 import { LoadError } from "@/components/app/load-error";
 import { useCallback, useMemo, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Loader2, SearchX, Download, Link2 } from "lucide-react";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription, EmptyContent } from "@/components/ui/empty";
 import { ChartCard } from "@/components/app/items-insights";
 import { FlexibleCard } from "@/components/app/flexible-card";
 import { FlexibleSheet } from "@/components/app/flexible-sheet";
@@ -17,47 +11,31 @@ import { FlexibleSetupSheet } from "@/components/app/flexible-setup-sheet";
 import { SpentThisMonthCard } from "@/components/app/spent-this-month";
 import { BalanceCard } from "@/components/app/balance-card";
 import { BalanceSheet } from "@/components/app/balance-sheet";
-import { GoalsWidget } from "@/components/app/goals-widget";
-import { Select } from "@/components/ui/select";
-import { TransactionDetailSheet } from "@/components/app/transaction-detail";
-import { editTarget, LogTransactionSheet, type LogTarget } from "@/components/app/log-transaction-sheet";
-import { useTransactionActions } from "@/components/app/use-transaction-actions";
-import { displayName, truncateDisplayName } from "@/lib/transaction-display";
-import { formatPrice } from "@/lib/domain";
+import { WishlistWidget } from "@/components/app/wishlist/wishlist-widget";
 import { DotMatrixLoader } from "@/components/ui/dot-matrix-loader";
-import { SortableHeader } from "@/components/app/sortable-header";
-import { TransactionsFilterBar } from "@/components/app/transactions-filter-bar";
+import { TransactionsCard } from "@/components/app/transactions-card";
 import { NoBankEmpty } from "@/components/app/no-bank-empty";
-import { useTransactionsPage } from "@/components/app/use-transactions-page";
 import { useAppState } from "@/lib/app-state";
 import { useExpensesView } from "@/lib/use-expenses-view";
 import { ExpensesTabs } from "@/components/app/expenses-tabs";
 import { ManualAccountView } from "@/components/app/manual-account-view";
 import { accountColor, accountLabel } from "@/lib/accounts-api";
-import type { ExpenseTransaction, ExpensesSummary } from "@/lib/bank-api";
+import type { ExpensesSummary } from "@/lib/bank-api";
 import { useAuth, usePrimaryCurrency } from "@/lib/auth-context";
-import { useIsDesktop } from "@/lib/use-is-desktop";
 import { useRetained } from "@/lib/use-retained";
+import { useRememberedQuery } from "@/lib/use-remembered-query";
 import { cn } from "@/lib/utils";
-import {
-  bankLabel,
-  downloadTransactions,
-  getExpensesExport,
-} from "@/lib/bank-api";
+import { bankLabel } from "@/lib/bank-api";
 import {
   filtersToSearchParams,
-  hasActiveFilters,
   parseFiltersFromSearchParams,
-  PAGE_SIZE_OPTIONS,
   type ExpensesFilterState,
-  type PageSize,
 } from "@/lib/expenses-filters";
-import { categoryColor, UNCATEGORIZED_COLOR } from "@/lib/expense-categories";
 import { breakdownByCategory } from "@/lib/category-breakdown";
 import { CategoryWaffle } from "@/components/app/category-waffle";
 import { CategoryTrendCard } from "@/components/app/category-trend-card";
 import { type ChartId } from "@/components/app/chart-tooltip-activation";
-import { BalanceOverTimeCard, dayLabel } from "@/components/app/balance-over-time";
+import { BalanceOverTimeCard } from "@/components/app/balance-over-time";
 
 // A layout-mirroring skeleton reads as "loaded" the instant it appears,
 // then the real content swap (different DOM, different measured chart
@@ -89,29 +67,40 @@ function currencyNote(summary: ExpensesSummary): string {
 }
 
 export function ExpensesApp() {
+  const { searchParams, setQuery, ready } = useRememberedQuery("expenses-view");
+  const filters = useMemo(() => parseFiltersFromSearchParams(searchParams), [searchParams]);
+  const setFilters = useCallback(
+    (next: ExpensesFilterState) => setQuery(filtersToSearchParams(next)),
+    [setQuery],
+  );
+
+  return (
+    <main className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      <PageHeader section="expenses" column="5xl" />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-5xl p-6 pb-16">
+          {ready ? <ExpensesView filters={filters} setFilters={setFilters} /> : <ExpensesSpinner />}
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function ExpensesView({
+  filters,
+  setFilters,
+}: {
+  filters: ExpensesFilterState;
+  setFilters: (next: ExpensesFilterState) => void;
+}) {
   const { user } = useAuth();
   const currency = usePrimaryCurrency();
   const [flexibleOpen, setFlexibleOpen] = useState(false);
   const [balanceOpen, setBalanceOpen] = useState(false);
   const [paydayOpen, setPaydayOpen] = useState(false);
-  const { goals, openAddGoal, openGoalDetail, money, refreshMoney, bankConnections, accounts } = useAppState();
+  const { wishes, money, refreshMoney, bankConnections, accounts } = useAppState();
   const flexible = money?.flexible ?? null;
   const flexibleSheet = useRetained(flexible && money ? { flexible, currency: money.currency } : null);
-  const isDesktop = useIsDesktop();
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const filters = useMemo(
-    () => parseFiltersFromSearchParams(searchParams),
-    [searchParams],
-  );
-  const setFilters = useCallback(
-    (next: ExpensesFilterState) => {
-      const qs = filtersToSearchParams(next).toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-    },
-    [router, pathname],
-  );
 
   // Each bank and each manual account is a view; with just one, the page is
   // that view, in its own currency. With more, each gets a tab after the
@@ -159,7 +148,7 @@ export function ExpensesApp() {
         })),
     [accounts],
   );
-  // Flexible and goals belong to the user, not to a bank.
+  // Flexible and wishes belong to the user, not to a bank.
   const showFlexible = isOverview || !showTabs;
   const viewFilters = useMemo(() => ({ ...filters, bank: activeBank }), [filters, activeBank]);
   const { view: summary, loading: summaryLoading, failed: summaryFailed, refresh: refreshView } = useExpensesView(activeBank);
@@ -175,48 +164,6 @@ export function ExpensesApp() {
         ),
     [bankConnections, activeBank],
   );
-
-  const [exporting, setExporting] = useState(false);
-  const {
-    transactions,
-    setTransactions,
-    nextCursor,
-    loading: transactionsLoading,
-    loadingMore,
-    error: transactionsError,
-    loadMore,
-    reload: reloadTransactions,
-  } = useTransactionsPage(viewFilters, Boolean(user));
-  const [editingTxId, setEditingTxId] = useState<string | null>(null);
-  const [logTarget, setLogTarget] = useState<LogTarget | null>(null);
-  // A transaction logged by hand edits in full; a bank's only its category
-  // and title.
-  const openTx = (tx: ExpenseTransaction) => (tx.manual ? setLogTarget(editTarget(tx)) : setEditingTxId(tx.id));
-  const editingTx = useMemo(
-    () => transactions.find((t) => t.id === editingTxId) ?? null,
-    [transactions, editingTxId],
-  );
-  const shownTx = useRetained(editingTx);
-  const submitTransaction = useTransactionActions(transactions, setTransactions, refreshSummary);
-
-  async function handleLoadMore() {
-    try {
-      await loadMore();
-    } catch {
-      toast.error("Couldn't load more transactions");
-    }
-  }
-
-  async function handleExport() {
-    setExporting(true);
-    try {
-      downloadTransactions(await getExpensesExport(viewFilters));
-    } catch {
-      toast.error("Couldn't export transactions");
-    } finally {
-      setExporting(false);
-    }
-  }
 
   const monthBreakdown = useMemo(
     () => breakdownByCategory(summary?.by_category ?? []),
@@ -236,28 +183,12 @@ export function ExpensesApp() {
   // mistaken for "no bank connected" and hide the whole page; see the
   // table's own "no results for these filters" state below for that case.
   const hasData = summary?.has_transactions ?? false;
-  // Without a bank the Overview still has balances and goals to show.
+  // Without a bank the Overview still has balances and wishes to show.
   const showPage = hasData || (isOverview && manualAccounts.length > 0);
   const pageLoading = summaryLoading && summary === null;
-  // A running balance across accounts in different currencies means
-  // nothing, so it shows only for one currency's chronological list.
-  const showBalanceColumn = filters.sort === "date" && !summary?.converted;
-  const noFilterResults =
-    !transactionsLoading &&
-    transactions.length === 0 &&
-    hasActiveFilters(filters);
 
   return (
-    <main className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-      {/* shrink-0 + its own translucent material, pinned above the
-          independently-scrolling content below - was previously scrolling
-          away with the page (overflow-auto lived on <main> itself, not a
-          nested wrapper), the one page in the app that didn't follow
-          home-view.tsx/items-view.tsx's sticky-header shape. */}
-      <PageHeader section="expenses" />
-
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-5xl p-6 pb-16">
+    <>
         {showTabs && (
           <ExpensesTabs tabs={tabs} active={activeTab} onChange={selectTab} />
         )}
@@ -285,7 +216,7 @@ export function ExpensesApp() {
                 <BalanceCard
                   balance={parseFloat(summary.current_balance)}
                   pending={parseFloat(summary.pending_amount)}
-                  goals={parseFloat(summary.goals_reserve)}
+                  setAside={parseFloat(summary.set_aside)}
                   currency={summary.currency}
                   primaryRate={summary.primary_rate}
                   breakdown={isOverview ? overviewBreakdown : undefined}
@@ -319,11 +250,11 @@ export function ExpensesApp() {
                 open={balanceOpen}
                 onClose={() => setBalanceOpen(false)}
                 balance={parseFloat(summary.current_balance)}
-                goalsReserve={parseFloat(summary.goals_reserve)}
+                setAside={parseFloat(summary.set_aside)}
                 pending={parseFloat(summary.pending_amount)}
                 currency={summary.currency}
                 accounts={accounts}
-                goals={goals}
+                wishes={wishes}
               />
             )}
             {flexibleSheet && (
@@ -342,11 +273,7 @@ export function ExpensesApp() {
 
             {showFlexible && (
               <div className="mt-3">
-                <GoalsWidget
-                  goals={goals}
-                  onOpen={openGoalDetail}
-                  onNew={openAddGoal}
-                />
+                <WishlistWidget variant="saving" />
               </div>
             )}
             {hasData ? (
@@ -381,300 +308,15 @@ export function ExpensesApp() {
               />
             )}
 
-            <Card className={cn("mt-4", GLASS)}>
-            <CardContent className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-caption2 font-medium uppercase tracking-widest text-faint">
-                  All transactions
-                </h3>
-                <div className="flex items-center gap-1">
-                  <Select
-                    appearance="pill"
-                    ariaLabel="Rows per page"
-                    value={String(filters.limit)}
-                    options={PAGE_SIZE_OPTIONS.map((n) => ({
-                      value: String(n),
-                      label: `${n} / page`,
-                    }))}
-                    onChange={(v) =>
-                      setFilters({ ...filters, limit: Number(v) as PageSize })
-                    }
-                  />
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Export filtered transactions"
-                    title="Export filtered transactions"
-                    onClick={handleExport}
-                    disabled={exporting}
-                  >
-                    {exporting ? (
-                      <Loader2 className="size-4 animate-spin" />
-                    ) : (
-                      <Download className="size-4" />
-                    )}
-                  </Button>
-                </div>
-              </div>
-
-              <TransactionsFilterBar
-                accounts={accountOptions}
-                filters={filters}
-                onChange={setFilters}
-                currency={summary?.currency ?? currency}
-              />
-
-              <div className="flex min-h-112 flex-col">
-              {noFilterResults ? (
-                  <Empty className="py-12">
-                    <EmptyHeader>
-                      <EmptyMedia variant="icon">
-                        <SearchX />
-                      </EmptyMedia>
-                      <EmptyTitle>No matching transactions</EmptyTitle>
-                      <EmptyDescription>Try a wider date range or fewer filters.</EmptyDescription>
-                    </EmptyHeader>
-                    <EmptyContent>
-                      <Button
-                        variant="outline"
-                        size="lg"
-                        onClick={() =>
-                          setFilters({
-                            ...filters,
-                            categories: [],
-                            q: "",
-                            dateFrom: "",
-                            dateTo: "",
-                            amountMin: "",
-                            amountMax: "",
-                            direction: undefined,
-                            reported: undefined,
-                          })
-                        }
-                      >
-                        Clear filters
-                      </Button>
-                    </EmptyContent>
-                  </Empty>
-                ) : isDesktop === false ? (
-                  // Stacked rows, not a scrolling table - a multi-column
-                  // table has no honest phone-width equivalent (iOS itself
-                  // never uses one; Wallet/Mail-style two-line rows are
-                  // the native pattern). The whole row opens the
-                  // transaction's detail sheet, same as the desktop table.
-                  <ul className="flex flex-col divide-y divide-border/50">
-                    {transactions.map((tx) => (
-                      <li key={tx.id}>
-                        <button
-                          type="button"
-                          onClick={() => openTx(tx)}
-                          className="flex w-full items-center gap-3 py-3 text-left active:opacity-70"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <span className="flex items-center gap-1.5">
-                              {tx.tracked_item_id && (
-                                <Link2
-                                  className="size-3 shrink-0 text-muted-foreground"
-                                  aria-hidden="true"
-                                />
-                              )}
-                              <span className="min-w-0 flex-1 truncate text-callout text-foreground">
-                                {truncateDisplayName(displayName(tx)) || "—"}
-                              </span>
-                            </span>
-                            <span className="mt-0.5 flex items-center gap-1.5 text-caption text-muted-foreground">
-                              <span
-                                className="size-1.5 shrink-0 rounded-full"
-                                style={{
-                                  backgroundColor: tx.category
-                                    ? categoryColor(tx.category)
-                                    : UNCATEGORIZED_COLOR,
-                                }}
-                              />
-                              <span className="truncate">{tx.category ?? "Uncategorized"}</span>
-                              <span className="shrink-0 text-faint">·</span>
-                              <span className="shrink-0">
-                                {tx.booking_date ? dayLabel(tx.booking_date) : "—"}
-                              </span>
-                            </span>
-                          </div>
-                          <span
-                            className={cn(
-                              "shrink-0 text-callout tabular-nums",
-                              tx.credit_debit === "DBIT" ? "text-foreground" : "text-type-consumable",
-                            )}
-                          >
-                            {tx.credit_debit === "DBIT" ? "-" : "+"}
-                            {formatPrice(parseFloat(tx.amount), tx.currency)}
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-footnote">
-                      <thead>
-                        <tr>
-                          <SortableHeader
-                            field="date"
-                            label="Date"
-                            filters={filters}
-                            onChange={setFilters}
-                          />
-                          <SortableHeader
-                            field="merchant"
-                            label="Merchant"
-                            filters={filters}
-                            onChange={setFilters}
-                          />
-                          <SortableHeader
-                            field="category"
-                            label="Category"
-                            filters={filters}
-                            onChange={setFilters}
-                          />
-                          <SortableHeader
-                            field="amount"
-                            label="Amount"
-                            filters={filters}
-                            onChange={setFilters}
-                            align="right"
-                          />
-                          {showBalanceColumn && (
-                            <th
-                              className="whitespace-nowrap border-b border-border py-1.5 pl-3 text-right text-caption2 font-medium uppercase tracking-wide text-faint"
-                              title="Balance after this transaction - only shown in date order, since it's a running total"
-                            >
-                              Balance
-                            </th>
-                          )}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {transactions.map((tx) => (
-                          <tr
-                            key={tx.id}
-                            className="relative cursor-pointer transition-colors hover:bg-raised/60 last:[&_td]:border-b-0"
-                          >
-                            <td className="whitespace-nowrap border-b border-border/50 py-1.5 pr-3 text-muted-foreground">
-                              {tx.booking_date ? dayLabel(tx.booking_date) : "—"}
-                            </td>
-                            <td
-                              className="border-b border-border/50 py-1.5 pr-3 text-foreground"
-                              title={
-                                tx.clean_merchant_name_manual
-                                  ? "Manually set"
-                                  : undefined
-                              }
-                            >
-                              <span className="inline-flex w-full items-center gap-1.5">
-                                {tx.tracked_item_id && (
-                                  <Link2
-                                    className="size-3 shrink-0 text-muted-foreground"
-                                    aria-label="Tracked automatically from a linked item"
-                                  />
-                                )}
-                                {/* Stretched over the whole row (the <tr> is
-                                    relative), so the row is one real button
-                                    without giving up table semantics. */}
-                                <button
-                                  type="button"
-                                  onClick={() => openTx(tx)}
-                                  className="min-w-0 flex-1 truncate text-left outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring"
-                                  title={displayName(tx) || undefined}
-                                >
-                                  {truncateDisplayName(displayName(tx)) || "—"}
-                                </button>
-                              </span>
-                            </td>
-                            <td
-                              className="whitespace-nowrap border-b border-border/50 py-1.5 pr-3"
-                              title={
-                                tx.category_manual ? "Manually set" : undefined
-                              }
-                            >
-                              <span className="inline-flex items-center gap-1.5 text-caption text-muted-foreground">
-                                <span
-                                  className="size-2 shrink-0 rounded-full"
-                                  style={{
-                                    backgroundColor: tx.category
-                                      ? categoryColor(tx.category)
-                                      : UNCATEGORIZED_COLOR,
-                                  }}
-                                />
-                                {tx.category ?? "Uncategorized"}
-                              </span>
-                            </td>
-                            <td
-                              className={`whitespace-nowrap border-b border-border/50 py-1.5 text-right tabular-nums ${
-                                tx.credit_debit === "DBIT"
-                                  ? "text-foreground"
-                                  : "text-type-consumable"
-                              }`}
-                            >
-                              {tx.credit_debit === "DBIT" ? "-" : "+"}
-                              {formatPrice(parseFloat(tx.amount), tx.currency)}
-                            </td>
-                            {showBalanceColumn && (
-                              <td
-                                className="whitespace-nowrap border-b border-border/50 py-1.5 pl-3 text-right tabular-nums text-muted-foreground"
-                                title="Balance after this transaction"
-                              >
-                                {tx.balance_after_amount != null
-                                  ? formatPrice(
-                                      parseFloat(tx.balance_after_amount),
-                                      tx.balance_after_currency ?? currency,
-                                    )
-                                  : "—"}
-                              </td>
-                            )}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-              </div>
-
-                {transactionsError && (
-                  <div className="mt-3 flex items-center justify-between rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-caption text-destructive">
-                    Couldn&apos;t load transactions.
-                    <button
-                      type="button"
-                      onClick={reloadTransactions}
-                      className="underline"
-                    >
-                      Retry
-                    </button>
-                  </div>
-                )}
-
-                {transactions.length > 0 && !noFilterResults && (
-                  <p className="mt-3 text-center text-caption text-faint">
-                    Showing {transactions.length} transaction{transactions.length === 1 ? "" : "s"}
-                    {nextCursor ? " - there are more" : ""}
-                  </p>
-                )}
-
-                {nextCursor && !noFilterResults && (
-                  <div className="mt-4 flex justify-end">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={handleLoadMore}
-                      disabled={loadingMore}
-                    >
-                      {loadingMore && (
-                        <Loader2 className="size-3.5 animate-spin" />
-                      )}
-                      Load more
-                    </Button>
-                  </div>
-                )}
-            </CardContent>
-            </Card>
+            <TransactionsCard
+              className="mt-4"
+              filters={viewFilters}
+              onFiltersChange={setFilters}
+              accounts={accountOptions}
+              currency={summary?.currency ?? currency}
+              converted={summary?.converted ?? false}
+              onChanged={refreshSummary}
+            />
             </>
             ) : (
               <NoBankEmpty
@@ -685,22 +327,6 @@ export function ExpensesApp() {
             )}
           </div>
         )}
-        </div>
-      </div>
-      <LogTransactionSheet
-        target={logTarget}
-        onClose={() => {
-          setLogTarget(null);
-          reloadTransactions();
-          refreshSummary();
-        }}
-      />
-      <TransactionDetailSheet
-        open={editingTx !== null}
-        tx={shownTx}
-        onClose={() => setEditingTxId(null)}
-        onSubmit={submitTransaction}
-      />
-    </main>
+    </>
   );
 }

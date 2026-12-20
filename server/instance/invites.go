@@ -174,7 +174,7 @@ type Person struct {
 	AvatarUpdatedAt *time.Time `json:"avatar_updated_at"`
 }
 
-// ListMembers - GET /instance/members (owner).
+// ListMembers - GET /instance/members (owner and admins).
 func (s *Service) ListMembers(c *echo.Context) error {
 	rows, err := s.DB.Query(
 		`SELECT u.id, u.first_name, u.last_name, u.email, u.role, u.created_at, a.updated_at
@@ -200,21 +200,77 @@ func (s *Service) ListMembers(c *echo.Context) error {
 var (
 	ErrNoSuchMember = errors.New("no such member")
 	ErrRemoveOwner  = errors.New("the owner can't be removed; hand the instance over first")
+	ErrRemoveAdmin  = errors.New("only the owner can remove an admin")
+	ErrOwnerRole    = errors.New("the owner's role can't be changed here")
+	ErrUnknownRole  = errors.New("role must be admin or member")
 )
 
-// RemovableMember checks the owner may remove this account: anyone but
-// themselves.
-func (s *Service) RemovableMember(id uuid.UUID) error {
-	var role Role
-	err := s.DB.QueryRow(`SELECT role FROM users WHERE id = $1`, id).Scan(&role)
-	if errors.Is(err, sql.ErrNoRows) {
+// RemovableMember checks the actor may remove this account: never the
+// owner, and an admin only by the owner. Removing yourself is deleting
+// your account, which has its own place.
+func (s *Service) RemovableMember(actor, id uuid.UUID) error {
+	if actor == id {
 		return ErrNoSuchMember
 	}
+	target, err := s.RoleOf(id)
 	if err != nil {
 		return err
 	}
-	if role == Owner {
+	switch target {
+	case "":
+		return ErrNoSuchMember
+	case Owner:
 		return ErrRemoveOwner
+	case Admin:
+		if role, err := s.RoleOf(actor); err != nil {
+			return err
+		} else if role != Owner {
+			return ErrRemoveAdmin
+		}
 	}
 	return nil
+}
+
+// SetRole makes a member an admin or back; the owner stays the owner.
+func (s *Service) SetRole(id uuid.UUID, role Role) error {
+	if role != Admin && role != Member {
+		return ErrUnknownRole
+	}
+	res, err := s.DB.Exec(`UPDATE users SET role = $2 WHERE id = $1 AND role <> 'owner'`, id, role)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		if current, err := s.RoleOf(id); err != nil {
+			return err
+		} else if current == Owner {
+			return ErrOwnerRole
+		}
+		return ErrNoSuchMember
+	}
+	return nil
+}
+
+// UpdateMemberRole - PUT /instance/members/:id/role (owner).
+func (s *Service) UpdateMemberRole(c *echo.Context) error {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return c.JSON(404, ErrNoSuchMember.Error())
+	}
+	var req struct {
+		Role Role `json:"role"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(400, "invalid request body")
+	}
+	switch err := s.SetRole(id, req.Role); {
+	case errors.Is(err, ErrNoSuchMember):
+		return c.JSON(404, err.Error())
+	case errors.Is(err, ErrUnknownRole), errors.Is(err, ErrOwnerRole):
+		return c.JSON(400, err.Error())
+	case err != nil:
+		log.Println("Error setting role:", err)
+		return c.JSON(500, "internal server error")
+	}
+	return c.NoContent(204)
 }

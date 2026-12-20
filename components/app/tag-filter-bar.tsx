@@ -20,6 +20,7 @@ export function TagFilterBar({
   filter,
   onFilter,
   onCreateTag,
+  action,
 }: {
   tags: Tag[];
   items: Item[];
@@ -27,6 +28,8 @@ export function TagFilterBar({
   filter: string | null;
   onFilter: (filter: string | null) => void;
   onCreateTag: (name: string, color?: PaletteColor) => Promise<boolean>;
+  // Stays put at the row's end while the chips scroll.
+  action?: React.ReactNode;
 }) {
   const summaries = tagSummaries(items, currency);
   const options: { key: string | null; label: string; color?: string }[] =
@@ -40,11 +43,16 @@ export function TagFilterBar({
             .map((t) => ({ key: t.id, label: t.name, color: paletteVar(t.color) })),
         ];
 
-  return (
+  const chips = (
     <div
       role="group"
       aria-label="Filter by tag"
-      className="-mx-6 -my-1 flex gap-2 overflow-x-auto px-6 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className={cn(
+        "-my-1 flex gap-2 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+        // Beside an action the chips wrap where there's a pointer to see them all;
+        // touch screens keep the swipeable row.
+        action ? "-ml-6 min-w-0 flex-1 pl-6 md:ml-0 md:flex-wrap md:overflow-visible md:pl-0" : "-mx-6 px-6",
+      )}
     >
       {options.map(({ key, label, color }) => {
         const active = filter === key;
@@ -72,6 +80,13 @@ export function TagFilterBar({
         );
       })}
       <NewTagChip onCreate={onCreateTag} />
+    </div>
+  );
+  if (!action) return chips;
+  return (
+    <div className="flex items-center gap-3 md:items-start">
+      {chips}
+      {action}
     </div>
   );
 }

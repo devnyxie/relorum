@@ -17,7 +17,7 @@ export function useAppNav() {
   const currentPage = pageForPathname(pathname);
   const tracked = useTrackedGroup(items, currentPage);
 
-  const settings: SettingsLink[] = settingsSectionsFor(user?.role === "owner").map((section) => {
+  const settings: SettingsLink[] = settingsSectionsFor(user?.role).map((section) => {
     const href = settingsHref(section.slug);
     return { ...section, href, active: pathname.startsWith(href) };
   });
@@ -27,7 +27,8 @@ export function useAppNav() {
     activeItem: routeItem,
     tracked,
     settings,
-    openAdd: () => setAddOpen(true),
+    // Same on every page: the add window, which offers wishes too.
+    add: { label: "Add", run: () => setAddOpen(true) },
     openPalette: () => palette.setOpen(true),
     unpin: (id: string) => setPinned(id, false),
   };

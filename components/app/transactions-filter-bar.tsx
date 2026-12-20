@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ChevronDown, ListFilter, Search, X } from "lucide-react";
+import { useEffect, useEffectEvent, useState } from "react";
+import { Check, ChevronDown, ListFilter, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { categoryColor, EDITABLE_CATEGORIES, UNCATEGORIZED_COLOR } from "@/lib/expense-categories";
@@ -26,35 +25,51 @@ const FILTER_CATEGORIES = [...EDITABLE_CATEGORIES, "Uncategorized"];
 const triggerClass =
   "inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-caption text-muted-foreground transition-colors hover:text-foreground data-[active=true]:border-border-strong data-[active=true]:bg-raised data-[active=true]:text-foreground";
 
-// A single keystroke-driven text input committed 300ms after the user
-// stops typing, so the URL/request doesn't churn on every character -
-// the app's first debounce (see command-palette.tsx for the un-debounced
-// precedent this deliberately differs from, since that one only filters
-// an already-loaded in-memory list).
+// Typed filters commit once typing pauses, so the URL and the request don't
+// churn on every keystroke. Commits with the latest filters, not the ones
+// from when typing started.
+function useDebouncedDraft<T>(value: T, onCommit: (v: T) => void, delay = 300) {
+  const valueKey = JSON.stringify(value);
+  const [draft, setDraft] = useState(value);
+  const [syncedKey, setSyncedKey] = useState(valueKey);
+  if (syncedKey !== valueKey) {
+    setSyncedKey(valueKey);
+    setDraft(value);
+  }
+  const commit = useEffectEvent(onCommit);
+  useEffect(() => {
+    if (JSON.stringify(draft) === valueKey) return;
+    const t = setTimeout(() => commit(draft), delay);
+    return () => clearTimeout(t);
+  }, [draft, valueKey, delay]);
+  return [draft, setDraft] as const;
+}
+
 function DebouncedSearchInput({
   value,
   onCommit,
+  grow,
 }: {
   value: string;
   onCommit: (v: string) => void;
+  grow?: boolean;
 }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  useEffect(() => {
-    if (draft === value) return;
-    const t = setTimeout(() => onCommit(draft), 300);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft]);
+  const [draft, setDraft] = useDebouncedDraft(value, onCommit);
 
   return (
-    <div className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-caption text-muted-foreground focus-within:border-border-strong focus-within:text-foreground">
+    <div
+      className={cn(
+        "flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-caption text-muted-foreground focus-within:border-border-strong focus-within:text-foreground",
+        grow && "min-w-40 flex-1",
+      )}
+    >
       <Search className="size-3.5 shrink-0" />
       <input
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
-        placeholder="Search merchant…"
-        className="w-28 bg-transparent placeholder:text-faint focus:outline-none sm:w-40"
+        placeholder="Search merchant or note…"
+        aria-label="Search merchant or note"
+        className="min-w-0 flex-1 bg-transparent placeholder:text-faint focus:outline-none"
       />
       {draft && (
         <button
@@ -205,11 +220,48 @@ function DateRangeFilter({
   );
 }
 
-const DIRECTION_OPTIONS = [
-  { value: "all", label: "All" },
-  { value: "credit", label: "Money in" },
+const DIRECTION_OPTIONS: { value: ExpensesFilterState["direction"]; label: string }[] = [
+  { value: undefined, label: "In & out" },
   { value: "debit", label: "Money out" },
+  { value: "credit", label: "Money in" },
 ];
+
+function DirectionFilter({
+  filters,
+  onChange,
+}: {
+  filters: ExpensesFilterState;
+  onChange: (next: ExpensesFilterState) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const current = DIRECTION_OPTIONS.find((o) => o.value === filters.direction) ?? DIRECTION_OPTIONS[0];
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger data-active={filters.direction !== undefined} className={triggerClass}>
+        {current.label}
+        <ChevronDown className="size-3" />
+      </PopoverTrigger>
+      <PopoverContent className="w-44">
+        <div className="flex flex-col gap-0.5">
+          {DIRECTION_OPTIONS.map((option) => (
+            <button
+              key={option.label}
+              type="button"
+              onClick={() => {
+                onChange({ ...filters, direction: option.value });
+                setOpen(false);
+              }}
+              className="flex items-center justify-between rounded-md px-2 py-1.5 text-left text-footnote text-foreground hover:bg-raised"
+            >
+              {option.label}
+              {option === current && <Check className="size-3.5 text-muted-foreground" />}
+            </button>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 function AmountFilter({
   filters,
@@ -220,9 +272,12 @@ function AmountFilter({
   onChange: (next: ExpensesFilterState) => void;
   currency: string;
 }) {
-  const active = Boolean(filters.amountMin || filters.amountMax || filters.direction);
+  const [draft, setDraft] = useDebouncedDraft({ min: filters.amountMin, max: filters.amountMax }, ({ min, max }) =>
+    onChange({ ...filters, amountMin: min, amountMax: max }),
+  );
+  const active = Boolean(filters.amountMin || filters.amountMax);
   const suffix = ` ${currencyAffix(currency).symbol}`;
-  const label = filters.amountMin || filters.amountMax
+  const label = active
     ? filters.amountMin && filters.amountMax
       ? `${filters.amountMin}–${filters.amountMax}${suffix}`
       : filters.amountMin
@@ -240,25 +295,15 @@ function AmountFilter({
           <Input
             aria-label="Minimum amount"
             placeholder="Min"
-            value={filters.amountMin}
-            {...numericInput("decimal", (v) => onChange({ ...filters, amountMin: v }))}
+            value={draft.min}
+            {...numericInput("decimal", (v) => setDraft((d) => ({ ...d, min: v })))}
           />
           <span className="text-muted-foreground">–</span>
           <Input
             aria-label="Maximum amount"
             placeholder="Max"
-            value={filters.amountMax}
-            {...numericInput("decimal", (v) => onChange({ ...filters, amountMax: v }))}
-          />
-        </div>
-        <div className="mt-2">
-          <SegmentedControl
-            ariaLabel="Direction"
-            value={filters.direction ?? "all"}
-            options={DIRECTION_OPTIONS}
-            onChange={(next) =>
-              onChange({ ...filters, direction: next === "all" ? undefined : (next as ExpensesFilterState["direction"]) })
-            }
+            value={draft.max}
+            {...numericInput("decimal", (v) => setDraft((d) => ({ ...d, max: v })))}
           />
         </div>
       </PopoverContent>
@@ -281,11 +326,12 @@ function FilterControls({
 }) {
   return (
     <div className={cn("flex items-center gap-2", stacked ? "flex-col items-stretch" : "flex-wrap")}>
-      <DebouncedSearchInput value={filters.q} onCommit={(q) => onChange({ ...filters, q })} />
-      <CategoryFilter filters={filters} onChange={onChange} />
-      {accounts.length > 1 && <AccountFilter accounts={accounts} filters={filters} onChange={onChange} />}
       <DateRangeFilter filters={filters} onChange={onChange} />
+      {accounts.length > 1 && <AccountFilter accounts={accounts} filters={filters} onChange={onChange} />}
+      <DirectionFilter filters={filters} onChange={onChange} />
+      <CategoryFilter filters={filters} onChange={onChange} />
       <AmountFilter filters={filters} onChange={onChange} currency={currency} />
+      <DebouncedSearchInput value={filters.q} onCommit={(q) => onChange({ ...filters, q })} grow={!stacked} />
     </div>
   );
 }
@@ -308,8 +354,8 @@ export function TransactionsFilterBar({
   const active = hasActiveFilters(filters);
 
   return (
-    <div className="flex flex-col gap-2 border-b border-border/50 px-1 pb-3 text-footnote">
-      <div className="hidden items-center gap-2 sm:flex">
+    <div className="flex flex-col gap-2 text-footnote">
+      <div className="hidden sm:block">
         <FilterControls accounts={accounts} filters={filters} onChange={onChange} currency={currency} />
       </div>
 

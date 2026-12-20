@@ -1,10 +1,12 @@
 package payments_test
 
 import (
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/devnyxie/relorum/payments"
 	"github.com/google/uuid"
@@ -35,8 +37,7 @@ func seriesStatus(t *testing.T, svc *payments.Service, id uuid.UUID) string {
 func linkableIDs(t *testing.T, svc *payments.Service, userID uuid.UUID) []string {
 	t.Helper()
 	rows, err := svc.DB.Query(
-		`SELECT id FROM payment_series_resolved ps WHERE ps.user_id=$1
-		 AND NOT EXISTS (SELECT 1 FROM item_rules r WHERE r.series_id = ps.id)`, userID)
+		`SELECT id FROM payment_series_resolved ps WHERE ps.user_id=$1`, userID)
 	if err != nil {
 		t.Fatalf("querying: %v", err)
 	}
@@ -53,7 +54,7 @@ func linkableIDs(t *testing.T, svc *payments.Service, userID uuid.UUID) []string
 func TestDismissThenRestorePaymentSeries(t *testing.T) {
 	db := testDB(t)
 	userID, _ := testBankAccount(t, db)
-	seriesID := insertPaymentSeries(t, db, userID, "Groceries", "Gym")
+	seriesID := insertPaymentSeries(t, db, userID)
 	svc := &payments.Service{DB: db}
 	if _, err := db.Exec(`UPDATE payment_series SET status='open' WHERE id=$1`, seriesID); err != nil {
 		t.Fatal(err)
@@ -88,9 +89,9 @@ func TestDismissPaymentSeriesBatch_OnlyTheCallersSuggestions(t *testing.T) {
 	db := testDB(t)
 	userID, _ := testBankAccount(t, db)
 	otherID, _ := testBankAccount(t, db)
-	mine := insertPaymentSeries(t, db, userID, "Groceries", "Gym")
-	categorized := insertPaymentSeries(t, db, userID, "Groceries", "Rent")
-	theirs := insertPaymentSeries(t, db, otherID, "Groceries", "Gym")
+	mine := insertPaymentSeries(t, db, userID)
+	categorized := insertPaymentSeries(t, db, userID)
+	theirs := insertPaymentSeries(t, db, otherID)
 	svc := &payments.Service{DB: db}
 	for id, status := range map[uuid.UUID]string{mine: "open", categorized: "categorized", theirs: "open"} {
 		if _, err := db.Exec(`UPDATE payment_series SET status=$2 WHERE id=$1`, id, status); err != nil {
@@ -113,4 +114,20 @@ func TestDismissPaymentSeriesBatch_OnlyTheCallersSuggestions(t *testing.T) {
 			t.Errorf("series %s status = %q, want %q", id, got, want)
 		}
 	}
+}
+
+// insertPaymentSeries creates a minimal payment_series row directly, not
+// through AttachTransactionToSeries.
+func insertPaymentSeries(t *testing.T, db *sql.DB, userID uuid.UUID) uuid.UUID {
+	t.Helper()
+	seriesID := uuid.New()
+	today := time.Now().UTC().Format("2006-01-02")
+	if _, err := db.Exec(
+		`INSERT INTO payment_series (id, user_id, fingerprint, direction, currency, amount_mean, first_seen, last_seen, status, account_id)
+		 VALUES ($1,$2,'TEST FINGERPRINT','DBIT','PLN',10.00,$3,$3,'categorized', (SELECT id FROM accounts WHERE user_id=$2 ORDER BY created_at LIMIT 1))`,
+		seriesID, userID, today,
+	); err != nil {
+		t.Fatalf("creating test payment series: %v", err)
+	}
+	return seriesID
 }

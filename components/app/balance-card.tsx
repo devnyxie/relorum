@@ -14,12 +14,12 @@ export type BalanceShare = {
 };
 
 // What's free leads, the total it comes from on one line under it ("free
-// of ..."); how goals split the rest is the sheet's job, which keeps the
+// of ..."); what wishes hold of the rest is the sheet's job, which keeps the
 // card as short as Flexible and Spent beside it.
 export function BalanceCard({
   balance,
   pending,
-  goals,
+  setAside,
   currency,
   primaryRate,
   breakdown,
@@ -27,7 +27,7 @@ export function BalanceCard({
 }: {
   balance: number;
   pending: number;
-  goals: number;
+  setAside: number;
   currency: string;
   primaryRate: number | null;
   // Where the balance sits, when it spans accounts (the Overview).
@@ -35,7 +35,7 @@ export function BalanceCard({
   // Opens where each penny is; the card stays static without it.
   onOpen?: () => void;
 }) {
-  const free = balance - goals;
+  const free = balance - setAside;
   const accounts = breakdown && breakdown.length >= 2 ? breakdown : null;
 
   const card = (
@@ -54,7 +54,7 @@ export function BalanceCard({
       >
         <AnimatedNumber value={free} currency={currency} />
       </span>
-      <FreeOfTotal free={free} balance={balance} goals={goals} pending={pending} currency={currency} />
+      <FreeOfTotal free={free} balance={balance} setAside={setAside} pending={pending} currency={currency} />
       <ApproxPrimary amount={free} currency={currency} rate={primaryRate} className="text-caption" />
     </StatCard>
   );
@@ -71,37 +71,37 @@ export function BalanceCard({
   );
 }
 
-// The line under a free amount: "free of" the total when goals hold part
+// The line under a free amount: "free of" the total when wishes hold part
 // of it, and anything the bank hasn't booked yet. Shared with the sheet.
 export function FreeOfTotal({
   free,
   balance,
-  goals,
+  setAside,
   pending,
   currency,
 }: {
   free: number;
   balance: number;
-  goals: number;
+  setAside: number;
   pending: number;
   currency: string;
 }) {
   if (free < 0) {
     return (
       <span className="text-caption text-destructive">
-        Goals hold {formatPrice(-free, currency)} more than you have
+        Set aside {formatPrice(-free, currency)} more than you have
       </span>
     );
   }
   const parts = [
-    goals > 0 && `free of ${formatPrice(balance, currency)}`,
+    setAside > 0 && `free of ${formatPrice(balance, currency)}`,
     pending > 0 && `+${formatPrice(pending, currency)} pending`,
   ].filter(Boolean);
   if (parts.length === 0) return null;
   return <span className="text-caption tabular-nums text-muted-foreground">{parts.join(" · ")}</span>;
 }
 
-// One dot per account, in the colour its tab and goal bars use; the amounts
+// One dot per account, in the colour its tab and saving bars use; the amounts
 // are in the sheet, so the card stays as short as the ones beside it.
 function AccountDots({ accounts }: { accounts: BalanceShare[] }) {
   return (

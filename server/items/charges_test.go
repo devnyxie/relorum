@@ -159,8 +159,8 @@ func TestBillRule_BringsChargesAndSchedule(t *testing.T) {
 	if item.Price == nil || *item.Price != 55 {
 		t.Errorf("price = %v, want 55", item.Price)
 	}
-	if len(item.Rules) != 1 || item.Rules[0].Kind != "bill" {
-		t.Errorf("rules = %+v, want one bill", item.Rules)
+	if len(item.Rules) != 1 || item.Rules[0].AmountMin == nil {
+		t.Errorf("rules = %+v, want the bill's payee at its amount", item.Rules)
 	}
 	if !item.ShowInPlanning {
 		t.Error("a bill should show on planning views")
@@ -263,7 +263,7 @@ func TestBillRule_LinksExistingEntryInsteadOfDuplicating(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CadenceCreate: %v", err)
 	}
-	if err := items.AddRule(f.db, f.userID, id, valid(bill), uuid.NullUUID{}, uuid.NullUUID{}, f.today); err != nil {
+	if err := items.AddRule(f.db, f.userID, id, items.BankSource{SeriesID: valid(bill)}, f.today); err != nil {
 		t.Fatalf("AddRule: %v", err)
 	}
 	item := f.load(id)

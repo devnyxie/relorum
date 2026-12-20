@@ -16,8 +16,14 @@ type Role string
 
 const (
 	Owner  Role = "owner"
+	Admin  Role = "admin"
 	Member Role = "member"
 )
+
+// ManagesInstance: the owner and admins run Settings > Instance.
+func (r Role) ManagesInstance() bool {
+	return r == Owner || r == Admin
+}
 
 // Features says which optional integrations this instance has configured,
 // so the app can offer or hide them.
@@ -103,19 +109,38 @@ func SetOwner(db *sql.DB, email string) error {
 	return tx.Commit()
 }
 
-// RequireOwner composes inside auth.RequireAuth.
-func (s *Service) RequireOwner(next echo.HandlerFunc) echo.HandlerFunc {
-	return func(c *echo.Context) error {
-		var role Role
-		err := s.DB.QueryRow(`SELECT role FROM users WHERE id = $1`, auth.UserIDFromContext(c)).Scan(&role)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			log.Println("Error checking instance role:", err)
-		}
-		if role != Owner {
-			return c.JSON(403, "forbidden")
-		}
-		return next(c)
+// RoleOf is the account's role; "" when there's no such account.
+func (s *Service) RoleOf(userID uuid.UUID) (Role, error) {
+	var role Role
+	err := s.DB.QueryRow(`SELECT role FROM users WHERE id = $1`, userID).Scan(&role)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
 	}
+	return role, err
+}
+
+func (s *Service) require(allowed func(Role) bool) func(echo.HandlerFunc) echo.HandlerFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			role, err := s.RoleOf(auth.UserIDFromContext(c))
+			if err != nil {
+				log.Println("Error checking instance role:", err)
+			}
+			if !allowed(role) {
+				return c.JSON(403, "forbidden")
+			}
+			return next(c)
+		}
+	}
+}
+
+// RequireOwner and RequireManager compose inside auth.RequireAuth.
+func (s *Service) RequireOwner(next echo.HandlerFunc) echo.HandlerFunc {
+	return s.require(func(r Role) bool { return r == Owner })(next)
+}
+
+func (s *Service) RequireManager(next echo.HandlerFunc) echo.HandlerFunc {
+	return s.require(Role.ManagesInstance)(next)
 }
 
 type status struct {

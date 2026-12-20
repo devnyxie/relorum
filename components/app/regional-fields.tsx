@@ -57,7 +57,7 @@ export function useRegionalSettings({ confirmCurrencySwitch }: { confirmCurrency
       (await confirm({
         title: `Add up totals in ${next}?`,
         description:
-          "Totals convert at the day's reference rate. Accounts, items and goals keep their own currency, so nothing you've entered changes and you can switch back anytime.",
+          "Totals convert at the day's reference rate. Accounts, items and wishes keep their own currency, so nothing you've entered changes and you can switch back anytime.",
         confirmLabel: `Use ${next}`,
       }));
     // The server's generic failure reads as a log line, not a message.

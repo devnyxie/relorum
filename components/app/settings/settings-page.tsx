@@ -12,18 +12,23 @@ import { SettingsHeading } from "./settings-frame";
 // sidebar listing the sections, so the header leads back to the index.
 export function SettingsPage({
   title,
+  intro,
   children,
 }: {
   title: string;
+  // What the section is for, under its title.
+  intro?: string;
   children: React.ReactNode;
 }) {
   const isDesktop = useIsDesktop();
   const inFrame = useNavSettingsSidebar();
+  const lead = intro && <p className="max-w-prose text-footnote text-muted-foreground">{intro}</p>;
 
   if (inFrame) {
     return (
       <div className="flex max-w-3xl flex-col gap-6">
         <SettingsHeading title={title} />
+        {lead}
         {children}
       </div>
     );
@@ -32,6 +37,7 @@ export function SettingsPage({
   return (
     <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       <PageHeader
+        column="2xl"
         title={
           isDesktop === false ? (
             <Link
@@ -52,6 +58,7 @@ export function SettingsPage({
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 p-6 animate-fade-in">
+          {lead}
           {children}
         </div>
       </div>

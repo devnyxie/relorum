@@ -6,7 +6,7 @@ package expenses
 //     Overview (every bank) or one bank: spend, categories, trend and
 //     balance, in that scope's currency.
 //   - computeMoney is what the user has, every bank together in their
-//     primary currency. Goals and Flexible measure against it, so they
+//     primary currency. Wishes and Flexible measure against it, so they
 //     never depend on which bank tab is open.
 //
 // Both are independent of echo.Context, tested with a scope (or userID)
@@ -37,8 +37,8 @@ type expensesView struct {
 	// PrimaryRate converts the figures to the primary currency at today's
 	// rate when they're in another; nil otherwise or when unrated.
 	PrimaryRate *float64
-	// GoalsReserve is what open goals set aside on the scope's accounts.
-	GoalsReserve float64
+	// SetAside is what open wishes hold on the scope's accounts.
+	SetAside float64
 	// ExcludedAccounts are in a currency no exchange rate covers, so they
 	// can't be added to these figures.
 	ExcludedAccounts int
@@ -116,9 +116,9 @@ func (s *Service) computeView(ctx context.Context, sc scope.Scope, now time.Time
 		return expensesView{}, fmt.Errorf("querying transactions: %w", err)
 	}
 
-	goalsReserve, err := s.Goals.SetAside(ctx, sc, rates, today)
+	setAside, err := s.Wishes.SetAside(ctx, sc, rates, today)
 	if err != nil {
-		return expensesView{}, fmt.Errorf("querying goals reserve: %w", err)
+		return expensesView{}, fmt.Errorf("querying money set aside: %w", err)
 	}
 	var primaryRate *float64
 	if sc.Currency != sc.Primary {
@@ -129,7 +129,7 @@ func (s *Service) computeView(ctx context.Context, sc scope.Scope, now time.Time
 
 	return expensesView{
 		PrimaryRate:           primaryRate,
-		GoalsReserve:          goalsReserve,
+		SetAside:              setAside,
 		ThisMonthSpend:        monthSpend,
 		SpendChangePct:        spendChangePct,
 		CurrentBalance:        currentBalance,
@@ -148,7 +148,7 @@ func (s *Service) computeView(ctx context.Context, sc scope.Scope, now time.Time
 type money struct {
 	CurrentBalance   float64
 	PendingAmount    float64
-	GoalsReserve     float64
+	SetAside         float64
 	Flexible         *flexibleSummary
 	FlexibleStatus   flexibleStatus
 	Currency         string
@@ -192,11 +192,10 @@ func (s *Service) computeMoney(ctx context.Context, userID uuid.UUID, now time.T
 	// A typical month's total spend - the base of Flexible's automatic cushion.
 	avgMonthlySpend, _ := ledger.medianMonthlySpend(w.avgStart, w.monthStart)
 
-	// What open goals set aside on these accounts (see server/goals) -
-	// per-goal detail lives in GET /users/me/goals.
-	goalsReserve, err := s.Goals.SetAside(ctx, sc, rates, today)
+	// What open wishes set aside on these accounts (see server/wishes).
+	setAside, err := s.Wishes.SetAside(ctx, sc, rates, today)
 	if err != nil {
-		return money{}, fmt.Errorf("querying goals reserve: %w", err)
+		return money{}, fmt.Errorf("querying money set aside: %w", err)
 	}
 	hasTransactions, err := s.hasTransactions(sc)
 	if err != nil {
@@ -206,12 +205,12 @@ func (s *Service) computeMoney(ctx context.Context, userID uuid.UUID, now time.T
 	if err != nil {
 		return money{}, fmt.Errorf("reading what Flexible knows: %w", err)
 	}
-	status, flex := computeFlexible(in, goalsReserve, avgMonthlySpend, customCushion.in(sc.Currency, rates, today))
+	status, flex := computeFlexible(in, setAside, avgMonthlySpend, customCushion.in(sc.Currency, rates, today))
 
 	return money{
 		CurrentBalance:   currentBalance,
 		PendingAmount:    pendingAmount,
-		GoalsReserve:     goalsReserve,
+		SetAside:         setAside,
 		Flexible:         flex,
 		FlexibleStatus:   status,
 		Currency:         sc.Currency,

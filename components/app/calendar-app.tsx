@@ -4,13 +4,13 @@ import { useAppState } from "@/lib/app-state";
 import { MainCalendar } from "./main-calendar";
 
 export function CalendarApp() {
-  const { items, visibleItems, goals, filter, setAddOpen, view, setView, cursor, setCursor, openItem } =
+  const { items, visibleItems, wishes, filter, setAddOpen, view, setView, cursor, setCursor, openItem } =
     useAppState();
 
   return (
     <MainCalendar
       items={visibleItems}
-      goals={goals}
+      wishes={wishes}
       allCount={items.length}
       view={view}
       setView={setView}

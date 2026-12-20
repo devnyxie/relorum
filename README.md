@@ -18,6 +18,7 @@
 </div>
 
 <br>
+
 Relorum is a self-hosted money dashboard for you and the people you live with.
 It reads your bank accounts through Open Banking (PSD2, via
 [Enable Banking](https://enablebanking.com)), keeps itself up to date in the
@@ -34,7 +35,8 @@ there, what's coming out this month, and what's left to spend.
   (filters, contact lenses, coffee), predicted from your own history.
 - **Cash too.** Keep any account by hand: log what you spend, or update the
   balance now and then.
-- **Goals.** Set money aside for something, and auto-save toward it each month.
+- **Wishlist.** Note what you want and see when it fits; set money aside
+  for it and auto-save toward it each month.
 - **Yours.** Your data stays in your Postgres. No accounts with us, no
   analytics, no subscription. Apart from talking to your banks and fetching
   exchange rates, everything runs on your own server.
@@ -51,12 +53,22 @@ Connecting needs a free Enable Banking account for personal use; the
 [setup guide](https://relorum.com/docs/enable-banking/) takes about 20
 minutes. Outside Europe, or for cash, accounts can be kept by hand.
 
-> [!NOTE]
-> Relorum is tested mostly with Polish banks so far. Its built-in merchant
-> list comes from Polish transactions, and
-> [place data](https://relorum.com/docs/place-data/), which recognizes local
-> shops and restaurants, is published only for Poland. In other countries
-> more payments stay uncategorized for now; adding yours is very welcome.
+### What's tested
+
+Relorum is used every day with one Polish bank, Erste Bank Polska. The rest
+is built from banks' published formats and hasn't met a real account yet:
+
+| | Poland | Other supported countries |
+| --- | --- | --- |
+| Connecting a bank, syncing payments and balances | Tested with Erste Bank Polska | Supported, not tested yet |
+| Built-in merchant list | Made from real Polish payments | Polish entries only, plus international brands |
+| [Place data](https://relorum.com/docs/place-data/) | Tested with real payments | Published; tested with sample payments for Spain, the UK, Belgium and Italy |
+| Reading payment descriptions | Card payments, BLIK and refunds, tested on real statements | Common card formats from other open-source finance apps' bank examples; not tested on a real account |
+
+For personal-use accounts, Enable Banking currently lists no banks in
+Czechia or the UK apart from Revolut. If you use Relorum with another bank, an
+[issue](https://github.com/devnyxie/relorum/issues) with an anonymized
+payment description or two helps it categorize better for everyone.
 
 ## Self-hosting
 

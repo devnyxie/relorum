@@ -1,0 +1,223 @@
+"use client";
+
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { useState } from "react";
+import { Loader2, Plus } from "lucide-react";
+import { toast } from "sonner";
+import { accountColor, accountLabel, type Account } from "@/lib/accounts-api";
+import { formatPrice } from "@/lib/domain";
+import type { AccountAmount, NeedsConfirmation, Wish } from "@/lib/wishes-api";
+import { numericInput } from "@/lib/numeric-input";
+import { useConfirm } from "@/lib/use-confirm";
+import { Button } from "@/components/ui/button";
+import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
+import type { BarSegment } from "./wish-progress-bar";
+import { MoneyAddon } from "../money-addon";
+import { SettingsSection } from "../settings/settings-list";
+
+export type HoldingsInput = AccountAmount[];
+
+// What an account has free for a wish: its balance less what every open
+// wish sets aside there, plus what this one already holds on it.
+export function freeFor(account: Account, holding = 0): number {
+  return parseFloat(account.balance ?? "0") - parseFloat(account.setAside) + holding;
+}
+
+// The wish's money per account as bar segments, in the wish's currency and
+// each account's own color, in Banks & accounts order.
+export function wishSegments(wish: Wish, accounts: Account[]): BarSegment[] {
+  const order = (id: string) => {
+    const i = accounts.findIndex((a) => a.id === id);
+    return i < 0 ? accounts.length : i;
+  };
+  return [...wish.holdings]
+    .sort((a, b) => order(a.accountId) - order(b.accountId))
+    .map((h) => ({ amount: parseFloat(h.inWishCurrency ?? "0"), color: accountColor(h.accountId, accounts) }));
+}
+
+export function describeOverdrawn(result: NeedsConfirmation, accounts: Account[]): string {
+  const parts = result.accounts.map((o) => {
+    const account = accounts.find((a) => a.id === o.accountId);
+    return `${account ? accountLabel(account, accounts) : "That account"} has ${formatPrice(parseFloat(o.free), o.currency)} free`;
+  });
+  return `${parts.join(", ")}. Setting aside more is fine when money's on its way, but no money moves either way.`;
+}
+
+// Where a wish's money is set aside: one row per account, in the account's
+// own currency, with its share. Edit turns the rows into amounts to type;
+// saving records only what changed, per account. editing is the caller's,
+// so tapping the total can open it.
+export function WishHoldingsSection({
+  wish,
+  accounts,
+  editing,
+  onEditingChange,
+  onSave,
+}: {
+  wish: Wish;
+  accounts: Account[];
+  editing: boolean;
+  onEditingChange: (editing: boolean) => void;
+  onSave: (holdings: HoldingsInput, force?: boolean) => Promise<Wish | NeedsConfirmation>;
+}) {
+  const setEditing = onEditingChange;
+  const progress = parseFloat(wish.progress);
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+
+  if (editing) {
+    return <EditHoldings wish={wish} accounts={accounts} onSave={onSave} onDone={() => setEditing(false)} />;
+  }
+
+  return (
+    <SettingsSection
+      title="Saved on"
+      action={
+        accounts.length > 0 && (
+          <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
+            Edit
+          </Button>
+        )
+      }
+    >
+      {wish.holdings.map((h) => {
+        const account = byId.get(h.accountId);
+        const currency = account?.currency ?? wish.currency;
+        const inWish = h.inWishCurrency != null ? parseFloat(h.inWishCurrency) : null;
+        const share = inWish != null && progress > 0 ? Math.round((inWish / progress) * 100) : null;
+        return (
+          <div key={h.accountId} className="flex items-center justify-between gap-4 text-footnote">
+            <span className="flex min-w-0 items-center gap-2.5">
+              <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: accountColor(h.accountId, accounts) }} aria-hidden />
+              <span className="truncate text-foreground">{account ? accountLabel(account, accounts) : "Disconnected account"}</span>
+            </span>
+            <span className="flex shrink-0 items-baseline gap-2 tabular-nums">
+              {currency !== wish.currency && inWish != null && (
+                <span className="text-caption text-faint">≈ {formatPrice(inWish, wish.currency)}</span>
+              )}
+              <span className="text-foreground">{formatPrice(parseFloat(h.amount), currency)}</span>
+              {share != null && wish.holdings.length > 1 && <span className="w-9 text-right text-muted-foreground">{share}%</span>}
+            </span>
+          </div>
+        );
+      })}
+    </SettingsSection>
+  );
+}
+
+type Row = { accountId: string; held: number; draft: string };
+
+function EditHoldings({
+  wish,
+  accounts,
+  onSave,
+  onDone,
+}: {
+  wish: Wish;
+  accounts: Account[];
+  onSave: (holdings: HoldingsInput, force?: boolean) => Promise<Wish | NeedsConfirmation>;
+  onDone: () => void;
+}) {
+  const { confirm, dialog } = useConfirm();
+  const [rows, setRows] = useState<Row[]>(() =>
+    wish.holdings.map((h) => ({ accountId: h.accountId, held: parseFloat(h.amount), draft: String(parseFloat(h.amount)) })),
+  );
+  const [saving, setSaving] = useState(false);
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  const addable = accounts.filter((a) => !a.excluded && !rows.some((r) => r.accountId === a.id));
+
+  const parsed = rows.map((r) => ({ ...r, amount: r.draft.trim() === "" ? 0 : Number(r.draft) }));
+  const valid = parsed.every((r) => Number.isFinite(r.amount) && r.amount >= 0);
+  const changes = parsed.filter((r) => Math.abs(r.amount - r.held) >= 0.005);
+
+  function setDraft(accountId: string, draft: string) {
+    setRows((prev) => prev.map((r) => (r.accountId === accountId ? { ...r, draft } : r)));
+  }
+
+  async function save() {
+    if (!valid || changes.length === 0) return onDone();
+    const holdings = changes.map((r) => ({ accountId: r.accountId, amount: r.amount }));
+    setSaving(true);
+    try {
+      let result = await onSave(holdings);
+      if ("needsConfirmation" in result) {
+        const proceed = await confirm({
+          title: "Set aside more than is free?",
+          description: describeOverdrawn(result, accounts),
+          confirmLabel: "Save anyway",
+        });
+        if (!proceed) return;
+        result = await onSave(holdings, true);
+      }
+      onDone();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't save");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <SettingsSection title="Saved on" description="Amounts are in each account's own currency.">
+      {dialog}
+      {parsed.map((r) => {
+        const account = byId.get(r.accountId);
+        const currency = account?.currency ?? wish.currency;
+        const free = account ? freeFor(account, r.held) : null;
+        const delta = r.amount - r.held;
+        return (
+          <div key={r.accountId} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+            <div className="flex min-w-0 flex-col">
+              <span className="truncate text-footnote text-foreground">{account ? accountLabel(account, accounts) : "Disconnected account"}</span>
+              {free != null && (
+                <span className={free < r.amount ? "text-caption text-(--expected-spend)" : "text-caption text-muted-foreground"}>
+                  {formatPrice(Math.max(0, free), currency)} available
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-3">
+              {Math.abs(delta) >= 0.005 && Number.isFinite(delta) && (
+                <span className="text-caption tabular-nums text-muted-foreground">
+                  {delta > 0 ? "+" : "−"}
+                  {formatPrice(Math.abs(delta), currency)}
+                </span>
+              )}
+              <InputGroup className="w-40">
+                <MoneyAddon currency={currency} />
+                <InputGroupInput
+                  aria-label={`Amount on ${account ? accountLabel(account, accounts) : "account"}`}
+                  value={r.draft}
+                  placeholder="0"
+                  {...numericInput("decimal", (v) => setDraft(r.accountId, v))}
+                />
+              </InputGroup>
+            </div>
+          </div>
+        );
+      })}
+      {addable.length > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger className="flex w-fit items-center gap-2 rounded-md text-footnote font-medium text-accent outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+            <Plus className="size-4" aria-hidden />
+            Add from another account
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {addable.map((a) => (
+              <DropdownMenuItem key={a.id} onClick={() => setRows((prev) => [...prev, { accountId: a.id, held: 0, draft: "" }])}>
+                {accountLabel(a, accounts)} · {a.currency}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" size="sm" onClick={onDone} disabled={saving}>
+          Cancel
+        </Button>
+        <Button size="sm" onClick={save} disabled={saving || !valid}>
+          {saving && <Loader2 className="animate-spin" />}
+          Save
+        </Button>
+      </div>
+    </SettingsSection>
+  );
+}

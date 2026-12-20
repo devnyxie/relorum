@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/devnyxie/relorum/auth"
+	"github.com/devnyxie/relorum/labels"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
@@ -199,27 +200,14 @@ type categorizePaymentSeriesRequest struct {
 }
 
 // CategorizePaymentSeries - POST /payment-series/:id/categorize - wrapped
-// in requireAuth. The "just categorize, don't track as an item" action:
-// resolves the series and retroactively applies the category/name to
-// every already-clustered transaction, with category_manual=true so a
-// later resync/recategorize doesn't revert them (see
-// AttachTransactionToSeries for how a future transaction gets the same
-// treatment).
+// in requireAuth. The "just categorize, don't track as an item" action: a
+// label rule for the series' payee (labels.LabelSeries).
 func (s *Service) CategorizePaymentSeries(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		return c.JSON(400, "invalid payment series id")
 	}
-	owned, err := s.paymentSeriesOwned(userID, id)
-	if err != nil {
-		log.Println("Error checking payment series ownership:", err)
-		return c.JSON(500, "internal server error")
-	}
-	if !owned {
-		return c.JSON(404, "payment series not found")
-	}
-
 	var req categorizePaymentSeriesRequest
 	body := c.Request().Body
 	defer body.Close()
@@ -233,13 +221,19 @@ func (s *Service) CategorizePaymentSeries(c *echo.Context) error {
 		return c.JSON(400, "invalid category")
 	}
 	var cleanName *string
-	if trimmed := strings.TrimSpace(req.CleanName); trimmed != "" {
+	if trimmed := strings.TrimSpace(req.CleanName); len(trimmed) > 120 {
+		return c.JSON(400, "name is too long")
+	} else if trimmed != "" {
 		cleanName = &trimmed
 	}
 
-	if err := s.UpdateSeriesFields(id, &category, cleanName); err != nil {
+	found, err := labels.LabelSeries(s.DB, userID, id, labels.Edit{Category: &category, Title: cleanName})
+	if err != nil {
 		log.Println("Error categorizing payment series:", err)
 		return c.JSON(500, "internal server error")
+	}
+	if !found {
+		return c.JSON(404, "payment series not found")
 	}
 
 	return c.JSON(200, map[string]string{"status": "categorized"})

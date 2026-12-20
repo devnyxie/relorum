@@ -10,7 +10,7 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-// Location is the user's own time zone: month boundaries, "today" and goal
+// Location is the user's own time zone: month boundaries, "today" and wish
 // schedule days all follow the person. Falls back to UTC if the stored zone
 // can't be loaded.
 func Location(db *sql.DB, userID uuid.UUID) *time.Location {

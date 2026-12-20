@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "./auth-context";
 import { getMoney, type Money } from "./bank-api";
-import type { Goal } from "./goals-api";
+import type { Wish } from "./wishes-api";
 
-// Shared (not per-page): what the user has across every bank, read by goals,
-// Flexible and setup. Any mutation that affects it - a transaction's
-// category, a goal's reserve - triggers one refresh instead of each page
-// keeping its own copy.
-export function useMoney(goals: Goal[]) {
+// Shared (not per-page): what the user has across every bank, read by the
+// wishlist, Flexible and setup. Any mutation that affects it - a
+// transaction's category, money set aside for a wish - triggers one refresh
+// instead of each page keeping its own copy.
+export function useMoney(wishes: Wish[]) {
   const { user } = useAuth();
   const [money, setMoney] = useState<Money | null>(null);
   // Starts true - same reasoning as use-items.ts's `loading`.
@@ -31,12 +31,11 @@ export function useMoney(goals: Goal[]) {
     }
   }, [user]);
 
-  // goals_reserve is derived server-side from the user's goals, so refetch
-  // whenever the shared goals array changes reference - after any goal
-  // mutation - not just on mount.
+  // set_aside is derived server-side from the wishes, so refetch whenever
+  // the shared list changes reference - after any wish mutation.
   useEffect(() => {
     refreshMoney();
-  }, [refreshMoney, goals]);
+  }, [refreshMoney, wishes]);
 
   return { money, moneyLoading, moneyFailed, refreshMoney };
 }

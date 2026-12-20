@@ -14,7 +14,7 @@ import (
 type builder struct {
 	r        *rand.Rand
 	from, to time.Time
-	txns     []flexible.Txn
+	txns     []Entry
 	setup    flexible.Setup
 }
 
@@ -22,11 +22,13 @@ func newBuilder(seed int64, from time.Time, months int) *builder {
 	return &builder{r: rand.New(rand.NewSource(seed)), from: from, to: from.AddDate(0, months, -1)}
 }
 
-func (b *builder) add(t flexible.Txn) {
-	if !t.Date.Before(b.from) && !t.Date.After(b.to) {
-		b.txns = append(b.txns, t)
+func (b *builder) add(e Entry) {
+	if !e.Date.Before(b.from) && !e.Date.After(b.to) {
+		b.txns = append(b.txns, e)
 	}
 }
+
+func (b *builder) txn(t flexible.Txn) { b.add(Entry{Txn: t}) }
 
 // pay is income due on a schedule.
 type pay struct {
@@ -48,7 +50,7 @@ func (b *builder) pay(p pay) {
 		if b.r.Float64() < p.LateChance {
 			d = d.AddDate(0, 0, 1+b.r.Intn(3))
 		}
-		b.add(flexible.Txn{Date: d, Amount: p.Amount * (1 + 0.02*b.r.NormFloat64()), Income: p.ID})
+		b.txn(flexible.Txn{Date: d, Amount: p.Amount * (1 + 0.02*b.r.NormFloat64()), Income: p.ID})
 	}
 	if !p.Unstated {
 		b.state(p.ID, p.Schedule)
@@ -62,7 +64,7 @@ func (b *builder) state(id string, s flexible.Schedule) {
 // freelance is income with no schedule: gaps and amounts vary.
 func (b *builder) freelance(id string, minGap, maxGap int, minAmount, maxAmount float64) {
 	for d := b.from.AddDate(0, 0, b.r.Intn(minGap)); !d.After(b.to); d = d.AddDate(0, 0, minGap+b.r.Intn(maxGap-minGap+1)) {
-		b.add(flexible.Txn{Date: d, Amount: minAmount + b.r.Float64()*(maxAmount-minAmount), Income: id})
+		b.txn(flexible.Txn{Date: d, Amount: minAmount + b.r.Float64()*(maxAmount-minAmount), Income: id})
 	}
 	b.state(id, flexible.Schedule{Kind: flexible.Irregular})
 }
@@ -78,6 +80,8 @@ type bill struct {
 	// Vary is how much the amount varies, as a share (utilities).
 	Vary     float64
 	From, To time.Time
+	// Untracked: the owner never set it up, so the app sees plain charges.
+	Untracked bool
 }
 
 func (b *builder) bill(x bill) {
@@ -91,9 +95,14 @@ func (b *builder) bill(x bill) {
 		if d.Before(from) || d.After(to) {
 			continue
 		}
-		b.add(flexible.Txn{Date: d, Amount: -x.Amount * (1 + x.Vary*b.r.NormFloat64()), Bill: x.ID})
+		b.add(Entry{Txn: flexible.Txn{Date: d, Amount: -x.Amount * (1 + x.Vary*b.r.NormFloat64()), Bill: x.ID, Series: x.ID}, Untracked: x.Untracked})
 	}
 }
+
+// shops are where everyday money goes: the bank groups each one's charges
+// into a series, as it does a bill's, so finding bills among series is
+// tested against the shopping too.
+var shops = []string{"grocer", "corner shop", "cafe", "pharmacy", "transit", "online", "takeaway", "fuel"}
 
 // spending is everyday money out averaging daily a day: busier weekends,
 // a few bigger buys and the odd refund.
@@ -108,16 +117,36 @@ func (b *builder) spending(daily float64, from, to time.Time) {
 			day += daily * (3 + 5*b.r.Float64())
 		}
 		n := 1 + b.r.Intn(3)
-		for range n {
-			b.add(flexible.Txn{Date: d, Amount: -math.Round(day/float64(n)*100) / 100})
+		for k := range n {
+			// Not drawn from b.r: the spending itself stays as it was.
+			shop := shops[(d.YearDay()*3+k)%len(shops)]
+			b.txn(flexible.Txn{Date: d, Amount: -math.Round(day/float64(n)*100) / 100, Series: shop})
 		}
 		if b.r.Float64() < 0.02 {
-			b.add(flexible.Txn{Date: d, Amount: 20 + 180*b.r.Float64()})
+			b.txn(flexible.Txn{Date: d, Amount: 20 + 180*b.r.Float64()})
 		}
 	}
 }
 
-func (b *builder) once(d time.Time, amount float64) { b.add(flexible.Txn{Date: d, Amount: amount}) }
+// once is money the owner chose to move: nothing could foresee it.
+func (b *builder) once(d time.Time, amount float64) {
+	b.add(Entry{Txn: flexible.Txn{Date: d, Amount: amount}, OneOff: true})
+}
+
+// plain is an everyday transaction on a given day.
+func (b *builder) plain(d time.Time, amount float64) { b.txn(flexible.Txn{Date: d, Amount: amount}) }
+
+// every calls f on days minGap to maxGap days apart, from a random start.
+func (b *builder) every(minGap, maxGap int, f func(d time.Time)) {
+	for d := b.from.AddDate(0, 0, b.r.Intn(maxGap)); !d.After(b.to); d = d.AddDate(0, 0, minGap+b.r.Intn(maxGap-minGap+1)) {
+		f(d)
+	}
+}
+
+// between is a random amount from lo to hi, to the cent.
+func (b *builder) between(lo, hi float64) float64 {
+	return math.Round((lo+b.r.Float64()*(hi-lo))*100) / 100
+}
 
 func (b *builder) span(from, to time.Time) (time.Time, time.Time) {
 	if from.IsZero() || from.Before(b.from) {
@@ -132,9 +161,17 @@ func (b *builder) span(from, to time.Time) (time.Time, time.Time) {
 // day is the n-th day of the history.
 func (b *builder) day(n int) time.Time { return b.from.AddDate(0, 0, n) }
 
+// scenario opens with at least enough that the balance never ends a day
+// below zero. An account that's already overdrawn only ever has one right
+// answer, nothing, so it can't tell a good estimator from a bad one.
 func (b *builder) scenario(name string, open float64) Scenario {
 	sort.SliceStable(b.txns, func(i, j int) bool { return b.txns[i].Date.Before(b.txns[j].Date) })
-	return Scenario{Name: name, Open: open, Txns: b.txns, Setup: b.setup}
+	bal, low := 0.0, 0.0
+	for _, t := range b.txns {
+		bal += t.Amount
+		low = math.Min(low, bal)
+	}
+	return Scenario{Name: name, Open: math.Max(open, -low), Txns: b.txns, Setup: b.setup}
 }
 
 func firstOfMonth(d time.Time) time.Time {
