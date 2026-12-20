@@ -2,6 +2,7 @@ package bench
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -119,5 +120,9 @@ func Fixtures(dir string) ([]Scenario, error) {
 		out = append(out, s)
 		return err
 	})
+	// Recordings are private and never checked in: none is no fixtures.
+	if errors.Is(err, fs.ErrNotExist) {
+		return out, nil
+	}
 	return out, err
 }
