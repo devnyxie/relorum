@@ -1,33 +1,91 @@
-# A tag like v1.2.0 publishes both images as 1.2.0, 1.2 and latest.
+# A tag like v1.2.0 publishes both images as 1.2.0, 1.2 and latest, and a
+# release whose notes are that version's lib/changelog.json entry. Run it by
+# hand with a tag to publish one again.
 name: Release
 
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to publish, like v1.4.0
+        required: true
 
 permissions:
   contents: write
   packages: write
 
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
 jobs:
-  images:
-    runs-on: ubuntu-latest
+  # Each architecture on its own native runner: an emulated arm64 web build
+  # took over half an hour.
+  build:
+    runs-on: ${{ matrix.arch.runner }}
     strategy:
       matrix:
-        include:
-          - name: web
-            context: .
-          - name: api
-            context: server
+        image:
+          - { name: web, context: . }
+          - { name: api, context: server }
+        arch:
+          - { id: amd64, platform: linux/amd64, runner: ubuntu-24.04 }
+          - { id: arm64, platform: linux/arm64, runner: ubuntu-24.04-arm }
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
       # The web app shows package.json's version; the tag must agree.
       - id: v
         run: |
-          v="${GITHUB_REF_NAME#v}"
+          v="${TAG#v}"
           test "$(jq -r .version package.json)" = "$v" || { echo "package.json is not at $v"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/relorum-${{ matrix.image.name }}
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.image.context }}
+          platforms: ${{ matrix.arch.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: VERSION=${{ steps.v.outputs.version }}
+          outputs: type=image,name=ghcr.io/${{ github.repository_owner }}/relorum-${{ matrix.image.name }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.image.name }}-${{ matrix.arch.id }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image.name }}-${{ matrix.arch.id }}
+      - run: |
+          mkdir -p /tmp/digests
+          touch "/tmp/digests/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digests-${{ matrix.image.name }}-${{ matrix.arch.id }}
+          path: /tmp/digests/*
+          retention-days: 1
+
+  # Joins the per-architecture images into one tagged image.
+  merge:
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        name: [web, api]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digests-${{ matrix.name }}-*
+          merge-multiple: true
+          path: /tmp/digests
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -39,25 +97,33 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/relorum-${{ matrix.name }}
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{version}},value=${{ env.TAG }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }}
             type=raw,value=latest
-      - uses: docker/build-push-action@v6
-        with:
-          context: ${{ matrix.context }}
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: VERSION=${{ steps.v.outputs.version }}
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+      - working-directory: /tmp/digests
+        run: |
+          docker buildx imagetools create \
+            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+            $(printf "$IMAGE@sha256:%s " *)
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/relorum-${{ matrix.name }}
 
   release:
-    needs: images
-    runs-on: ubuntu-latest
+    needs: merge
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+      - run: |
+          jq -r --arg v "${TAG#v}" \
+            '.[] | select(.version == $v) | (.highlights | map("- " + .) | join("\n"))' \
+            lib/changelog.json > notes.md
+          test -s notes.md || { echo "no changelog entry for $TAG"; exit 1; }
+          echo "title=$(jq -r --arg v "${TAG#v}" '.[] | select(.version == $v) | .title' lib/changelog.json)" >> "$GITHUB_OUTPUT"
+        id: notes
       - uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          tag_name: ${{ env.TAG }}
+          name: ${{ env.TAG }} · ${{ steps.notes.outputs.title }}
+          body_path: notes.md
