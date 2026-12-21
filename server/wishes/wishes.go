@@ -85,10 +85,9 @@ type purchase struct {
 }
 
 type outcome struct {
-	Kind      string     `json:"kind"`
-	DecidedOn string     `json:"decidedOn"`
-	Purchase  *purchase  `json:"purchase,omitempty"`
-	ItemID    *uuid.UUID `json:"itemId,omitempty"`
+	Kind      string    `json:"kind"`
+	DecidedOn string    `json:"decidedOn"`
+	Purchase  *purchase `json:"purchase,omitempty"`
 }
 
 type wishResponse struct {
@@ -159,7 +158,7 @@ func (s *Service) fetchRows(ctx context.Context, userID uuid.UUID, only uuid.Nul
 		`SELECT w.id, w.name, w.notes, w.url, w.priority, w.icon_key, w.custom_icon_id, w.decide_after, w.created_at,
 		        w.currency, w.target_date, p.amount,
 		        ws.account_id, a.currency, ws.amount, ws.mode, ws.day_of_month, ws.active, ws.last_fired_month,
-		        o.kind, o.decided_on, o.item_id,
+		        o.kind, o.decided_on,
 		        t.id, COALESCE(t.clean_merchant_name, t.counterparty_name, t.description, ''), t.amount, t.currency, t.booking_date,
 		        ph.width, ph.height, ph.tint, ph.plain, ph.updated_at
 		 FROM wishes w
@@ -182,7 +181,7 @@ func (s *Service) fetchRows(ctx context.Context, userID uuid.UUID, only uuid.Nul
 		var r wishRow
 		w := &r.resp
 		var notes, url, iconKey, kind, txName, txCurrency sql.NullString
-		var customIconID, itemID, txID uuid.NullUUID
+		var customIconID, txID uuid.NullUUID
 		var decideAfter, decidedOn, txDate sql.NullTime
 		var txAmount sql.NullFloat64
 		var createdAt time.Time
@@ -193,7 +192,7 @@ func (s *Service) fetchRows(ctx context.Context, userID uuid.UUID, only uuid.Nul
 		if err := rows.Scan(&w.ID, &w.Name, &notes, &url, &w.Priority, &iconKey, &customIconID, &decideAfter, &createdAt,
 			&w.Currency, &r.targetDate, &r.price,
 			&r.scheduleAccount, &r.scheduleCurr, &r.scheduleAmount, &r.scheduleMode, &r.scheduleDay, &r.scheduleActive, &r.lastFiredMonth,
-			&kind, &decidedOn, &itemID,
+			&kind, &decidedOn,
 			&txID, &txName, &txAmount, &txCurrency, &txDate,
 			&photoW, &photoH, &photoTint, &photoPlain, &photoAt); err != nil {
 			return nil, err
@@ -206,7 +205,7 @@ func (s *Service) fetchRows(ctx context.Context, userID uuid.UUID, only uuid.Nul
 			w.Photo = &photoMeta{Width: int(photoW.Int64), Height: int(photoH.Int64), Tint: photoTint.String, Plain: photoPlain.Bool, Version: photoVersion(photoAt.Time)}
 		}
 		if kind.Valid {
-			w.Outcome = &outcome{Kind: kind.String, DecidedOn: decidedOn.Time.Format(time.DateOnly), ItemID: optUUID(itemID)}
+			w.Outcome = &outcome{Kind: kind.String, DecidedOn: decidedOn.Time.Format(time.DateOnly)}
 			if txID.Valid {
 				w.Outcome.Purchase = &purchase{
 					ID: txID.UUID, Name: txName.String, Amount: moneyfmt.FormatAmount(txAmount.Float64),

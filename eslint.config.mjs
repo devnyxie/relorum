@@ -19,7 +19,20 @@ export default defineConfig([
       "react-hooks/immutability": "warn",
       "react-hooks/static-components": "warn",
       "react-hooks/preserve-manual-memoization": "warn",
+      // --muted sits below --card, so a muted hover/press/selected state is invisible on cards.
+      "no-restricted-syntax": [
+        "error",
+        ...["Literal[value", "TemplateElement[value.raw"].map((node) => ({
+          selector: `${node}=/(?<!after|before):bg-mute[d](?![-\\w])/]`,
+          message: "Interaction states use bg-raised, not bg-muted: muted is darker than card and doesn't show (see --raised in app/globals.css).",
+        })),
+      ],
     },
+  },
+  {
+    // The nav sits on --background, where muted states show and read quieter than raised.
+    files: ["components/app/nav/**", "components/ui/navigation-menu.tsx"],
+    rules: { "no-restricted-syntax": "off" },
   },
   globalIgnores([".next/**", "next-env.d.ts", "public/**", "server/**", "site/**"]),
 ]);

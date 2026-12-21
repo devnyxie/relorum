@@ -19,9 +19,11 @@
 package balance
 
 import (
+	"cmp"
 	"database/sql"
 	"log"
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -355,18 +357,7 @@ func ManualHistory(db *sql.DB, accountID uuid.UUID) ([]ManualDay, error) {
 }
 
 func manualHistories(db *sql.DB, manual []uuid.UUID) ([]accountDay, error) {
-	if len(manual) == 0 {
-		return nil, nil
-	}
-	ids := uuidStrings(manual)
-	entries, err := queryManualMoves(db,
-		`SELECT account_id, recorded_on, amount, created_at FROM account_balance_entries WHERE account_id = ANY($1::uuid[])`, ids)
-	if err != nil {
-		return nil, err
-	}
-	logged, err := queryManualMoves(db,
-		`SELECT account_id, booking_date, CASE WHEN credit_debit = 'CRDT' THEN amount ELSE -amount END, created_at
-		 FROM transactions WHERE account_kind = 'manual' AND account_id = ANY($1::uuid[])`, ids)
+	entries, logged, err := queryManual(db, manual)
 	if err != nil {
 		return nil, err
 	}
@@ -375,6 +366,91 @@ func manualHistories(db *sql.DB, manual []uuid.UUID) ([]accountDay, error) {
 		out = append(out, manualHistory(id, entries[id], logged[id])...)
 	}
 	return out, nil
+}
+
+// queryManual is each manual account's stated balances and logged
+// transactions.
+func queryManual(db *sql.DB, manual []uuid.UUID) (stated, logged map[uuid.UUID][]manualMove, err error) {
+	if len(manual) == 0 {
+		return nil, nil, nil
+	}
+	ids := uuidStrings(manual)
+	stated, err = queryManualMoves(db,
+		`SELECT account_id, recorded_on, amount, created_at FROM account_balance_entries WHERE account_id = ANY($1::uuid[])`, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	logged, err = queryManualMoves(db,
+		`SELECT account_id, booking_date, CASE WHEN credit_debit = 'CRDT' THEN amount ELSE -amount END, created_at
+		 FROM transactions WHERE account_kind = 'manual' AND account_id = ANY($1::uuid[])`, ids)
+	return stated, logged, err
+}
+
+// Adjustment is a change in a manual account's balance that nothing logged
+// explains: the user counted their cash and it was different. In its
+// account's currency.
+type Adjustment struct {
+	AccountID uuid.UUID
+	Currency  string
+	Date      time.Time
+	Amount    float64
+}
+
+// ManualAdjustments are the scope's manual accounts' adjustments, oldest
+// first. With them a manual account moves money like any other: a cash
+// balance raised after an ATM withdrawal is money in, lowered after a
+// deposit or a week of cash spending money out.
+func ManualAdjustments(db *sql.DB, s scope.Scope) ([]Adjustment, error) {
+	currency := map[uuid.UUID]string{}
+	var manual []uuid.UUID
+	for _, a := range s.Accounts {
+		if a.Manual {
+			manual = append(manual, a.ID)
+			currency[a.ID] = a.Currency
+		}
+	}
+	stated, logged, err := queryManual(db, manual)
+	if err != nil {
+		return nil, err
+	}
+	var out []Adjustment
+	for _, id := range manual {
+		for _, m := range adjustments(stated[id], logged[id]) {
+			out = append(out, Adjustment{AccountID: id, Currency: currency[id], Date: m.Date, Amount: m.Amount})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Date.Before(out[j].Date) })
+	return out, nil
+}
+
+// adjustments are what each stated balance after the first changed beyond
+// the one before it and what was logged in between. The first statement is
+// where the account starts, not a change.
+func adjustments(stated, logged []manualMove) []manualMove {
+	stated = slices.Clone(stated)
+	slices.SortFunc(stated, func(a, b manualMove) int {
+		return cmp.Or(a.Date.Compare(b.Date), a.Entered.Compare(b.Entered))
+	})
+	var out []manualMove
+	for i := 1; i < len(stated); i++ {
+		prev, s := stated[i-1], stated[i]
+		change := s.Amount - prev.Amount
+		for _, t := range logged {
+			if covers(s, t) && !covers(prev, t) {
+				change -= t.Amount
+			}
+		}
+		if math.Abs(change) >= 0.005 {
+			out = append(out, manualMove{Date: s.Date, Amount: change, Entered: s.Entered})
+		}
+	}
+	return out
+}
+
+// covers: t is already in the statement s - dated before it, or on its day
+// and entered before it.
+func covers(s, t manualMove) bool {
+	return t.Date.Before(s.Date) || (t.Date.Equal(s.Date) && !t.Entered.After(s.Entered))
 }
 
 // manualMove is a stated balance (Amount is the balance) or a logged
@@ -413,10 +489,6 @@ func manualHistory(accountID uuid.UUID, stated, logged []manualMove) []accountDa
 		return nil
 	}
 	sort.Slice(stated, func(i, j int) bool { return stated[i].Date.Before(stated[j].Date) })
-	// covers: t is already in a statement s.
-	covers := func(s, t manualMove) bool {
-		return t.Date.Before(s.Date) || (t.Date.Equal(s.Date) && !t.Entered.After(s.Entered))
-	}
 	balanceAt := func(day time.Time) float64 {
 		i := sort.Search(len(stated), func(i int) bool { return stated[i].Date.After(day) }) - 1
 		if i < 0 {

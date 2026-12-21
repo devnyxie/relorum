@@ -225,7 +225,7 @@ function StockRangeField({ item, onEdit }: { item: Item; onEdit: (input: EditPay
         setOpen(next);
       }}
     >
-      <PopoverTrigger className="-mx-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-foreground transition-colors hover:bg-muted focus:outline-none focus-visible:bg-muted aria-expanded:bg-muted">
+      <PopoverTrigger className="-mx-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-foreground transition-colors hover:bg-raised focus:outline-none focus-visible:bg-raised aria-expanded:bg-raised">
         {formatIntervalRange(Number(savedMin), Number(savedMax))}
         <ChevronsUpDown className="size-3 text-faint" aria-hidden />
       </PopoverTrigger>

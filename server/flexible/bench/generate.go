@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/devnyxie/relorum/flexible"
+	"github.com/devnyxie/relorum/wallet"
 )
 
 // builder assembles a synthetic account. Everything random comes from one
@@ -131,6 +132,20 @@ func (b *builder) spending(daily float64, from, to time.Time) {
 // once is money the owner chose to move: nothing could foresee it.
 func (b *builder) once(d time.Time, amount float64) {
 	b.add(Entry{Txn: flexible.Txn{Date: d, Amount: amount}, OneOff: true})
+}
+
+// move is money moved to or from payee: a transfer, or cash. oneOff says
+// the owner chose it, so nothing could foresee it.
+func (b *builder) move(d time.Time, amount float64, kind wallet.Kind, payee string, oneOff bool) {
+	dir := " out"
+	if amount > 0 {
+		dir = " in"
+	}
+	t := flexible.Txn{Date: d, Amount: amount, Move: kind, Payee: payee}
+	if payee != "" {
+		t.Series = payee + dir
+	}
+	b.add(Entry{Txn: t, OneOff: oneOff})
 }
 
 // plain is an everyday transaction on a given day.

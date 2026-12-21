@@ -12,6 +12,7 @@ package expenses
 
 import (
 	"database/sql"
+	"strconv"
 	"testing"
 	"time"
 
@@ -353,4 +354,56 @@ func TestDateBoundaries_WarsawOffsetProducesCorrectBoundaries(t *testing.T) {
 	if diff := spend - 555; diff > 0.01 || diff < -0.01 {
 		t.Errorf("spend = %.2f, want 555.00 (222 + 333)", spend)
 	}
+}
+
+// Money moved counts as spend only as far as it didn't come back, in its
+// own category and month - repaid next month, it's no spend this month.
+func TestSpendLedger_SettlesMoneyMoved(t *testing.T) {
+	tx := func(d time.Time, amount float64, creditDebit, category, payee string) spendTx {
+		return spendTx{bookingDate: d, amount: amount, creditDebit: creditDebit, category: category, payee: payee}
+	}
+	adjust := func(d time.Time, amount float64, creditDebit string) spendTx {
+		return spendTx{bookingDate: d, amount: amount, creditDebit: creditDebit, category: "Cash", adjustment: true}
+	}
+	ledger := spendLedger{transactions: []spendTx{
+		tx(day(2026, 9, 28), 1000, "DBIT", "Transfer", "Anna"),     // lent at the end of September
+		tx(day(2026, 10, 3), 1000, "CRDT", "Transfer", "Anna"),     // repaid in October
+		tx(day(2026, 10, 5), 500, "DBIT", "Debt & Loans", "Piotr"), // lent, 200 back: 300 spent
+		tx(day(2026, 10, 25), 200, "CRDT", "Transfer", "Piotr"),
+		tx(day(2026, 10, 10), 400, "DBIT", "Cash", "ATM withdrawal"), // taken out, stated in cash
+		adjust(day(2026, 10, 10), 400, "CRDT"),
+		adjust(day(2026, 10, 20), 150, "DBIT"), // cash spent, never logged
+		tx(day(2026, 10, 12), 80, "DBIT", "Groceries", "Shop"),
+		tx(day(2026, 10, 14), 80, "CRDT", "Transfer", "Ola"), // cancels the nearest money moved, never a purchase
+	}}
+	ledger.settle()
+
+	if got := ledger.eligibleSpend(day(2026, 9, 1), day(2026, 10, 1)); got != 0 {
+		t.Errorf("September spend %.2f, want 0: the loan came back", got)
+	}
+	got := map[string]float64{}
+	for _, c := range ledger.byCategory(day(2026, 10, 1), day(2026, 11, 1)) {
+		got[c.Category] = parseAmount(t, c.Amount)
+	}
+	want := map[string]float64{"Debt & Loans": 300, "Cash": 70, "Groceries": 80}
+	if len(got) != len(want) {
+		t.Errorf("October by category %v, want %v", got, want)
+	}
+	for c, w := range want {
+		if got[c] != w {
+			t.Errorf("October %s %.2f, want %.2f", c, got[c], w)
+		}
+	}
+	if _, count := ledger.monthTotals(day(2026, 10, 1), day(2026, 11, 1)); count != 6 {
+		t.Errorf("October count %d, want 6: a cash balance change isn't a transaction", count)
+	}
+}
+
+func parseAmount(t *testing.T, s string) float64 {
+	t.Helper()
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
 }

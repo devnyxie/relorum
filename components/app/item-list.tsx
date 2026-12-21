@@ -3,7 +3,7 @@
 import { ApproxPrimary } from "./approx-primary";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Button } from "@/components/ui/button";
-import { List as ListIcon, Maximize2, Repeat } from "lucide-react";
+import { Repeat } from "lucide-react";
 import { type Item, type ItemType, TYPE_META, formatPrice } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { ItemIcon } from "./item-icon";
@@ -15,42 +15,6 @@ import { formatInterval } from "@/lib/interval";
 // Shared item list/table presentation - used identically by the Items tab
 // and the Overview tab (which is meant to inherit Items' list behavior
 // permanently), so it lives here instead of being duplicated per page.
-
-export type ItemsViewMode = "list" | "table";
-
-// Table needs width for its columns, so the toggle only exists from md up;
-// narrower screens always get the list.
-export function ItemsViewToggle({
-  view,
-  onChange,
-}: {
-  view: ItemsViewMode;
-  onChange: (view: ItemsViewMode) => void;
-}) {
-  const options = [
-    { key: "list", label: "List view", Icon: ListIcon },
-    { key: "table", label: "Expanded view", Icon: Maximize2 },
-  ] as const;
-  return (
-    <div role="group" aria-label="View" className="hidden items-center rounded-full border border-border p-0.5 md:flex">
-      {options.map(({ key, label, Icon }) => (
-        <button
-          key={key}
-          type="button"
-          aria-label={label}
-          aria-pressed={view === key}
-          onClick={() => onChange(key)}
-          className={cn(
-            "rounded-full p-1.5 transition-colors",
-            view === key ? "bg-card text-foreground" : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          <Icon className="h-3.5 w-3.5" />
-        </button>
-      ))}
-    </div>
-  );
-}
 
 // The one row every item list uses (Home's due list, the Tracked list): the
 // chip is the only trailing element, price and cadence sit muted under the

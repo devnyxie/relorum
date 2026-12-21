@@ -118,7 +118,7 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	// Uber pattern above always wins first. CategoryWord: this specific
 	// ambiguity is exactly why its own charges can't share one recurring
 	// identity either.
-	{Pattern: "UBER ONE", Category: "Bills & Subscriptions", CleanName: "Uber One", Priority: 5},
+	{Pattern: "UBER ONE", Category: "Subscriptions", CleanName: "Uber One", Priority: 5},
 	{Pattern: "UBER", Category: "Uncategorized", CleanName: "Uber", CategoryWord: true},
 	{Pattern: "JAKDOJADE", Category: "Transport", CleanName: "Jakdojade (transit)"},
 	{Pattern: "LIME", Category: "Transport", CleanName: "Lime"},
@@ -126,15 +126,13 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	{Pattern: "TVM", Category: "Transport", CleanName: "Ticket vending machine"},
 	{Pattern: "KOLEJE DOLNOSASKIE", Category: "Transport", CleanName: "Koleje Dolnośląskie (train)", Priority: 5},
 
-	// Bills & Subscriptions
-	{Pattern: "DOLADOWANIA.PLAY.PL", Category: "Bills & Subscriptions", CleanName: "Play top-up (mobile)", Priority: 5},
+	// Bills: housing, utilities, telecom, insurance
+	{Pattern: "DOLADOWANIA.PLAY.PL", Category: "Bills", CleanName: "Play top-up (mobile)", Priority: 5},
 	// P4 Sp. z o.o. is Play's legal entity name on the recurring home
 	// ethernet/internet bill - a different Play product from the mobile
 	// top-up above, confirmed against the real account this pattern matches.
-	{Pattern: "P4 SP. Z O.O.", Category: "Bills & Subscriptions", CleanName: "Play internet (ethernet)", Priority: 5},
-	{Pattern: "PAYPRO", Category: "Bills & Subscriptions", CleanName: "PayPro"},
-	{Pattern: "WYNAJEM MIESZKANIA", Category: "Bills & Subscriptions", CleanName: "Rent", Priority: 5},
-	{Pattern: "CLOUDFLARE", Category: "Bills & Subscriptions", CleanName: "Cloudflare"},
+	{Pattern: "P4 SP. Z O.O.", Category: "Bills", CleanName: "Play internet (ethernet)", Priority: 5},
+	{Pattern: "WYNAJEM MIESZKANIA", Category: "Bills", CleanName: "Rent", Priority: 5},
 	// Tauron (Polish electricity utility) - confirmed real case: a card
 	// payment at a Katowice branch office resolved via the FSQ Places
 	// fallback to "Business and Professional Services", which this app maps
@@ -144,7 +142,7 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	// O.O.), and skips the FSQ fallback entirely for future Tauron
 	// transactions (see fsq.CategorizeWithFallback's
 	// HasSpecificMerchantPattern gate).
-	{Pattern: "TAURON", Category: "Bills & Subscriptions", CleanName: "Tauron (electricity)", Priority: 5},
+	{Pattern: "TAURON", Category: "Bills", CleanName: "Tauron (electricity)", Priority: 5},
 
 	// UNCONFIRMED, unlike every pattern above: no real transaction from any
 	// of these has actually been seen in synced data yet (checked - zero
@@ -157,27 +155,30 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	// (e.g. "Plus") would be too collision-prone to seed blind. Verify the
 	// exact CleanName/pattern against the real transaction text the first
 	// time one of these actually appears, same as Tauron was confirmed.
-	{Pattern: "PGE", Category: "Bills & Subscriptions", CleanName: "PGE (electricity)", Priority: 5, WholeWord: true},
-	{Pattern: "ENERGA", Category: "Bills & Subscriptions", CleanName: "Energa (electricity)", Priority: 5},
-	{Pattern: "ENEA", Category: "Bills & Subscriptions", CleanName: "Enea (electricity)", Priority: 5, WholeWord: true},
-	{Pattern: "PGNIG", Category: "Bills & Subscriptions", CleanName: "PGNiG (gas)", Priority: 5},
-	{Pattern: "ORANGE POLSKA", Category: "Bills & Subscriptions", CleanName: "Orange (mobile/internet)", Priority: 5},
-	{Pattern: "T-MOBILE", Category: "Bills & Subscriptions", CleanName: "T-Mobile (mobile)", Priority: 5},
+	{Pattern: "PGE", Category: "Bills", CleanName: "PGE (electricity)", Priority: 5, WholeWord: true},
+	{Pattern: "ENERGA", Category: "Bills", CleanName: "Energa (electricity)", Priority: 5},
+	{Pattern: "ENEA", Category: "Bills", CleanName: "Enea (electricity)", Priority: 5, WholeWord: true},
+	{Pattern: "PGNIG", Category: "Bills", CleanName: "PGNiG (gas)", Priority: 5},
+	{Pattern: "ORANGE POLSKA", Category: "Bills", CleanName: "Orange (mobile/internet)", Priority: 5},
+	{Pattern: "T-MOBILE", Category: "Bills", CleanName: "T-Mobile (mobile)", Priority: 5},
 	// Polkomtel is Plus mobile's legal entity name on a bank statement -
 	// the "Plus" brand itself is too common a word to seed safely.
-	{Pattern: "POLKOMTEL", Category: "Bills & Subscriptions", CleanName: "Plus (mobile)", Priority: 5},
-	{Pattern: "VECTRA", Category: "Bills & Subscriptions", CleanName: "Vectra (internet/cable)", Priority: 5},
-	{Pattern: "UPC POLSKA", Category: "Bills & Subscriptions", CleanName: "UPC (internet/cable)", Priority: 5},
-	{Pattern: "NETIA", Category: "Bills & Subscriptions", CleanName: "Netia (internet/phone)", Priority: 5},
-	{Pattern: "MULTIMEDIA POLSKA", Category: "Bills & Subscriptions", CleanName: "Multimedia Polska (internet/cable)", Priority: 5},
-	{Pattern: "INEA", Category: "Bills & Subscriptions", CleanName: "Inea (internet)", Priority: 5, WholeWord: true},
-	{Pattern: "PZU", Category: "Bills & Subscriptions", CleanName: "PZU (insurance)", Priority: 5, WholeWord: true},
+	{Pattern: "POLKOMTEL", Category: "Bills", CleanName: "Plus (mobile)", Priority: 5},
+	{Pattern: "VECTRA", Category: "Bills", CleanName: "Vectra (internet/cable)", Priority: 5},
+	{Pattern: "UPC POLSKA", Category: "Bills", CleanName: "UPC (internet/cable)", Priority: 5},
+	{Pattern: "NETIA", Category: "Bills", CleanName: "Netia (internet/phone)", Priority: 5},
+	{Pattern: "MULTIMEDIA POLSKA", Category: "Bills", CleanName: "Multimedia Polska (internet/cable)", Priority: 5},
+	{Pattern: "INEA", Category: "Bills", CleanName: "Inea (internet)", Priority: 5, WholeWord: true},
+	{Pattern: "PZU", Category: "Bills", CleanName: "PZU (insurance)", Priority: 5, WholeWord: true},
+
+	// Subscriptions: digital services and memberships, streaming included
+	{Pattern: "CLOUDFLARE", Category: "Subscriptions", CleanName: "Cloudflare"},
+	{Pattern: "NETFLIX", Category: "Subscriptions", CleanName: "Netflix"},
+	{Pattern: "SPOTIFY", Category: "Subscriptions", CleanName: "Spotify"},
+	{Pattern: "HBOMAX", Category: "Subscriptions", CleanName: "HBO Max"},
+	{Pattern: "HBO MAX", Category: "Subscriptions", CleanName: "HBO Max"},
 
 	// Entertainment
-	{Pattern: "NETFLIX", Category: "Entertainment", CleanName: "Netflix"},
-	{Pattern: "SPOTIFY", Category: "Entertainment", CleanName: "Spotify"},
-	{Pattern: "HBOMAX", Category: "Entertainment", CleanName: "HBO Max"},
-	{Pattern: "HBO MAX", Category: "Entertainment", CleanName: "HBO Max"},
 	{Pattern: "STEAM", Category: "Entertainment", CleanName: "Steam"},
 	{Pattern: "GAMING", Category: "Entertainment", CleanName: ""},
 	// Aggregator, not a merchant - Google Play fronts payment for many
@@ -236,14 +237,17 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	{Pattern: "PRZELEW NA TELEFON", Category: "Transfer", Priority: 10},
 	{Pattern: "TRANSFER TO THE PHONE", Category: "Transfer", Priority: 10},
 
-	// Other - genuinely unidentified spend, or a mechanism (a fee, cash
-	// handling) rather than a purchase or a transfer.
+	// Other - genuinely unidentified spend, or a mechanism (a fee) rather
+	// than a purchase or a transfer.
 	{Pattern: "TRANSAKCJA EFX", Category: "Other", CleanName: "Currency exchange", Priority: 5},
 	// Autopay Transfers (BLIK) - opaque rail, not a merchant. See the
 	// Generic field doc above.
 	{Pattern: "AUTOPAY", Category: "Other", CleanName: "Autopay (BLIK)", Generic: true},
+	// PayPro: a payment gateway fronting games, shops and refunds alike.
+	{Pattern: "PAYPRO", Category: "Other", CleanName: "PayPro", Generic: true},
 
-	// ATM cash withdrawal/deposit and card currency-conversion fees carry no
+	// Cash: money moved between the bank and cash (see 00085). ATM cash
+	// withdrawal/deposit and card currency-conversion fees carry no
 	// real merchant - counterparty_name is either blank or the ATM's street
 	// address (e.g. "UL LEGNICKA 51-53"), so without an explicit pattern the
 	// title fallback in Categorize() shows that street address or the raw
@@ -252,7 +256,7 @@ var merchantCategorySeed = []SeedMerchantPattern{
 	// so match on them directly. Priority 10: must win over nothing else
 	// matching, but exists mainly to *set a clean name*, not to
 	// second-guess a real merchant match.
-	{Pattern: "WYPŁATA Z BANKOMATU", Category: "Other", CleanName: "ATM withdrawal", Priority: 10},
-	{Pattern: "WPŁATA WE WPŁATOMACIE", Category: "Other", CleanName: "Cash deposit", Priority: 10},
+	{Pattern: "WYPŁATA Z BANKOMATU", Category: "Cash", CleanName: "ATM withdrawal", Priority: 10},
+	{Pattern: "WPŁATA WE WPŁATOMACIE", Category: "Cash", CleanName: "Cash deposit", Priority: 10},
 	{Pattern: "PROWIZJA ZA PRZEWALUTOWANIE", Category: "Other", CleanName: "Currency conversion fee", Priority: 10},
 }

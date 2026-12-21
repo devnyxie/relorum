@@ -65,16 +65,16 @@ func Run(est flexible.Estimator, s Scenario) Result {
 		low, ok := est(s.known(day))
 		truth, end, scored := tl.realLow(i)
 		r.Days = append(r.Days, Day{
-			Date:     day,
-			Balance:  tl.eod[i],
-			Low:      low,
-			OK:       ok,
-			Truth:    truth,
-			Scored:   scored,
-			Cold:     i < ColdStartDays,
+			Date:      day,
+			Balance:   tl.eod[i],
+			Low:       low,
+			OK:        ok,
+			Truth:     truth,
+			Scored:    scored,
+			Cold:      i < ColdStartDays,
 			Quiet:     !tl.event[i],
 			Scheduled: tl.scheduled[i],
-			Surprise: tl.surpriseIn(i+1, end),
+			Surprise:  tl.surpriseIn(i+1, end),
 		})
 	}
 	return r
@@ -83,8 +83,8 @@ func Run(est flexible.Estimator, s Scenario) Result {
 // timeline is the scenario as one entry per calendar day from its first
 // transaction to its last.
 type timeline struct {
-	first    time.Time
-	eod      []float64
+	first     time.Time
+	eod       []float64
 	pay       []bool // the main income arrived
 	event     []bool // income or a bill's first payment landed
 	scheduled []float64

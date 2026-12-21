@@ -18,7 +18,7 @@ func SuggestItemType(category string, avgIntervalDays *float64, amountVaries boo
 			return "durable"
 		}
 		return "consumable"
-	case "Entertainment":
+	case "Subscriptions", "Entertainment":
 		return "subscription"
 	case "Debt & Loans", "Services", "Transfer":
 		return "obligation"

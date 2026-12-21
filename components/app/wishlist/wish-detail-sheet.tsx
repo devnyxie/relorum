@@ -22,7 +22,7 @@ import { wishPaceCaption } from "@/lib/wish-pace";
 import { currentPrice, PRIORITY_LABEL, stageOf, wishFields, type Wish, type WishFields } from "@/lib/wishes-api";
 import { AnimatedNumber } from "../animated-number";
 import { ApproxPrimary } from "../approx-primary";
-import { AutosaveSelect, AutosaveText } from "../autosave-field";
+import { AutosaveSelect, AutosaveText, editableValueClass } from "../autosave-field";
 import { DateField } from "../date-field";
 import { DetailHero, DetailIdentity, DetailSection, DetailTypeLabel } from "../detail-layout";
 import { DetailSheet } from "../detail-sheet";
@@ -172,8 +172,8 @@ function WishDetailBody({ wish, open, onClose }: { wish: Wish; open: boolean; on
               value={wish.name}
               onSave={(name) => save({ name })}
               ariaLabel="Name"
-              className="truncate text-title2 font-semibold tracking-tight text-foreground"
               appearance="plain"
+              className="text-title2 font-semibold tracking-tight text-foreground"
             />
           }
           meta={
@@ -199,9 +199,15 @@ function WishDetailBody({ wish, open, onClose }: { wish: Wish; open: boolean; on
                   onSave={(value) => setTotal(Number(value))}
                   ariaLabel="Set aside so far"
                   appearance="plain"
+                  className="-ml-2"
                 />
               ) : wish.holdings.length > 1 ? (
-                <button type="button" onClick={holdings.open} aria-label="Edit where it's set aside" className="text-left">
+                <button
+                  type="button"
+                  onClick={holdings.open}
+                  aria-label="Edit where it's set aside"
+                  className={cn(editableValueClass, "-ml-2")}
+                >
                   <AnimatedNumber value={progress} currency={currency} delay={0.15} />
                 </button>
               ) : (
@@ -232,7 +238,7 @@ function WishDetailBody({ wish, open, onClose }: { wish: Wish; open: boolean; on
         )}
 
         {stage !== "done" && <OpenActions wish={wish} savingShown={savingShown} onStartSaving={() => setSavingShown(true)} />}
-        {wish.outcome?.kind === "bought" && <BoughtSection wish={wish} onClose={onClose} />}
+        {wish.outcome?.kind === "bought" && <BoughtSection wish={wish} />}
 
         {(savingShown || wish.contributions.length > 0) && (
           <WishSaving
@@ -330,7 +336,8 @@ function PhotoSection({ wish, active }: { wish: Wish; active: boolean }) {
       onRemove={() => run(() => removeWishPhoto(wish.id))}
       preview={
         wish.photo && (
-          <div className="max-h-[60vh]" style={{ aspectRatio: photoAspect(wish.photo) }}>
+          // An explicit width: with an auto one, max-h shrinks a tall photo's width through its aspect ratio.
+          <div className="max-h-[60vh] w-full" style={{ aspectRatio: photoAspect(wish.photo) }}>
             <PhotoFill wish={wish} photo={wish.photo} size="full" className="size-full" />
           </div>
         )
@@ -345,7 +352,7 @@ function PriceField({ wish }: { wish: Wish }) {
   const { setWishPrice, updateWish } = useAppState();
   const price = currentPrice(wish);
   const [amount, setAmount] = useState(price != null ? String(price) : "");
-  const options = useCurrencyOptions(wish.currency);
+  const options = useCurrencyOptions(wish.currency, { byCode: true });
   const parsed = parseFloat(amount);
   const valid = !Number.isNaN(parsed) && parsed > 0;
 
@@ -451,7 +458,7 @@ function BuyPicker({ wish, onCancel }: { wish: Wish; onCancel: () => void }) {
                     type="button"
                     disabled={busy}
                     onClick={() => buy(tx.id)}
-                    className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left text-footnote transition-colors hover:bg-muted/50 active:bg-muted/60"
+                    className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left text-footnote transition-colors hover:bg-raised active:bg-raised"
                   >
                     <span className="flex min-w-0 flex-col">
                       <span className="truncate text-foreground">{displayName(tx) || "—"}</span>
@@ -476,21 +483,9 @@ function BuyPicker({ wish, onCancel }: { wish: Wish; onCancel: () => void }) {
   );
 }
 
-const LIFESPANS = [1, 2, 3, 5, 7, 10];
-
-// The purchase, and tracking the thing from here on as a durable item.
-function BoughtSection({ wish, onClose }: { wish: Wish; onClose: () => void }) {
-  const { trackWish, openItem } = useAppState();
-  const [years, setYears] = useState("3");
-  const [busy, setBusy] = useState(false);
-  const { purchase, itemId, decidedOn } = wish.outcome!;
-
-  async function track() {
-    setBusy(true);
-    await trackWish(wish.id, Math.round(Number(years) * 365));
-    setBusy(false);
-  }
-
+// The purchase it ended with, or the day it was bought.
+function BoughtSection({ wish }: { wish: Wish }) {
+  const { purchase, decidedOn } = wish.outcome!;
   return (
     <SettingsSection title="Bought">
       <SettingsRow label={purchase ? purchase.name : "On"} description={purchase ? withYear(purchase.date) : undefined}>
@@ -498,36 +493,6 @@ function BoughtSection({ wish, onClose }: { wish: Wish; onClose: () => void }) {
           {purchase ? formatPrice(parseFloat(purchase.amount), purchase.currency) : withYear(decidedOn)}
         </span>
       </SettingsRow>
-      {itemId ? (
-        <SettingsRow label="Tracked as an item">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              onClose();
-              openItem(itemId);
-            }}
-          >
-            Open
-          </Button>
-        </SettingsRow>
-      ) : (
-        <SettingsRow label="Track it" description="See when it's due for replacing, with everything else you track.">
-          <div className="flex items-center gap-2">
-            <Select
-              value={years}
-              options={LIFESPANS.map((y) => ({ value: String(y), label: y === 1 ? "Lasts a year" : `Lasts ${y} years` }))}
-              onChange={setYears}
-              ariaLabel="How long it lasts"
-              className="w-36"
-            />
-            <Button size="field" disabled={busy} onClick={track}>
-              {busy && <Loader2 className="size-3.5 animate-spin" />}
-              Track
-            </Button>
-          </div>
-        </SettingsRow>
-      )}
     </SettingsSection>
   );
 }

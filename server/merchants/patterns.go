@@ -76,15 +76,15 @@ func EligibleMerchantPatterns() []MerchantPattern {
 
 const Uncategorized = "Uncategorized"
 
-// AllowedEditCategories mirrors EDITABLE_CATEGORIES in expenses-app.tsx -
+// AllowedEditCategories mirrors EDITABLE_CATEGORIES in lib/expense-categories.ts -
 // keep the two lists in sync. Lives here (rather than in expenses, its
 // original home) because both server/payments and server/expenses need it,
 // and payments must not depend on expenses.
 var AllowedEditCategories = map[string]bool{
 	"Groceries": true, "Dining": true, "Transport": true, "Shopping": true,
-	"Bills & Subscriptions": true, "Income": true, "Services": true,
-	"Health": true, "Entertainment": true, "Debt & Loans": true,
-	"Transfer": true, "Other": true,
+	"Bills": true, "Subscriptions": true, "Gifts & Donations": true,
+	"Income": true, "Services": true, "Health": true, "Entertainment": true,
+	"Debt & Loans": true, "Transfer": true, "Cash": true, "Other": true,
 }
 
 // streetSuffixRe strips the trailing street-address fragment Polish
@@ -271,10 +271,11 @@ func Fingerprint(patterns []MerchantPattern, counterparty, description, creditDe
 // (Groceries, Dining, Transport, Shopping) that can happen to cluster by
 // coincidence but isn't a "recurring payment" worth surfacing.
 var recurringEligibleCategories = map[string]bool{
-	"Bills & Subscriptions": true,
-	"Entertainment":         true,
-	"Health":                true,
-	"Services":              true,
+	"Bills":         true,
+	"Subscriptions": true,
+	"Entertainment": true,
+	"Health":        true,
+	"Services":      true,
 	// Loan installments, and rent or standing orders paid by transfer.
 	"Debt & Loans": true,
 	"Transfer":     true,

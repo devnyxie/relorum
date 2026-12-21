@@ -52,12 +52,15 @@
   --color-expense-transport: var(--expense-transport);
   --color-expense-shopping: var(--expense-shopping);
   --color-expense-bills: var(--expense-bills);
+  --color-expense-subscriptions: var(--expense-subscriptions);
+  --color-expense-gifts: var(--expense-gifts);
   --color-expense-income: var(--expense-income);
   --color-expense-services: var(--expense-services);
   --color-expense-health: var(--expense-health);
   --color-expense-entertainment: var(--expense-entertainment);
   --color-expense-debt: var(--expense-debt);
   --color-expense-transfer: var(--expense-transfer);
+  --color-expense-cash: var(--expense-cash);
   --color-chart-balance: var(--chart-balance);
 
   --radius-sm: 4px;
@@ -119,6 +122,8 @@
   --surface: #141416;
   --card: #17171a;
   --card-foreground: #f0f0f0;
+  /* Hover, press, open and selected fills. Not --muted: it is darker than --card,
+     so a muted state vanishes on cards (lint-enforced). */
   --raised: #262629;
   --popover: #1c1c1f;
   --popover-foreground: #f0f0f0;
@@ -163,7 +168,7 @@
   --type-durable: #f97316;
   --type-obligation: #ec4899;
 
-  /* Fixed 11-hue categorical order, built from Apple's own iOS/macOS
+  /* Fixed categorical order, built from Apple's own iOS/macOS
      "system colors" (Human Interface Guidelines, dark-appearance variants -
      this app is dark-only, see above) rather than a generic Tailwind swatch
      set - the /apple-design direction this whole UI pass follows extends to
@@ -180,14 +185,19 @@
   --expense-transport: #40c8e0; /* systemTeal (dark) */
   --expense-shopping: #bf5af2; /* systemPurple (dark) */
   --expense-bills: #ff375f; /* systemPink (dark) */
+  /* Past Apple's 12 system hues: picked for the most distance from the
+     colors above (lavender, kin to --type-subscription; a soft pink). */
+  --expense-subscriptions: #b4a7ff;
+  --expense-gifts: #ff99cc;
   --expense-income: #66d4cf; /* systemMint (dark) */
   --expense-services: #5e5ce6; /* systemIndigo (dark) */
   --expense-health: #64d2ff; /* systemCyan (dark) */
   --expense-entertainment: #ffd60a; /* systemYellow (dark) */
   --expense-debt: #ac8e68; /* systemBrown (dark) */
   --expense-transfer: #0a84ff; /* systemBlue (dark) */
+  --expense-cash: #a8e05f;
 
-  /* Balance isn't a category, so it doesn't need a slot in the 11-hue set
+  /* Balance isn't a category, so it doesn't need a slot in the category set
      above - Apple's systemGreen (dark), the same "money, growth"
      association Swift Charts itself would reach for on a balance/net-worth
      line. Reused as-is (not desaturated) since this chart never appears

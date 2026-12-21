@@ -19,8 +19,19 @@ import { TagFilterBar } from "./tag-filter-bar";
 import { PageAddButton, PageHeader } from "./page-header";
 import { ItemCompactList } from "./item-compact-list";
 import { cn } from "@/lib/utils";
-import { EmptyState, ItemsViewToggle, type ItemsViewMode } from "./item-list";
+import { EmptyState } from "./item-list";
 import { Select, type SelectOption } from "@/components/ui/select";
+import { ViewToggle, type ViewOption } from "@/components/ui/view-toggle";
+import { List as ListIcon, Maximize2 } from "lucide-react";
+
+type ItemsViewMode = "list" | "table";
+
+// Table needs width for its columns, so the toggle only exists from md up;
+// narrower screens always get the list.
+const VIEW_OPTIONS: ViewOption<ItemsViewMode>[] = [
+  { value: "list", label: "List view", Icon: ListIcon },
+  { value: "table", label: "Expanded view", Icon: Maximize2 },
+];
 
 // The list's sort menu offers the common orders; the table can sort by any
 // column, and a table-only order still shows in the menu by name.
@@ -138,7 +149,7 @@ export function ItemsView({
               options={sortMenuOptions(sort)}
               onChange={(key) => setSort(parseItemSort(key))}
             />
-            <ItemsViewToggle view={view} onChange={setView} />
+            <ViewToggle value={view} options={VIEW_OPTIONS} onChange={setView} className="hidden md:flex" />
           </>
         )}
       </PageHeader>

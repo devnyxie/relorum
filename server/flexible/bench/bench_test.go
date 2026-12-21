@@ -2,12 +2,12 @@ package bench
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
-	"slices"
 	"io/fs"
 	"math"
+	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 

@@ -104,14 +104,14 @@ export function BankRow({ connection }: { connection: BankConnection }) {
                 people's) are told apart in tabs and payees. */}
             <span className="flex min-w-0 flex-1 flex-col">
               <AutosaveText
-                appearance="plain"
                 value={label}
                 // Empty (or the bank's own name) goes back to the bank's.
                 parse={(raw) => raw.trim().slice(0, 40)}
                 onSave={(next) => renameBank(connection.id, next === connection.aspsp_name ? "" : next).then(refreshBank)}
                 placeholder={connection.aspsp_name}
                 ariaLabel={`Rename ${label}`}
-                className="-ml-2 truncate text-callout font-medium text-foreground"
+                appearance="plain"
+                className="-ml-2 text-callout font-medium text-foreground"
               />
               {connection.name && <span className="truncate text-caption text-faint">{connection.aspsp_name}</span>}
             </span>

@@ -8,15 +8,28 @@ import { Select, type SelectOption } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
 // "field" draws the value as an input at rest (fill + border, so it reads as
-// something to tap); "plain" is for headings like an item's name.
+// something to tap), for values in rows. "plain" is for headings - a name,
+// a big number - that read as text and show a field's outline on hover.
 type Appearance = "field" | "plain";
 
-const fieldRest = "rounded-lg border border-input bg-input/30 px-2.5 py-1.5 hover:bg-input/50";
-const fieldEditing = "rounded-lg border border-accent/60 bg-input/30 px-2.5 py-1.5 focus:outline-none";
+const LOOK: Record<Appearance, { rest: string; editing: string }> = {
+  field: {
+    rest: "rounded-lg border border-input bg-input/30 px-2.5 py-1.5 hover:bg-input/50",
+    editing: "rounded-lg border border-accent/60 bg-input/30 px-2.5 py-1.5 outline-none",
+  },
+  // One box in all three states, so nothing shifts.
+  plain: {
+    rest: "rounded-md border border-transparent px-2 py-1 hover:border-input hover:bg-raised focus-visible:border-input focus-visible:bg-raised",
+    editing: "rounded-md border border-ring bg-raised px-2 py-1 ring-3 ring-ring/50 outline-none",
+  },
+};
+
+// A heading value that opens its own editor, looking like a plain AutosaveText.
+export const editableValueClass = cn(LOOK.plain.rest, "text-left outline-none transition-colors");
 
 // The app's one-value edit (see lib/save.ts): click the value, it becomes
-// an input, blur or Enter saves, Escape cancels. The new value shows right
-// away and reverts if the save fails.
+// an input, blur or Enter saves, Escape cancels. The new value shows right away and reverts if the save
+// fails.
 export function AutosaveText({
   value,
   format,
@@ -26,7 +39,6 @@ export function AutosaveText({
   emptyLabel = "Add a value...",
   multiline = false,
   numeric,
-  prefix,
   className,
   ariaLabel,
   appearance = "field",
@@ -43,7 +55,6 @@ export function AutosaveText({
   emptyLabel?: string;
   multiline?: boolean;
   numeric?: NumericKind;
-  prefix?: React.ReactNode;
   className?: string;
   ariaLabel?: string;
 }) {
@@ -111,11 +122,7 @@ export function AutosaveText({
         onChange={(e) => setDraft(e.target.value)}
         onBlur={handleBlur}
         onKeyDown={handleKeyDown}
-        className={cn(
-          "w-full resize-none text-foreground",
-          appearance === "field" ? fieldEditing : "rounded-md border border-accent bg-card px-2 py-1 focus:outline-none",
-          className,
-        )}
+        className={cn(LOOK[appearance].editing, "w-full resize-none text-foreground", className)}
       />
     );
   }
@@ -126,20 +133,12 @@ export function AutosaveText({
         ref={inputRef}
         value={draft}
         placeholder={placeholder}
-        // Character-count width, not w-full - a single-line value (Title,
-        // Price) should stay exactly as wide as what you're typing, the
-        // same way the display button only takes up its own text's width.
+        // As wide as what's typed, like the value it replaces.
         size={Math.max(draft.length, 1)}
         {...(numeric ? numericInput(numeric, setDraft) : { onChange: (e: React.ChangeEvent<HTMLInputElement>) => setDraft(e.target.value) })}
         onBlur={handleBlur}
         onKeyDown={handleKeyDown}
-        className={cn(
-          "min-w-0 max-w-full text-foreground",
-          appearance === "field"
-            ? fieldEditing
-            : "rounded-md bg-transparent px-2 py-1 ring-1 ring-accent/60 focus:outline-none",
-          className,
-        )}
+        className={cn(LOOK[appearance].editing, "min-w-0 max-w-full text-foreground", className)}
       />
     );
   }
@@ -150,18 +149,13 @@ export function AutosaveText({
       aria-label={ariaLabel}
       onClick={() => setEditing(true)}
       className={cn(
-        "text-left transition-colors",
-        appearance === "field" ? fieldRest : "rounded-md px-2 py-1 hover:bg-card",
-        // Multiline content (Notes) wants the page's block width to read
-        // comfortably; a short single-line value (Title, Price) should
-        // only be as wide as its own text, not stretch the click/hover
-        // target across the rest of a narrow property row.
-        multiline ? "block w-full" : "inline-block max-w-full",
+        LOOK[appearance].rest,
+        "text-left outline-none transition-colors",
+        multiline ? "block w-full whitespace-pre-wrap" : "inline-block max-w-full truncate",
         !shown && "text-faint",
         className,
       )}
     >
-      {prefix}
       {shown ? (format ? format(shown) : shown) : emptyLabel}
     </button>
   );

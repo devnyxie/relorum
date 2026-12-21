@@ -69,8 +69,6 @@ export interface WishOutcome {
   kind: "bought" | "dropped";
   decidedOn: string;
   purchase?: WishPurchase;
-  // The durable item tracking it since it was bought.
-  itemId?: string;
 }
 
 // A wish's picture, measured on upload (server/images/photo.go). Plain is a
@@ -225,11 +223,6 @@ export function undoWishDecision(id: string): Promise<Wish> {
 // Back to wanted: what it holds is freed and auto-save pauses.
 export function stopSavingWish(id: string): Promise<Wish> {
   return request(`/users/me/wishes/${id}/saving`, { method: "DELETE" });
-}
-
-// A bought wish becomes a durable item replaced about every lifespanDays.
-export function trackWish(id: string, lifespanDays: number): Promise<Wish> {
-  return request(`/users/me/wishes/${id}/item`, jsonInit("POST", { lifespanDays }));
 }
 
 export function setWishPhoto(id: string, file: Blob): Promise<Wish> {

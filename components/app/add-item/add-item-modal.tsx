@@ -89,7 +89,7 @@ export function AddItemModal({
   const [pick, setPick] = useState<BankPick | null>(null);
   // A manual item's own currency; starts on the primary one.
   const [manualCurrency, setManualCurrency] = useState(currency);
-  const currencyOptions = useCurrencyOptions(manualCurrency).map((o) => ({ ...o, label: o.detail ?? o.label, detail: o.label, keywords: [o.label] }));
+  const currencyOptions = useCurrencyOptions(manualCurrency, { byCode: true });
   const [searching, setSearching] = useState(false);
   const [presetLoading, setPresetLoading] = useState(false);
 

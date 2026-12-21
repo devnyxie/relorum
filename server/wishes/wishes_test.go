@@ -255,48 +255,6 @@ func TestPurchaseMustBeTheUsers(t *testing.T) {
 	other.call(other.svc.UpdateWish, http.MethodPatch, w.ID.String(), `{"name":"Mine"}`, http.StatusNotFound)
 }
 
-func TestTrackFromPurchase(t *testing.T) {
-	f := newFixture(t)
-	w := f.create(`{"name":"Vacuum","iconKey":"lucide:fan","currency":"PLN"}`)
-	f.call(f.svc.Track, http.MethodPost, w.ID.String(), `{"lifespanDays":1825}`, http.StatusBadRequest)
-	f.call(f.svc.Decide, http.MethodPost, w.ID.String(), `{"kind":"bought","transactionId":"`+f.txID.String()+`"}`, http.StatusOK)
-	f.call(f.svc.Track, http.MethodPost, w.ID.String(), `{"lifespanDays":5}`, http.StatusBadRequest)
-	w = f.call(f.svc.Track, http.MethodPost, w.ID.String(), `{"lifespanDays":1825}`, http.StatusOK)
-	if w.Outcome.ItemID == nil {
-		t.Fatal("no item linked")
-	}
-	var typ, icon string
-	var minDays, maxDays int
-	var charged bool
-	if err := f.db.QueryRow(
-		`SELECT i.type, i.icon_key, p.interval_min_days, p.interval_max_days,
-		        EXISTS(SELECT 1 FROM item_events e WHERE e.item_id = i.id AND e.transaction_id = $2)
-		 FROM tracked_items i JOIN item_stock_profiles p ON p.item_id = i.id WHERE i.id = $1`,
-		*w.Outcome.ItemID, f.txID,
-	).Scan(&typ, &icon, &minDays, &maxDays, &charged); err != nil {
-		t.Fatal(err)
-	}
-	if typ != "durable" || icon != "lucide:fan" || minDays >= 1825 || maxDays <= 1825 || !charged {
-		t.Fatalf("item %s %s %d-%d charged=%v", typ, icon, minDays, maxDays, charged)
-	}
-	f.call(f.svc.Track, http.MethodPost, w.ID.String(), `{"lifespanDays":1825}`, http.StatusConflict)
-}
-
-func TestTrackWithoutPurchaseUsesPrice(t *testing.T) {
-	f := newFixture(t)
-	w := f.create(`{"name":"Chair","currency":"EUR","price":450}`)
-	f.call(f.svc.Decide, http.MethodPost, w.ID.String(), `{"kind":"bought"}`, http.StatusOK)
-	w = f.call(f.svc.Track, http.MethodPost, w.ID.String(), `{"lifespanDays":3650}`, http.StatusOK)
-	var price float64
-	var currency string
-	if err := f.db.QueryRow(`SELECT price, currency FROM tracked_items WHERE id=$1`, *w.Outcome.ItemID).Scan(&price, &currency); err != nil {
-		t.Fatal(err)
-	}
-	if price != 450 || currency != "EUR" {
-		t.Fatalf("item priced %v %s", price, currency)
-	}
-}
-
 func TestDroppedCantCarryPurchase(t *testing.T) {
 	f := newFixture(t)
 	w := f.create(`{"name":"Gadget","currency":"PLN"}`)

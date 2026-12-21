@@ -40,7 +40,7 @@ const LOOK: Record<Appearance, string> = {
     "h-8 pointer-coarse:h-11 w-full gap-2 rounded-lg border border-input bg-transparent pr-8 pl-2.5 text-base hover:bg-input/50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30",
   pill: "gap-1 rounded-full border border-border py-1 pr-7 pl-3 text-caption text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
   plain:
-    "-mx-1.5 rounded-md py-0.5 pr-6 pl-1.5 hover:bg-muted focus-visible:bg-muted aria-expanded:bg-muted",
+    "-mx-1.5 rounded-md py-0.5 pr-6 pl-1.5 hover:bg-raised focus-visible:bg-raised aria-expanded:bg-raised",
 };
 
 const CHEVRON: Record<Appearance, string> = {
@@ -119,7 +119,10 @@ export function Select<V extends string>({
         <ComboboxPrimitive.Trigger id={id} aria-label={ariaLabel} data-base-ui-swipe-ignore="" className={trigger}>
           {shown}
         </ComboboxPrimitive.Trigger>
-        <ComboboxContent>
+        {/* Room for a search field and a name, even under a short trigger
+            (a currency code); it hangs from the trigger's end, the side a
+            row's control sits on. */}
+        <ComboboxContent align="end" className="w-max max-w-(--available-width) min-w-[max(var(--anchor-width),16rem)]">
           <ComboboxInput showTrigger={false} placeholder={searchPlaceholder} />
           <ComboboxEmpty>{emptyText}</ComboboxEmpty>
           <ComboboxList>

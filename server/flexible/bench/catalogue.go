@@ -6,6 +6,7 @@ import (
 	"time"
 
 	fx "github.com/devnyxie/relorum/flexible"
+	"github.com/devnyxie/relorum/wallet"
 )
 
 const (
@@ -203,11 +204,11 @@ var shapes = []shape{
 		b.bill(bill{ID: "rent", Day: 4, Amount: 3000, Drift: 1})
 		subscriptions(b)
 		b.spending(110, time.Time{}, time.Time{})
-		b.every(20, 50, func(d time.Time) { b.once(d, -1000) })
+		b.every(20, 50, func(d time.Time) { b.move(d, -1000, wallet.Transfer, "family", true) })
 		// Cash paid in and passed straight on.
-		b.plain(b.day(150), 3050)
-		b.once(b.day(150), -1000)
-		b.once(b.day(150), -1000)
+		b.move(b.day(150), 3050, wallet.Cash, "", false)
+		b.move(b.day(150), -1000, wallet.Transfer, "brother", true)
+		b.move(b.day(150), -1000, wallet.Transfer, "sister", true)
 		return 3000
 	}},
 	{"refunds and reimbursements", func(b *builder) float64 {
@@ -228,7 +229,7 @@ var shapes = []shape{
 		b.bill(bill{ID: "rent", Day: 15, Amount: 2500})
 		subscriptions(b)
 		b.spending(80, time.Time{}, time.Time{})
-		b.every(6, 12, func(d time.Time) { b.plain(d, -100*float64(3+b.r.Intn(3))) })
+		b.every(6, 12, func(d time.Time) { b.move(d, -100*float64(3+b.r.Intn(3)), wallet.Cash, "atm", false) })
 		return 2500
 	}},
 	{"saver with a standing order", func(b *builder) float64 {

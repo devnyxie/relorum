@@ -192,9 +192,9 @@ func TestUpdateTransaction_PayeeScope_RelabelsPastAndFuture(t *testing.T) {
 	userID, seriesID, tx1, tx2 := updateTxInSeries(t, db)
 	svc := &Service{DB: db, Payments: &payments.Service{DB: db}}
 
-	patch(t, svc, userID, tx1, `{"category":"Bills & Subscriptions","title":"Rent","scope":{"match":"payee","future":true}}`)
+	patch(t, svc, userID, tx1, `{"category":"Bills","title":"Rent","scope":{"match":"payee","future":true}}`)
 	for _, id := range []uuid.UUID{tx1, tx2} {
-		if cat, name, cs, ts := label(t, db, id); cat != "Bills & Subscriptions" || name != "Rent" || cs != "rule" || ts != "rule" {
+		if cat, name, cs, ts := label(t, db, id); cat != "Bills" || name != "Rent" || cs != "rule" || ts != "rule" {
 			t.Errorf("transaction = (%q, %q, %s, %s), want the rule's label", cat, name, cs, ts)
 		}
 	}
@@ -207,7 +207,7 @@ func TestUpdateTransaction_PayeeScope_RelabelsPastAndFuture(t *testing.T) {
 	if err := labels.Apply(db, userID); err != nil {
 		t.Fatalf("labels.Apply: %v", err)
 	}
-	if cat, name, _, _ := label(t, db, next); cat != "Bills & Subscriptions" || name != "Rent" {
+	if cat, name, _, _ := label(t, db, next); cat != "Bills" || name != "Rent" {
 		t.Errorf("next payment = (%q, %q), want the rule's label", cat, name)
 	}
 }
@@ -221,12 +221,12 @@ func TestUpdateTransaction_TrackedItem_KeepsItemName(t *testing.T) {
 	svc := &Service{DB: db, Payments: &payments.Service{DB: db}}
 
 	patch(t, svc, userID, tx1, `{"title":"Apartment Rent","scope":{"match":"payee","future":true}}`)
-	patch(t, svc, userID, tx1, `{"category":"Bills & Subscriptions","scope":{"match":"payee","future":true}}`)
+	patch(t, svc, userID, tx1, `{"category":"Bills","scope":{"match":"payee","future":true}}`)
 	var itemName string
 	if err := db.QueryRow(`SELECT name FROM tracked_items WHERE id=$1`, itemID).Scan(&itemName); err != nil {
 		t.Fatal(err)
 	}
-	if cat, name, _, _ := label(t, db, tx2); cat != "Bills & Subscriptions" || name != "Apartment Rent" || itemName != "Rent" {
+	if cat, name, _, _ := label(t, db, tx2); cat != "Bills" || name != "Apartment Rent" || itemName != "Rent" {
 		t.Errorf("sibling (%q, %q), item %q; want the edits on the payments and the item untouched", cat, name, itemName)
 	}
 }
@@ -296,7 +296,7 @@ func TestReportTransaction_StoresReasonAndSuggestedFix(t *testing.T) {
 		t.Fatalf("unknown reason status = %d, want 400", badRec.Code)
 	}
 
-	c, rec := newPatchContext(t, userID, txID, `{"reason":"wrong_category","note":"  it's my landlord  ","suggested_title":"Rent","suggested_category":"Bills & Subscriptions"}`)
+	c, rec := newPatchContext(t, userID, txID, `{"reason":"wrong_category","note":"  it's my landlord  ","suggested_title":"Rent","suggested_category":"Bills"}`)
 	if err := svc.ReportTransaction(c); err != nil {
 		t.Fatalf("ReportTransaction: %v", err)
 	}
@@ -310,7 +310,7 @@ func TestReportTransaction_StoresReasonAndSuggestedFix(t *testing.T) {
 	).Scan(&reason, &note, &title, &category, &counterparty); err != nil {
 		t.Fatalf("reading report: %v", err)
 	}
-	if reason != "wrong_category" || note != "it's my landlord" || title != "Rent" || category != "Bills & Subscriptions" || counterparty != "Landlord" {
+	if reason != "wrong_category" || note != "it's my landlord" || title != "Rent" || category != "Bills" || counterparty != "Landlord" {
 		t.Errorf("report = (%q, %q, %q, %q, %q)", reason, note, title, category, counterparty)
 	}
 }

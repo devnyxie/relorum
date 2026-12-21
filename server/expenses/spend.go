@@ -16,23 +16,34 @@ package expenses
 
 import (
 	"database/sql"
+	"math"
+	"slices"
 	"sort"
 	"time"
 
+	"github.com/devnyxie/relorum/balance"
 	"github.com/devnyxie/relorum/fx"
 	"github.com/devnyxie/relorum/moneyfmt"
 	"github.com/devnyxie/relorum/scope"
+	"github.com/devnyxie/relorum/wallet"
 	"github.com/google/uuid"
 )
 
 type spendTx struct {
-	accountID          uuid.UUID
-	bookingDate        time.Time
-	category           string
+	accountID   uuid.UUID
+	bookingDate time.Time
+	category    string
+	// amount is positive. For money moved out, it's what's left once the
+	// money that came back cancelled it (see settle).
 	amount             float64
 	creditDebit        string
 	currency           string
 	isInternalTransfer bool
+	payee, series      string
+	bill               bool // a tracked bill owns it
+	// adjustment: a stated cash balance changed beyond what was logged -
+	// money into or out of cash, not a transaction.
+	adjustment bool
 }
 
 type spendLedger struct {
@@ -43,21 +54,27 @@ type spendLedger struct {
 // on the scope's accounts booked in [from, to), each amount converted into
 // the scope's currency at its booking date, and resolves isInternalTransfer
 // against all of the user's own accounts - a move to another bank of
-// theirs is still not spend. Everything past this point - eligibility,
-// aggregation, statistics - is pure Go; this is the only piece of the
-// module that touches the database.
+// theirs is still not spend. Changes to stated cash balances join them, and
+// money moved is settled against money that came back, reaching
+// wallet.ReachDays further back for it. Everything past this point -
+// eligibility, aggregation, statistics - is pure Go; this is the only
+// piece of the module that touches the database.
 func (s *Service) fetchSpendLedger(sc scope.Scope, rates *fx.Table, from, to time.Time) (spendLedger, error) {
 	ownIBANs, err := s.ownAccountIBANs(sc)
 	if err != nil {
 		return spendLedger{}, err
 	}
+	reach := from.AddDate(0, 0, -wallet.ReachDays)
 
 	rows, err := s.DB.Query(
 		`SELECT t.account_id, t.booking_date, COALESCE(t.category, 'Uncategorized'), t.amount,
-		        t.credit_debit, t.currency, t.debtor_iban, t.creditor_iban
+		        t.credit_debit, t.currency, t.debtor_iban, t.creditor_iban,
+		        COALESCE(t.clean_merchant_name, t.counterparty_name, ''), COALESCE(t.series_id::text, ''),
+		        EXISTS (SELECT 1 FROM item_events e JOIN tracked_items ti ON ti.id = e.item_id
+		                WHERE e.transaction_id = t.id AND ti.type IN ('subscription', 'obligation'))
 		 FROM transactions t
 		 WHERE t.account_id = ANY($1::uuid[]) AND t.booking_date >= $2::date AND t.booking_date < $3::date`,
-		uuidStrings(sc.IDs()), from.Format("2006-01-02"), to.Format("2006-01-02"),
+		uuidStrings(sc.IDs()), reach.Format("2006-01-02"), to.Format("2006-01-02"),
 	)
 	if err != nil {
 		return spendLedger{}, err
@@ -69,7 +86,7 @@ func (s *Service) fetchSpendLedger(sc scope.Scope, rates *fx.Table, from, to tim
 		var tx spendTx
 		var debtorIBAN, creditorIBAN sql.NullString
 		if err := rows.Scan(&tx.accountID, &tx.bookingDate, &tx.category, &tx.amount,
-			&tx.creditDebit, &tx.currency, &debtorIBAN, &creditorIBAN); err != nil {
+			&tx.creditDebit, &tx.currency, &debtorIBAN, &creditorIBAN, &tx.payee, &tx.series, &tx.bill); err != nil {
 			return spendLedger{}, err
 		}
 		rate, ok := rates.Rate(tx.currency, sc.Currency, tx.bookingDate)
@@ -81,7 +98,59 @@ func (s *Service) fetchSpendLedger(sc scope.Scope, rates *fx.Table, from, to tim
 		tx.isInternalTransfer = isInternalTransfer(tx.accountID, debtorIBAN, creditorIBAN, ownIBANs)
 		ledger.transactions = append(ledger.transactions, tx)
 	}
-	return ledger, rows.Err()
+	if err := rows.Err(); err != nil {
+		return spendLedger{}, err
+	}
+
+	adjustments, err := balance.ManualAdjustments(s.DB, sc)
+	if err != nil {
+		return spendLedger{}, err
+	}
+	for _, a := range adjustments {
+		if !inRange(a.Date, reach, to) {
+			continue
+		}
+		rate, ok := rates.Rate(a.Currency, sc.Currency, a.Date)
+		if !ok {
+			continue
+		}
+		tx := spendTx{accountID: a.AccountID, bookingDate: dateOnly(a.Date), category: "Cash",
+			amount: math.Abs(a.Amount) * rate, creditDebit: "CRDT", currency: sc.Currency, adjustment: true}
+		if a.Amount < 0 {
+			tx.creditDebit = "DBIT"
+		}
+		ledger.transactions = append(ledger.transactions, tx)
+	}
+	ledger.settle()
+	ledger.transactions = slices.DeleteFunc(ledger.transactions, func(tx spendTx) bool {
+		return !inRange(tx.bookingDate, from, to)
+	})
+	return ledger, nil
+}
+
+// settle leaves each money-moved debit at what the money that came back
+// didn't cancel (wallet.Settle): lent and repaid is no spend, lent and
+// partly repaid is the rest, in the debit's own category. Money that
+// leaves as cash and isn't stated back was spent in cash.
+func (l *spendLedger) settle() {
+	var at []int
+	var moves []wallet.Move
+	for i, tx := range l.transactions {
+		if tx.isInternalTransfer || wallet.KindOf(tx.category) == wallet.NotMoved {
+			continue
+		}
+		amount := tx.amount
+		if tx.creditDebit == "DBIT" {
+			amount = -amount
+		}
+		at = append(at, i)
+		moves = append(moves, wallet.Move{Date: tx.bookingDate, Amount: amount, Payee: tx.payee, Series: tx.series, Bill: tx.bill})
+	}
+	for k, left := range wallet.Settle(moves) {
+		if tx := &l.transactions[at[k]]; tx.creditDebit == "DBIT" {
+			tx.amount = -left
+		}
+	}
 }
 
 // ownAccountIBANs maps each of the user's own bank accounts - in any bank,
@@ -137,7 +206,7 @@ func isInternalTransfer(accountID uuid.UUID, debtorIBAN, creditorIBAN sql.NullSt
 }
 
 func (tx spendTx) isEligibleSpend() bool {
-	return tx.creditDebit == "DBIT" && !tx.isInternalTransfer
+	return tx.creditDebit == "DBIT" && !tx.isInternalTransfer && tx.amount > 0
 }
 
 func monthKey(t time.Time) string {
@@ -172,7 +241,9 @@ func (l spendLedger) monthTotals(from, to time.Time) (spend float64, count int) 
 		if !inRange(tx.bookingDate, from, to) {
 			continue
 		}
-		count++
+		if !tx.adjustment {
+			count++
+		}
 		if tx.isEligibleSpend() {
 			spend += tx.amount
 		}

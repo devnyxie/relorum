@@ -85,12 +85,12 @@ function ManualAccountRow({ account }: { account: Account }) {
       </span>
       <div className="flex min-w-0 flex-1 flex-col">
         <AutosaveText
-          appearance="plain"
           value={account.name}
           parse={(raw) => (raw.trim() === "" ? null : raw.trim().slice(0, 40))}
           onSave={(next) => renameAccount(account.id, next)}
           ariaLabel={`Rename ${account.name}`}
-          className="-ml-2 truncate text-footnote font-medium text-foreground"
+          appearance="plain"
+          className="-ml-2 text-footnote font-medium text-foreground"
         />
         <span className="text-caption text-faint">{account.currency}</span>
       </div>

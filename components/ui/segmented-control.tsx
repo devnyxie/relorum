@@ -15,7 +15,7 @@ export function SegmentedControl<T extends string>({
   accent = false,
 }: {
   value: T;
-  options: { value: T; label: string }[];
+  options: { value: T; label: string; count?: number }[];
   onChange: (value: T) => void;
   ariaLabel: string;
   accent?: boolean;
@@ -46,6 +46,7 @@ export function SegmentedControl<T extends string>({
           )}
         >
           {option.label}
+          {option.count != null && <span className="tabular-nums opacity-55">{option.count}</span>}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>

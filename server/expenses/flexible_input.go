@@ -3,13 +3,16 @@ package expenses
 import (
 	"cmp"
 	"database/sql"
+	"slices"
 	"time"
 
+	"github.com/devnyxie/relorum/balance"
 	"github.com/devnyxie/relorum/flexible"
 	"github.com/devnyxie/relorum/fx"
 	"github.com/devnyxie/relorum/income"
 	"github.com/devnyxie/relorum/merchants"
 	"github.com/devnyxie/relorum/scope"
+	"github.com/devnyxie/relorum/wallet"
 )
 
 // flexibleHistoryDays of transactions feed the projection: enough for a
@@ -30,8 +33,9 @@ type flexibleInput struct {
 
 // flexibleKnown reads the scope's booked transactions in its currency,
 // labels each tracked bill's charges with the bill, and which credits are
-// pay from the user's income setup. currentBalance is the scope's balance
-// today (balance.Current).
+// pay from the user's income setup. Changes to a manual account's stated
+// balance join them as money moved in or out of cash. currentBalance is the
+// scope's balance today (balance.Current).
 func (s *Service) flexibleKnown(sc scope.Scope, rates *fx.Table, today time.Time, currentBalance float64) (flexibleInput, error) {
 	in := flexibleInput{billNames: map[string]string{}, today: dateOnly(today)}
 	k := &in.known
@@ -44,7 +48,8 @@ func (s *Service) flexibleKnown(sc scope.Scope, rates *fx.Table, today time.Time
 	if k.Setup.Bills, err = s.billSetups(sc, in.billNames, in.today); err != nil {
 		return in, err
 	}
-	if k.Txns, err = s.flexibleTxns(sc, rates, today, in.billNames); err != nil {
+	var lastBooked time.Time
+	if k.Txns, lastBooked, err = s.flexibleTxns(sc, rates, today, in.billNames); err != nil {
 		return in, err
 	}
 	var synced sql.NullTime
@@ -61,9 +66,16 @@ func (s *Service) flexibleKnown(sc scope.Scope, rates *fx.Table, today time.Time
 	// while sync lags, unsynced days would read as days without spending
 	// and bills not yet seen as stopped - both promising too much. Days
 	// with nothing booked at all cost a day or two of caution, no more.
-	if n := len(k.Txns); n > 0 && k.Txns[n-1].Date.Before(k.Today) {
-		k.Today = k.Txns[n-1].Date
+	// Only a bank's data lags: what the user logged or stated is current.
+	if !lastBooked.IsZero() && lastBooked.Before(k.Today) {
+		k.Today = lastBooked
 	}
+	adjusted, err := s.cashAdjustments(sc, rates, today, k.Today)
+	if err != nil {
+		return in, err
+	}
+	k.Txns = append(k.Txns, adjusted...)
+	slices.SortStableFunc(k.Txns, func(a, b flexible.Txn) int { return a.Date.Compare(b.Date) })
 	return in, nil
 }
 
@@ -112,15 +124,17 @@ func (s *Service) billSetups(sc scope.Scope, names map[string]string, today time
 
 // flexibleTxns are the scope's booked transactions of the last
 // flexibleHistoryDays, oldest first, in the scope's currency at each day's
-// rate. A charge a bill owns is labelled with it, and so is a wish bought.
-// Each series is named after its payee, for the bills Flexible finds among
-// them.
-func (s *Service) flexibleTxns(sc scope.Scope, rates *fx.Table, today time.Time, names map[string]string) ([]flexible.Txn, error) {
+// rate, and the last day a bank booked one. A charge a bill owns is
+// labelled with it, and so is a wish bought; money moved is labelled by its
+// category. Each series is named after its payee, for the bills Flexible
+// finds among them.
+func (s *Service) flexibleTxns(sc scope.Scope, rates *fx.Table, today time.Time, names map[string]string) ([]flexible.Txn, time.Time, error) {
+	var lastBooked time.Time
 	rows, err := s.DB.Query(
 		`SELECT t.booking_date, t.amount, t.credit_debit, t.currency, t.series_id::text, ti.id::text,
 		        COALESCE(t.clean_merchant_name, t.counterparty_name, ''),
 		        EXISTS (SELECT 1 FROM wish_outcomes wo WHERE wo.transaction_id = t.id),
-		        COALESCE(t.category, ''), t.category_generic
+		        COALESCE(t.category, ''), t.category_generic, t.account_kind
 		 FROM transactions t
 		 LEFT JOIN item_events e ON e.transaction_id = t.id
 		 LEFT JOIN tracked_items ti ON ti.id = e.item_id AND ti.type IN ('subscription', 'obligation')
@@ -131,19 +145,19 @@ func (s *Service) flexibleTxns(sc scope.Scope, rates *fx.Table, today time.Time,
 		uuidStrings(sc.IDs()), today.AddDate(0, 0, -flexibleHistoryDays).Format(time.DateOnly), today.Format(time.DateOnly),
 	)
 	if err != nil {
-		return nil, err
+		return nil, lastBooked, err
 	}
 	defer rows.Close()
 	var out []flexible.Txn
 	for rows.Next() {
 		var t flexible.Txn
 		var amount float64
-		var creditDebit, currency string
+		var creditDebit, currency, kind string
 		var series, bill sql.NullString
-		var payee, category string
+		var category string
 		var generic bool
-		if err := rows.Scan(&t.Date, &amount, &creditDebit, &currency, &series, &bill, &payee, &t.Wish, &category, &generic); err != nil {
-			return nil, err
+		if err := rows.Scan(&t.Date, &amount, &creditDebit, &currency, &series, &bill, &t.Payee, &t.Wish, &category, &generic, &kind); err != nil {
+			return nil, lastBooked, err
 		}
 		rate, ok := rates.Rate(currency, sc.Currency, t.Date)
 		if !ok {
@@ -154,16 +168,47 @@ func (s *Service) flexibleTxns(sc scope.Scope, rates *fx.Table, today time.Time,
 		if creditDebit == "DBIT" {
 			t.Amount = -t.Amount
 		}
-		t.Series, t.Bill = series.String, bill.String
+		t.Series, t.Bill, t.Move = series.String, bill.String, wallet.KindOf(category)
+		if kind == "bank" {
+			lastBooked = t.Date
+		}
 		// Flexible finds bills among series the way the suggestions do: a
 		// shop's same-price buys a month apart aren't one.
 		if creditDebit == "DBIT" && !merchants.RecurringEligible(cmp.Or(category, merchants.Uncategorized), generic) {
 			t.Series = ""
 		}
-		if t.Series != "" && payee != "" {
-			names[t.Series] = payee
+		if t.Series != "" && t.Payee != "" {
+			names[t.Series] = t.Payee
 		}
 		out = append(out, t)
 	}
-	return out, rows.Err()
+	return out, lastBooked, rows.Err()
+}
+
+// cashAdjustments are the scope's changes to stated manual balances over
+// the last flexibleHistoryDays, as money moved into or out of cash, in the
+// scope's currency. One made after the bank data ends is dated with it:
+// the balance Flexible starts from already holds it.
+func (s *Service) cashAdjustments(sc scope.Scope, rates *fx.Table, today, known time.Time) ([]flexible.Txn, error) {
+	adjustments, err := balance.ManualAdjustments(s.DB, sc)
+	if err != nil {
+		return nil, err
+	}
+	from := today.AddDate(0, 0, -flexibleHistoryDays)
+	var out []flexible.Txn
+	for _, a := range adjustments {
+		date := flexible.DateOf(a.Date)
+		if !date.After(from) || date.After(today) {
+			continue
+		}
+		rate, ok := rates.Rate(a.Currency, sc.Currency, date)
+		if !ok {
+			continue
+		}
+		if date.After(known) {
+			date = known
+		}
+		out = append(out, flexible.Txn{Date: date, Amount: a.Amount * rate, Move: wallet.Cash})
+	}
+	return out, nil
 }

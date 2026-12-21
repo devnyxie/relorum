@@ -204,7 +204,7 @@ func TestUndo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := labels.Relabel(f.db, f.userID, ids[0], labels.Edit{Category: ptr("Bills & Subscriptions"), Title: ptr("TV")}, labels.Scope{Match: labels.MatchPayee, Future: true})
+	second, err := labels.Relabel(f.db, f.userID, ids[0], labels.Edit{Category: ptr("Bills"), Title: ptr("TV")}, labels.Scope{Match: labels.MatchPayee, Future: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func TestApply_SpecificRuleWinsAndManualStays(t *testing.T) {
 	if _, err := labels.Relabel(f.db, f.userID, other[0], labels.Edit{Category: ptr("Entertainment")}, labels.Scope{Match: labels.MatchPayee, Future: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := labels.Relabel(f.db, f.userID, pro[0], labels.Edit{Title: ptr("Claude Pro"), Category: ptr("Bills & Subscriptions")}, labels.Scope{Match: labels.MatchAmount, Future: true}); err != nil {
+	if _, err := labels.Relabel(f.db, f.userID, pro[0], labels.Edit{Title: ptr("Claude Pro"), Category: ptr("Subscriptions")}, labels.Scope{Match: labels.MatchAmount, Future: true}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := labels.Relabel(f.db, f.userID, other[1], labels.Edit{Category: ptr("Dining")}, labels.Scope{Match: labels.MatchOne}); err != nil {
@@ -258,7 +258,7 @@ func TestApply_SpecificRuleWinsAndManualStays(t *testing.T) {
 	if err := labels.Apply(f.db, f.userID); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	if r := f.row(next[0]); r.title != "Claude Pro" || r.category != "Bills & Subscriptions" {
+	if r := f.row(next[0]); r.title != "Claude Pro" || r.category != "Subscriptions" {
 		t.Errorf("new Claude charge = %+v, want the price rule over the payee's", r)
 	}
 	if r := f.row(other[0]); r.category != "Entertainment" {
@@ -310,11 +310,11 @@ func TestUpdateRule(t *testing.T) {
 		t.Fatalf("rules = %+v (%v), want the one rule on 2 payments", rules, err)
 	}
 
-	if err := labels.UpdateRule(f.db, f.userID, rules[0].ID, labels.Edit{Category: ptr("Bills & Subscriptions")}); err != nil {
+	if err := labels.UpdateRule(f.db, f.userID, rules[0].ID, labels.Edit{Category: ptr("Bills")}); err != nil {
 		t.Fatalf("UpdateRule: %v", err)
 	}
 	for _, id := range ids {
-		if r := f.row(id); r.category != "Bills & Subscriptions" || r.categorySource != "rule" || r.title != "" || r.titleSource != "auto" || !r.rule.Valid {
+		if r := f.row(id); r.category != "Bills" || r.categorySource != "rule" || r.title != "" || r.titleSource != "auto" || !r.rule.Valid {
 			t.Errorf("row = %+v, want the new category and the bank's own name", r)
 		}
 	}

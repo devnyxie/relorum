@@ -4,6 +4,8 @@ import (
 	"math"
 	"slices"
 	"time"
+
+	"github.com/devnyxie/relorum/wallet"
 )
 
 const (
@@ -380,7 +382,7 @@ func (s spending) margin(n int) float64 {
 
 // everydaySpending is measured over the recent weeks, leaving out
 // one-offs: they don't repeat, so they belong in neither the rate nor the
-// spread.
+// spread. Money moved counts only as far as settle says it was spent.
 func everydaySpending(k Known) (spending, bool) {
 	if len(k.Txns) == 0 {
 		return spending{}, false
@@ -394,15 +396,22 @@ func everydaySpending(k Known) (spending, bool) {
 	if days < minHistoryDays {
 		return spending{}, false
 	}
-	var everyday []Txn
+	var everyday, moved []Txn
 	total := 0.0
 	for _, t := range k.Txns {
-		if t.Income == "" && t.Bill == "" && !t.Wish && t.Date.After(from) && !t.Date.After(today) {
-			everyday = append(everyday, t)
-			total -= t.Amount
+		if t.Income != "" || t.Bill != "" || t.Wish || !t.Date.After(from) || t.Date.After(today) {
+			continue
 		}
+		if t.Move != wallet.NotMoved {
+			moved = append(moved, t)
+			continue
+		}
+		everyday = append(everyday, t)
+		total -= t.Amount
 	}
-	oneOff := oneOffShare * total / float64(days) * 30.44
+	monthly := total / float64(days) * 30.44
+	everyday = append(everyday, settle(moved, monthly)...)
+	oneOff := oneOffShare * monthly
 	perDay := make([]float64, days)
 	for _, t := range everyday {
 		if math.Abs(t.Amount) <= oneOff {

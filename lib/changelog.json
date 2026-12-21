@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.4.1",
+    "date": "2026-12-21",
+    "title": "Wishlist tabs, sharper categories, cash and transfers",
+    "highlights": [
+      "The wishlist opens on All: what you're saving for, then what you want, then what's done, dimmed; Done can show as a gallery too",
+      "List or gallery and adding a wish sit in the page header, and tall photos fill the wish sheet's width",
+      "Bills & Subscriptions splits into Bills and Subscriptions, and spending on others gets Gifts & Donations",
+      "ATM withdrawals and deposits get a Cash category; money moved to cash, a friend or savings counts as spent only if it doesn't come back",
+      "Payments with a note show it on hover, and hover states are visible on cards again; a bought wish no longer becomes a tracked item"
+    ]
+  },
+  {
     "version": "1.4.0",
     "date": "2026-12-20",
     "title": "Wishlist, payee rules and naming rules",

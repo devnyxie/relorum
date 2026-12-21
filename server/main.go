@@ -298,7 +298,6 @@ func main() {
 	e.DELETE("/users/me/wishes/:id/outcome", app.Auth.RequireAuth(app.Wishes.Reopen))
 	e.POST("/users/me/wishes/:id/outcome/undo", app.Auth.RequireAuth(app.Wishes.UndoDecision))
 	e.DELETE("/users/me/wishes/:id/saving", app.Auth.RequireAuth(app.Wishes.StopSaving))
-	e.POST("/users/me/wishes/:id/item", app.Auth.RequireAuth(app.Wishes.Track))
 	e.PUT("/users/me/wishes/:id/photo", app.Auth.RequireAuth(app.Wishes.SetPhoto))
 	e.DELETE("/users/me/wishes/:id/photo", app.Auth.RequireAuth(app.Wishes.DeletePhoto))
 	e.GET("/users/me/wishes/:id/photo/:size", app.Auth.RequireAuth(app.Wishes.ServePhoto))

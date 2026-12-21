@@ -17,7 +17,6 @@ import {
   setWishPrice as apiSetWishPrice,
   setWishSchedule as apiSetWishSchedule,
   stopSavingWish as apiStopSavingWish,
-  trackWish as apiTrackWish,
   undoWishDecision as apiUndoWishDecision,
   updateWish as apiUpdateWish,
   type AccountAmount,
@@ -29,9 +28,8 @@ import {
 
 // Shared: the wishlist page, Home's and Expenses' saving cards, the
 // calendar, balances and the command palette all read the same list. Money
-// set aside changes the balance, so useMoney refetches when this list does;
-// tracking a bought wish adds an item, refreshed through onItemsChanged.
-export function useWishes({ onItemsChanged }: { onItemsChanged: () => void }) {
+// set aside changes the balance, so useMoney refetches when this list does.
+export function useWishes() {
   const { user } = useAuth();
   const [wishes, setWishes] = useState<Wish[]>([]);
   const [wishesLoading, setLoading] = useState(true);
@@ -150,11 +148,10 @@ export function useWishes({ onItemsChanged }: { onItemsChanged: () => void }) {
       work: () => Promise<Wish>,
       success: string,
       failure: string,
-      { after, undo }: { after?: () => void; undo?: () => Promise<Wish> } = {},
+      { undo }: { undo?: () => Promise<Wish> } = {},
     ): Promise<Wish | null> => {
       try {
         const updated = replace(await work());
-        after?.();
         toast.success(success, undo && {
           action: {
             label: "Undo",
@@ -195,12 +192,6 @@ export function useWishes({ onItemsChanged }: { onItemsChanged: () => void }) {
     [run],
   );
 
-  const trackWish = useCallback(
-    (id: string, lifespanDays: number) =>
-      run(() => apiTrackWish(id, lifespanDays), "Now tracked", "Couldn't track it", { after: onItemsChanged }),
-    [run, onItemsChanged],
-  );
-
   const stopSaving = useCallback(
     (id: string) => run(() => apiStopSavingWish(id), "Back to wanted", "Couldn't stop saving"),
     [run],
@@ -236,7 +227,6 @@ export function useWishes({ onItemsChanged }: { onItemsChanged: () => void }) {
     dropWish,
     reopenWish,
     stopSaving,
-    trackWish,
     applyCustomIconDeleteToWishes,
   };
 }

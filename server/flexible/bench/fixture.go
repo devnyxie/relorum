@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/devnyxie/relorum/flexible"
+	"github.com/devnyxie/relorum/wallet"
 )
 
 // LoadFixture reads a recorded account history. Lines:
@@ -21,7 +22,10 @@ import (
 //	income,<id>,monthly,<day>,<weekend rule>
 //	bill,<id>,<interval days the user set, 0 none>,<1 if ended>
 //	untracked,<bill id>            (it recurs, but the app never knew it)
-//	<YYYY-MM-DD>,<signed amount>,<income:id | bill:id | oneoff | empty>
+//	<YYYY-MM-DD>,<signed amount>,<income:id | bill:id | labels | empty>
+//
+// labels join with +: transfer or cash (money moved, as the app reads its
+// category), oneoff (the owner chose it), payee:<name>.
 func LoadFixture(path string) (Scenario, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -92,17 +96,25 @@ func (s *Scenario) parse(f []string) error {
 		return err
 	}
 	t := Entry{Txn: flexible.Txn{Date: date, Amount: amount}}
-	kind, id, _ := strings.Cut(f[2], ":")
-	switch kind {
-	case "income":
-		t.Income = id
-	case "bill":
-		t.Bill = id
-	case "oneoff":
-		t.OneOff = true
-	case "":
-	default:
-		return fmt.Errorf("unknown label %q", f[2])
+	for _, label := range strings.Split(f[2], "+") {
+		kind, id, _ := strings.Cut(label, ":")
+		switch kind {
+		case "income":
+			t.Income = id
+		case "bill":
+			t.Bill = id
+		case "oneoff":
+			t.OneOff = true
+		case "transfer":
+			t.Move = wallet.Transfer
+		case "cash":
+			t.Move = wallet.Cash
+		case "payee":
+			t.Payee, t.Series = id, id
+		case "":
+		default:
+			return fmt.Errorf("unknown label %q", label)
+		}
 	}
 	s.Txns = append(s.Txns, t)
 	return nil

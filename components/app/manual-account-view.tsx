@@ -212,7 +212,7 @@ function LoggedRow({ tx, onOpen }: { tx: ExpenseTransaction; onOpen: () => void 
     <button
       type="button"
       onClick={onOpen}
-      className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span
         className="size-2 shrink-0 rounded-full"

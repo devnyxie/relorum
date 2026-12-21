@@ -91,7 +91,7 @@ function OutcomeMark({ wish, children }: { wish: Wish; children: React.ReactNode
 // A row in a wishlist: picture, name, what it costs, whether it fits, and -
 // once saving - how far along it is. `detailed` adds how it's being saved
 // for. The whole row opens the wish's sheet.
-export function WishRow({ wish, onOpen, detailed = false }: { wish: Wish; onOpen: (id: string) => void; detailed?: boolean }) {
+export function WishRow({ wish, onOpen, detailed = false, className }: { wish: Wish; onOpen: (id: string) => void; detailed?: boolean; className?: string }) {
   const { accounts } = useAppState();
   const stage = stageOf(wish);
   const price = currentPrice(wish);
@@ -99,11 +99,11 @@ export function WishRow({ wish, onOpen, detailed = false }: { wish: Wish; onOpen
   const caption = detailed && stage === "saving" ? wishPaceCaption(wish, accounts) : null;
 
   return (
-    <li>
+    <li className={className}>
       <button
         type="button"
         onClick={() => onOpen(wish.id)}
-        className="flex w-full items-center gap-3 rounded-xl px-2 py-3 text-left outline-none transition-colors active:bg-muted/60 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="flex w-full items-center gap-3 rounded-xl px-2 py-3 text-left outline-none transition-colors active:bg-raised hover:bg-raised focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         <OutcomeMark wish={wish}>
           <WishThumb wish={wish} className={cn(wish.outcome?.kind === "dropped" && "opacity-50 grayscale")} />
@@ -136,16 +136,24 @@ export function WishRow({ wish, onOpen, detailed = false }: { wish: Wish; onOpen
 
 // A gallery card: the picture, and under it - never on it - the name, price
 // and whether it fits now; once saving, how far along it is, in the wish's
-// own colour.
-export function WishCard({ wish, onOpen }: { wish: Wish; onOpen: (id: string) => void }) {
+// own colour; once decided, how it ended.
+export function WishCard({ wish, onOpen, className }: { wish: Wish; onOpen: (id: string) => void; className?: string }) {
   const price = currentPrice(wish);
-  const waiting = coolingOff(wish, toISO(new Date()));
-  const fits = useAffordability(wish).kind === "fits";
-  const saving = stageOf(wish) === "saving";
+  const stage = stageOf(wish);
+  const waiting = stage !== "done" && coolingOff(wish, toISO(new Date()));
+  const fits = useAffordability(wish).kind === "fits" && stage !== "done";
+  const saving = stage === "saving";
+  const dropped = wish.outcome?.kind === "dropped";
   const progress = parseFloat(wish.progress);
+  const priceLabel = price != null && (
+    <span className={cn("shrink-0 text-footnote tabular-nums", dropped ? "text-(--chart-balance)" : "text-foreground")}>
+      {dropped && "kept "}
+      {formatWholePrice(price, wish.currency)}
+    </span>
+  );
   const name = wish.photo && (
     <span className="flex min-w-0 items-center gap-1.5">
-      {wish.priority === "high" && <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-label="High priority" />}
+      {wish.priority === "high" && stage !== "done" && <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-label="High priority" />}
       <span className="truncate text-footnote font-medium text-foreground">{wish.name}</span>
     </span>
   );
@@ -154,9 +162,9 @@ export function WishCard({ wish, onOpen }: { wish: Wish; onOpen: (id: string) =>
     <button
       type="button"
       onClick={() => onOpen(wish.id)}
-      className="flex flex-col gap-2 rounded-2xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      className={cn("flex flex-col gap-2 rounded-2xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50", className)}
     >
-      <div className="overflow-hidden rounded-2xl ring-1 ring-foreground/8">
+      <div className={cn("overflow-hidden rounded-2xl ring-1 ring-foreground/8", dropped && "opacity-60 grayscale")}>
         <WishCardPicture wish={wish} waitUntil={waiting ? withYear(wish.decideAfter!) : undefined} />
       </div>
       {saving ? (
@@ -185,12 +193,13 @@ export function WishCard({ wish, onOpen }: { wish: Wish; onOpen: (id: string) =>
           {name ? (
             <div className="flex items-baseline justify-between gap-2">
               {name}
-              {price != null && <span className="shrink-0 text-footnote tabular-nums text-foreground">{formatWholePrice(price, wish.currency)}</span>}
+              {priceLabel}
             </div>
           ) : (
-            price != null && <span className="text-footnote tabular-nums text-foreground">{formatWholePrice(price, wish.currency)}</span>
+            priceLabel
           )}
           {fits && <span className="text-caption text-(--chart-balance)">Fits now</span>}
+          {wish.outcome && <WishStatus wish={wish} />}
         </div>
       )}
     </button>

@@ -7,7 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/skeleton";
-import { IconTooltip } from "@/components/ui/tooltip";
+import { ViewToggle, type ViewOption } from "@/components/ui/view-toggle";
 import { useAppState } from "@/lib/app-state";
 import { usePrimaryCurrency } from "@/lib/auth-context";
 import { formatWholePrice } from "@/lib/domain";
@@ -20,8 +20,18 @@ import { LoadError } from "../load-error";
 import { PageAddButton, PageHeader } from "../page-header";
 import { WishCard, WishRow } from "./wish-parts";
 
-// Newest decision first.
-const byDecided = (a: Wish, b: Wish) => b.outcome!.decidedOn.localeCompare(a.outcome!.decidedOn);
+const STAGE_ORDER: Record<WishStage, number> = { saving: 0, wanted: 1, done: 2 };
+
+// Saving, then wanted, each by priority; then done, newest decision first.
+function byStage(a: Wish, b: Wish): number {
+  const stages = STAGE_ORDER[stageOf(a)] - STAGE_ORDER[stageOf(b)];
+  if (stages) return stages;
+  return a.outcome && b.outcome ? b.outcome.decidedOn.localeCompare(a.outcome.decidedOn) : byPriority(a, b);
+}
+
+type Tab = "all" | WishStage;
+
+const DIMMED = "opacity-50 grayscale";
 
 const EMPTY: Record<WishStage, string> = {
   wanted: "Nothing waiting on your wishlist.",
@@ -32,19 +42,31 @@ const EMPTY: Record<WishStage, string> = {
 const VIEWS = ["list", "gallery"] as const;
 type View = (typeof VIEWS)[number];
 
+const VIEW_OPTIONS: ViewOption<View>[] = [
+  { value: "list", label: "List view", Icon: List },
+  { value: "gallery", label: "Gallery view", Icon: LayoutGrid },
+];
+
 export function WishlistApp() {
   const { wishes, wishesLoading, wishesFailed, refreshWishes, openWish, openAddWish } = useAppState();
-  const [stage, setStage] = useState<WishStage>("wanted");
+  const [tab, setTab] = useState<Tab>("all");
   const [view, setView] = useStoredChoice<View>("wishlist:view", VIEWS, "list");
-  // Done is a short archive: always a list.
-  const gallery = view === "gallery" && stage !== "done";
   const open = wishes.filter((w) => !w.outcome);
-  const shown = wishes.filter((w) => stageOf(w) === stage).sort(stage === "done" ? byDecided : byPriority);
+  const shown = wishes.filter((w) => tab === "all" || stageOf(w) === tab).sort(byStage);
   const count = (s: WishStage) => wishes.filter((w) => stageOf(w) === s).length;
+  // Among everything, what's decided steps back.
+  const dimmed = (wish: Wish) => tab === "all" && wish.outcome != null;
 
   return (
     <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-      <PageHeader section="wishlist" column="2xl" detail={open.length || undefined} />
+      <PageHeader section="wishlist" column="2xl" detail={open.length || undefined}>
+        {wishes.length > 0 && (
+          <>
+            <ViewToggle value={view} options={VIEW_OPTIONS} onChange={setView} />
+            <PageAddButton label="Add wish" onClick={openAddWish} />
+          </>
+        )}
+      </PageHeader>
       {/* Stable gutter: tabs of different heights mustn't shift the page sideways. */}
       <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         {wishesLoading && wishes.length === 0 ? (
@@ -56,41 +78,29 @@ export function WishlistApp() {
         ) : (
           <div className="mx-auto flex max-w-2xl flex-col gap-5 p-6">
             {open.length > 0 && <WishlistSummary open={open} />}
-            <div className="flex items-center gap-3">
-              <SegmentedControl
-                value={stage}
-                onChange={setStage}
-                ariaLabel="Show"
-                options={[
-                  { value: "wanted", label: `Wanted · ${count("wanted")}` },
-                  { value: "saving", label: `Saving · ${count("saving")}` },
-                  { value: "done", label: `Done · ${count("done")}` },
-                ]}
-              />
-              {stage !== "done" && (
-                <IconTooltip
-                  label={view === "list" ? "Show as gallery" : "Show as list"}
-                  side="bottom"
-                  onClick={() => setView(view === "list" ? "gallery" : "list")}
-                  render={<Button variant="ghost" size="icon-lg" aria-label={view === "list" ? "Show as gallery" : "Show as list"} className="shrink-0 rounded-full" />}
-                >
-                  {view === "list" ? <LayoutGrid className="size-4" /> : <List className="size-4" />}
-                </IconTooltip>
-              )}
-              <PageAddButton label="Add wish" onClick={openAddWish} />
-            </div>
-            {shown.length === 0 ? (
-              <p key={stage} className="mx-auto max-w-sm animate-fade-in py-10 text-center text-footnote text-muted-foreground">
-                {EMPTY[stage]}
+            <SegmentedControl
+              value={tab}
+              onChange={setTab}
+              ariaLabel="Show"
+              options={[
+                { value: "all", label: "All", count: open.length },
+                { value: "wanted", label: "Wanted", count: count("wanted") },
+                { value: "saving", label: "Saving", count: count("saving") },
+                { value: "done", label: "Done", count: count("done") },
+              ]}
+            />
+            {shown.length === 0 && tab !== "all" ? (
+              <p key={tab} className="mx-auto max-w-sm animate-fade-in py-10 text-center text-footnote text-muted-foreground">
+                {EMPTY[tab]}
               </p>
-            ) : gallery ? (
-              <Gallery key={stage} wishes={shown} onOpen={openWish} />
+            ) : view === "gallery" ? (
+              <Gallery key={tab} wishes={shown} onOpen={openWish} dimmed={dimmed} />
             ) : (
-              <Card key={stage} className={cn("py-1", GLASS)}>
+              <Card key={tab} className={cn("py-1", GLASS)}>
                 <CardContent className="px-2">
                   <ul className="flex flex-col divide-y divide-border">
                     {shown.map((wish) => (
-                      <WishRow key={wish.id} wish={wish} onOpen={openWish} detailed={stage === "saving"} />
+                      <WishRow key={wish.id} wish={wish} onOpen={openWish} detailed className={cn(dimmed(wish) && DIMMED)} />
                     ))}
                   </ul>
                 </CardContent>
@@ -133,7 +143,7 @@ function WishlistSummary({ open }: { open: Wish[] }) {
 
 // Columns filled in turn, not shortest-first, so priority still reads left
 // to right, row by row.
-function Gallery({ wishes, onOpen }: { wishes: Wish[]; onOpen: (id: string) => void }) {
+function Gallery({ wishes, onOpen, dimmed }: { wishes: Wish[]; onOpen: (id: string) => void; dimmed: (wish: Wish) => boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [count, setCount] = useState(2);
   // Measured before paint, so the first frame already has its columns.
@@ -152,7 +162,7 @@ function Gallery({ wishes, onOpen }: { wishes: Wish[]; onOpen: (id: string) => v
       {columns.map((column, c) => (
         <div key={c} className="flex min-w-0 flex-1 flex-col gap-5">
           {column.map((wish) => (
-            <WishCard key={wish.id} wish={wish} onOpen={onOpen} />
+            <WishCard key={wish.id} wish={wish} onOpen={onOpen} className={cn(dimmed(wish) && DIMMED)} />
           ))}
         </div>
       ))}

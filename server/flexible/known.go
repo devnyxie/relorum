@@ -4,7 +4,11 @@
 // (see flexible/bench).
 package flexible
 
-import "time"
+import (
+	"time"
+
+	"github.com/devnyxie/relorum/wallet"
+)
 
 // Txn is one booked movement of money. Income and Bill say what it is when
 // that's known - the user's setup names their income, tracked bills name
@@ -19,6 +23,10 @@ type Txn struct {
 	// Wish: bought for a wish. Spending what Flexible showed isn't a habit
 	// to plan for, so it stays out of the everyday rate.
 	Wish bool
+	// Move: money moved rather than spent (see settle).
+	Move wallet.Kind
+	// Payee is who the money went to or came from, when known.
+	Payee string
 }
 
 // Known is everything the app knows at the end of Today.

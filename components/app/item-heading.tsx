@@ -111,7 +111,7 @@ function NameField({ item, onEdit, className }: { item: Item; onEdit: HeadingAct
       onSave={(name) => onEdit(buildEditPayload(item, { name }))}
       ariaLabel="Item name"
       appearance="plain"
-      className={cn("truncate font-bold tracking-tight text-foreground", className)}
+      className={cn("font-bold tracking-tight text-foreground", className)}
     />
   );
 }
@@ -254,7 +254,7 @@ function RoundAction({
           ? "bg-accent text-accent-foreground"
           : tone === "warning"
             ? "bg-warning/10 text-warning ring-1 ring-warning/20 hover:bg-warning/15"
-            : "bg-card text-accent ring-1 ring-foreground/8 hover:bg-muted",
+            : "bg-card text-accent ring-1 ring-foreground/8 hover:bg-raised",
       )}
     >
       {icon}

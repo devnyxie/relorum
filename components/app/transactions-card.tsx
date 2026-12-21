@@ -1,11 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Download, Link2, Loader2, SearchX } from "lucide-react";
+import { Download, Link2, Loader2, SearchX, StickyNote } from "lucide-react";
 import { toast } from "sonner";
 import type { SortingState, Updater } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { DotMatrixLoader } from "@/components/ui/dot-matrix-loader";
 import { DataTable, type DataTableColumn } from "@/components/app/data-table/data-table";
@@ -83,9 +84,7 @@ function transactionColumns(open: (tx: ExpenseTransaction) => void, showBalance:
             >
               {displayName(tx) || "—"}
             </button>
-            {tx.tracked_item_id && (
-              <Link2 className="size-3 shrink-0 text-muted-foreground" aria-label="Linked to a tracked item" />
-            )}
+            <TransactionMarks tx={tx} onOpen={() => open(tx)} />
           </span>
         );
       },
@@ -127,6 +126,30 @@ function transactionColumns(open: (tx: ExpenseTransaction) => void, showBalance:
   return columns;
 }
 
+const MARK_CLASS = "size-3 shrink-0 text-muted-foreground";
+
+// Icons after the merchant: linked to an item, has a note. With onOpen (the
+// desktop table) the note shows on hover; the icon sits above the row's
+// stretched button, so it opens the row itself.
+function TransactionMarks({ tx, onOpen }: { tx: ExpenseTransaction; onOpen?: () => void }) {
+  return (
+    <>
+      {tx.tracked_item_id && <Link2 className={MARK_CLASS} aria-label="Linked to a tracked item" />}
+      {tx.note &&
+        (onOpen ? (
+          <Tooltip>
+            <TooltipTrigger render={<span className="relative flex" onClick={onOpen} />}>
+              <StickyNote className={MARK_CLASS} aria-label="Has a note" />
+            </TooltipTrigger>
+            <TooltipContent className="max-w-64 whitespace-pre-line">{tx.note}</TooltipContent>
+          </Tooltip>
+        ) : (
+          <StickyNote className={MARK_CLASS} aria-label="Has a note" />
+        ))}
+    </>
+  );
+}
+
 // Two-line rows on a phone, where a multi-column table has no honest fit.
 function TransactionRows({
   transactions,
@@ -152,7 +175,7 @@ function TransactionRows({
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-1.5">
                 <span className="min-w-0 truncate text-callout text-foreground">{displayName(tx) || "—"}</span>
-                {tx.tracked_item_id && <Link2 className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
+                <TransactionMarks tx={tx} />
               </span>
               <span className="mt-0.5 flex items-center gap-1.5 text-caption text-muted-foreground">
                 <CategoryLabel tx={tx} />
@@ -290,18 +313,20 @@ export function TransactionsCard({
             {isDesktop === false ? (
               <TransactionRows transactions={transactions} activeId={activeId} onOpen={openTx} />
             ) : (
-              <div className="-mx-(--card-spacing) overflow-x-auto">
-                <DataTable
-                  data={transactions}
-                  columns={columns}
-                  getRowId={(tx) => tx.id}
-                  sorting={sorting}
-                  onSortingChange={changeSorting}
-                  activeRowId={activeId}
-                  dense
-                  className="[--table-inset:var(--card-spacing)]"
-                />
-              </div>
+              <TooltipProvider delay={300}>
+                <div className="-mx-(--card-spacing) overflow-x-auto">
+                  <DataTable
+                    data={transactions}
+                    columns={columns}
+                    getRowId={(tx) => tx.id}
+                    sorting={sorting}
+                    onSortingChange={changeSorting}
+                    activeRowId={activeId}
+                    dense
+                    className="[--table-inset:var(--card-spacing)]"
+                  />
+                </div>
+              </TooltipProvider>
             )}
 
             <div ref={sentinel} className="flex min-h-10 items-center justify-center pt-3 text-caption text-faint">

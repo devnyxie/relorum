@@ -73,7 +73,7 @@ function IncomeRow({ income, onOpen }: { income: ListedIncome; onOpen: () => voi
     <button
       type="button"
       onClick={onOpen}
-      className="-my-1 flex items-center gap-3 rounded-lg py-1 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      className="-my-1 flex items-center gap-3 rounded-lg py-1 text-left outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
       <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
         <HandCoins className="size-4.5" aria-hidden />

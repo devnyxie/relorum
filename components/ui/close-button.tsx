@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 // log-event-modal) and shared with components/ui/dialog.tsx's DialogClose
 // so every "X" in the app looks and behaves the same.
 export const closeButtonClassName =
-  "flex size-8 shrink-0 items-center justify-center rounded-full bg-muted/60 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground";
+  "flex size-8 shrink-0 items-center justify-center rounded-full bg-muted/60 text-muted-foreground transition-colors hover:bg-raised hover:text-foreground";
 
 export function CloseButton({
   className,

@@ -35,7 +35,7 @@ export function WishlistWidget({ variant = "home" }: { variant?: "home" | "savin
 
   if (shown.length === 0) {
     const className =
-      "flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border border-dashed border-border px-4 py-3 text-left text-footnote text-muted-foreground transition-colors active:bg-muted/60 hover:border-accent/60 hover:text-foreground";
+      "flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border border-dashed border-border px-4 py-3 text-left text-footnote text-muted-foreground transition-colors active:bg-raised hover:border-accent/60 hover:text-foreground";
     const content = (
       <>
         <span>{copy.empty}</span>
@@ -66,7 +66,7 @@ export function WishlistWidget({ variant = "home" }: { variant?: "home" | "savin
           <h2 className="text-caption2 font-medium uppercase tracking-widest text-faint">{copy.title}</h2>
           <Link
             href="/wishlist"
-            className="-my-2 -mr-2 flex h-11 items-center gap-0.5 rounded-lg px-2 text-footnote font-medium text-accent transition-colors active:bg-muted/60"
+            className="-my-2 -mr-2 flex h-11 items-center gap-0.5 rounded-lg px-2 text-footnote font-medium text-accent transition-colors active:bg-raised"
           >
             {shown.length > limit ? `All ${shown.length}` : "Wishlist"}
             <ChevronRight className="size-4" />

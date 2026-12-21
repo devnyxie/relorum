@@ -61,7 +61,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     },
     [setItemTagsOnly, rememberTags],
   );
-  const wishesState = useWishes({ onItemsChanged: itemsState.refreshItems });
+  const wishesState = useWishes();
   const { applyCustomIconDelete: forgetIconOnItems } = itemsState;
   const { applyCustomIconDeleteToWishes: forgetIconOnWishes } = wishesState;
   const forgetCustomIcon = useCallback(

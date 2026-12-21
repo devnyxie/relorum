@@ -14,9 +14,10 @@ package expenses
 
 import (
 	"database/sql"
-	"github.com/devnyxie/relorum/internal/testdb"
 	"testing"
 	"time"
+
+	"github.com/devnyxie/relorum/internal/testdb"
 
 	"github.com/devnyxie/relorum/fx"
 	"github.com/devnyxie/relorum/scope"
@@ -139,5 +140,46 @@ func TestFetchSpendLedger_ScansAndResolvesInternalTransfers(t *testing.T) {
 	}
 	if eligibleCount != 2 {
 		t.Errorf("eligibleCount = %d, want 2 (groceries + payment to another person)", eligibleCount)
+	}
+}
+
+// The ledger reaches back for the money that went out before its window,
+// and reads a cash balance that dropped as cash spent.
+func TestFetchSpendLedger_SettlesAcrossTheWindowAndCash(t *testing.T) {
+	db := testDB(t)
+	userID := testUser(t, db)
+	bank := testBankAccount(t, db, userID)
+	cash := uuid.New()
+	if _, err := db.Exec(
+		`INSERT INTO accounts (kind, color, id, user_id, name, currency, created_at) VALUES ('manual', 'blue', $1, $2, 'Cash', 'PLN', now())`,
+		cash, userID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	from, to := day(2026, 10, 1), day(2026, 11, 1)
+	seedTransaction(t, db, bank, day(2026, 9, 20), 1000, "DBIT", "Transfer", "", "")
+	seedTransaction(t, db, bank, day(2026, 10, 2), 1000, "CRDT", "Transfer", "", "")
+	seedTransaction(t, db, bank, day(2026, 10, 5), 300, "DBIT", "Cash", "", "")
+	for d, amount := range map[int]float64{1: 0, 5: 300, 20: 100} {
+		if _, err := db.Exec(`INSERT INTO account_balance_entries (account_id, recorded_on, amount) VALUES ($1,$2,$3)`, cash, day(2026, 10, d), amount); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sc, err := scope.All(db, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := (&Service{DB: db}).fetchSpendLedger(sc, fx.NewTable(nil), from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tx := range ledger.transactions {
+		if tx.bookingDate.Before(from) {
+			t.Errorf("kept %v from before the window", tx.bookingDate)
+		}
+	}
+	// 300 taken out, stated in cash, 200 of it spent.
+	if got := ledger.eligibleSpend(from, to); got != 200 {
+		t.Errorf("October spend %.2f, want 200", got)
 	}
 }

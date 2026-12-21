@@ -9,6 +9,7 @@ import (
 	"github.com/devnyxie/relorum/fx"
 	"github.com/devnyxie/relorum/income"
 	"github.com/devnyxie/relorum/scope"
+	"github.com/devnyxie/relorum/wallet"
 	"github.com/google/uuid"
 )
 
@@ -120,5 +121,92 @@ func TestFlexibleKnown_ReadsBillsPayAndBookedRows(t *testing.T) {
 	}
 	if in.billNames[itemID.String()] != "Rent" {
 		t.Errorf("bill names %v", in.billNames)
+	}
+}
+
+// externalID is a bank row's id at its bank; a row logged by hand has none.
+func externalID(kind string) *string {
+	if kind != "bank" {
+		return nil
+	}
+	id := uuid.NewString()
+	return &id
+}
+
+// Money moved reaches Flexible as such: by its category, with its payee,
+// and a stated cash balance's changes as money into or out of cash. The
+// projection still starts where the bank data ends, whatever was logged or
+// stated by hand since.
+func TestFlexibleKnown_ReadsMoneyMoved(t *testing.T) {
+	db := testDB(t)
+	userID := testUser(t, db)
+	bank := testBankAccount(t, db, userID)
+	cash := uuid.New()
+	if _, err := db.Exec(
+		`INSERT INTO accounts (kind, color, id, user_id, name, currency, created_at) VALUES ('manual', 'blue', $1, $2, 'Cash', 'PLN', now())`,
+		cash, userID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	day := func(d int) time.Time { return time.Date(2026, 11, d, 0, 0, 0, 0, time.UTC) }
+	row := func(account uuid.UUID, kind string, d int, amount float64, creditDebit, category, payee string) {
+		t.Helper()
+		if _, err := db.Exec(
+			`INSERT INTO transactions (id, account_id, account_kind, external_id, booking_date, amount, currency, credit_debit, category, counterparty_name, created_at)
+			 VALUES ($1,$2,$3,$4,$5,$6,'PLN',$7,NULLIF($8,''),NULLIF($9,''),now())`,
+			uuid.New(), account, kind, externalID(kind), day(d).Format(time.DateOnly), amount, creditDebit, category, payee,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	row(bank, "bank", 2, 400, "DBIT", "Cash", "")
+	row(bank, "bank", 5, 1000, "DBIT", "Transfer", "Anna")
+	row(bank, "bank", 9, 1000, "CRDT", "Transfer", "Anna")
+	row(bank, "bank", 10, 50, "DBIT", "Groceries", "Corner shop")
+	row(cash, "manual", 15, 20, "DBIT", "Groceries", "Market")
+	for d, amount := range map[int]float64{1: 100, 3: 500, 20: 150} {
+		if _, err := db.Exec(`INSERT INTO account_balance_entries (account_id, recorded_on, amount) VALUES ($1,$2,$3)`, cash, day(d), amount); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	sc, err := scope.All(db, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := (&Service{DB: db}).flexibleKnown(sc, fx.NewTable(nil), day(22), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := in.known
+	if !k.Today.Equal(day(10)) {
+		t.Errorf("starts %s, want Nov 10: the bank's last day, not the cash logged on the 15th", k.Today.Format(time.DateOnly))
+	}
+	type seen struct {
+		date   int
+		amount float64
+		move   wallet.Kind
+		payee  string
+	}
+	var got []seen
+	for _, x := range k.Txns {
+		got = append(got, seen{x.Date.Day(), x.Amount, x.Move, x.Payee})
+	}
+	want := []seen{
+		{2, -400, wallet.Cash, ""},
+		{3, 400, wallet.Cash, ""}, // cash raised by the withdrawal: the opening 100 is no change
+		{5, -1000, wallet.Transfer, "Anna"},
+		{9, 1000, wallet.Transfer, "Anna"},
+		{10, -50, wallet.NotMoved, "Corner shop"},
+		{10, -330, wallet.Cash, ""}, // 500 → 150 on the 20th, less the 20 logged: dated where the bank data ends
+		{15, -20, wallet.NotMoved, "Market"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("transaction %d: %+v, want %+v", i, got[i], want[i])
+		}
 	}
 }
