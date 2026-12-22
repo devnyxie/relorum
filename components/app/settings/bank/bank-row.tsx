@@ -111,7 +111,7 @@ export function BankRow({ connection }: { connection: BankConnection }) {
                 placeholder={connection.aspsp_name}
                 ariaLabel={`Rename ${label}`}
                 appearance="plain"
-                className="-ml-2 text-callout font-medium text-foreground"
+                className="text-callout font-medium text-foreground"
               />
               {connection.name && <span className="truncate text-caption text-faint">{connection.aspsp_name}</span>}
             </span>

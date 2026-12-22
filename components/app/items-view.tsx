@@ -2,7 +2,6 @@
 
 import { LoadError } from "./load-error";
 import { useMemo } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type Item, type Tag } from "@/lib/domain";
 import { type PaletteColor } from "@/lib/palette";
 import {
@@ -13,24 +12,24 @@ import {
   type ItemSort,
   type ItemSortId,
 } from "@/lib/item-sort";
+import { GallerySkeleton } from "./gallery-skeleton";
 import { ItemsTable } from "./items-table";
+import { DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TagFilterBar } from "./tag-filter-bar";
 import { PageAddButton, PageHeader } from "./page-header";
-import { ItemCompactList } from "./item-compact-list";
+import { ItemGroups } from "./item-groups";
 import { cn } from "@/lib/utils";
 import { EmptyState } from "./item-list";
-import { Select, type SelectOption } from "@/components/ui/select";
-import { ViewToggle, type ViewOption } from "@/components/ui/view-toggle";
-import { List as ListIcon, Maximize2 } from "lucide-react";
+import { useIsDesktop } from "@/lib/use-is-desktop";
+import { useTrackedView, type TrackedLayout } from "@/lib/view-settings";
+import { ViewChoice, ViewMenu, type ViewChoiceOption } from "./view-menu";
+import { LayoutGrid, List, Table2 } from "lucide-react";
 
-type ItemsViewMode = "list" | "table";
-
-// Table needs width for its columns, so the toggle only exists from md up;
-// narrower screens always get the list.
-const VIEW_OPTIONS: ViewOption<ItemsViewMode>[] = [
-  { value: "list", label: "List view", Icon: ListIcon },
-  { value: "table", label: "Expanded view", Icon: Maximize2 },
+const LAYOUTS: ViewChoiceOption<TrackedLayout>[] = [
+  { value: "list", label: "List", Icon: List },
+  { value: "gallery", label: "Gallery", Icon: LayoutGrid },
+  { value: "table", label: "Table", Icon: Table2 },
 ];
 
 // The list's sort menu offers the common orders; the table can sort by any
@@ -52,7 +51,7 @@ const SORT_LABELS: Record<ItemSortId, string> = {
   added: "Added",
 };
 
-function sortMenuOptions(current: ItemSort): SelectOption[] {
+function sortMenuOptions(current: ItemSort): ViewChoiceOption<string>[] {
   const options = SORT_OPTIONS.map((o) => ({ value: serializeItemSort(o.sort), label: o.label }));
   const key = serializeItemSort(current);
   if (!options.some((o) => o.value === key)) {
@@ -61,39 +60,18 @@ function sortMenuOptions(current: ItemSort): SelectOption[] {
   return options;
 }
 
-// View and sort live in the URL, so a reload or a shared link keeps them.
-function useItemsViewParams() {
-  const searchParams = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
-  const view: ItemsViewMode = searchParams.get("view") === "table" ? "table" : "list";
-  const sort = parseItemSort(searchParams.get("sort"));
-
-  function update(next: { view?: ItemsViewMode; sort?: ItemSort }) {
-    const params = new URLSearchParams(searchParams);
-    if (next.view) {
-      if (next.view === "list") params.delete("view");
-      else params.set("view", next.view);
-    }
-    if (next.sort) {
-      const value = serializeItemSort(next.sort);
-      if (value === serializeItemSort(DEFAULT_ITEM_SORT)) params.delete("sort");
-      else params.set("sort", value);
-    }
-    const query = params.toString();
-    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
-  }
-
+// The table's columns need width: a narrow screen isn't offered it, and
+// shows the list while the choice waits for a wider one.
+function useShownLayout(chosen: TrackedLayout) {
+  const tableFits = useIsDesktop() !== false;
   return {
-    view,
-    sort,
-    setView: (view: ItemsViewMode) => update({ view }),
-    setSort: (sort: ItemSort) => update({ sort }),
+    layout: chosen === "table" && !tableFits ? "list" : chosen,
+    layouts: tableFits ? LAYOUTS : LAYOUTS.filter((l) => l.value !== "table"),
   };
 }
 
-// Pure inventory: what's tracked, sortable and browsable as a grid or
-// table. The financial pulse (monthly recurring spend, what's due soon)
+// Pure inventory: what's tracked, sortable and browsable as a list,
+// gallery or table. The financial pulse (monthly recurring spend, what's due soon)
 // lives on Home instead (see home-view.tsx) - this page is just the list.
 //
 // A click opens the item's drawer without changing the URL; the standalone
@@ -131,7 +109,8 @@ export function ItemsView({
   onCreateTag: (name: string, color?: PaletteColor) => Promise<boolean>;
   hasItems: boolean;
 }) {
-  const { view, sort, setView, setSort } = useItemsViewParams();
+  const { layout: chosen, sort, setLayout, setSort } = useTrackedView();
+  const { layout, layouts } = useShownLayout(chosen);
   const sorted = useMemo(() => sortItems(items, sort), [items, sort]);
   const filtered = Boolean(filter);
 
@@ -139,22 +118,22 @@ export function ItemsView({
 
   return (
     <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-      <PageHeader section="tracked" column={view === "list" ? "2xl" : undefined} detail={showControls ? sorted.length : undefined}>
+      <PageHeader section="tracked" column={layout === "table" ? undefined : "2xl"} detail={showControls ? sorted.length : undefined}>
         {showControls && (
-          <>
-            <Select
-              appearance="pill"
-              ariaLabel="Sort items"
+          <ViewMenu>
+            <ViewChoice label="Layout" value={layout} options={layouts} onChange={setLayout} />
+            <DropdownMenuSeparator />
+            <ViewChoice
+              label="Sort by"
               value={serializeItemSort(sort)}
               options={sortMenuOptions(sort)}
               onChange={(key) => setSort(parseItemSort(key))}
             />
-            <ViewToggle value={view} options={VIEW_OPTIONS} onChange={setView} className="hidden md:flex" />
-          </>
+          </ViewMenu>
         )}
       </PageHeader>
       {loading ? (
-        <ItemsSkeleton />
+        <ItemsSkeleton layout={layout} />
       ) : (
         // overflow-y-auto and padding deliberately live on different
         // elements - padding on the same box as overflow-y-auto pushes the
@@ -168,7 +147,7 @@ export function ItemsView({
               <EmptyState onAdd={onAdd} filtered={filtered} className="h-full" />
             ) : (
               <>
-                <div className={cn("mb-5", view === "list" ? "mx-auto max-w-[39rem]" : "max-md:mx-auto max-md:max-w-[39rem]")}>
+                <div className={cn("mb-5", layout !== "table" && "mx-auto max-w-[39rem]")}>
                   <TagFilterBar
                     tags={tags}
                     items={allItems}
@@ -181,17 +160,8 @@ export function ItemsView({
                 </div>
                 {sorted.length === 0 ? (
                   <EmptyState onAdd={onAdd} onClearFilter={() => onFilter(null)} filtered={filtered} />
-                ) : (
-                  <>
-                <div className={cn("mx-auto max-w-[39rem]", view === "table" && "md:hidden")}>
-                  <ItemCompactList
-                    items={sorted}
-                    selectedId={selectedId}
-                    grouped={sort.id === "predicted" && !sort.desc}
-                  />
-                </div>
-                {view === "table" && (
-                  <div className="-mx-6 hidden md:block">
+                ) : layout === "table" ? (
+                  <div className="-mx-6">
                     <ItemsTable
                       items={sorted}
                       sort={sort}
@@ -201,8 +171,15 @@ export function ItemsView({
                       onDeleteItems={onDeleteItems}
                     />
                   </div>
-                )}
-                  </>
+                ) : (
+                  <div className="mx-auto max-w-[39rem]">
+                    <ItemGroups
+                      items={sorted}
+                      layout={layout}
+                      selectedId={selectedId}
+                      grouped={layout === "list" && sort.id === "predicted" && !sort.desc}
+                    />
+                  </div>
                 )}
               </>
             )}
@@ -213,13 +190,18 @@ export function ItemsView({
   );
 }
 
-function ItemsSkeleton() {
+function ItemsSkeleton({ layout }: { layout: TrackedLayout }) {
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-2 p-6">
-      {Array.from({ length: 6 }, (_, i) => (
-        <Skeleton key={i} className="h-16 w-full rounded-2xl" />
-      ))}
+    <div className="mx-auto w-full max-w-2xl p-6">
+      {layout === "gallery" ? (
+        <GallerySkeleton />
+      ) : (
+        <div className="flex flex-col gap-2">
+          {Array.from({ length: 6 }, (_, i) => (
+            <Skeleton key={i} className="h-16 w-full rounded-2xl" />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
-

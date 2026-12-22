@@ -1,9 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { useAppState } from "@/lib/app-state";
-import { updatePreferences, type Preferences } from "@/lib/auth-api";
 import { saveWithFeedback } from "@/lib/save";
 import { Switch } from "@/components/ui/switch";
 import { RegionalSection } from "./regional-section";
@@ -11,30 +9,17 @@ import { NavigationSection } from "./navigation-section";
 import { SettingsRow, SettingsSection } from "./settings-list";
 
 export function PreferencesSection() {
-  const { user, refresh } = useAuth();
+  const { user, changePreferences } = useAuth();
   const { bankConnections } = useAppState();
-  const [prefs, setPrefs] = useState<Preferences | null>(null);
+  const prefs = user?.preferences;
 
-  useEffect(() => {
-    if (user) setPrefs(user.preferences);
-  }, [user]);
-
-  async function change(key: keyof Preferences, value: boolean) {
-    setPrefs((p) => p && { ...p, [key]: value });
-    const ok = await saveWithFeedback(async () => {
-      await updatePreferences({ [key]: value });
-      await refresh();
-    });
-    if (!ok) setPrefs((p) => p && { ...p, [key]: !value });
-  }
-
-  function toggle(key: keyof Preferences, label: string) {
+  function toggle(key: "show_expenses_overview" | "share_categorization_corrections", label: string) {
     return (
       <Switch
         aria-label={label}
         checked={prefs?.[key] ?? true}
         disabled={!prefs}
-        onCheckedChange={(checked) => change(key, checked)}
+        onCheckedChange={(checked) => saveWithFeedback(() => changePreferences({ [key]: checked }))}
       />
     );
   }

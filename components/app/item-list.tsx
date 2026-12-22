@@ -36,14 +36,7 @@ export function ItemRow({ item, selected }: { item: Item; selected?: boolean }) 
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-2">
             <span className={cn("truncate text-subhead", ended ? "text-muted-foreground" : "text-foreground")}>{item.name}</span>
-            {item.questions.length > 0 && (
-              <span
-                className="shrink-0 rounded-full bg-accent/12 px-1.5 text-caption2 font-medium tabular-nums text-accent"
-                title={`${item.questions.length} bank ${item.questions.length === 1 ? "charge" : "charges"} to check`}
-              >
-                {item.questions.length} to check
-              </span>
-            )}
+            <ToCheckBadge item={item} />
           </span>
           <span className="flex items-center truncate text-footnote text-muted-foreground">
             {item.price != null && (
@@ -64,6 +57,20 @@ export function ItemRow({ item, selected }: { item: Item; selected?: boolean }) 
         </span>
       </ItemLink>
     </li>
+  );
+}
+
+// Bank charges the item isn't sure about.
+export function ToCheckBadge({ item }: { item: Item }) {
+  const count = item.questions.length;
+  if (count === 0) return null;
+  return (
+    <span
+      className="shrink-0 rounded-full bg-accent/12 px-1.5 text-caption2 font-medium tabular-nums text-accent"
+      title={`${count} bank ${count === 1 ? "charge" : "charges"} to check`}
+    >
+      {count} to check
+    </span>
   );
 }
 

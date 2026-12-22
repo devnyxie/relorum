@@ -10,8 +10,8 @@ step can be skipped and changed later in Settings.
 
 1. **Profile.** Your primary currency and region. Everything is converted
    to the primary currency for totals.
-2. **Accounts.** Connect a bank (see [Connect your bank](../enable-banking/)),
-   add accounts by hand, or both.
+2. **Accounts.** Connect a bank (once [bank access](../install/#bank-access)
+   is set up), add accounts by hand, or both.
 3. **Payments that repeat**, once a bank is connected. Relorum lists the
    recurring payments it found in your history: rent, salary,
    subscriptions, bills. Pick the ones to follow; they appear on Home and in
@@ -64,7 +64,12 @@ The wishlist holds what you'd like to buy, sorted into **Wanted**,
 what's free before payday, or roughly how many months until it does. A link,
 a note, a priority and a pause before buying ("wait until") are optional.
 Price changes are kept, so you can see a price drop while you wait. Paste,
-drop or choose a photo for a wish, and show the list as a gallery.
+drop or choose a photo for a wish. Tracked items can have a photo too: open
+one and use **Add photo** at the top.
+
+The **View** button at the top of Wishlist and Tracked picks a gallery or a
+list; Tracked also has a table on wider screens, and its sort order. The
+choice is saved to your account, so every device shows it the same way.
 
 **Saving** for a wish sets money aside on one of your accounts, so it no
 longer counts as free to spend; no money moves. Auto-save can add to it each
@@ -84,9 +89,12 @@ Everyone gets their own account with their own banks. To invite someone:
 
 1. Open **Settings › Instance › People** and create an invite link.
 2. Send it to them. A link works once, for seven days.
-3. They sign up through it, then connect their own bank. With
-   [restricted Enable Banking access](../enable-banking/#4-activate-the-application-by-linking-accounts),
-   their accounts must be linked to your application first.
+3. Link their bank accounts to your Enable Banking application, as in
+   [Link your accounts](../install/#link-your-accounts). Restricted access
+   only reads linked accounts. Sit down together: they log in to their own
+   bank, and you never see their credentials.
+4. They sign up through the link, then connect their bank from their own
+   account.
 
 Remove someone from the same page. Their account and data are deleted, and
 their bank access is revoked.

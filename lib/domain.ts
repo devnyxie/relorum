@@ -1,4 +1,5 @@
 import type { PaletteColor } from "./palette";
+import type { Photo } from "./photos";
 import { timesPerMonth } from "./interval";
 
 export type ItemType = "consumable" | "subscription" | "durable" | "obligation";
@@ -150,6 +151,7 @@ export interface Item {
   // uploaded icons - see lib/items-api.ts's customIconUrl for how this
   // becomes a renderable <img src>.
   customIconId?: string;
+  photo?: Photo;
   // When the owner last opened this item (drawer or page), RFC 3339; null
   // if never.
   lastViewedAt: string | null;

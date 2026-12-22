@@ -1,13 +1,15 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { me, logout as apiLogout, type AuthUser } from "./auth-api";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { me, logout as apiLogout, updatePreferences, type AuthUser, type Preferences } from "./auth-api";
 
 type AuthState = {
   user: AuthUser | null;
   loading: boolean;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
+  // Shows at once, then saves; put back and thrown when the save fails.
+  changePreferences: (patch: Partial<Preferences>) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -29,8 +31,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
   }, []);
 
+  // One save at a time, so quick changes reach the server in order.
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  const preferences = user?.preferences;
+  const changePreferences = useCallback(
+    async (patch: Partial<Preferences>) => {
+      if (!preferences) return;
+      const apply = (values: Partial<Preferences>) =>
+        setUser((u) => u && { ...u, preferences: { ...u.preferences, ...values } });
+      const before = Object.fromEntries(
+        (Object.keys(patch) as (keyof Preferences)[]).map((key) => [key, preferences[key]]),
+      ) as Partial<Preferences>;
+      apply(patch);
+      const save = saving.current.then(() => updatePreferences(patch));
+      saving.current = save.catch(() => {});
+      try {
+        await save;
+      } catch (err) {
+        apply(before);
+        throw err;
+      }
+    },
+    [preferences],
+  );
+
   return (
-    <AuthContext.Provider value={{ user, loading, refresh, logout }}>
+    <AuthContext.Provider value={{ user, loading, refresh, logout, changePreferences }}>
       {children}
     </AuthContext.Provider>
   );

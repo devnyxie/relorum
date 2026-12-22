@@ -4,16 +4,14 @@ import type { Painting } from "../lib/paintings";
 
 interface Props {
   painting: Painting;
-  size?: "tall" | "short";
   class?: string;
 }
-const { painting, size = "short", class: className } = Astro.props;
+const { painting, class: className } = Astro.props;
 ---
 
 <figure
   class:list={[
-    "group relative overflow-hidden bg-muted",
-    size === "tall" ? "h-64 sm:h-80 xl:h-[26rem]" : "h-36 sm:h-44 xl:h-52",
+    "group relative h-64 overflow-hidden bg-muted sm:h-80 xl:h-[26rem]",
     className,
   ]}
   data-pagefind-ignore
@@ -21,7 +19,8 @@ const { painting, size = "short", class: className } = Astro.props;
   <Image
     src={painting.image}
     alt={painting.alt}
-    widths={[800, 1400, 1800]}
+    widths={[800, 1400, 2000, 2800]}
+    quality={85}
     sizes="(min-width: 1280px) calc(100vw - 17rem), 100vw"
     class="size-full object-cover"
     style={`object-position: ${painting.position}`}

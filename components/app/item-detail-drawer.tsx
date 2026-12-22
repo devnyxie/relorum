@@ -51,6 +51,7 @@ export function ItemDetailDrawer() {
       <ItemDetailBody
         {...bodyProps}
         variant="sheet"
+        active={open}
         onClose={closeItem}
         onOpenFull={() => {
           closeItem();

@@ -45,7 +45,7 @@ function BankSyncNotSetUp() {
       {user?.role === "owner" ? (
         <span className="text-muted-foreground">
           It needs a free Enable Banking app for your own accounts.{" "}
-          <a href={docsUrl("enable-banking")} target="_blank" rel="noreferrer" className="text-accent underline-offset-2 hover:underline">
+          <a href={docsUrl("install#bank-access")} target="_blank" rel="noreferrer" className="text-accent underline-offset-2 hover:underline">
             Set it up
           </a>
           , about 20 minutes.

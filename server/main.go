@@ -32,6 +32,7 @@ import (
 	"github.com/devnyxie/relorum/notes"
 	"github.com/devnyxie/relorum/oauth"
 	"github.com/devnyxie/relorum/payments"
+	"github.com/devnyxie/relorum/photos"
 	"github.com/devnyxie/relorum/tags"
 	"github.com/devnyxie/relorum/user"
 	"github.com/devnyxie/relorum/wishes"
@@ -51,6 +52,7 @@ type App struct {
 	User        *user.Service
 	Instance    *instance.Service
 	Wishes      *wishes.Service
+	ItemPhotos  photos.Handlers
 	Accounts    *accounts.Service
 	Notes       *notes.Service
 	Tags        *tags.Service
@@ -125,6 +127,7 @@ func (a *App) init() error {
 	a.User = user.NewService(db, a.Auth, a.OAuth, google, github, mailer)
 	a.FX = fx.NewService(db)
 	a.Wishes = wishes.NewService(db, a.FX)
+	a.ItemPhotos = photos.Handlers{DB: db, Table: photos.Items, Respond: a.respondItem}
 	a.Accounts = accounts.NewService(db, a.FX)
 	a.Notes = notes.NewService(db)
 	a.Tags = tags.NewService(db)
@@ -298,9 +301,9 @@ func main() {
 	e.DELETE("/users/me/wishes/:id/outcome", app.Auth.RequireAuth(app.Wishes.Reopen))
 	e.POST("/users/me/wishes/:id/outcome/undo", app.Auth.RequireAuth(app.Wishes.UndoDecision))
 	e.DELETE("/users/me/wishes/:id/saving", app.Auth.RequireAuth(app.Wishes.StopSaving))
-	e.PUT("/users/me/wishes/:id/photo", app.Auth.RequireAuth(app.Wishes.SetPhoto))
-	e.DELETE("/users/me/wishes/:id/photo", app.Auth.RequireAuth(app.Wishes.DeletePhoto))
-	e.GET("/users/me/wishes/:id/photo/:size", app.Auth.RequireAuth(app.Wishes.ServePhoto))
+	e.PUT("/users/me/wishes/:id/photo", app.Auth.RequireAuth(app.Wishes.Photos.Set))
+	e.DELETE("/users/me/wishes/:id/photo", app.Auth.RequireAuth(app.Wishes.Photos.Delete))
+	e.GET("/users/me/wishes/:id/photo/:size", app.Auth.RequireAuth(app.Wishes.Photos.Serve))
 	e.PATCH("/users/me/preferences", app.Auth.RequireAuth(app.User.UpdatePreferences))
 	e.GET("/users/me/security", app.Auth.RequireAuth(app.User.GetAccountSecurity))
 	e.PATCH("/users/me/profile", app.Auth.RequireAuth(app.User.UpdateProfile))
@@ -369,6 +372,9 @@ func main() {
 	e.DELETE("/items/:id", app.Auth.RequireAuth(app.deleteItem))
 	e.POST("/items/bulk-delete", app.Auth.RequireAuth(app.bulkDeleteItems))
 	e.PATCH("/items/:id/icon", app.Auth.RequireAuth(app.setItemIcon))
+	e.PUT("/items/:id/photo", app.Auth.RequireAuth(app.ItemPhotos.Set))
+	e.DELETE("/items/:id/photo", app.Auth.RequireAuth(app.ItemPhotos.Delete))
+	e.GET("/items/:id/photo/:size", app.Auth.RequireAuth(app.ItemPhotos.Serve))
 	e.POST("/items/:id/view", app.Auth.RequireAuth(app.markItemViewed))
 	e.PUT("/items/:id/pin", app.Auth.RequireAuth(app.setItemPinned))
 	e.PUT("/items/:id/tags", app.Auth.RequireAuth(app.setItemTags))

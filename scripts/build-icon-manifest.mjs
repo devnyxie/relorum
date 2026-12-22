@@ -2,7 +2,7 @@
 // scripts/pull-icons.sh) - two files, two different loading strategies:
 //
 //   lib/generated/icon-render-hints.json - eager tier, imported directly
-//   into lib/icon-map.ts. Small (title/hex/flags only, no `collection`),
+//   into lib/icon-map.ts. Small (title/file/color only, no `collection`),
 //   because ItemIcon renders on every item list row and needs this
 //   synchronously - it can't wait on a dynamic import.
 //
@@ -26,7 +26,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import wordlist from "wordlist-english";
-import { lightenForCard, needsLightVariant } from "./svg-paint.mjs";
+import { lightenForCard, mainColor, needsLightVariant } from "./svg-paint.mjs";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const RAW_MANIFEST = join(REPO_ROOT, "scripts/thesvg-icons-manifest.json");
@@ -62,6 +62,12 @@ function cardFile(entry) {
   return GENERATED_LIGHT;
 }
 
+// From the original logo: a lightened one has lost its colours.
+function logoColor(slug, cardFile) {
+  const original = join(ICONS_DIR, slug, "default.svg");
+  return mainColor(readFileSync(existsSync(original) ? original : join(ICONS_DIR, slug, cardFile), "utf8"));
+}
+
 const hints = [];
 const catalog = [];
 for (const entry of brands) {
@@ -74,7 +80,8 @@ for (const entry of brands) {
     file,
     aliases: entry.aliases ?? [],
   };
-  hints.push(hint);
+  const color = logoColor(entry.slug, file);
+  hints.push(color ? { ...hint, color } : hint);
   catalog.push({ ...hint, collection: entry.collection });
 }
 

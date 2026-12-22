@@ -83,6 +83,22 @@ export function needsLightVariant(svg) {
   return rgbs.length > 0 && rgbs.every(invisibleOnCard);
 }
 
+/**
+ * The logo's main colour as #rrggbb: the colourful paint it uses most, first
+ * one on a tie. Null when it only paints black, white or grey.
+ */
+export function mainColor(svg) {
+  const counts = new Map();
+  for (const rgb of paints(svg)) {
+    if (Math.max(...rgb) - Math.min(...rgb) < 48) continue;
+    const hex = `#${rgb.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+    counts.set(hex, (counts.get(hex) ?? 0) + 1);
+  }
+  let best = null;
+  for (const [hex, n] of counts) if (!best || n > counts.get(best)) best = hex;
+  return best;
+}
+
 /** The same SVG with every too-dark paint (explicit or implicit) turned white. */
 export function lightenForCard(svg) {
   const swap = (value) => {

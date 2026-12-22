@@ -1,4 +1,5 @@
-import { apiRequest, apiUrl } from "./api-config";
+import { apiRequest } from "./api-config";
+import { photoApi, type Photo } from "./photos";
 
 const request = apiRequest;
 
@@ -71,16 +72,6 @@ export interface WishOutcome {
   purchase?: WishPurchase;
 }
 
-// A wish's picture, measured on upload (server/images/photo.go). Plain is a
-// product on a light, even background: mounted on its tint, not cropped.
-export interface WishPhoto {
-  width: number;
-  height: number;
-  tint: string;
-  plain: boolean;
-  version: string;
-}
-
 // Something the user wants (server/wishes). Money set aside for it makes it
 // "saving"; an outcome (bought or let go) makes it "done". Progress is the
 // live sum of contributions; the pace is recomputed on every fetch.
@@ -92,7 +83,7 @@ export interface Wish {
   priority: WishPriority;
   iconKey?: string;
   customIconId?: string;
-  photo?: WishPhoto;
+  photo?: Photo;
   // Cooling-off: wait until this day before buying.
   decideAfter?: string;
   createdAt: string;
@@ -225,17 +216,4 @@ export function stopSavingWish(id: string): Promise<Wish> {
   return request(`/users/me/wishes/${id}/saving`, { method: "DELETE" });
 }
 
-export function setWishPhoto(id: string, file: Blob): Promise<Wish> {
-  const form = new FormData();
-  form.append("file", file);
-  return request(`/users/me/wishes/${id}/photo`, { method: "PUT", body: form });
-}
-
-export function deleteWishPhoto(id: string): Promise<Wish> {
-  return request(`/users/me/wishes/${id}/photo`, { method: "DELETE" });
-}
-
-// Small for rows and the gallery, full for the sheet.
-export function wishPhotoUrl(id: string, photo: WishPhoto, size: "small" | "full"): string {
-  return apiUrl(`/users/me/wishes/${id}/photo/${size}?v=${photo.version}`);
-}
+export const wishPhotos = photoApi<Wish>((id) => `/users/me/wishes/${id}`);

@@ -10,11 +10,11 @@ const p = PAINTINGS.snowOvercast;
   <main class="relative grid min-h-dvh place-items-center overflow-hidden px-6 text-center">
     <Image src={p.image} alt="" widths={[1400, 1800]} sizes="100vw" class="absolute inset-0 size-full object-cover opacity-35" style={`object-position: ${p.position}`} />
     <div class="relative">
-      <p class="font-serif text-7xl text-foreground">404</p>
+      <p class="font-display text-7xl text-foreground">404</p>
       <p class="mt-3 text-muted-foreground">Lost in the fog. This page doesn't exist.</p>
       <div class="mt-6 flex justify-center gap-3 text-sm">
         <a href="/" class="rounded-full bg-foreground px-4 py-2 font-medium text-background no-underline">Home</a>
-        <a href="/docs/" class="rounded-full border border-border-strong bg-background/60 px-4 py-2 font-medium text-foreground no-underline">Docs</a>
+        <a href="/docs/install/" class="rounded-full border border-border-strong bg-background/60 px-4 py-2 font-medium text-foreground no-underline">Install</a>
       </div>
       <p class="mt-10 text-[11px] text-muted-foreground"><cite>{p.title}</cite>, {p.artist}, {p.year}</p>
     </div>

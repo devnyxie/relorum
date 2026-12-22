@@ -43,5 +43,5 @@ docker compose up -d
 ## Moving to another machine
 
 Install Relorum on the new machine with the same `.env` and `secrets/`,
-start it once, then restore your latest backup there. Update `PUBLIC_URL`
-(and the redirect URL at Enable Banking) if the address changes.
+start it once, then restore your latest backup there. If the address
+changes too, follow [Changing the address](../https/#changing-the-address).

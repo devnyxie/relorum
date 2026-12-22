@@ -87,6 +87,8 @@ function DrawerSwipeHandle({
       aria-hidden="true"
       className={cn(
         "relative z-10 flex h-3 w-full shrink-0 cursor-grab items-end justify-center after:block after:h-1 after:w-24 after:shrink-0 after:rounded-full after:bg-muted active:cursor-grabbing",
+        // Lies on a detail's cover instead of above it.
+        "group-has-data-[slot=detail-cover]/drawer-popup:absolute group-has-data-[slot=detail-cover]/drawer-popup:top-0 group-has-data-[slot=detail-cover]/drawer-popup:z-20 group-has-data-[slot=detail-cover]/drawer-popup:after:bg-white/50",
         className
       )}
       {...props}

@@ -90,7 +90,7 @@ function ManualAccountRow({ account }: { account: Account }) {
           onSave={(next) => renameAccount(account.id, next)}
           ariaLabel={`Rename ${account.name}`}
           appearance="plain"
-          className="-ml-2 text-footnote font-medium text-foreground"
+          className="text-footnote font-medium text-foreground"
         />
         <span className="text-caption text-faint">{account.currency}</span>
       </div>

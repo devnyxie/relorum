@@ -1,0 +1,173 @@
+---
+title: Install
+description: Run Relorum with Docker Compose, with your bank or without.
+---
+
+import Aside from "../../components/mdx/Aside.astro";
+import Steps from "../../components/mdx/Steps.astro";
+
+This page takes you from nothing to a running Relorum. Connecting a bank
+is part of it, and you can skip that part.
+
+You need:
+
+- A machine that stays on, with Docker and Compose: a home server, a NAS,
+  a Raspberry Pi 4 or newer, or a small VPS. Relorum uses about 300 MB of
+  memory.
+- To connect a bank: a bank on
+  [Enable Banking's list](https://enablebanking.com/open-banking-apis), and
+  an HTTPS address for Relorum (below). Without either, Relorum works with
+  accounts you keep by hand.
+
+## Choose the address
+
+Relorum has to know the address you'll open it at. Your bank and the
+Google or GitHub sign-in send you back to it, so pick it first.
+
+- **Just trying it:** `http://localhost:3000`, on the machine Relorum runs
+  on. Banks can't be connected this way: they only send you back to an
+  `https://` address.
+- **For everyday use:** an HTTPS address, usually a domain behind Caddy or
+  a Cloudflare Tunnel. [HTTPS and remote access](../https/) shows how, and
+  a few other ways, like Tailscale, without a domain.
+
+HTTPS also lets you install Relorum on your phone. Moving to another
+address later is possible: see [Changing the address](../https/#changing-the-address).
+
+## Get the files
+
+```bash
+mkdir relorum && cd relorum
+mkdir secrets   # for the bank key
+chmod 700 .     # keeps .env and the key private to you
+curl -fsSLO https://raw.githubusercontent.com/devnyxie/relorum/main/docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/devnyxie/relorum/main/.env.example -o .env
+```
+
+Open `.env` and set two values:
+
+```bash
+# The address from above, exactly, without a trailing slash.
+PUBLIC_URL=https://money.example.com
+# A long random string: openssl rand -hex 24
+POSTGRES_PASSWORD=
+```
+
+The database is created with that password on the first start, so set it
+once. Everything else in `.env` is optional and described in
+[Configuration](../configuration/).
+
+## Bank access
+
+<Aside type="tip" title="Optional, about 20 minutes">
+Skip to [Start it](#start-it) if you'll keep accounts by hand, your bank
+isn't on the list, or you don't have an HTTPS address yet. You can come
+back any time: follow this section, then run `docker compose up -d`.
+</Aside>
+
+Relorum reads banks through [Enable Banking](https://enablebanking.com), a
+licensed PSD2 provider. For your own accounts it's free, in a *restricted*
+mode for individual, non-commercial use. You approve access on your bank's
+own pages: Relorum never sees your bank login, and it can only read.
+
+### Create an Enable Banking account
+
+Go to [enablebanking.com/sign-in](https://enablebanking.com/sign-in/),
+enter your email and follow the link they send you.
+
+### Register an application
+
+<Steps>
+
+1. In the control panel, open
+   [API applications](https://enablebanking.com/cp/applications) and
+   register a new application in the **Production** environment. (Sandbox
+   only has test banks.)
+
+2. Fill in the fields:
+
+   | Field | What to enter |
+   | --- | --- |
+   | Name | Anything, e.g. `Relorum (personal)` |
+   | Allowed redirect URLs | Your address followed by `/api/bank/callback`, e.g. `https://money.example.com/api/bank/callback` |
+   | Description | Shown on the consent screen, e.g. `My own money dashboard` |
+   | Data protection email | Your email |
+   | Privacy policy / Terms of service URLs | Your address: these aren't checked for restricted use |
+
+3. Keep the default, **generate the private key in your browser**, and
+   register. Your browser downloads a file named like
+   `aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.pem`. That name, without `.pem`,
+   is the **application ID**.
+
+</Steps>
+
+<Aside type="caution">
+The `.pem` file is the application's private key. It never leaves your
+browser, so Enable Banking can't give it to you again. If you lose it,
+register a new application.
+</Aside>
+
+### Give the key to Relorum
+
+```bash
+mv ~/Downloads/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.pem secrets/enablebanking.pem
+chmod 644 secrets/enablebanking.pem
+```
+
+and set the application ID in `.env`:
+
+```bash
+ENABLE_BANKING_APP_ID=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+```
+
+### Link your accounts
+
+A new application stays inactive until you link the accounts it may read.
+
+<Steps>
+
+1. On the application's page in the control panel, choose **Activate by
+   linking accounts**.
+
+2. Pick your bank and log in on its pages.
+
+3. Select **every account** you want in Relorum. Accounts you leave out
+   can't be read later.
+
+4. Repeat for each bank you use.
+
+</Steps>
+
+Sharing Relorum with people you live with? Their accounts are linked to
+your application too: see [Inviting others](../first-steps/#inviting-others).
+Restricted mode is for you and your household only; offering your instance
+to anyone else needs a contract with Enable Banking.
+
+## Start it
+
+```bash
+docker compose up -d
+```
+
+The first start downloads the images and creates the database, which takes
+a minute. `docker compose ps` should show all three containers as healthy.
+
+Chose an HTTPS address? Start the tunnel or proxy from
+[HTTPS and remote access](../https/) now, if it isn't running yet.
+
+## Create your account
+
+Open your address and sign up straight away: the first account becomes the
+instance's **owner**, and after that nobody can sign up without your
+invite.
+
+A short setup follows. With bank access set up, **Connect a bank** sends
+you to your bank once more, and your history (often the last 90 days)
+appears within a minute. From then on Relorum reads it by itself, and asks
+you to renew the access every 90 to 180 days.
+
+## Next
+
+- [First steps](../first-steps/): what's on each screen, and inviting
+  others.
+- [Backups](../backups/): set up a daily backup now, while you remember.

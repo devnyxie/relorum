@@ -75,6 +75,8 @@ interface BrandRenderHint {
   title: string;
   file: string;
   aliases: string[];
+  // The logo's main colour, absent when it's black, white or grey.
+  color?: string;
 }
 
 const BRAND_HINTS = iconRenderHints as BrandRenderHint[];
@@ -227,7 +229,7 @@ const TYPE_KEYS: Record<ItemType, string> = {
 };
 
 export type ResolvedIcon =
-  | { kind: "brand-svg"; src: string }
+  | { kind: "brand-svg"; src: string; color?: string }
   | { kind: "generic"; Icon: LucideIcon }
   | { kind: "lucide-dynamic"; name: IconName }
   | { kind: "emoji"; emoji: string };
@@ -260,7 +262,7 @@ function decodeEmojiIconKey(key: string): string | undefined {
 const LUCIDE_NAME_SET = new Set(LUCIDE_ICON_NAMES);
 
 function toBrandSvg(hint: BrandRenderHint): ResolvedIcon {
-  return { kind: "brand-svg", src: `/icons/${hint.slug}/${hint.file}` };
+  return { kind: "brand-svg", src: `/icons/${hint.slug}/${hint.file}`, color: hint.color };
 }
 
 /**

@@ -5,21 +5,27 @@ import { cn } from "@/lib/utils";
 
 // Building blocks shared by the item and wish detail sheets.
 
+// Follows a DetailCover: the icon is cut into the wash's lower edge, the
+// name and what goes with it below. Under a framed photo they sit side by side.
 export function DetailIdentity({
   icon,
   name,
   meta,
+  underFrame = false,
+  className,
 }: {
   // The icon tile, usually wrapped in its picker button.
   icon: React.ReactNode;
   name: React.ReactNode;
   // Type, tags, badges - one wrapping line under the name.
   meta?: React.ReactNode;
+  underFrame?: boolean;
+  className?: string;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-4">
-      <div className="shrink-0">{icon}</div>
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+    <div className={cn("flex min-w-0", underFrame ? "items-center gap-4" : "flex-col items-start gap-3", className)}>
+      <div className={cn("shrink-0", !underFrame && "relative -mt-10 rounded-2xl bg-card ring-6 ring-(--detail-edge,var(--surface))")}>{icon}</div>
+      <div className="flex w-full min-w-0 flex-col items-start gap-1.5">
         {name}
         {meta && <div className="flex flex-wrap items-center gap-1.5">{meta}</div>}
       </div>

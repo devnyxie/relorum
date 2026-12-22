@@ -116,6 +116,7 @@ export function ItemDetailHeader({
       {confirmDialog}
       <SheetToolbar
         scrolled={scrolled}
+        overCover={!item.photo}
         onClose={onClose}
         leading={
           onOpenFull && (

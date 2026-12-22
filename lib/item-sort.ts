@@ -1,7 +1,7 @@
 import { fromISO, scheduleDate, inPrimary, type Item } from "./domain";
 
 // One definition of how the Tracked page orders items, shared by the list's
-// sort menu and the table's column headers - and kept in the URL.
+// view menu and the table's column headers.
 export type ItemSortId = "predicted" | "name" | "type" | "price" | "lastLogged" | "added";
 
 export interface ItemSort {
@@ -49,8 +49,8 @@ export function sortItems(items: Item[], sort: ItemSort): Item[] {
 
 const IDS = Object.keys(VALUE) as ItemSortId[];
 
-export function parseItemSort(param: string | null): ItemSort {
-  const [id, dir] = (param ?? "").split(".");
+export function parseItemSort(key: string): ItemSort {
+  const [id, dir] = key.split(".");
   return IDS.includes(id as ItemSortId) ? { id: id as ItemSortId, desc: dir === "desc" } : DEFAULT_ITEM_SORT;
 }
 

@@ -8,3 +8,6 @@ docs
 *.pem
 *.dump
 .env*
+
+# Local design playground (.git/info/exclude), never shipped
+app/(app)/settings/mockups

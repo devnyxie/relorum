@@ -6,7 +6,9 @@ import { docPainting } from "../../lib/paintings";
 
 export async function getStaticPaths() {
   const docs = await getCollection("docs");
-  return docs.map((doc) => ({ params: { slug: doc.id }, props: { doc } }));
+  return docs
+    .filter((doc) => doc.id !== "introduction")
+    .map((doc) => ({ params: { slug: doc.id }, props: { doc } }));
 }
 
 const { doc } = Astro.props;

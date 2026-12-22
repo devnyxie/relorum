@@ -141,17 +141,18 @@ func IsValidPlanningVisibility(v string) bool {
 // loaded - see LoadOwned.
 type Row struct {
 	Core
-	Type string
+	Type     string
+	Currency string
 }
 
 // LoadOwned loads an item's supertype fields and type, scoped to userID.
 func LoadOwned(q Querier, userID, itemID uuid.UUID) (*Row, error) {
 	var r Row
 	err := q.QueryRow(
-		`SELECT id, name, type, page, price, icon_key, custom_icon_id, planning_visibility
+		`SELECT id, name, type, currency, page, price, icon_key, custom_icon_id, planning_visibility
 		 FROM tracked_items WHERE id=$1 AND user_id=$2`,
 		itemID, userID,
-	).Scan(&r.ID, &r.Name, &r.Type, &r.Page, &r.Price, &r.IconKey, &r.CustomIconID, &r.PlanningVisibility)
+	).Scan(&r.ID, &r.Name, &r.Type, &r.Currency, &r.Page, &r.Price, &r.IconKey, &r.CustomIconID, &r.PlanningVisibility)
 	if err == sql.ErrNoRows {
 		return nil, ErrNotFound
 	}

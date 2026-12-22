@@ -81,7 +81,6 @@ export function ManualAccountView({ account, activation }: { account: Account; a
                 onSave={(v) => setAccountBalance(account.id, Number(v))}
                 ariaLabel={`${account.name} balance`}
                 appearance="plain"
-                className="-ml-2"
               />
             </span>
             <ApproxPrimary amount={balance} currency={account.currency} rate={account.primaryRate} className="text-caption" />

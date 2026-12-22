@@ -12,7 +12,7 @@
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?style=flat&logo=go&logoColor=white)](server/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=flat&logo=nextdotjs&logoColor=white)](app/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?style=flat&logo=postgresql&logoColor=white)](docker-compose.yml)
-[![Open Banking](https://img.shields.io/badge/Open%20Banking-PSD2-0f766e?style=flat)](https://relorum.com/docs/enable-banking/)
+[![Open Banking](https://img.shields.io/badge/Open%20Banking-PSD2-0f766e?style=flat)](https://relorum.com/docs/install/#bank-access)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-a855f7?style=flat)](LICENSE)
 
 </div>
@@ -48,55 +48,29 @@ the [docs](https://relorum.com/docs/how-sync-works/).
 
 ## Supported banks
 
-Relorum connects to banks in all 27 EU countries, Iceland, Liechtenstein,
-Norway and the UK, through Enable Banking's PSD2 connections. Check yours in
-their [live list of supported banks](https://enablebanking.com/open-banking-apis).
-Connecting needs a free Enable Banking account for personal use; the
-[setup guide](https://relorum.com/docs/enable-banking/) takes about 20
-minutes. Outside Europe, or for cash, accounts can be kept by hand.
+Relorum connects to banks in the EU, Iceland, Liechtenstein, Norway and the
+UK through [Enable Banking](https://enablebanking.com/open-banking-apis),
+free for personal use. Anywhere else, or for cash, keep accounts by hand.
 
-### How well it works where you are
+> [!WARNING]
+> Relorum is built and used daily with a Polish bank (Erste Bank Polska).
+> Banks elsewhere connect the same way but haven't been tried yet, and
+> categories are weaker outside Poland: big brands are recognized, local
+> shops less so. For personal use, Czechia and the UK currently have only
+> Revolut. Using another bank? An [issue](https://github.com/devnyxie/relorum/issues)
+> with an anonymized payment description or two helps.
 
-Relorum is built and used daily with Erste Bank Polska, so Polish banks work
-best. Banks in other supported countries connect the same way but haven't
-been tried yet; for personal-use accounts, Enable Banking currently lists no
-banks in Czechia or the UK apart from Revolut. Categorizing is weaker outside
-Poland too: Relorum recognizes big international brands and chains, but fewer
-local shops.
+## Install
 
-Using it with another bank? An
-[issue](https://github.com/devnyxie/relorum/issues) with an example payment
-description or two (anonymized) helps it learn your bank.
+Relorum runs on your own machine with Docker Compose. The
+[install guide](https://relorum.com/docs/install/) takes you through it,
+bank access included. Connecting a bank needs an HTTPS address; without
+one, Relorum works with accounts you keep by hand.
 
-## Self-hosting
-
-You need Docker with Compose, and an address to reach it at (a domain behind
-HTTPS, or `http://localhost:3000` to try it).
-
-```bash
-mkdir relorum && cd relorum
-curl -fsSLO https://raw.githubusercontent.com/devnyxie/relorum/main/docker-compose.yml
-curl -fsSL https://raw.githubusercontent.com/devnyxie/relorum/main/.env.example -o .env
-# set PUBLIC_URL and POSTGRES_PASSWORD in .env
-docker compose up -d
-```
-
-Open `PUBLIC_URL` and create the first account: it owns the instance and can
-invite others from Settings.
-
-- **Update:** `docker compose pull && docker compose up -d`; the database is
-  migrated on start.
-- **Back up:** `docker compose exec db pg_dump -U relorum relorum > relorum-$(date +%F).sql`
-- **Configure:** every setting is described in [.env.example](.env.example)
-  and the [configuration docs](https://relorum.com/docs/configuration/).
-- **Locked out** with no email set up?
-  `docker compose exec api relorum reset-password you@example.com`
-
-## Contributing
-
-Issues and pull requests are welcome. `make dev` starts everything with demo
-data, and `make check` runs what CI runs. Setup and conventions are on the
-[Development](https://relorum.com/docs/development/) page.
+Running it: [updating](https://relorum.com/docs/updating/) ·
+[backups](https://relorum.com/docs/backups/) ·
+[configuration](https://relorum.com/docs/configuration/) ·
+[troubleshooting](https://relorum.com/docs/troubleshooting/)
 
 ## Security
 

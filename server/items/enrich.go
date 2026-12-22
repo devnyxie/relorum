@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/devnyxie/relorum/photos"
 	"github.com/devnyxie/relorum/spend"
 	"github.com/devnyxie/relorum/tags"
 	"github.com/google/uuid"
@@ -99,7 +100,8 @@ type Item struct {
 	// of their own uploaded icons - the frontend builds the renderable
 	// <img src> itself (GET /custom-icons/:id/image), same pattern as it
 	// already owns URL-building via lib/items-api.ts's apiUrl.
-	CustomIconID *string `json:"customIconId,omitempty"`
+	CustomIconID *string      `json:"customIconId,omitempty"`
+	Photo        *photos.Meta `json:"photo,omitempty"`
 	// LastViewedAt is when the owner last opened this item (RFC 3339), nil
 	// if never - see MarkViewed.
 	LastViewedAt *string `json:"lastViewedAt"`
@@ -133,6 +135,7 @@ type RawRow struct {
 	LastViewedAt sql.NullTime
 	PinnedAt     sql.NullTime
 	Currency     string
+	Photo        photos.Row
 }
 
 // hydrateIcon copies a RawRow/Row's icon-override columns onto an Item -
@@ -171,18 +174,19 @@ const TrackedColumns = `
 	       ti.cadence_interval_days, ti.cadence_last_logged, ti.cadence_next_due,
 	       ti.interval_min_days, ti.interval_max_days, ti.stock_last_logged, ti.stock_next_due,
 	       ti.icon_key, ti.custom_icon_id, ti.planning_visibility, ti.last_viewed_at, ti.pinned_at,
-	       ti.currency
-	FROM tracked_items_full ti`
+	       ti.currency, ` + photos.Columns + `
+	FROM tracked_items_full ti
+	LEFT JOIN item_photos ph ON ph.item_id = ti.id`
 
 func ScanRow(scan func(dest ...any) error) (RawRow, error) {
 	var r RawRow
-	err := scan(
+	err := scan(append([]any{
 		&r.ID, &r.Name, &r.Type, &r.Page, &r.Price,
 		&r.CadenceIntervalDays, &r.CadenceLastLogged, &r.CadenceNextDue,
 		&r.StockMinDays, &r.StockMaxDays, &r.StockLastLogged, &r.StockNextDue,
 		&r.IconKey, &r.CustomIconID, &r.PlanningVisibility, &r.LastViewedAt, &r.PinnedAt,
 		&r.Currency,
-	)
+	}, r.Photo.Dest()...)...)
 	return r, err
 }
 
@@ -354,6 +358,7 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 			out.Rules = []Rule{}
 		}
 		hydrateIcon(&out, r.IconKey, r.CustomIconID)
+		out.Photo = r.Photo.Meta()
 		out.LastViewedAt = rfc3339Ptr(r.LastViewedAt)
 		out.PinnedAt = rfc3339Ptr(r.PinnedAt)
 		// One charge says when, not how often: the rhythm is still a guess.

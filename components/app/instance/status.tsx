@@ -18,7 +18,7 @@ const FEATURES: { key: keyof Status["features"]; label: string; on: string; off:
     label: "Bank sync",
     on: "Banks can be connected through Enable Banking.",
     off: "Nobody can connect a bank. Set ENABLE_BANKING_APP_ID and the key.",
-    doc: "enable-banking",
+    doc: "install#bank-access",
   },
   {
     key: "mail",

@@ -85,6 +85,16 @@ export function IconTile({
   );
 }
 
+type IconItem = Pick<Item, "name" | "type" | "iconKey" | "customIconId">;
+
+const resolvedIcon = (item: IconItem) => (item.iconKey && resolveIconByKey(item.iconKey)) || resolveItemIcon(item);
+
+// The item's own colour: its logo's, or its type's.
+export function itemColor(item: IconItem): string {
+  const icon = item.customIconId ? null : resolvedIcon(item);
+  return (icon?.kind === "brand-svg" && icon.color) || TYPE_META[item.type].colorVar;
+}
+
 // Accepts iconKey/customIconId as part of the same `item` object (rather
 // than as separate top-level props) so every call site that already
 // passes a real Item needs zero changes once Item carries these fields -
@@ -96,7 +106,7 @@ export function ItemIcon({
   size = "md",
   className,
 }: {
-  item: Pick<Item, "name" | "type" | "iconKey" | "customIconId">;
+  item: IconItem;
   size?: IconSize;
   className?: string;
 }) {
@@ -106,6 +116,5 @@ export function ItemIcon({
     return <IconTile customIconId={item.customIconId} tint={typeColor} size={size} className={className} />;
   }
 
-  const resolved = (item.iconKey && resolveIconByKey(item.iconKey)) || resolveItemIcon(item);
-  return <IconTile resolved={resolved} tint={typeColor} size={size} className={className} />;
+  return <IconTile resolved={resolvedIcon(item)} tint={typeColor} size={size} className={className} />;
 }

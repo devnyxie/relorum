@@ -25,7 +25,7 @@ After changing it, apply with `docker compose up -d`.
 
 | Setting | Meaning |
 | --- | --- |
-| `ENABLE_BANKING_APP_ID` | Your Enable Banking application ID. Its private key goes in `secrets/enablebanking.pem`. See [Connect your bank](../enable-banking/). |
+| `ENABLE_BANKING_APP_ID` | Your Enable Banking application ID. Its private key goes in `secrets/enablebanking.pem`. See [Bank access](../install/#bank-access). |
 | `BANK_SYNC_BACKGROUND` | Leave empty to have banks read in the background (up to four times a day). `off` reads only when someone opens the app or presses Sync. |
 
 ## Email

@@ -4,7 +4,10 @@ import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { type Item, TODAY, diffDays, fromISO, scheduleDate } from "@/lib/domain";
 import { cn } from "@/lib/utils";
+import { ItemCard } from "./item-card";
 import { ItemRow } from "./item-list";
+
+type GroupLayout = "list" | "gallery";
 
 const SOON_WINDOW_DAYS = 7;
 
@@ -24,15 +27,18 @@ function groupByDue(items: Item[]): { key: string; label?: string; items: Item[]
   })).filter((g) => g.items.length > 0);
 }
 
-// One row per item in an inset group, most urgent first. Groups
-// only make sense while the list is ordered by due date. Items that
-// have ended leave it for a collapsed group at the bottom, history kept.
-export function ItemCompactList({
+// Every item as a row or a tile. Rows ordered by due date get due groups;
+// tiles run on, since a group of one would leave its line of the grid empty.
+// Items that have ended leave for a collapsed group at the bottom, history
+// kept.
+export function ItemGroups({
   items,
+  layout,
   selectedId,
   grouped,
 }: {
   items: Item[];
+  layout: GroupLayout;
   selectedId?: string | null;
   grouped: boolean;
 }) {
@@ -47,15 +53,32 @@ export function ItemCompactList({
           {group.label && (
             <h2 className="px-1 text-caption2 font-medium uppercase tracking-widest text-faint">{group.label}</h2>
           )}
-          <ItemGroup items={group.items} selectedId={selectedId} />
+          <ItemGroup items={group.items} layout={layout} selectedId={selectedId} />
         </section>
       ))}
-      {ended.length > 0 && <EndedGroup items={ended} selectedId={selectedId} />}
+      {ended.length > 0 && <EndedGroup items={ended} layout={layout} selectedId={selectedId} />}
     </div>
   );
 }
 
-function ItemGroup({ items, selectedId }: { items: Item[]; selectedId?: string | null }) {
+interface GroupProps {
+  items: Item[];
+  layout: GroupLayout;
+  selectedId?: string | null;
+}
+
+function ItemGroup({ items, layout, selectedId }: GroupProps) {
+  if (layout === "gallery") {
+    return (
+      <div className="@container">
+        <ul className="grid grid-cols-2 gap-x-4 gap-y-5 @lg:grid-cols-3">
+          {items.map((item) => (
+            <ItemCard key={item.id} item={item} selected={item.id === selectedId} />
+          ))}
+        </ul>
+      </div>
+    );
+  }
   return (
     <ul className="overflow-hidden rounded-2xl bg-card ring-1 ring-foreground/10">
       {items.map((item) => (
@@ -65,7 +88,7 @@ function ItemGroup({ items, selectedId }: { items: Item[]; selectedId?: string |
   );
 }
 
-function EndedGroup({ items, selectedId }: { items: Item[]; selectedId?: string | null }) {
+function EndedGroup({ items, layout, selectedId }: GroupProps) {
   // Opens by itself when the open item is in it, so the selection is visible.
   const [open, setOpen] = useState(false);
   const expanded = open || items.some((item) => item.id === selectedId);
@@ -83,7 +106,7 @@ function EndedGroup({ items, selectedId }: { items: Item[]; selectedId?: string 
           <span className="ml-auto tabular-nums">{items.length}</span>
         </button>
       </h2>
-      {expanded && <ItemGroup items={items} selectedId={selectedId} />}
+      {expanded && <ItemGroup items={items} layout={layout} selectedId={selectedId} />}
     </section>
   );
 }

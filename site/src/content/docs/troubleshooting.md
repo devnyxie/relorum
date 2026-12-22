@@ -19,11 +19,16 @@ browse over plain HTTP, the browser drops the cookie. Make them match.
 
 ## Connecting a bank fails
 
-- **"Redirect URL not allowed" at Enable Banking:** the application's
-  redirect URL must be exactly `PUBLIC_URL` + `/api/bank/callback`.
+- **"Redirect URL not allowed" or "unsupported schema" at Enable
+  Banking:** the application's redirect URL must be exactly `PUBLIC_URL` +
+  `/api/bank/callback`, and start with `https://`. Without an HTTPS address,
+  see [HTTPS and remote access](../https/).
 - **Bank sync is off in Settings › Instance › Status:** check
   `ENABLE_BANKING_APP_ID`, and that `secrets/enablebanking.pem` exists and
   belongs to that application.
+- **"Permission denied" moving the key into `secrets/`:** Docker created
+  the folder when Relorum first started without it. Take it back with
+  `sudo chown "$USER" secrets`.
 - **An account is missing:** in restricted mode, only accounts linked in the
   Enable Banking control panel can be read. Link it there, then renew the
   bank in Relorum.

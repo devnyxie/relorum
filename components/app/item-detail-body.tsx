@@ -3,9 +3,11 @@
 import { useEffect, useId, useState } from "react";
 import { openEnding } from "@/lib/domain";
 import type { ItemDetailProps } from "@/lib/use-item-detail";
+import { itemPhotos } from "@/lib/items-api";
 import { saveWithFeedback } from "@/lib/save";
 import { cn } from "@/lib/utils";
 import { LinkBankDialog } from "./link-bank/link-bank-dialog";
+import { DetailCover } from "./detail-cover";
 import { DetailSection } from "./detail-layout";
 import { IconPickerModal } from "./icon-picker-modal";
 import { useDeleteItem } from "./item-delete";
@@ -16,6 +18,7 @@ import { AddStockForm, type HeadingActions, StandardHeading, TouchHeading } from
 import { ItemHistory } from "./item-history";
 import { ItemMetrics } from "./item-metrics";
 import { EndBanner, EndDialog, resumeItem } from "./item-ending";
+import { itemColor } from "./item-icon";
 import { ItemNotices } from "./item-notices";
 import { ChargeQuestions } from "./charge-questions";
 import { ItemNotesField } from "./item-notes-field";
@@ -35,6 +38,7 @@ const OTHERWISE = "pointer-coarse:@max-3xl:hidden";
 export function ItemDetailBody({
   item,
   variant,
+  active = true,
   onClose,
   onOpenFull,
   onLog,
@@ -52,6 +56,8 @@ export function ItemDetailBody({
   onUpdateRule,
   onAddCharges,
   onSetIcon,
+  onSetPhoto,
+  onRemovePhoto,
   onSetPinned,
   onEnd,
   onChangeEnding,
@@ -59,6 +65,8 @@ export function ItemDetailBody({
   onResume,
 }: ItemDetailProps & {
   variant: ItemDetailVariant;
+  // False while a drawer keeps its last item for the exit.
+  active?: boolean;
   onClose?: () => void;
   onOpenFull?: () => void;
 }) {
@@ -70,6 +78,8 @@ export function ItemDetailBody({
   const { scrolled, onScroll } = useScrolled();
   const { requestDelete, dialog: deleteDialog } = useDeleteItem(item, onDelete);
   const notesId = useId();
+  const page = variant === "page";
+  const framed = !!item.photo;
   const over = item.lifecycle !== "active";
   const canEnd = !openEnding(item);
 
@@ -97,6 +107,18 @@ export function ItemDetailBody({
   // An item that's over steps its numbers and record back; its notes don't.
   const quiet = cn("flex flex-col gap-7 transition-[opacity,filter]", over && "opacity-55 saturate-0");
 
+  const cover = (
+    <DetailCover
+      key={item.id}
+      photo={item.photo ? { ...item.photo, src: itemPhotos.url(item.id, item.photo, "full") } : null}
+      color={itemColor(item)}
+      active={active}
+      onSet={onSetPhoto}
+      onRemove={onRemovePhoto}
+      className={cn(over && "saturate-0", page && "rounded-2xl", !page && framed && "mx-5 w-[calc(100%-2.5rem)]")}
+    />
+  );
+
   return (
     <div className="@container flex min-w-0 flex-1 flex-col overflow-y-auto" onScroll={onScroll}>
       <ItemDetailHeader
@@ -109,11 +131,19 @@ export function ItemDetailBody({
         onSetPinned={onSetPinned}
         onEnd={canEnd ? () => setEnding({}) : undefined}
       />
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-7 px-4 pb-10 pt-4 @3xl:px-8 @3xl:pt-8">
-        <div className={TOUCH_NARROW}>
+      {!page && cover}
+      <div
+        className={cn(
+          "mx-auto flex w-full max-w-4xl flex-col gap-7 px-5 pb-10 @3xl:px-8",
+          (page || framed) && "pt-5",
+          page && "[--detail-edge:var(--background)]",
+        )}
+      >
+        {page && <div className={framed ? "-mb-2" : "-mb-7"}>{cover}</div>}
+        <div className={cn(TOUCH_NARROW, page && "px-4")}>
           <TouchHeading item={item} actions={actions} />
         </div>
-        <div className={OTHERWISE}>
+        <div className={cn(OTHERWISE, page && "px-4")}>
           <StandardHeading item={item} actions={actions} />
         </div>
 

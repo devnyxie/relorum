@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { CircleStop, ExternalLink, Loader2, PiggyBank, Search, ShoppingBag, Trash2, Undo2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,6 @@ import { Select } from "@/components/ui/select";
 import { useAppState } from "@/lib/app-state";
 import { formatPrice, toISO, withYear } from "@/lib/domain";
 import { toIconPatchBody, type IconSelection } from "@/lib/icon-selection";
-import { numericInput } from "@/lib/numeric-input";
 import { saveWithFeedback } from "@/lib/save";
 import { displayName } from "@/lib/transaction-display";
 import { useConfirm } from "@/lib/use-confirm";
@@ -19,21 +18,20 @@ import { useTransactionSearch } from "@/lib/use-transaction-search";
 import { cn } from "@/lib/utils";
 import { priceChange } from "@/lib/wish-afford";
 import { wishPaceCaption } from "@/lib/wish-pace";
-import { currentPrice, PRIORITY_LABEL, stageOf, wishFields, type Wish, type WishFields } from "@/lib/wishes-api";
+import { currentPrice, PRIORITY_LABEL, stageOf, wishFields, wishPhotos, type Wish, type WishFields } from "@/lib/wishes-api";
 import { AnimatedNumber } from "../animated-number";
 import { ApproxPrimary } from "../approx-primary";
 import { AutosaveSelect, AutosaveText, editableValueClass } from "../autosave-field";
 import { DateField } from "../date-field";
+import { DetailCover } from "../detail-cover";
 import { DetailHero, DetailIdentity, DetailSection, DetailTypeLabel } from "../detail-layout";
 import { DetailSheet } from "../detail-sheet";
 import { IconPickerModal } from "../icon-picker-modal";
-import { MoneyAddon } from "../money-addon";
 import { AutosaveNoteField } from "../note-field";
 import { SettingsRow, SettingsSection } from "../settings/settings-list";
 import { SheetToolbar, useScrolled } from "../sheet-toolbar";
 import { affordSentence, NOTE_PLACEHOLDER, useAffordability } from "./wish-parts";
-import { photoAspect, PhotoFill, WishIcon } from "./wish-picture";
-import { WishPhotoField } from "./wish-photo-field";
+import { washColor, WishIcon } from "./wish-picture";
 import { wishSegments } from "./wish-holdings";
 import { WishProgressBar } from "./wish-progress-bar";
 import { useHoldingsEditor, useSetTotal, WishSaving } from "./wish-saving";
@@ -62,7 +60,7 @@ function stageLabel(wish: Wish) {
 }
 
 function WishDetailBody({ wish, open, onClose }: { wish: Wish; open: boolean; onClose: () => void }) {
-  const { updateWish, dropWish, reopenWish, stopSaving, deleteWish, money, accounts } = useAppState();
+  const { updateWish, dropWish, reopenWish, stopSaving, deleteWish, setWishPhoto, removeWishPhoto, money, accounts } = useAppState();
   const { confirm, dialog } = useConfirm();
   const { scrolled, onScroll } = useScrolled();
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
@@ -123,6 +121,7 @@ function WishDetailBody({ wish, open, onClose }: { wish: Wish; open: boolean; on
       {totalDialog}
       <SheetToolbar
         scrolled={scrolled}
+        overCover={!wish.photo}
         onClose={onClose}
         leading={null}
         menu={
@@ -154,17 +153,25 @@ function WishDetailBody({ wish, open, onClose }: { wish: Wish; open: boolean; on
           </>
         }
       />
-      <div className="mx-auto flex w-full max-w-xl flex-col gap-7 px-5 pb-8 pt-2 md:px-8">
-        {wish.photo && <PhotoSection wish={wish} active={open} />}
+      <DetailCover
+        photo={wish.photo ? { ...wish.photo, src: wishPhotos.url(wish.id, wish.photo, "full") } : null}
+        color={washColor(wish)}
+        active={open}
+        onSet={(file) => setWishPhoto(wish.id, file)}
+        onRemove={() => removeWishPhoto(wish.id)}
+        className={cn(wish.photo && "mx-5 w-[calc(100%-2.5rem)] md:mx-8 md:w-[calc(100%-4rem)]")}
+      />
+      <div className={cn("mx-auto flex w-full max-w-xl flex-col gap-7 px-5 pb-8 md:px-8", wish.photo && "pt-5")}>
         <DetailIdentity
+          underFrame={!!wish.photo}
           icon={
             <button
               type="button"
               onClick={() => setIconPickerOpen(true)}
               aria-label="Choose icon"
-              className="block rounded-xl transition-transform active:scale-95"
+              className="block rounded-2xl transition-transform active:scale-95"
             >
-              <WishIcon wish={wish} size="lg" className={cn(stage === "done" && "opacity-60")} />
+              <WishIcon wish={wish} size={wish.photo ? "lg" : "xl"} className={cn(stage === "done" && "opacity-60")} />
             </button>
           }
           name={
@@ -199,14 +206,13 @@ function WishDetailBody({ wish, open, onClose }: { wish: Wish; open: boolean; on
                   onSave={(value) => setTotal(Number(value))}
                   ariaLabel="Set aside so far"
                   appearance="plain"
-                  className="-ml-2"
                 />
               ) : wish.holdings.length > 1 ? (
                 <button
                   type="button"
                   onClick={holdings.open}
                   aria-label="Edit where it's set aside"
-                  className={cn(editableValueClass, "-ml-2")}
+                  className={editableValueClass}
                 >
                   <AnimatedNumber value={progress} currency={currency} delay={0.15} />
                 </button>
@@ -214,13 +220,23 @@ function WishDetailBody({ wish, open, onClose }: { wish: Wish; open: boolean; on
                 <AnimatedNumber value={progress} currency={currency} delay={0.15} />
               )
             }
-            unit={price != null ? `of ${formatPrice(price, currency)}` : "set aside"}
+            unit={
+              price != null ? (
+                <>
+                  of <WishPrice wish={wish} />
+                </>
+              ) : (
+                <>
+                  set aside · <WishPrice wish={wish} />
+                </>
+              )
+            }
             visual={price != null && <WishProgressBar progress={progress} target={price} segments={wishSegments(wish, accounts)} className="h-2" />}
             caption={caption}
           />
         ) : (
           <DetailHero
-            value={price != null ? formatPrice(price, currency) : <span className="text-muted-foreground">No price</span>}
+            value={<WishPrice wish={wish} />}
             unit={
               price != null && (
                 <>
@@ -250,8 +266,8 @@ function WishDetailBody({ wish, open, onClose }: { wish: Wish; open: boolean; on
         )}
 
         <SettingsSection title="Details">
-          <SettingsRow label="Price">
-            <PriceField wish={wish} />
+          <SettingsRow label="Currency" description="Changing it converts the price at today's rate.">
+            <CurrencyField wish={wish} />
           </SettingsRow>
           <SettingsRow label="Priority">
             <AutosaveSelect
@@ -299,8 +315,6 @@ function WishDetailBody({ wish, open, onClose }: { wish: Wish; open: boolean; on
           </SettingsRow>
         </SettingsSection>
 
-        {!wish.photo && <PhotoSection wish={wish} active={open} />}
-
         <AutosaveNoteField note={wish.notes} onSave={(notes) => save({ notes: notes || undefined })} placeholder={NOTE_PLACEHOLDER} />
 
         {wish.prices.length > 1 && <PriceHistory wish={wish} />}
@@ -317,75 +331,45 @@ function WishDetailBody({ wish, open, onClose }: { wish: Wish; open: boolean; on
   );
 }
 
-// Leads the sheet once there is one; until then a quiet spot to add it.
-function PhotoSection({ wish, active }: { wish: Wish; active: boolean }) {
-  const { setWishPhoto, removeWishPhoto } = useAppState();
-  const [busy, setBusy] = useState(false);
-  const run = useCallback(async (work: () => Promise<unknown>) => {
-    setBusy(true);
-    await saveWithFeedback(work);
-    setBusy(false);
-  }, []);
-  const pick = useCallback((file: File) => run(() => setWishPhoto(wish.id, file)), [run, setWishPhoto, wish.id]);
-
+// Today's price, edited where it's shown like the name. Each change is a
+// point in the price history.
+function WishPrice({ wish }: { wish: Wish }) {
+  const { setWishPrice } = useAppState();
+  const price = currentPrice(wish);
   return (
-    <WishPhotoField
-      active={active}
-      busy={busy}
-      onPick={pick}
-      onRemove={() => run(() => removeWishPhoto(wish.id))}
-      preview={
-        wish.photo && (
-          // An explicit width: with an auto one, max-h shrinks a tall photo's width through its aspect ratio.
-          <div className="max-h-[60vh] w-full" style={{ aspectRatio: photoAspect(wish.photo) }}>
-            <PhotoFill wish={wish} photo={wish.photo} size="full" className="size-full" />
-          </div>
-        )
-      }
+    <AutosaveText
+      value={price != null ? String(price) : ""}
+      format={(v) => formatPrice(Number(v), wish.currency)}
+      numeric="decimal"
+      emptyLabel="Add a price"
+      parse={(raw) => {
+        const parsed = Number(raw.trim());
+        return raw.trim() === "" || Number.isNaN(parsed) || parsed <= 0 ? null : raw.trim();
+      }}
+      onSave={(v) => setWishPrice(wish.id, Number(v))}
+      ariaLabel="Price"
+      appearance="plain"
+      className="tabular-nums"
     />
   );
 }
 
-// Today's price; changing the currency restates every price at today's
-// rate, the money set aside stays as it is.
-function PriceField({ wish }: { wish: Wish }) {
-  const { setWishPrice, updateWish } = useAppState();
-  const price = currentPrice(wish);
-  const [amount, setAmount] = useState(price != null ? String(price) : "");
-  const options = useCurrencyOptions(wish.currency, { byCode: true });
-  const parsed = parseFloat(amount);
-  const valid = !Number.isNaN(parsed) && parsed > 0;
-
-  function commit() {
-    if (!valid || parsed === price) return;
-    saveWithFeedback(() => setWishPrice(wish.id, parsed));
-  }
-
+// Restates every price at today's rate; the money set aside stays as it is.
+function CurrencyField({ wish }: { wish: Wish }) {
+  const { updateWish } = useAppState();
+  const options = useCurrencyOptions(wish.currency);
   return (
-    <div className="flex items-center gap-2">
-      <InputGroup className="w-32">
-        <MoneyAddon currency={wish.currency} />
-        <InputGroupInput
-          aria-label="Price"
-          value={amount}
-          {...numericInput("decimal", setAmount)}
-          onBlur={commit}
-          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-          placeholder="0"
-        />
-      </InputGroup>
-      <Select
-        searchable
-        options={options}
-        value={wish.currency}
-        onChange={(next) =>
-          next !== wish.currency && saveWithFeedback(() => updateWish(wish.id, { ...wishFields(wish), currency: next }))
-        }
-        searchPlaceholder="Search currencies"
-        ariaLabel="Currency"
-        className="w-24"
-      />
-    </div>
+    <Select
+      searchable
+      options={options}
+      value={wish.currency}
+      onChange={(next) =>
+        next !== wish.currency && saveWithFeedback(() => updateWish(wish.id, { ...wishFields(wish), currency: next }))
+      }
+      searchPlaceholder="Search currencies"
+      ariaLabel="Currency"
+      className="w-44"
+    />
   );
 }
 

@@ -317,3 +317,27 @@ func TestRenameBankFedItem_KeepsChargePrice(t *testing.T) {
 		t.Errorf("manual item without price: err = %v, want ErrPriceRequired", err)
 	}
 }
+
+// A manual item can be re-priced in another currency; one that follows a
+// bill keeps the bill's.
+func TestSetCurrency_ManualOnly(t *testing.T) {
+	f := newBankFixture(t)
+	price := 40.0
+	manualID, err := items.CadenceCreate(f.db, f.userID, "subscription", "Manual", "PLN", sql.NullString{}, &price, 30, f.today, "auto")
+	if err != nil {
+		t.Fatalf("CadenceCreate: %v", err)
+	}
+	if err := items.SetCurrency(f.db, f.userID, manualID, "EUR"); err != nil {
+		t.Fatalf("SetCurrency manual: %v", err)
+	}
+	if got := f.load(manualID); got.Currency != "EUR" {
+		t.Errorf("currency = %q, want EUR", got.Currency)
+	}
+
+	interval := 30.0
+	seriesID, _ := f.series(uuid.NullUUID{}, 55, &interval, 31, 1)
+	followed := f.item("obligation", items.BankSource{SeriesID: valid(seriesID)})
+	if err := items.SetCurrency(f.db, f.userID, followed.ID, "EUR"); err != items.ErrCurrencyFromBank {
+		t.Errorf("followed item: err = %v, want ErrCurrencyFromBank", err)
+	}
+}

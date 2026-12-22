@@ -10,7 +10,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Relorum",
+  title: { default: "Relorum", template: "Relorum · %s" },
   description: "Your money at a glance, without opening your bank's app.",
   icons: {
     icon: "/icon.svg",

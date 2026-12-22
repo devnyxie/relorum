@@ -25,7 +25,7 @@ import { IconTooltip } from "@/components/ui/tooltip";
 import { AutosaveText } from "./autosave-field";
 import { EditorActions } from "./editor-actions";
 import { type EditPayload, buildEditPayload } from "./item-edit-payload";
-import { DetailTypeLabel } from "./detail-layout";
+import { DetailIdentity, DetailTypeLabel } from "./detail-layout";
 import { ItemIcon } from "./item-icon";
 import { ItemTagsField } from "./item-tags-field";
 import { MoneyAddon } from "./money-addon";
@@ -75,43 +75,40 @@ const LOG_LABEL: Record<ItemType, string> = {
 
 // Icon, name, then what kind of thing it is and its tags - the one place
 // tags show and change.
-function Identity({ item, actions, centered }: { item: Item; actions: HeadingActions; centered?: boolean }) {
+function Identity({ item, actions }: { item: Item; actions: HeadingActions }) {
   const meta = TYPE_META[item.type];
   return (
-    <div className={cn("flex min-w-0 gap-3", centered ? "flex-col items-center text-center" : "items-center")}>
-      <IconButton item={item} onPick={actions.onPickIcon} size={centered ? "xl" : "md"} />
-      <div className={cn("flex min-w-0 flex-1 flex-col gap-1", centered ? "items-center" : "items-start")}>
-        <NameField item={item} onEdit={actions.onEdit} className={cn("max-w-full text-title2", centered ? "text-center" : "-ml-2")} />
-        <div className={cn("flex flex-wrap items-center gap-x-1 gap-y-1.5", centered && "justify-center")}>
+    <DetailIdentity
+      underFrame={!!item.photo}
+      icon={
+        <button
+          type="button"
+          onClick={actions.onPickIcon}
+          aria-label="Choose icon"
+          className={cn("block rounded-2xl transition-transform active:scale-95", item.lifecycle !== "active" && "saturate-0")}
+        >
+          <ItemIcon item={item} size={item.photo ? "lg" : "xl"} />
+        </button>
+      }
+      name={<NameField item={item} onEdit={actions.onEdit} />}
+      meta={
+        <>
           <DetailTypeLabel label={meta.label} color={meta.colorVar} />
-          <ItemTagsField item={item} className={centered ? "justify-center" : undefined} />
-        </div>
-      </div>
-    </div>
+          <ItemTagsField item={item} />
+        </>
+      }
+    />
   );
 }
 
-function IconButton({ item, onPick, size }: { item: Item; onPick: () => void; size: "md" | "xl" }) {
-  return (
-    <button
-      type="button"
-      onClick={onPick}
-      aria-label="Choose icon"
-      className={cn("block shrink-0 rounded-xl transition-transform active:scale-95", item.lifecycle !== "active" && "saturate-0")}
-    >
-      <ItemIcon item={item} size={size} />
-    </button>
-  );
-}
-
-function NameField({ item, onEdit, className }: { item: Item; onEdit: HeadingActions["onEdit"]; className?: string }) {
+function NameField({ item, onEdit }: { item: Item; onEdit: HeadingActions["onEdit"] }) {
   return (
     <AutosaveText
       value={item.name}
       onSave={(name) => onEdit(buildEditPayload(item, { name }))}
       ariaLabel="Item name"
       appearance="plain"
-      className={cn("font-bold tracking-tight text-foreground", className)}
+      className="text-title2 font-bold tracking-tight text-foreground"
     />
   );
 }
@@ -145,7 +142,7 @@ export function StandardHeading({ item, actions }: { item: Item; actions: Headin
   ].filter(Boolean);
 
   return (
-    <header className="flex flex-col gap-4 @3xl:flex-row @3xl:items-center @3xl:justify-between @3xl:gap-6">
+    <header className="flex flex-col gap-4 @3xl:flex-row @3xl:items-end @3xl:justify-between @3xl:gap-6">
       <Identity item={item} actions={actions} />
       <div className={cn("shrink-0 flex-wrap items-center gap-1.5", buttons.length ? "flex" : "hidden @3xl:flex")}>
         {buttons}
@@ -169,7 +166,7 @@ export function StandardHeading({ item, actions }: { item: Item; actions: Headin
   );
 }
 
-// A phone: the item centred, then round actions sized for a thumb - only
+// A phone: the item, then round actions sized for a thumb - only
 // what can be done right now, each named by what it does. A bank-followed
 // item logs itself, so it has no Log or Link here.
 export function TouchHeading({ item, actions }: { item: Item; actions: HeadingActions }) {
@@ -216,7 +213,7 @@ export function TouchHeading({ item, actions }: { item: Item; actions: HeadingAc
 
   return (
     <div className="flex flex-col gap-5">
-      <Identity item={item} actions={actions} centered />
+      <Identity item={item} actions={actions} />
       <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${buttons.length}, minmax(0, 1fr))` }}>
         {buttons}
       </div>

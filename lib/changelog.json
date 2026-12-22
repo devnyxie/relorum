@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.5.0",
+    "date": "2026-12-22",
+    "title": "Photos for tracked items, saved views and simpler docs",
+    "highlights": [
+      "Tracked items can have a photo, shown as a banner in the item drawer, and Tracked can show as a list, a gallery or a table",
+      "Each page's layout and sort sit behind one View button and are remembered per account, on every device",
+      "Settings opens as a list at phone width, and sign-in, sign-up and password reset share one set of forms",
+      "One install guide on relorum.com with bank access as an optional step, plus a checklist for changing the address",
+      "The docs open on the introduction at relorum.com, with sharper paintings and a new heading font"
+    ]
+  },
+  {
     "version": "1.4.1",
     "date": "2026-12-21",
     "title": "Wishlist tabs, sharper categories, cash and transfers",

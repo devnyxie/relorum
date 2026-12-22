@@ -18,18 +18,22 @@ import (
 	"github.com/devnyxie/relorum/fx"
 	"github.com/devnyxie/relorum/iconkey"
 	"github.com/devnyxie/relorum/moneyfmt"
+	"github.com/devnyxie/relorum/photos"
 	"github.com/devnyxie/relorum/user"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )
 
 type Service struct {
-	DB *sql.DB
-	FX *fx.Service
+	DB     *sql.DB
+	FX     *fx.Service
+	Photos photos.Handlers
 }
 
 func NewService(db *sql.DB, fxSvc *fx.Service) *Service {
-	return &Service{DB: db, FX: fxSvc}
+	s := &Service{DB: db, FX: fxSvc}
+	s.Photos = photos.Handlers{DB: db, Table: photos.Wishes, Respond: s.respond}
+	return s
 }
 
 const maxNotesLength = 1000
@@ -91,16 +95,16 @@ type outcome struct {
 }
 
 type wishResponse struct {
-	ID           uuid.UUID  `json:"id"`
-	Name         string     `json:"name"`
-	Notes        *string    `json:"notes,omitempty"`
-	URL          *string    `json:"url,omitempty"`
-	Priority     string     `json:"priority"`
-	IconKey      *string    `json:"iconKey,omitempty"`
-	CustomIconID *uuid.UUID `json:"customIconId,omitempty"`
-	Photo        *photoMeta `json:"photo,omitempty"`
-	DecideAfter  *string    `json:"decideAfter,omitempty"`
-	CreatedAt    string     `json:"createdAt"`
+	ID           uuid.UUID    `json:"id"`
+	Name         string       `json:"name"`
+	Notes        *string      `json:"notes,omitempty"`
+	URL          *string      `json:"url,omitempty"`
+	Priority     string       `json:"priority"`
+	IconKey      *string      `json:"iconKey,omitempty"`
+	CustomIconID *uuid.UUID   `json:"customIconId,omitempty"`
+	Photo        *photos.Meta `json:"photo,omitempty"`
+	DecideAfter  *string      `json:"decideAfter,omitempty"`
+	CreatedAt    string       `json:"createdAt"`
 	// Prices, progress and pace are in Currency; PrimaryRate converts them
 	// to the primary currency at today's rate, nil when unrated. Prices are
 	// oldest first: the last is the current one.
@@ -160,7 +164,7 @@ func (s *Service) fetchRows(ctx context.Context, userID uuid.UUID, only uuid.Nul
 		        ws.account_id, a.currency, ws.amount, ws.mode, ws.day_of_month, ws.active, ws.last_fired_month,
 		        o.kind, o.decided_on,
 		        t.id, COALESCE(t.clean_merchant_name, t.counterparty_name, t.description, ''), t.amount, t.currency, t.booking_date,
-		        ph.width, ph.height, ph.tint, ph.plain, ph.updated_at
+		        `+photos.Columns+`
 		 FROM wishes w
 		 LEFT JOIN wish_price_now p ON p.wish_id = w.id
 		 LEFT JOIN wish_schedules ws ON ws.wish_id = w.id
@@ -185,25 +189,19 @@ func (s *Service) fetchRows(ctx context.Context, userID uuid.UUID, only uuid.Nul
 		var decideAfter, decidedOn, txDate sql.NullTime
 		var txAmount sql.NullFloat64
 		var createdAt time.Time
-		var photoW, photoH sql.NullInt64
-		var photoTint sql.NullString
-		var photoPlain sql.NullBool
-		var photoAt sql.NullTime
-		if err := rows.Scan(&w.ID, &w.Name, &notes, &url, &w.Priority, &iconKey, &customIconID, &decideAfter, &createdAt,
+		var photo photos.Row
+		if err := rows.Scan(append([]any{&w.ID, &w.Name, &notes, &url, &w.Priority, &iconKey, &customIconID, &decideAfter, &createdAt,
 			&w.Currency, &r.targetDate, &r.price,
 			&r.scheduleAccount, &r.scheduleCurr, &r.scheduleAmount, &r.scheduleMode, &r.scheduleDay, &r.scheduleActive, &r.lastFiredMonth,
 			&kind, &decidedOn,
-			&txID, &txName, &txAmount, &txCurrency, &txDate,
-			&photoW, &photoH, &photoTint, &photoPlain, &photoAt); err != nil {
+			&txID, &txName, &txAmount, &txCurrency, &txDate}, photo.Dest()...)...); err != nil {
 			return nil, err
 		}
 		w.Notes, w.URL, w.IconKey, w.CustomIconID = optString(notes), optString(url), optString(iconKey), optUUID(customIconID)
 		w.DecideAfter, w.TargetDate = optDate(decideAfter), optDate(r.targetDate)
 		w.CreatedAt = createdAt.Format(time.DateOnly)
 		w.Prices, w.Contributions = []price{}, []contribution{}
-		if photoAt.Valid {
-			w.Photo = &photoMeta{Width: int(photoW.Int64), Height: int(photoH.Int64), Tint: photoTint.String, Plain: photoPlain.Bool, Version: photoVersion(photoAt.Time)}
-		}
+		w.Photo = photo.Meta()
 		if kind.Valid {
 			w.Outcome = &outcome{Kind: kind.String, DecidedOn: decidedOn.Time.Format(time.DateOnly)}
 			if txID.Valid {

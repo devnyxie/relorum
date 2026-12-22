@@ -1,0 +1,45 @@
+---
+// The app's screenshot framed over a painting: the site's front image.
+import { Image, getImage } from "astro:assets";
+import expenses from "../assets/expenses.png";
+import expensesPhone from "../assets/expenses-phone.png";
+import { PAINTINGS } from "../lib/paintings";
+
+const backdrop = PAINTINGS.sunsetSnow;
+const wide = await getImage({ src: expenses, widths: [1000, 1600, 2400], format: "webp" });
+const phone = await getImage({ src: expensesPhone, widths: [600, 900], format: "webp" });
+---
+
+<figure class="group relative overflow-hidden rounded-2xl sm:rounded-3xl" data-pagefind-ignore>
+  <Image
+    src={backdrop.image}
+    alt=""
+    widths={[1000, 1600, 2400]}
+    sizes="(min-width: 1280px) calc(100vw - 17rem), 100vw"
+    quality={85}
+    loading="eager"
+    class="absolute inset-0 size-full object-cover"
+    style={`object-position: ${backdrop.position}`}
+  />
+  <div class="relative px-4 pt-10 sm:px-14 sm:pt-16">
+    <div
+      class="mx-auto max-h-[30rem] w-[82%] overflow-hidden rounded-t-[1.75rem] border border-b-0 border-white/15 shadow-[0_-10px_60px_rgba(0,0,0,0.35)] sm:max-h-none sm:w-full sm:rounded-t-xl"
+    >
+      <picture>
+        <source media="(min-width: 640px)" srcset={wide.srcSet.attribute} sizes="(min-width: 1280px) calc(100vw - 24rem), 92vw" />
+        <source srcset={phone.srcSet.attribute} sizes="82vw" />
+        <img
+          src={wide.src}
+          alt="Relorum's Expenses page: balance across a bank and cash, what's free to save, spending by category and a savings goal."
+          class="block h-auto w-full"
+          loading="eager"
+        />
+      </picture>
+    </div>
+  </div>
+  <figcaption
+    class="absolute right-3 bottom-3 rounded-md bg-background/85 px-2 py-1 text-[11px] text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
+  >
+    Behind it: <cite class="italic">{backdrop.title}</cite>, {backdrop.artist}, {backdrop.year}
+  </figcaption>
+</figure>

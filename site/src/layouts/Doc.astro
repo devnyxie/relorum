@@ -8,15 +8,14 @@ import SearchButton from "../components/SearchButton.astro";
 import ThemeToggle from "../components/ThemeToggle.astro";
 import Banner from "../components/Banner.astro";
 import Toc from "../components/Toc.astro";
-import { GITHUB_URL, type Doc, type NavGroup } from "../lib/nav";
+import { GITHUB_URL, docHref, type Doc, type NavGroup } from "../lib/nav";
 import type { Painting } from "../lib/paintings";
 
 interface Props {
   title: string;
   description: string;
   groups: NavGroup[];
-  painting: Painting;
-  bannerSize?: "tall" | "short";
+  painting?: Painting;
   current?: string;
   headings?: MarkdownHeading[];
   editUrl?: string;
@@ -28,7 +27,6 @@ const {
   description,
   groups,
   painting,
-  bannerSize = "short",
   current,
   headings = [],
   editUrl,
@@ -37,7 +35,7 @@ const {
 } = Astro.props;
 ---
 
-<Base title={current ? `${title} · Relorum docs` : title} description={description}>
+<Base title={Astro.slots.has("hero") ? title : `${title} · Relorum docs`} description={description}>
   <div class="xl:grid xl:grid-cols-[17rem_minmax(0,1fr)]">
     <aside class="hidden xl:block">
       <div class="sticky top-0 flex h-dvh flex-col gap-5 border-r px-5 pt-8 pb-4">
@@ -96,16 +94,21 @@ const {
         </div>
       </header>
 
-      <Banner painting={painting} size={bannerSize} />
+      {painting && <Banner painting={painting} />}
+      <slot name="hero" />
 
       <div class="mx-auto flex max-w-[66rem] gap-12 px-5 sm:px-8 xl:px-12">
         <article class="min-w-0 flex-1 pt-10 pb-16 xl:max-w-[44rem]" data-pagefind-body>
-          <header class="mb-10">
-            <h1 class="font-serif text-[2.75rem] leading-[1.05] tracking-tight text-foreground sm:text-5xl" data-pagefind-meta="title">
-              {title}
-            </h1>
-            <p class="mt-4 text-lg text-pretty text-muted-foreground">{description}</p>
-          </header>
+          {
+            !Astro.slots.has("hero") && (
+              <header class="mb-10">
+                <h1 class="font-display text-[2.75rem] leading-[1.05] tracking-tight text-foreground sm:text-5xl" data-pagefind-meta="title">
+                  {title}
+                </h1>
+                <p class="mt-4 text-lg text-pretty text-muted-foreground">{description}</p>
+              </header>
+            )
+          }
 
           <div class="prose"><slot /></div>
 
@@ -115,7 +118,7 @@ const {
                 <div class="grid gap-3 sm:grid-cols-2">
                   {prev ? (
                     <a
-                      href={`/docs/${prev.id}/`}
+                      href={docHref(prev.id)}
                       class="group rounded-lg border px-4 py-3 no-underline transition-colors hover:border-border-strong"
                     >
                       <span class="flex items-center gap-1 text-xs text-muted-foreground">
@@ -128,7 +131,7 @@ const {
                   )}
                   {next && (
                     <a
-                      href={`/docs/${next.id}/`}
+                      href={docHref(next.id)}
                       class="group rounded-lg border px-4 py-3 text-right no-underline transition-colors hover:border-border-strong"
                     >
                       <span class="flex items-center justify-end gap-1 text-xs text-muted-foreground">

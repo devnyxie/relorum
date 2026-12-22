@@ -10,6 +10,8 @@ export type EditPayload = {
   intervalMinDays?: number;
   intervalMaxDays?: number;
   price?: number;
+  // A manual item's; the price sent is in its current currency.
+  currency?: string;
   planningVisibility?: PlanningVisibility;
 };
 
@@ -25,6 +27,7 @@ export function buildEditPayload(item: Item, overrides: Partial<EditPayload>): E
     intervalMinDays: showRange ? (overrides.intervalMinDays ?? item.intervalMinDays ?? item.avgIntervalDays) : undefined,
     intervalMaxDays: showRange ? (overrides.intervalMaxDays ?? item.intervalMaxDays ?? item.avgIntervalDays) : undefined,
     price: linked ? undefined : (overrides.price ?? item.price),
+    currency: linked ? undefined : (overrides.currency ?? item.currency),
     planningVisibility: overrides.planningVisibility ?? item.planningVisibility,
   };
 }

@@ -2,6 +2,7 @@ import { CADENCE_PRESETS } from "./interval";
 import type { Item, ItemType, PlanningVisibility } from "./domain";
 import { toIconPatchBody, type IconSelection } from "./icon-selection";
 import { apiRequest, apiUrl } from "./api-config";
+import { photoApi } from "./photos";
 
 const request = apiRequest;
 
@@ -83,6 +84,7 @@ export function updateItem(
     intervalMinDays?: number;
     intervalMaxDays?: number;
     price?: number;
+    currency?: string;
     planningVisibility?: PlanningVisibility;
   },
 ): Promise<Item> {
@@ -174,6 +176,8 @@ export function setItemIcon(itemId: string, selection: IconSelection): Promise<I
     body: JSON.stringify(toIconPatchBody(selection)),
   });
 }
+
+export const itemPhotos = photoApi<Item>((id) => `/items/${id}`);
 
 export interface CustomIcon {
   id: string;

@@ -59,9 +59,7 @@ export const PAINTINGS = {
 
 // Every docs page has its own painting; the build fails for one that doesn't.
 const DOC_PAINTINGS: Record<string, Painting> = {
-  introduction: PAINTINGS.mistRisingSunset,
   install: PAINTINGS.onTheNile,
-  "enable-banking": PAINTINGS.viewOfCotopaxi,
   "first-steps": PAINTINGS.smallBeachSunrise,
   configuration: PAINTINGS.newMexicoHills,
   "sign-in": PAINTINGS.vernetMorning,

@@ -7,17 +7,18 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ViewToggle, type ViewOption } from "@/components/ui/view-toggle";
 import { useAppState } from "@/lib/app-state";
 import { usePrimaryCurrency } from "@/lib/auth-context";
 import { formatWholePrice } from "@/lib/domain";
-import { useStoredChoice } from "@/lib/use-stored-choice";
 import { cn } from "@/lib/utils";
+import { useWishlistView, type WishlistLayout } from "@/lib/view-settings";
 import { affordability, byPriority } from "@/lib/wish-afford";
 import { currentPrice, stageOf, type Wish, type WishStage } from "@/lib/wishes-api";
 import { GLASS } from "../glass";
+import { GallerySkeleton } from "../gallery-skeleton";
 import { LoadError } from "../load-error";
 import { PageAddButton, PageHeader } from "../page-header";
+import { ViewChoice, ViewMenu, type ViewChoiceOption } from "../view-menu";
 import { WishCard, WishRow } from "./wish-parts";
 
 const STAGE_ORDER: Record<WishStage, number> = { saving: 0, wanted: 1, done: 2 };
@@ -39,18 +40,15 @@ const EMPTY: Record<WishStage, string> = {
   done: "Nothing bought or let go yet.",
 };
 
-const VIEWS = ["list", "gallery"] as const;
-type View = (typeof VIEWS)[number];
-
-const VIEW_OPTIONS: ViewOption<View>[] = [
-  { value: "list", label: "List view", Icon: List },
-  { value: "gallery", label: "Gallery view", Icon: LayoutGrid },
+const LAYOUTS: ViewChoiceOption<WishlistLayout>[] = [
+  { value: "gallery", label: "Gallery", Icon: LayoutGrid },
+  { value: "list", label: "List", Icon: List },
 ];
 
 export function WishlistApp() {
   const { wishes, wishesLoading, wishesFailed, refreshWishes, openWish, openAddWish } = useAppState();
   const [tab, setTab] = useState<Tab>("all");
-  const [view, setView] = useStoredChoice<View>("wishlist:view", VIEWS, "list");
+  const { layout, setLayout } = useWishlistView();
   const open = wishes.filter((w) => !w.outcome);
   const shown = wishes.filter((w) => tab === "all" || stageOf(w) === tab).sort(byStage);
   const count = (s: WishStage) => wishes.filter((w) => stageOf(w) === s).length;
@@ -62,7 +60,9 @@ export function WishlistApp() {
       <PageHeader section="wishlist" column="2xl" detail={open.length || undefined}>
         {wishes.length > 0 && (
           <>
-            <ViewToggle value={view} options={VIEW_OPTIONS} onChange={setView} />
+            <ViewMenu>
+              <ViewChoice label="Layout" value={layout} options={LAYOUTS} onChange={setLayout} />
+            </ViewMenu>
             <PageAddButton label="Add wish" onClick={openAddWish} />
           </>
         )}
@@ -70,7 +70,7 @@ export function WishlistApp() {
       {/* Stable gutter: tabs of different heights mustn't shift the page sideways. */}
       <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         {wishesLoading && wishes.length === 0 ? (
-          <WishlistSkeleton />
+          <WishlistSkeleton layout={layout} />
         ) : wishesFailed && wishes.length === 0 ? (
           <LoadError title="Couldn't load your wishlist" onRetry={refreshWishes} className="h-full" />
         ) : wishes.length === 0 ? (
@@ -93,7 +93,7 @@ export function WishlistApp() {
               <p key={tab} className="mx-auto max-w-sm animate-fade-in py-10 text-center text-footnote text-muted-foreground">
                 {EMPTY[tab]}
               </p>
-            ) : view === "gallery" ? (
+            ) : layout === "gallery" ? (
               <Gallery key={tab} wishes={shown} onOpen={openWish} dimmed={dimmed} />
             ) : (
               <Card key={tab} className={cn("py-1", GLASS)}>
@@ -192,17 +192,21 @@ function WishlistEmpty({ onAdd }: { onAdd: () => void }) {
   );
 }
 
-function WishlistSkeleton() {
+function WishlistSkeleton({ layout }: { layout: WishlistLayout }) {
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-5 p-6">
       <Skeleton className="h-24 w-full rounded-xl" />
-      <Card>
-        <CardContent className="flex flex-col gap-3">
-          {Array.from({ length: 4 }, (_, i) => (
-            <Skeleton key={i} className="h-12 w-full" />
-          ))}
-        </CardContent>
-      </Card>
+      {layout === "gallery" ? (
+        <GallerySkeleton />
+      ) : (
+        <Card>
+          <CardContent className="flex flex-col gap-3">
+            {Array.from({ length: 4 }, (_, i) => (
+              <Skeleton key={i} className="h-12 w-full" />
+            ))}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

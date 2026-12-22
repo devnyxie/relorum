@@ -14,6 +14,7 @@ import (
 	"github.com/devnyxie/relorum/user"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
+	"github.com/shopspring/decimal"
 )
 
 // This file is the HTTP layer for the tracked-item domain: parse params,
@@ -58,7 +59,7 @@ func mapItemError(c *echo.Context, err error) error {
 		return c.JSON(404, "item not found")
 	case errors.Is(err, items.ErrBadAmounts):
 		return c.JSON(400, err.Error())
-	case errors.Is(err, items.ErrRuleTaken), errors.Is(err, items.ErrChargeFromBank),
+	case errors.Is(err, items.ErrRuleTaken), errors.Is(err, items.ErrChargeFromBank), errors.Is(err, items.ErrCurrencyFromBank),
 		errors.Is(err, items.ErrAlreadyEnding), errors.Is(err, items.ErrNotEnding), errors.Is(err, items.ErrEnded),
 		errors.Is(err, items.ErrOverlap):
 		return c.JSON(409, err.Error())
@@ -480,8 +481,9 @@ type updateItemRequest struct {
 // PATCH /items/:id - wrapped in requireAuth. Name/page always
 // editable. Recurrence editing differs by type, same split as createItem
 // (intervalDays for subscription/obligation, min/max range for consumable/
-// durable); type itself stays locked. Tags have their own endpoint,
-// PUT /items/:id/tags.
+// durable); type itself stays locked. A manual item's currency can change:
+// the price sent is in the old one and is converted at today's rate. Tags
+// have their own endpoint, PUT /items/:id/tags.
 func (a *App) updateItem(c *echo.Context) error {
 	userID := userIDFromContext(c)
 	itemID, err := uuid.Parse(c.Param("id"))
@@ -515,20 +517,58 @@ func (a *App) updateItem(c *echo.Context) error {
 	}
 	today := a.userToday(userID)
 
+	price := req.Price
+	recurrency := req.Currency != "" && req.Currency != row.Currency
+	if recurrency {
+		ok, err := fx.Selectable(a.DB, req.Currency)
+		if err != nil {
+			log.Println("Error checking currency:", err)
+			return c.JSON(500, "internal server error")
+		}
+		if !ok {
+			return c.JSON(400, "unknown currency")
+		}
+		if price != nil {
+			converted, err := a.FX.Convert(c.Request().Context(), decimal.NewFromFloat(*price), row.Currency, req.Currency, today)
+			if errors.Is(err, fx.ErrNoRate) {
+				return c.JSON(400, "no exchange rate for that currency yet")
+			}
+			if err != nil {
+				log.Println("Error converting item price:", err)
+				return c.JSON(500, "internal server error")
+			}
+			amount := converted.Amount.InexactFloat64()
+			price = &amount
+		}
+	}
+
+	tx, err := a.DB.Begin()
+	if err != nil {
+		log.Println("Error starting item update:", err)
+		return c.JSON(500, "internal server error")
+	}
+	defer tx.Rollback()
+
 	if items.IsStockType(row.Type) {
 		if req.IntervalDays != nil {
 			return c.JSON(400, row.Type+" items use intervalMinDays/intervalMaxDays, not intervalDays")
 		}
-		if err := items.StockUpdate(a.DB, userID, itemID, req.Name, page, req.Price, req.IntervalMinDays, req.IntervalMaxDays, planningVisibility); err != nil {
-			return mapItemError(c, err)
-		}
+		err = items.StockUpdate(tx, userID, itemID, req.Name, page, price, req.IntervalMinDays, req.IntervalMaxDays, planningVisibility)
 	} else {
 		if req.IntervalMinDays != nil || req.IntervalMaxDays != nil {
 			return c.JSON(400, "intervalMinDays/intervalMaxDays only apply to consumable/durable items")
 		}
-		if err := items.CadenceUpdate(a.DB, userID, itemID, req.Name, page, req.Price, req.IntervalDays, planningVisibility); err != nil {
-			return mapItemError(c, err)
-		}
+		err = items.CadenceUpdate(tx, userID, itemID, req.Name, page, price, req.IntervalDays, planningVisibility)
+	}
+	if err == nil && recurrency {
+		err = items.SetCurrency(tx, userID, itemID, req.Currency)
+	}
+	if err != nil {
+		return mapItemError(c, err)
+	}
+	if err := tx.Commit(); err != nil {
+		log.Println("Error committing item update:", err)
+		return c.JSON(500, "internal server error")
 	}
 
 	updated, err := items.LoadSingleItem(a.DB, today, userID, itemID)

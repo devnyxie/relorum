@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
-import { matchesTagFilter, toISO, type Item, type PlanningVisibility, type Tag } from "./domain";
+import { matchesTagFilter, toISO, type Item, type Tag } from "./domain";
 import { useAuth } from "./auth-context";
 import type { IconSelection } from "./icon-selection";
 import {
@@ -20,6 +20,7 @@ import {
   extendItemInterval as apiExtendItemInterval,
   logItemEvent as apiLogItemEvent,
   setItemIcon as apiSetItemIcon,
+  itemPhotos,
   setItemTags as apiSetItemTags,
   adjustStockCount as apiAdjustStockCount,
   updateItem as apiUpdateItem,
@@ -182,15 +183,7 @@ export function useItems() {
   const editItem = useCallback(
     async (
       id: string,
-      input: {
-        name: string;
-        page?: string;
-        intervalDays?: number;
-        intervalMinDays?: number;
-        intervalMaxDays?: number;
-        price?: number;
-        planningVisibility?: PlanningVisibility;
-      },
+      input: Parameters<typeof apiUpdateItem>[1],
     ) => {
       replaceItem(await apiUpdateItem(id, input));
     },
@@ -341,6 +334,15 @@ export function useItems() {
     replaceItem(await apiAdjustStockCount(id, count));
   }, []);
 
+  // These throw; callers report them (components/app/use-photo-input.ts).
+  const setItemPhoto = useCallback(async (id: string, file: Blob) => {
+    replaceItem(await itemPhotos.set(id, file));
+  }, []);
+
+  const removeItemPhoto = useCallback(async (id: string) => {
+    replaceItem(await itemPhotos.remove(id));
+  }, []);
+
   const setIcon = useCallback(async (id: string, selection: IconSelection) => {
     replaceItem(await apiSetItemIcon(id, selection));
   }, []);
@@ -424,6 +426,8 @@ export function useItems() {
     addStock,
     adjustStockCount,
     setIcon,
+    setItemPhoto,
+    removeItemPhoto,
     setPinned,
     setTags,
     endItem,

@@ -27,7 +27,7 @@ func (f *fixture) upload(wishID string, body []byte, wantCode int) wishResponse 
 	c := echo.New().NewContext(req, rec)
 	c.SetPathValues(echo.PathValues{{Name: "id", Value: wishID}})
 	c.Set("userID", f.userID)
-	if err := f.svc.SetPhoto(c); err != nil {
+	if err := f.svc.Photos.Set(c); err != nil {
 		f.t.Fatalf("handler: %v", err)
 	}
 	if rec.Code != wantCode {
@@ -46,7 +46,7 @@ func (f *fixture) serve(wishID, size string) *httptest.ResponseRecorder {
 	c := echo.New().NewContext(req, rec)
 	c.SetPathValues(echo.PathValues{{Name: "id", Value: wishID}, {Name: "size", Value: size}})
 	c.Set("userID", f.userID)
-	f.svc.ServePhoto(c)
+	f.svc.Photos.Serve(c)
 	return rec
 }
 
@@ -89,7 +89,7 @@ func TestPhotoLifecycle(t *testing.T) {
 	}
 	f.upload(id, []byte("not a picture"), http.StatusBadRequest)
 
-	w = f.call(f.svc.DeletePhoto, http.MethodDelete, id, "", http.StatusOK)
+	w = f.call(f.svc.Photos.Delete, http.MethodDelete, id, "", http.StatusOK)
 	if w.Photo != nil {
 		t.Fatal("photo still there after delete")
 	}
@@ -107,7 +107,7 @@ func TestPhotoOwnership(t *testing.T) {
 	if rec := other.serve(id, "small"); rec.Code != 404 {
 		t.Fatalf("another user's photo served: %d", rec.Code)
 	}
-	other.call(other.svc.DeletePhoto, http.MethodDelete, id, "", http.StatusNotFound)
+	other.call(other.svc.Photos.Delete, http.MethodDelete, id, "", http.StatusNotFound)
 	if rec := owner.serve(id, "small"); rec.Code != 200 {
 		t.Fatal("another user's delete removed the photo")
 	}

@@ -1,5 +1,7 @@
 import { apiRequest, apiUrl } from "./api-config";
+import type { ItemSortId } from "./item-sort";
 import { signupRegion } from "./regions";
+import type { TrackedLayout, WishlistLayout } from "./view-settings";
 
 // The owner runs this instance; admins help run it (Settings > Instance),
 // and only the owner makes them.
@@ -35,6 +37,10 @@ export interface Preferences {
   share_categorization_corrections: boolean;
   // With two or more banks, Expenses opens on the all-banks Overview.
   show_expenses_overview: boolean;
+  tracked_layout: TrackedLayout;
+  tracked_sort: ItemSortId;
+  tracked_sort_desc: boolean;
+  wishlist_layout: WishlistLayout;
 }
 
 async function postJSON<T>(path: string, body: unknown): Promise<T> {

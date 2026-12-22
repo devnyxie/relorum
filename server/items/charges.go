@@ -379,6 +379,26 @@ func refreshFromCharges(q Querier, itemID uuid.UUID) error {
 	return err
 }
 
+// ErrCurrencyFromBank: a followed item is priced in its charges' currency.
+var ErrCurrencyFromBank = errors.New("a followed item's currency comes from the bank")
+
+// SetCurrency re-prices a manual item in another currency; the caller has
+// converted its price already. Logged entries keep their own currency.
+func SetCurrency(q Querier, userID, itemID uuid.UUID, currency string) error {
+	res, err := q.Exec(
+		`UPDATE tracked_items SET currency=$3 WHERE id=$1 AND user_id=$2
+		 AND NOT EXISTS (SELECT 1 FROM item_rules WHERE item_id=$1)`,
+		itemID, userID, currency,
+	)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrCurrencyFromBank
+	}
+	return nil
+}
+
 // editablePrice resolves the price an item edit stores. An item that follows
 // bank charges takes its price from them, so an edit keeps the stored one
 // instead of requiring or overwriting it.

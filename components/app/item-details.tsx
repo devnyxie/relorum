@@ -23,6 +23,7 @@ import {
 } from "@/lib/interval";
 import { MAX_STOCK_COUNT, cadenceOptionsFor } from "@/lib/items-api";
 import { saveWithFeedback, useSerialSave } from "@/lib/save";
+import { useCurrencyOptions } from "@/lib/use-currency-options";
 import { ChevronsUpDown } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -86,8 +87,13 @@ export function ItemDetails({
               onSave={(count) => onAdjustStockCount(Number(count))}
               ariaLabel={usesQuantityStock(item) ? "In stock" : "Spares"}
               appearance="plain"
-              className="-ml-2 tabular-nums"
+              className="tabular-nums"
             />
+          </Row>
+        )}
+        {!isBankFed(item) && (
+          <Row label="Currency">
+            <CurrencyField item={item} onEdit={onEdit} />
           </Row>
         )}
         <Row label="Paid from">
@@ -110,6 +116,23 @@ export function ItemDetails({
         </Row>
       </div>
     </DetailSection>
+  );
+}
+
+// A followed item is priced in its charges' currency, so only a manual one
+// changes; its price converts at today's rate.
+function CurrencyField({ item, onEdit }: { item: Item; onEdit: (input: EditPayload) => Promise<void> }) {
+  const options = useCurrencyOptions(item.currency);
+  return (
+    <Select
+      searchable
+      appearance="plain"
+      options={options}
+      value={item.currency}
+      onChange={(currency) => currency !== item.currency && saveWithFeedback(() => onEdit(buildEditPayload(item, { currency })))}
+      searchPlaceholder="Search currencies"
+      ariaLabel="Currency"
+    />
   );
 }
 

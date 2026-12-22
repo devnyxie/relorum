@@ -114,7 +114,8 @@ function MoneyValue({
   if (editable && item.price != null) {
     return (
       <MetricValue unit={unit}>
-        <PriceField item={item} onEdit={onEdit} />
+        {/* mr-0: the outline ends before the unit instead of under it. */}
+        <PriceField item={item} onEdit={onEdit} className="mr-0" />
       </MetricValue>
     );
   }
@@ -125,20 +126,20 @@ function MoneyValue({
         <MetricValue unit="last paid">{formatPrice(last.price, last.currency)}</MetricValue>
         {editable && (
           <div className="text-footnote">
-            <PriceField item={item} onEdit={onEdit} emptyLabel="Set a price" className="-ml-2" />
+            <PriceField item={item} onEdit={onEdit} emptyLabel="Set a price" />
           </div>
         )}
       </>
     );
   }
-  return <MetricEmpty>{editable ? <PriceField item={item} onEdit={onEdit} className="-ml-2" /> : "No price yet"}</MetricEmpty>;
+  return <MetricEmpty>{editable ? <PriceField item={item} onEdit={onEdit} /> : "No price yet"}</MetricEmpty>;
 }
 
 function PriceField({
   item,
   onEdit,
   emptyLabel = "Add a price",
-  className = "-mx-2",
+  className,
 }: {
   item: Item;
   onEdit: (input: EditPayload) => Promise<void>;

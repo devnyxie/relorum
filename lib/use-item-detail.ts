@@ -31,6 +31,8 @@ export type ItemDetailProps = {
   onUpdateRule: (ruleId: string, edit: RuleEdit) => Promise<void>;
   onAddCharges: (transactionIds: string[]) => void;
   onSetIcon: (selection: IconSelection) => Promise<void>;
+  onSetPhoto: (file: Blob) => Promise<void>;
+  onRemovePhoto: () => Promise<void>;
   onSetPinned: (pinned: boolean) => void;
   // Lifecycle changes reject on failure; callers report them through lib/save.ts.
   onEnd: (input: EndingInput) => Promise<void>;
@@ -63,6 +65,8 @@ export function useItemDetail(id: string): ItemDetailResult {
     adjustStockCount,
     setLogModalItemId,
     setIcon,
+    setItemPhoto,
+    removeItemPhoto,
     setPinned,
     endItem,
     changeItemEnding,
@@ -93,6 +97,8 @@ export function useItemDetail(id: string): ItemDetailResult {
     onUpdateRule: (ruleId, edit) => updateRule(item.id, ruleId, edit),
     onAddCharges: (transactionIds) => addCharges(item.id, transactionIds),
     onSetIcon: (selection) => setIcon(item.id, selection),
+    onSetPhoto: (file) => setItemPhoto(item.id, file),
+    onRemovePhoto: () => removeItemPhoto(item.id),
     onSetPinned: (pinned) => setPinned(item.id, pinned),
     onEnd: (input) => endItem(item.id, input),
     onChangeEnding: (input) => changeItemEnding(item.id, input),

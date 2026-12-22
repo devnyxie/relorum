@@ -11,13 +11,23 @@ import { cn } from "@/lib/utils";
 // something to tap), for values in rows. "plain" is for headings - a name,
 // a big number - that read as text and show a field's outline on hover.
 type Appearance = "field" | "plain";
+const PLAIN_OUTSET = "-mx-2 max-w-[calc(100%+1rem)]";
+
+// Room for about three digits, so a short value ("1") is still a fair
+// target and a field you can see; padding and border on top.
+const MIN_WIDTH: Record<Appearance, string> = {
+  field: "min-w-[calc(3ch+1.25rem+2px)]",
+  plain: "min-w-[calc(3ch+1rem+2px)]",
+};
 
 const LOOK: Record<Appearance, { rest: string; editing: string }> = {
   field: {
     rest: "rounded-lg border border-input bg-input/30 px-2.5 py-1.5 hover:bg-input/50",
     editing: "rounded-lg border border-accent/60 bg-input/30 px-2.5 py-1.5 outline-none",
   },
-  // One box in all three states, so nothing shifts.
+  // One box in all three states, so nothing shifts. It hangs out past the
+  // text by its padding, so the text lines up with its neighbours; the
+  // width cap allows for that overhang, or the value truncates early.
   plain: {
     rest: "rounded-md border border-transparent px-2 py-1 hover:border-input hover:bg-raised focus-visible:border-input focus-visible:bg-raised",
     editing: "rounded-md border border-ring bg-raised px-2 py-1 ring-3 ring-ring/50 outline-none",
@@ -25,7 +35,7 @@ const LOOK: Record<Appearance, { rest: string; editing: string }> = {
 };
 
 // A heading value that opens its own editor, looking like a plain AutosaveText.
-export const editableValueClass = cn(LOOK.plain.rest, "text-left outline-none transition-colors");
+export const editableValueClass = cn(LOOK.plain.rest, PLAIN_OUTSET, "text-left outline-none transition-colors");
 
 // The app's one-value edit (see lib/save.ts): click the value, it becomes
 // an input, blur or Enter saves, Escape cancels. The new value shows right away and reverts if the save
@@ -60,6 +70,9 @@ export function AutosaveText({
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
+  // The value's width when clicked: the field opens at least that wide, so
+  // a formatted value ("zł 17.99") doesn't shrink to its raw digits.
+  const [openWidth, setOpenWidth] = useState<number>();
   const [optimistic, setOptimistic] = useState<string | null>(null);
   const { queue } = useSerialSave(onSave);
   const shown = optimistic ?? value;
@@ -138,7 +151,14 @@ export function AutosaveText({
         {...(numeric ? numericInput(numeric, setDraft) : { onChange: (e: React.ChangeEvent<HTMLInputElement>) => setDraft(e.target.value) })}
         onBlur={handleBlur}
         onKeyDown={handleKeyDown}
-        className={cn(LOOK[appearance].editing, "min-w-0 max-w-full text-foreground", className)}
+        style={{ minWidth: openWidth }}
+        className={cn(
+          LOOK[appearance].editing,
+          MIN_WIDTH[appearance],
+          "text-foreground",
+          appearance === "plain" ? PLAIN_OUTSET : "max-w-full",
+          className,
+        )}
       />
     );
   }
@@ -147,11 +167,16 @@ export function AutosaveText({
     <button
       type="button"
       aria-label={ariaLabel}
-      onClick={() => setEditing(true)}
+      onClick={(e) => {
+        setOpenWidth(e.currentTarget.offsetWidth);
+        setEditing(true);
+      }}
       className={cn(
         LOOK[appearance].rest,
         "text-left outline-none transition-colors",
-        multiline ? "block w-full whitespace-pre-wrap" : "inline-block max-w-full truncate",
+        multiline
+          ? "block w-full whitespace-pre-wrap"
+          : cn("inline-block truncate", MIN_WIDTH[appearance], appearance === "plain" ? PLAIN_OUTSET : "max-w-full"),
         !shown && "text-faint",
         className,
       )}

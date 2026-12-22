@@ -8,12 +8,11 @@ import {
   createWish as apiCreateWish,
   decideWish as apiDecideWish,
   deleteWish as apiDeleteWish,
-  deleteWishPhoto as apiDeleteWishPhoto,
   getWishes,
   pauseWishSchedule as apiPauseWishSchedule,
   reopenWish as apiReopenWish,
   setWishHoldings as apiSetWishHoldings,
-  setWishPhoto as apiSetWishPhoto,
+  wishPhotos,
   setWishPrice as apiSetWishPrice,
   setWishSchedule as apiSetWishSchedule,
   stopSavingWish as apiStopSavingWish,
@@ -73,7 +72,7 @@ export function useWishes() {
       setAddWishOpen(false);
       if (photo) {
         try {
-          created = replace(await apiSetWishPhoto(created.id, photo));
+          created = replace(await wishPhotos.set(created.id, photo));
         } catch {
           toast.error("Added, but the photo didn't upload");
           return created;
@@ -95,11 +94,11 @@ export function useWishes() {
   }, [replace]);
 
   const setWishPhoto = useCallback(async (id: string, file: Blob) => {
-    replace(await apiSetWishPhoto(id, file));
+    replace(await wishPhotos.set(id, file));
   }, [replace]);
 
   const removeWishPhoto = useCallback(async (id: string) => {
-    replace(await apiDeleteWishPhoto(id));
+    replace(await wishPhotos.remove(id));
   }, [replace]);
 
   const deleteWish = useCallback(async (id: string) => {
