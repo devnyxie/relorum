@@ -7,6 +7,7 @@ import { AppSidebar } from "./sidebar-nav";
 import { SidebarToggle } from "./sidebar-toggle";
 import { TopBarNav } from "./top-bar-nav";
 import { BottomTabBar } from "./bottom-tab-bar";
+import { SettingsAvatarLink } from "./settings-avatar-link";
 
 type Leading = ComponentType<{ className?: string }>;
 
@@ -15,7 +16,8 @@ type Leading = ComponentType<{ className?: string }>;
 // A layout that already draws a bar across the top sets `topBar`, so page
 // headers render without bar chrome instead of stacking a second bar. A
 // layout whose chrome doesn't list the settings sections sets
-// `settingsSidebar`, so settings list them in-page, GitHub-style.
+// `settingsSidebar`, so settings list them in-page, GitHub-style. A layout
+// with no way into settings of its own ends page headers with one (`Trailing`).
 export type NavFrame = {
   direction: "row" | "col";
   Before?: ComponentType;
@@ -23,6 +25,7 @@ export type NavFrame = {
   Leading?: Leading;
   topBar?: boolean;
   settingsSidebar?: boolean;
+  Trailing?: ComponentType;
 };
 
 const DESKTOP_FRAMES: Record<NavLayoutId, NavFrame> = {
@@ -30,7 +33,7 @@ const DESKTOP_FRAMES: Record<NavLayoutId, NavFrame> = {
   "top-bar": { direction: "col", Before: TopBarNav, topBar: true, settingsSidebar: true },
 };
 
-const PHONE_FRAME: NavFrame = { direction: "col", After: BottomTabBar };
+const PHONE_FRAME: NavFrame = { direction: "col", After: BottomTabBar, Trailing: SettingsAvatarLink };
 
 // Unknown width (first tick) counts as desktop, since most sessions load there.
 export function useNavFrame(): NavFrame {
@@ -49,6 +52,11 @@ export function useNavLeading(): Leading | null {
 
 export function useNavHasTopBar(): boolean {
   return useContext(FrameContext)?.topBar ?? false;
+}
+
+// The layout's control at the end of a page header, if it has one.
+export function useNavTrailing(): ComponentType | null {
+  return useContext(FrameContext)?.Trailing ?? null;
 }
 
 export function useNavSettingsSidebar(): boolean {

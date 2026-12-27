@@ -1,24 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { Command, LogOut, Plus, Sparkles, User } from "lucide-react";
-import { useAuth } from "@/lib/auth-context";
-import { settingsHref } from "@/lib/nav-items";
-import { useSignOut } from "@/lib/use-sign-out";
+import { Command, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuLinkItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { IconTooltip } from "@/components/ui/tooltip";
-import { useReleaseNotes } from "./release-notes";
-import { PersonAvatar } from "@/components/app/person-avatar";
 
 const ACCENT_BUTTON =
   "bg-accent text-accent-foreground transition-colors hover:bg-accent/90 active:bg-accent";
@@ -128,76 +113,5 @@ export function NavRow({
         </div>
       )}
     </li>
-  );
-}
-
-
-export function UserAvatar({
-  size,
-  className,
-}: {
-  size?: "default" | "lg";
-  className?: string;
-}) {
-  const { user } = useAuth();
-  if (!user) return null;
-  return <PersonAvatar person={user} size={size} className={className} />;
-}
-
-// The account, the changelog and signing out behind the user's avatar.
-export function ProfileMenu() {
-  const { user } = useAuth();
-  const notes = useReleaseNotes();
-  const { signOut, signingOut } = useSignOut();
-  if (!user) return null;
-  const name = `${user.first_name} ${user.last_name}`.trim();
-  return (
-    <>
-      {notes.dialog}
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          aria-label="Profile"
-          className="relative rounded-full outline-none transition-opacity hover:opacity-85 focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <UserAvatar />
-          {notes.unseen && (
-            <span
-              aria-hidden
-              className="absolute top-0 right-0 size-2 rounded-full bg-accent ring-2 ring-surface"
-            />
-          )}
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" sideOffset={8} className="min-w-56">
-          <DropdownMenuGroup>
-            <DropdownMenuLabel className="flex flex-col gap-0.5">
-              {name && (
-                <span className="truncate text-sm font-medium text-foreground">
-                  {name}
-                </span>
-              )}
-              <span className="truncate text-caption font-normal text-muted-foreground">
-                {user.email}
-              </span>
-            </DropdownMenuLabel>
-          </DropdownMenuGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuLinkItem
-            render={<Link href={settingsHref("account")} />}
-          >
-            <User />
-            Account
-          </DropdownMenuLinkItem>
-          <DropdownMenuItem onClick={notes.show}>
-            <Sparkles />
-            {notes.label}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={signOut} disabled={signingOut}>
-            <LogOut />
-            Sign out
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </>
   );
 }

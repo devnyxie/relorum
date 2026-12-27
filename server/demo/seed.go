@@ -293,16 +293,16 @@ func (s Seeder) seedWishes(userID uuid.UUID) error {
 		daysAgo int
 	}
 	now := time.Now().UTC()
-	for _, w := range []struct {
-		name, icon, priority string
-		waitDays             int
-		saving, dropped      bool
-		prices               []seedPrice
+	for i, w := range []struct {
+		name, icon      string
+		waitDays        int
+		saving, dropped bool
+		prices          []seedPrice
 	}{
-		{name: "New laptop", icon: "brand:apple", priority: "high", saving: true, prices: []seedPrice{{5500, 95}}},
-		{name: "Espresso machine", icon: "lucide:coffee", priority: "normal", waitDays: 9, prices: []seedPrice{{1400, 40}, {1190, 3}}},
-		{name: "Trail running shoes", icon: "lucide:footprints", priority: "low", prices: []seedPrice{{420, 12}}},
-		{name: "Smartwatch", icon: "lucide:watch", priority: "normal", dropped: true, prices: []seedPrice{{1600, 60}}},
+		{name: "New laptop", icon: "brand:apple", saving: true, prices: []seedPrice{{5500, 95}}},
+		{name: "Espresso machine", icon: "lucide:coffee", waitDays: 9, prices: []seedPrice{{1400, 40}, {1190, 3}}},
+		{name: "Trail running shoes", icon: "lucide:footprints", prices: []seedPrice{{420, 12}}},
+		{name: "Smartwatch", icon: "lucide:watch", dropped: true, prices: []seedPrice{{1600, 60}}},
 	} {
 		var id uuid.UUID
 		var decideAfter any
@@ -310,8 +310,8 @@ func (s Seeder) seedWishes(userID uuid.UUID) error {
 			decideAfter = now.AddDate(0, 0, w.waitDays)
 		}
 		if err := s.DB.QueryRow(
-			`INSERT INTO wishes (user_id, name, icon_key, priority, decide_after, currency, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-			userID, w.name, w.icon, w.priority, decideAfter, currency, now.AddDate(0, 0, -w.prices[0].daysAgo),
+			`INSERT INTO wishes (user_id, name, icon_key, position, decide_after, currency, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+			userID, w.name, w.icon, i+1, decideAfter, currency, now.AddDate(0, 0, -w.prices[0].daysAgo),
 		).Scan(&id); err != nil {
 			return err
 		}
@@ -433,7 +433,7 @@ func (s Seeder) seedBankLinkedItem(userID uuid.UUID, name, itemType, tag string,
 	}
 	defer tx.Rollback()
 	source := items.BankSource{SeriesID: uuid.NullUUID{UUID: seriesID, Valid: true}}
-	itemID, err := items.CreateFromBank(tx, userID, itemType, name, sql.NullString{}, 30, 25, 35, "auto", source, user.Today(s.DB, userID))
+	itemID, err := items.CreateFromBank(tx, userID, itemType, name, sql.NullString{}, items.Schedule{IntervalDays: 30, MinDays: 25, MaxDays: 35}, "auto", source, user.Today(s.DB, userID))
 	if err != nil {
 		return err
 	}

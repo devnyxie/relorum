@@ -27,6 +27,7 @@ export function PhotoFill({ src, photo, className, imageClassName }: {
         src={src}
         alt=""
         loading="lazy"
+        draggable={false}
         className={cn(photo.plain ? "max-h-full max-w-full object-contain mix-blend-multiply" : "absolute inset-0 size-full object-cover", imageClassName)}
       />
     </div>

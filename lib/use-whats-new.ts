@@ -1,23 +1,12 @@
 "use client";
 
-import { useState } from "react";
 import { useAuth } from "./auth-context";
-import { updateLastSeenVersion } from "./auth-api";
 import { APP_VERSION, hasUnseenRelease } from "./changelog";
 
-// Whether this release's notes are still waiting for the user. Dismissing
-// hides them at once and is saved to the account, so other devices agree.
+// Whether this release's notes are still waiting for the user, saved to the
+// account so every menu and device agrees.
 export function useWhatsNew() {
-  const { user } = useAuth();
-  const [dismissed, setDismissed] = useState(false);
-  const unseen = !!user && !dismissed && hasUnseenRelease(user.last_seen_version, user.created_at);
-
-  function markSeen() {
-    if (!unseen) return;
-    setDismissed(true);
-    // Best effort: if it fails, the notes come back on the next load.
-    updateLastSeenVersion(APP_VERSION).catch(() => {});
-  }
-
-  return { unseen, markSeen };
+  const { user, markVersionSeen } = useAuth();
+  const unseen = !!user && hasUnseenRelease(user.last_seen_version, user.created_at);
+  return { unseen, markSeen: () => { if (unseen) markVersionSeen(APP_VERSION); } };
 }

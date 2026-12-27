@@ -3,8 +3,9 @@
 import { useAuth } from "@/lib/auth-context";
 import { cn } from "@/lib/utils";
 import { useAppNav } from "@/components/app/nav/use-app-nav";
-import { NavRow, UserAvatar } from "@/components/app/nav/nav-parts";
+import { NavRow } from "@/components/app/nav/nav-parts";
 import { useNavSettingsSidebar } from "@/components/app/nav/nav-frame";
+import { PersonAvatar, personName } from "@/components/app/person-avatar";
 import { PageTitle } from "@/components/app/page-header";
 
 // The whole of settings in one centered container, GitHub-style: who you
@@ -30,13 +31,12 @@ export function SettingsFrame({ children }: { children: React.ReactNode }) {
 function Identity() {
   const { user } = useAuth();
   if (!user) return null;
-  const name = `${user.first_name} ${user.last_name}`.trim();
   return (
     <div className="flex items-center gap-3">
-      <UserAvatar size="lg" />
+      <PersonAvatar person={user} size="lg" />
       <div className="flex min-w-0 flex-col">
         <span className="truncate text-headline font-medium text-foreground">
-          {name || user.email}
+          {personName(user)}
         </span>
         <span className="truncate text-footnote text-muted-foreground">
           Your settings
@@ -50,17 +50,24 @@ function SectionList() {
   const { settings } = useAppNav();
   return (
     <nav aria-label="Settings sections" className="sticky top-0 w-60 shrink-0">
-      <ul className="flex flex-col gap-0.5">
-        {settings.map(({ slug, label, icon: Icon, href, active }) => (
-          <NavRow
-            key={slug}
-            href={href}
-            label={label}
-            icon={<Icon className="size-4 shrink-0" />}
-            active={active}
-          />
+      <div className="flex flex-col gap-4">
+        {settings.map((group) => (
+          <div key={group.id} className="flex flex-col gap-1">
+            {group.label && <h2 className="px-2 text-caption font-medium text-faint">{group.label}</h2>}
+            <ul className="flex flex-col gap-0.5">
+              {group.links.map(({ slug, label, icon: Icon, href, active }) => (
+                <NavRow
+                  key={slug}
+                  href={href}
+                  label={label}
+                  icon={<Icon className="size-4 shrink-0" />}
+                  active={active}
+                />
+              ))}
+            </ul>
+          </div>
         ))}
-      </ul>
+      </div>
     </nav>
   );
 }

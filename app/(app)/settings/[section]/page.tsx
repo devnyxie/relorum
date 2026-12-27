@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { SettingsSectionPage } from "@/components/app/settings/settings-section";
-import { SETTINGS_SECTIONS } from "@/lib/nav-items";
+import { SETTINGS_SECTIONS } from "@/lib/settings-sections";
 
 type Props = { params: Promise<{ section: string }> };
 

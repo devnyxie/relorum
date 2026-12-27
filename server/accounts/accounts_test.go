@@ -182,7 +182,7 @@ func TestDeleteWithGoals(t *testing.T) {
 				t.Fatal(err)
 			}
 			var wishID uuid.UUID
-			if err := db.QueryRow(`INSERT INTO wishes (user_id, name, currency) VALUES ($1,'Trip','PLN') RETURNING id`, userID).Scan(&wishID); err != nil {
+			if err := db.QueryRow(`INSERT INTO wishes (user_id, name, currency, position) VALUES ($1,'Trip','PLN',1) RETURNING id`, userID).Scan(&wishID); err != nil {
 				t.Fatal(err)
 			}
 			for _, amount := range c.contribs {

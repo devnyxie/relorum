@@ -822,9 +822,30 @@ type expensesViewResponse struct {
 	ExcludedAccounts      int                 `json:"excluded_accounts"`
 	HasTransactions       bool                `json:"has_transactions"`
 	MonthTransactionCount int                 `json:"month_transaction_count"`
-	ByCategory            []categoryAmount    `json:"by_category"`
 	MonthlyTrend          []monthlyTrendPoint `json:"monthly_trend"`
 	BalanceHistory        []balancePoint      `json:"balance_history"`
+}
+
+// viewScope is the accounts a request's Expenses tab covers: one bank's with
+// ?bank, else all. When not ok it has answered, and the handler returns err.
+func (s *Service) viewScope(c *echo.Context, userID uuid.UUID) (sc scope.Scope, ok bool, err error) {
+	if raw := c.QueryParam("bank"); raw != "" {
+		connectionID, perr := uuid.Parse(raw)
+		if perr != nil {
+			return sc, false, c.JSON(400, "invalid bank")
+		}
+		sc, err = scope.Bank(s.DB, userID, connectionID)
+	} else {
+		sc, err = scope.All(s.DB, userID)
+	}
+	if errors.Is(err, scope.ErrNotFound) {
+		return sc, false, c.JSON(404, "bank not found")
+	}
+	if err != nil {
+		log.Println("Error building expenses scope:", err)
+		return sc, false, c.JSON(500, "internal server error")
+	}
+	return sc, true, nil
 }
 
 // GetExpensesSummary - GET /bank/expenses/summary?bank=<connection id> -
@@ -834,23 +855,9 @@ type expensesViewResponse struct {
 func (s *Service) GetExpensesSummary(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
 
-	var sc scope.Scope
-	var err error
-	if raw := c.QueryParam("bank"); raw != "" {
-		connectionID, perr := uuid.Parse(raw)
-		if perr != nil {
-			return c.JSON(400, "invalid bank")
-		}
-		sc, err = scope.Bank(s.DB, userID, connectionID)
-	} else {
-		sc, err = scope.All(s.DB, userID)
-	}
-	if errors.Is(err, scope.ErrNotFound) {
-		return c.JSON(404, "bank not found")
-	}
-	if err != nil {
-		log.Println("Error building expenses scope:", err)
-		return c.JSON(500, "internal server error")
+	sc, ok, err := s.viewScope(c, userID)
+	if !ok {
+		return err
 	}
 
 	view, err := s.computeView(c.Request().Context(), sc, time.Now().In(user.Location(s.DB, userID)))
@@ -870,7 +877,6 @@ func (s *Service) GetExpensesSummary(c *echo.Context) error {
 		ExcludedAccounts:      view.ExcludedAccounts,
 		HasTransactions:       view.HasTransactions,
 		MonthTransactionCount: view.MonthTransactionCount,
-		ByCategory:            view.ByCategory,
 		MonthlyTrend:          view.MonthlyTrend,
 		BalanceHistory:        view.BalanceHistory,
 	})

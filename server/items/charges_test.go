@@ -107,7 +107,7 @@ func (f *bankFixture) item(itemType string, source items.BankSource) *items.Item
 		f.t.Fatalf("begin: %v", err)
 	}
 	defer tx.Rollback()
-	id, err := items.CreateFromBank(tx, f.userID, itemType, "Test item", sql.NullString{}, 30, 25, 35, "auto", source, f.today)
+	id, err := items.CreateFromBank(tx, f.userID, itemType, "Test item", sql.NullString{}, items.Schedule{IntervalDays: 30, MinDays: 25, MaxDays: 35}, "auto", source, f.today)
 	if err != nil {
 		f.t.Fatalf("CreateFromBank: %v", err)
 	}
@@ -284,7 +284,7 @@ func TestBillRule_OneItemPerBill(t *testing.T) {
 		t.Fatalf("begin: %v", err)
 	}
 	defer tx.Rollback()
-	_, err = items.CreateFromBank(tx, f.userID, "subscription", "Again", sql.NullString{}, 30, 0, 0, "auto", items.BankSource{SeriesID: valid(bill)}, f.today)
+	_, err = items.CreateFromBank(tx, f.userID, "subscription", "Again", sql.NullString{}, items.Schedule{IntervalDays: 30}, "auto", items.BankSource{SeriesID: valid(bill)}, f.today)
 	if err != items.ErrRuleTaken {
 		t.Errorf("err = %v, want ErrRuleTaken", err)
 	}
@@ -298,7 +298,7 @@ func TestRenameBankFedItem_KeepsChargePrice(t *testing.T) {
 	seriesID, _ := f.series(uuid.NullUUID{}, 55, &interval, 31, 1)
 	item := f.item("obligation", items.BankSource{SeriesID: valid(seriesID)})
 
-	if err := items.CadenceUpdate(f.db, f.userID, item.ID, "Water bill", sql.NullString{}, nil, nil, "auto"); err != nil {
+	if err := items.CadenceUpdate(f.db, f.userID, item.ID, "Water bill", sql.NullString{}, nil, items.CadenceSchedule{}, "auto"); err != nil {
 		t.Fatalf("CadenceUpdate: %v", err)
 	}
 	got := f.load(item.ID)
@@ -313,7 +313,7 @@ func TestRenameBankFedItem_KeepsChargePrice(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CadenceCreate: %v", err)
 	}
-	if err := items.CadenceUpdate(f.db, f.userID, manualID, "Manual", sql.NullString{}, nil, nil, "auto"); err != items.ErrPriceRequired {
+	if err := items.CadenceUpdate(f.db, f.userID, manualID, "Manual", sql.NullString{}, nil, items.CadenceSchedule{}, "auto"); err != items.ErrPriceRequired {
 		t.Errorf("manual item without price: err = %v, want ErrPriceRequired", err)
 	}
 }

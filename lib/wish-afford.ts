@@ -26,7 +26,7 @@ export function affordability(wish: Wish, money: Money | null): Affordability {
   const readyNow = parseFloat(flexible.ready_now);
   if (missing <= readyNow) return { kind: "fits", missing, spare: readyNow - missing };
 
-  const extra = flexible.monthly_extra != null ? parseFloat(flexible.monthly_extra) : 0;
+  const extra = flexible.monthly_change != null ? parseFloat(flexible.monthly_change) : 0;
   const short = missing - readyNow;
   if (extra <= 0) return { kind: "stretch", missing, short };
   return { kind: "months", missing, months: Math.ceil(short / extra) };
@@ -35,13 +35,6 @@ export function affordability(wish: Wish, money: Money | null): Affordability {
 // Waiting it out: the cooling-off day is still ahead.
 export function coolingOff(wish: Wish, today: string): boolean {
   return wish.decideAfter != null && wish.decideAfter > today;
-}
-
-const PRIORITY_ORDER = { high: 0, normal: 1, low: 2 } as const;
-
-// Most wanted first, then oldest.
-export function byPriority(a: Wish, b: Wish): number {
-  return PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority] || a.createdAt.localeCompare(b.createdAt);
 }
 
 // How the current price moved since it was first noted, as a fraction:

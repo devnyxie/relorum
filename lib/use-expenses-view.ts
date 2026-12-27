@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "./auth-context";
 import { useAppState } from "./app-state";
 import { getExpensesSummary, type ExpensesSummary } from "./bank-api";
@@ -15,17 +15,23 @@ export function useExpensesView(bank: string | null) {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
 
+  // Only the last request counts: a slower one for the previous tab would
+  // replace this tab's figures and leave it loading.
+  const latest = useRef(0);
   const refresh = useCallback(async () => {
     if (!user) return;
+    const request = ++latest.current;
     setLoading(true);
     try {
-      setView(await getExpensesSummary(bank));
+      const next = await getExpensesSummary(bank);
+      if (request !== latest.current) return;
+      setView(next);
       setViewBank(bank);
       setFailed(false);
     } catch {
-      setFailed(true);
+      if (request === latest.current) setFailed(true);
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
   }, [user, bank]);
 

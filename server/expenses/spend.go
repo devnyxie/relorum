@@ -40,7 +40,10 @@ type spendTx struct {
 	currency           string
 	isInternalTransfer bool
 	payee, series      string
-	bill               bool // a tracked bill owns it
+	// name is what the transactions list calls it: the tracked item's name
+	// first, else the merchant's.
+	name string
+	bill bool // a tracked bill owns it
 	// adjustment: a stated cash balance changed beyond what was logged -
 	// money into or out of cash, not a transaction.
 	adjustment bool
@@ -70,6 +73,10 @@ func (s *Service) fetchSpendLedger(sc scope.Scope, rates *fx.Table, from, to tim
 		`SELECT t.account_id, t.booking_date, COALESCE(t.category, 'Uncategorized'), t.amount,
 		        t.credit_debit, t.currency, t.debtor_iban, t.creditor_iban,
 		        COALESCE(t.clean_merchant_name, t.counterparty_name, ''), COALESCE(t.series_id::text, ''),
+		        COALESCE(
+		          (SELECT NULLIF(ti.name, '') FROM item_events e JOIN tracked_items ti ON ti.id = e.item_id
+		           WHERE e.transaction_id = t.id LIMIT 1),
+		          NULLIF(t.clean_merchant_name, ''), t.counterparty_name, ''),
 		        EXISTS (SELECT 1 FROM item_events e JOIN tracked_items ti ON ti.id = e.item_id
 		                WHERE e.transaction_id = t.id AND ti.type IN ('subscription', 'obligation'))
 		 FROM transactions t
@@ -86,7 +93,7 @@ func (s *Service) fetchSpendLedger(sc scope.Scope, rates *fx.Table, from, to tim
 		var tx spendTx
 		var debtorIBAN, creditorIBAN sql.NullString
 		if err := rows.Scan(&tx.accountID, &tx.bookingDate, &tx.category, &tx.amount,
-			&tx.creditDebit, &tx.currency, &debtorIBAN, &creditorIBAN, &tx.payee, &tx.series, &tx.bill); err != nil {
+			&tx.creditDebit, &tx.currency, &debtorIBAN, &creditorIBAN, &tx.payee, &tx.series, &tx.name, &tx.bill); err != nil {
 			return spendLedger{}, err
 		}
 		rate, ok := rates.Rate(tx.currency, sc.Currency, tx.bookingDate)
@@ -263,28 +270,23 @@ func (l spendLedger) eligibleSpend(from, to time.Time) float64 {
 	return total
 }
 
-// byCategory sums real spend in [from, to) per category, sorted by amount
-// descending (highest spend first, matching the old query's ORDER BY).
-func (l spendLedger) byCategory(from, to time.Time) []categoryAmount {
-	totals := map[string]float64{}
-	var categories []string
+// firstFullMonth is where a comparison of months can start: a first sync
+// reaches back a fixed number of days, so the earliest month often holds
+// only its last few and would read as a cheap one. It stays when there's
+// nothing else to compare this month with.
+func (l spendLedger) firstFullMonth(w window) time.Time {
+	const settledIn = 7
+	first := w.monthStart
 	for _, tx := range l.transactions {
-		if !inRange(tx.bookingDate, from, to) || !tx.isEligibleSpend() {
-			continue
+		if tx.bookingDate.Before(first) {
+			first = tx.bookingDate
 		}
-		if _, seen := totals[tx.category]; !seen {
-			categories = append(categories, tx.category)
-		}
-		totals[tx.category] += tx.amount
 	}
-	sort.Slice(categories, func(i, j int) bool {
-		return totals[categories[i]] > totals[categories[j]]
-	})
-	result := make([]categoryAmount, 0, len(categories))
-	for _, cat := range categories {
-		result = append(result, categoryAmount{Category: cat, Amount: moneyfmt.FormatAmount(totals[cat])})
+	month := time.Date(first.Year(), first.Month(), 1, 0, 0, 0, 0, w.monthStart.Location())
+	if first.Day() > settledIn && month.Before(w.prevMonthStart) {
+		return month.AddDate(0, 1, 0)
 	}
-	return result
+	return month
 }
 
 // byMonthAndCategory sums real spend per (month, category) for every

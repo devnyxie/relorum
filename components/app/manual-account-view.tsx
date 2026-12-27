@@ -10,13 +10,13 @@ import { categoryColor } from "@/lib/expense-categories";
 import { Button } from "@/components/ui/button";
 import { useAppState } from "@/lib/app-state";
 import { agoLabel, formatPrice, shortDate } from "@/lib/domain";
-import { settingsHref } from "@/lib/nav-items";
+import { settingsHref } from "@/lib/settings-sections";
 import { Card, CardContent } from "@/components/ui/card";
 import { AnimatedNumber } from "./animated-number";
 import { ApproxPrimary } from "./approx-primary";
 import { AutosaveText } from "./autosave-field";
 import { BalanceOverTimeCard } from "./balance-over-time";
-import type { TooltipActivation } from "./chart-tooltip-activation";
+import { wishName } from "@/lib/wishes-api";
 import { WishIcon } from "./wishlist/wish-picture";
 import { GLASS } from "./glass";
 import { editTarget, LogTransactionSheet, type LogTarget } from "./log-transaction-sheet";
@@ -26,7 +26,7 @@ const cardStyle = { "--card-spacing": "1.5rem" } as React.CSSProperties;
 // A manual account's page on Expenses: the balance its owner states (tap
 // to update), what's free after wishes, how it moved, the transactions they
 // logged by hand and each balance update.
-export function ManualAccountView({ account, activation }: { account: Account; activation: TooltipActivation }) {
+export function ManualAccountView({ account }: { account: Account }) {
   const { setAccountBalance, wishes, openWish } = useAppState();
   const [entries, setEntries] = useState<BalanceEntry[] | null>(null);
   const [history, setHistory] = useState<HistoryPoint[]>([]);
@@ -109,7 +109,7 @@ export function ManualAccountView({ account, activation }: { account: Account; a
                     >
                       <span className="flex min-w-0 items-center gap-2">
                         <WishIcon wish={wish} size="sm" />
-                        <span className="truncate text-muted-foreground">{wish.name}</span>
+                        <span className="truncate text-muted-foreground">{wishName(wish)}</span>
                       </span>
                       <span className="shrink-0 tabular-nums text-foreground">{formatPrice(amount, account.currency)}</span>
                     </button>
@@ -125,7 +125,6 @@ export function ManualAccountView({ account, activation }: { account: Account; a
         <BalanceOverTimeCard
           points={points}
           currency={account.currency}
-          activation={activation}
           step
           defaultWindow="all"
           className={GLASS}

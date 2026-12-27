@@ -1,7 +1,7 @@
 "use client";
 
 import { type Occurrence, TYPE_META, isTentativeOccurrence } from "@/lib/domain";
-import type { Wish } from "@/lib/wishes-api";
+import { wishName, type Wish } from "@/lib/wishes-api";
 import { useAppState } from "@/lib/app-state";
 import { cn } from "@/lib/utils";
 import { WishIcon } from "./wishlist/wish-picture";
@@ -50,7 +50,7 @@ export function WishChip({ wish }: { wish: WishOccurrence }) {
     >
       <ChipBar color="var(--set-aside)" />
       <WishIcon wish={wish} size="xs" />
-      <span className="min-w-0 flex-1 line-clamp-2 leading-tight">{wish.name}</span>
+      <span className="min-w-0 flex-1 line-clamp-2 leading-tight">{wishName(wish)}</span>
     </button>
   );
 }

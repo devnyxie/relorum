@@ -10,6 +10,7 @@ import { formatPrice } from "@/lib/domain";
 import { saveWithFeedback } from "@/lib/save";
 import { AutosaveInput } from "./autosave-field";
 import { MoneyAddon } from "./money-addon";
+import { SectionValue, SheetSection } from "./sheet-section";
 
 type CushionMode = "auto" | "custom";
 
@@ -38,14 +39,11 @@ export function CushionEditor({
   }
 
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <h3 className="text-subhead font-semibold text-foreground">Safety cushion</h3>
-        <p className="text-footnote leading-relaxed text-muted-foreground">
-          Kept in your account in case a month costs more than usual.
-        </p>
-      </div>
-
+    <SheetSection
+      title="Safety cushion"
+      trailing={<SectionValue>{formatPrice(parseFloat(flexible.cushion), currency)}</SectionValue>}
+      about="Kept in your account in case a month costs more than usual."
+    >
       <SegmentedControl
         value={mode}
         onChange={changeMode}
@@ -58,11 +56,8 @@ export function CushionEditor({
 
       {mode === "auto" ? (
         <p className="text-footnote text-muted-foreground">
-          {Math.round(flexible.auto_cushion_share * 100)}% of what you usually spend in a month, now{" "}
-          <span className="font-medium text-foreground">
-            {formatPrice(parseFloat(flexible.auto_cushion), currency)}
-          </span>
-          .
+          {Math.round(flexible.auto_cushion_share * 100)}% of a typical month, which costs you{" "}
+          {formatPrice(parseFloat(flexible.typical_month_spend), currency)}.
         </p>
       ) : (
         <div className="flex flex-col gap-1.5">
@@ -86,6 +81,6 @@ export function CushionEditor({
           </InputGroup>
         </div>
       )}
-    </section>
+    </SheetSection>
   );
 }

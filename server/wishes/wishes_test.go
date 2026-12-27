@@ -96,7 +96,7 @@ func (f *fixture) setAside(accountID uuid.UUID) float64 {
 func TestCreateNormalizesAndPrices(t *testing.T) {
 	f := newFixture(t)
 	w := f.create(`{"name":"  Headphones ","url":"shop.example/x","notes":" black ","currency":"PLN","price":1299}`)
-	if w.Name != "Headphones" || w.Priority != "normal" || w.Notes == nil || *w.Notes != "black" {
+	if w.Name == nil || *w.Name != "Headphones" || w.Notes == nil || *w.Notes != "black" {
 		t.Fatalf("got %+v", w)
 	}
 	if w.URL == nil || *w.URL != "https://shop.example/x" {
@@ -109,7 +109,6 @@ func TestCreateNormalizesAndPrices(t *testing.T) {
 	f.call(f.svc.CreateWish, http.MethodPost, "", `{"name":" ","currency":"PLN"}`, http.StatusBadRequest)
 	f.call(f.svc.CreateWish, http.MethodPost, "", `{"name":"x"}`, http.StatusBadRequest)
 	f.call(f.svc.CreateWish, http.MethodPost, "", `{"name":"x","currency":"PLN","url":"javascript://alert(1)"}`, http.StatusBadRequest)
-	f.call(f.svc.CreateWish, http.MethodPost, "", `{"name":"x","currency":"PLN","priority":"urgent"}`, http.StatusBadRequest)
 	f.call(f.svc.CreateWish, http.MethodPost, "", `{"name":"x","currency":"PLN","targetDate":"2099-01-01"}`, http.StatusBadRequest)
 	f.call(f.svc.CreateWish, http.MethodPost, "", `{"name":"x","currency":"PLN","notes":"`+strings.Repeat("a", 1001)+`"}`, http.StatusBadRequest)
 }
@@ -262,4 +261,47 @@ func TestDroppedCantCarryPurchase(t *testing.T) {
 	if w.Outcome.Kind != "dropped" || w.Outcome.Purchase != nil {
 		t.Fatalf("outcome %+v", w.Outcome)
 	}
+}
+
+// A bought wish follows its payment: cost and day are the transaction's as
+// it is now, and the link can be added, moved and removed later.
+func TestPurchaseFollowsItsPayment(t *testing.T) {
+	f := newFixture(t)
+	w := f.create(`{"name":"Phone","currency":"PLN","price":1699}`)
+	id := w.ID.String()
+	link := `{"transactionId":"` + f.txID.String() + `"}`
+	f.call(f.svc.SetPurchase, http.MethodPut, id, link, http.StatusConflict)
+
+	f.call(f.svc.Decide, http.MethodPost, id, `{"kind":"bought"}`, http.StatusOK)
+	w = f.call(f.svc.SetPurchase, http.MethodPut, id, link, http.StatusOK)
+	p := w.Outcome.Purchase
+	if p == nil || p.Amount != "1499.00" || p.PrimaryRate == nil || *p.PrimaryRate != 1 || w.Outcome.DecidedOn != p.Date {
+		t.Fatalf("linked %+v", w.Outcome)
+	}
+	if len(w.Prices) != 1 || w.Prices[0].Amount != "1699.00" {
+		t.Fatalf("the noted price should stay: %+v", w.Prices)
+	}
+
+	day := time.Now().AddDate(0, 0, -5).Format(time.DateOnly)
+	if _, err := f.db.Exec(`UPDATE transactions SET amount = 1450, booking_date = $2 WHERE id = $1`, f.txID, day); err != nil {
+		t.Fatal(err)
+	}
+	w = f.call(f.svc.SetPrice, http.MethodPost, id, `{"amount":1600}`, http.StatusOK)
+	if w.Outcome.Purchase.Amount != "1450.00" || w.Outcome.DecidedOn != day {
+		t.Fatalf("after the payment changed: %+v", w.Outcome)
+	}
+
+	// One payment buys one wish.
+	other := f.create(`{"name":"Case","currency":"PLN"}`)
+	f.call(f.svc.Decide, http.MethodPost, other.ID.String(), `{"kind":"bought",`+link[1:], http.StatusConflict)
+	f.call(f.svc.Decide, http.MethodPost, other.ID.String(), `{"kind":"bought"}`, http.StatusOK)
+	f.call(f.svc.SetPurchase, http.MethodPut, other.ID.String(), link, http.StatusConflict)
+
+	w = f.call(f.svc.SetPurchase, http.MethodPut, id, `{"transactionId":null}`, http.StatusOK)
+	if w.Outcome.Purchase != nil || w.Outcome.DecidedOn != day {
+		t.Fatalf("unlinked %+v, want bought on %s", w.Outcome, day)
+	}
+
+	stranger := newFixture(t)
+	f.call(f.svc.SetPurchase, http.MethodPut, id, `{"transactionId":"`+stranger.txID.String()+`"}`, http.StatusNotFound)
 }

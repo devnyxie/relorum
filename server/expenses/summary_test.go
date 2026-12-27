@@ -114,8 +114,12 @@ func TestComputeView_EndToEnd(t *testing.T) {
 	if view.SpendChangePct == nil {
 		t.Error("SpendChangePct = nil, want a value (prevPartialSpend was 900 > 0)")
 	}
-	if len(view.ByCategory) != 1 || view.ByCategory[0].Category != "Groceries" || view.ByCategory[0].Amount != "500.00" {
-		t.Errorf("ByCategory = %+v, want [{Groceries 500.00}]", view.ByCategory)
+	// June's data starts on the 10th, so the trend begins with July.
+	if len(view.MonthlyTrend) != 3 || view.MonthlyTrend[0].Month != "2026-07" {
+		t.Fatalf("MonthlyTrend = %+v, want July to September", view.MonthlyTrend)
+	}
+	if got := view.MonthlyTrend[2].ByCategory; len(got) != 1 || got[0].Category != "Groceries" || got[0].Amount != "500.00" {
+		t.Errorf("this month by category = %+v, want [{Groceries 500.00}]", got)
 	}
 	if len(view.BalanceHistory) != 6 {
 		t.Errorf("BalanceHistory has %d points, want 6 (every seeded transaction)", len(view.BalanceHistory))

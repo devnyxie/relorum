@@ -1,30 +1,26 @@
 "use client";
 
 import { useState } from "react";
-import { CircleStop, ExternalLink, Loader2, PiggyBank, Search, ShoppingBag, Trash2, Undo2, X } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { CircleStop, ExternalLink, PiggyBank, ShoppingBag, Trash2, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Select } from "@/components/ui/select";
 import { useAppState } from "@/lib/app-state";
 import { formatPrice, toISO, withYear } from "@/lib/domain";
 import { toIconPatchBody, type IconSelection } from "@/lib/icon-selection";
 import { saveWithFeedback } from "@/lib/save";
-import { displayName } from "@/lib/transaction-display";
 import { useConfirm } from "@/lib/use-confirm";
 import { useCurrencyOptions } from "@/lib/use-currency-options";
-import { useTransactionSearch } from "@/lib/use-transaction-search";
 import { cn } from "@/lib/utils";
 import { priceChange } from "@/lib/wish-afford";
 import { wishPaceCaption } from "@/lib/wish-pace";
-import { currentPrice, PRIORITY_LABEL, stageOf, wishFields, wishPhotos, type Wish, type WishFields } from "@/lib/wishes-api";
+import { currentPrice, stageOf, wishFields, wishName, wishPhotos, type Wish, type WishFields } from "@/lib/wishes-api";
 import { AnimatedNumber } from "../animated-number";
 import { ApproxPrimary } from "../approx-primary";
-import { AutosaveSelect, AutosaveText, editableValueClass } from "../autosave-field";
+import { AutosaveText, editableValueClass } from "../autosave-field";
 import { DateField } from "../date-field";
 import { DetailCover } from "../detail-cover";
-import { DetailHero, DetailIdentity, DetailSection, DetailTypeLabel } from "../detail-layout";
+import { DetailHero, DetailIdentity, DetailTypeLabel } from "../detail-layout";
 import { DetailSheet } from "../detail-sheet";
 import { IconPickerModal } from "../icon-picker-modal";
 import { AutosaveNoteField } from "../note-field";
@@ -34,13 +30,14 @@ import { affordSentence, NOTE_PLACEHOLDER, useAffordability } from "./wish-parts
 import { washColor, WishIcon } from "./wish-picture";
 import { wishSegments } from "./wish-holdings";
 import { WishProgressBar } from "./wish-progress-bar";
+import { BoughtSection, BuyPicker, PaidHero } from "./wish-purchase";
 import { useHoldingsEditor, useSetTotal, WishSaving } from "./wish-saving";
 
 // Mounted once with the other overlays and toggled; pass a retained wish so
 // its content survives the exit transition.
 export function WishDetailSheet({ open, wish, onClose }: { open: boolean; wish: Wish | null; onClose: () => void }) {
   return (
-    <DetailSheet open={open && wish !== null} onOpenChange={(o) => !o && onClose()} title={wish?.name ?? "Wish"}>
+    <DetailSheet open={open && wish !== null} onOpenChange={(o) => !o && onClose()} title={wish ? wishName(wish) : "Wish"}>
       {wish && <WishDetailBody key={wish.id} wish={wish} open={open} onClose={onClose} />}
     </DetailSheet>
   );
@@ -74,12 +71,13 @@ function WishDetailBody({ wish, open, onClose }: { wish: Wish; open: boolean; on
   const change = priceChange(wish);
   const progress = parseFloat(wish.progress);
   const { currency } = wish;
+  const called = wish.name ?? "this wish";
 
   const save = (overrides: Partial<WishFields>) => updateWish(wish.id, { ...wishFields(wish), ...overrides });
 
   async function handleDelete() {
     const ok = await confirm({
-      title: `Delete ${wish.name}?`,
+      title: `Delete ${called}?`,
       description: progress > 0 && !wish.outcome ? "What's set aside for it becomes free again. This can't be undone." : "This can't be undone.",
       confirmLabel: "Delete",
       destructive: true,
@@ -92,7 +90,7 @@ function WishDetailBody({ wish, open, onClose }: { wish: Wish; open: boolean; on
 
   async function handleLetGo() {
     const ok = await confirm({
-      title: `Let go of ${wish.name}?`,
+      title: `Let go of ${called}?`,
       description: `You've decided you don't want it: it moves to Done, counted as money kept${progress > 0 ? `, and the ${formatPrice(progress, currency)} set aside becomes free again` : ""}. You can put it back on the wishlist any time.`,
       confirmLabel: "Let it go",
     });
@@ -101,7 +99,7 @@ function WishDetailBody({ wish, open, onClose }: { wish: Wish; open: boolean; on
 
   async function handleStopSaving() {
     const ok = await confirm({
-      title: `Stop saving for ${wish.name}?`,
+      title: `Stop saving for ${called}?`,
       description: `${progress > 0 ? `The ${formatPrice(progress, currency)} set aside becomes free again` : "Nothing more is set aside"}${wish.schedule?.active ? " and auto-save turns off" : ""}. It stays on your wishlist as wanted.`,
       confirmLabel: "Stop saving",
     });
@@ -176,7 +174,8 @@ function WishDetailBody({ wish, open, onClose }: { wish: Wish; open: boolean; on
           }
           name={
             <AutosaveText
-              value={wish.name}
+              value={wish.name ?? ""}
+              emptyLabel="Add a name"
               onSave={(name) => save({ name })}
               ariaLabel="Name"
               appearance="plain"
@@ -184,10 +183,7 @@ function WishDetailBody({ wish, open, onClose }: { wish: Wish; open: boolean; on
             />
           }
           meta={
-            <>
-              <DetailTypeLabel {...stageLabel(wish)} />
-              {wish.priority !== "normal" && <Badge variant="secondary">{PRIORITY_LABEL[wish.priority]} priority</Badge>}
-            </>
+            <DetailTypeLabel {...stageLabel(wish)} />
           }
         />
 
@@ -234,6 +230,8 @@ function WishDetailBody({ wish, open, onClose }: { wish: Wish; open: boolean; on
             visual={price != null && <WishProgressBar progress={progress} target={price} segments={wishSegments(wish, accounts)} className="h-2" />}
             caption={caption}
           />
+        ) : wish.outcome?.purchase ? (
+          <PaidHero wish={wish} />
         ) : (
           <DetailHero
             value={<WishPrice wish={wish} />}
@@ -266,18 +264,11 @@ function WishDetailBody({ wish, open, onClose }: { wish: Wish; open: boolean; on
         )}
 
         <SettingsSection title="Details">
-          <SettingsRow label="Currency" description="Changing it converts the price at today's rate.">
-            <CurrencyField wish={wish} />
-          </SettingsRow>
-          <SettingsRow label="Priority">
-            <AutosaveSelect
-              value={wish.priority}
-              options={(["high", "normal", "low"] as const).map((p) => ({ value: p, label: PRIORITY_LABEL[p] }))}
-              onSave={(priority) => save({ priority: priority as Wish["priority"] })}
-              ariaLabel="Priority"
-              className="w-44"
-            />
-          </SettingsRow>
+          {!wish.outcome?.purchase && (
+            <SettingsRow label="Currency" description="Changing it converts the price at today's rate.">
+              <CurrencyField wish={wish} />
+            </SettingsRow>
+          )}
           {stage !== "done" && (
             <SettingsRow label="Wait until" description="Hold off buying until then.">
               <DateField
@@ -320,7 +311,7 @@ function WishDetailBody({ wish, open, onClose }: { wish: Wish; open: boolean; on
         {wish.prices.length > 1 && <PriceHistory wish={wish} />}
       </div>
       <IconPickerModal
-        name={wish.name}
+        name={wish.name ?? ""}
         open={iconPickerOpen}
         onClose={() => setIconPickerOpen(false)}
         onSelect={handleIconSelect}
@@ -391,93 +382,6 @@ function OpenActions({ wish, savingShown, onStartSaving }: { wish: Wish; savingS
         </Button>
       )}
     </div>
-  );
-}
-
-// Which payment it was, so the purchase is on record and can start an
-// item's history. Optional: a cash buy or a payment not synced yet.
-function BuyPicker({ wish, onCancel }: { wish: Wish; onCancel: () => void }) {
-  const { buyWish, bankConnections, accounts } = useAppState();
-  const hasTransactions = bankConnections.length > 0 || accounts.some((a) => a.kind === "manual");
-  const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState(false);
-  const results = useTransactionSearch(query, hasTransactions, 12);
-  const payments = results?.filter((tx) => tx.credit_debit === "DBIT").slice(0, 6);
-
-  async function buy(transactionId?: string) {
-    setBusy(true);
-    const updated = await buyWish(wish.id, transactionId);
-    setBusy(false);
-    if (updated) onCancel();
-  }
-
-  return (
-    <DetailSection
-      title="Which payment was it?"
-      trailing={
-        <button type="button" onClick={onCancel} className="text-accent">
-          Cancel
-        </button>
-      }
-    >
-      {hasTransactions && (
-        <>
-          <InputGroup className="h-11 rounded-xl">
-            <InputGroupAddon>
-              <Search />
-            </InputGroupAddon>
-            <InputGroupInput value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search payments" aria-label="Search payments" autoFocus />
-          </InputGroup>
-          <ul className="flex flex-col">
-            {payments === undefined ? (
-              <li className="flex items-center gap-2 py-3 text-footnote text-muted-foreground">
-                <Loader2 className="size-3.5 animate-spin" /> Looking…
-              </li>
-            ) : payments.length === 0 ? (
-              <li className="py-3 text-footnote text-muted-foreground">No payments match.</li>
-            ) : (
-              payments.map((tx) => (
-                <li key={tx.id}>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => buy(tx.id)}
-                    className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left text-footnote transition-colors hover:bg-raised active:bg-raised"
-                  >
-                    <span className="flex min-w-0 flex-col">
-                      <span className="truncate text-foreground">{displayName(tx) || "—"}</span>
-                      <span className="text-caption text-muted-foreground">{tx.booking_date && withYear(tx.booking_date)}</span>
-                    </span>
-                    <span className="shrink-0 tabular-nums text-foreground">{formatPrice(parseFloat(tx.amount), tx.currency)}</span>
-                  </button>
-                </li>
-              ))
-            )}
-          </ul>
-        </>
-      )}
-      {parseFloat(wish.progress) > 0 && (
-        <p className="text-caption text-muted-foreground">What you set aside for it stops being held back once it&apos;s bought.</p>
-      )}
-      <Button variant="outline" size="action" disabled={busy} onClick={() => buy()}>
-        {busy && <Loader2 className="size-4 animate-spin" />}
-        {hasTransactions ? "It's not here, just mark it bought" : "Mark it bought"}
-      </Button>
-    </DetailSection>
-  );
-}
-
-// The purchase it ended with, or the day it was bought.
-function BoughtSection({ wish }: { wish: Wish }) {
-  const { purchase, decidedOn } = wish.outcome!;
-  return (
-    <SettingsSection title="Bought">
-      <SettingsRow label={purchase ? purchase.name : "On"} description={purchase ? withYear(purchase.date) : undefined}>
-        <span className="text-footnote tabular-nums text-foreground">
-          {purchase ? formatPrice(parseFloat(purchase.amount), purchase.currency) : withYear(decidedOn)}
-        </span>
-      </SettingsRow>
-    </SettingsSection>
   );
 }
 

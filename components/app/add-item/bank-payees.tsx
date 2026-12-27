@@ -4,11 +4,12 @@ import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { formatPrice, formatWholePrice, shortDate } from "@/lib/domain";
-import { every, times } from "@/lib/payee-text";
+import { every, times, tooClose } from "@/lib/payee-text";
 import type { BankAmount, BankBill, BankPayee, ItemRef } from "@/lib/items-api";
-import { type BankPick, accountScope, pickKey } from "@/lib/bank-picks";
+import { type BankPick, accountScope, canTakeAll, pickKey, seriesKey } from "@/lib/bank-picks";
+import { searchPayees } from "@/lib/payee-match";
 import { useSeveralAccounts } from "@/lib/use-several-accounts";
-import { cn, normalizeForSearch } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { PayeeIcon } from "../payee-icon";
 
@@ -17,10 +18,14 @@ const SUGGESTED = 4;
 const ROWS_SHOWN = 8;
 const expand = { type: "spring", bounce: 0, duration: 0.3 } as const;
 
-// The likeliest payees first: the server already ranks bills, then shops by
-// spend, then rare buys.
-export const suggestedPayees = (payees: BankPayee[]) => payees.slice(0, SUGGESTED);
+const wholeShop = (payee: BankPayee) => payee.kind === "shop" && !!payee.merchantId && canTakeAll(payee);
 
+// Something in it can still be added.
+const hasOffer = (payee: BankPayee) =>
+  wholeShop(payee) || payee.bills.some((b) => !b.item && !b.blockedBy) || payee.amounts.some((a) => !a.item);
+
+// The server lists the latest paid first.
+export const suggestedPayees = (payees: BankPayee[]) => payees.filter(hasOffer).slice(0, SUGGESTED);
 
 // The item holding everything left in a payee, when one does.
 function heldBy(payee: BankPayee, itemId: string | undefined): string | null {
@@ -41,6 +46,7 @@ const elsewhere = (holder: ItemRef | null, itemId: string | undefined) => (holde
 
 function billAction(bill: BankBill, itemId: string | undefined): RowAction {
   if (bill.item) return rowAction(bill.item, itemId, false);
+  if (bill.blockedBy) return null;
   return bill.chargesOn && bill.chargesOn.id === itemId ? "Follow" : "Add";
 }
 
@@ -68,19 +74,19 @@ function payeeDetail(payee: BankPayee, itemId: string | undefined): string {
 
 // A payee you add as one thing: a single bill, or a single rare purchase.
 function singlePick(payee: BankPayee): BankPick | null {
-  if (payee.kind === "bills" && payee.bills.length === 1 && !payee.bills[0].item) return { kind: "bill", payee, bill: payee.bills[0] };
+  if (payee.kind === "bills" && payee.bills.length === 1 && !payee.bills[0].item && !payee.bills[0].blockedBy) return { kind: "bill", payee, bill: payee.bills[0] };
   // Bills here are followed ones, kept on show.
   if (payee.kind === "rare" && payee.bills.length === 0 && payee.amounts.length === 1 && !payee.amounts[0].item)
     return { kind: "charges", payee, charges: payee.amounts[0].charges };
   return null;
 }
 
-const rowButton =
+export const rowButton =
   "flex min-w-0 flex-1 items-center gap-3 px-3 py-3 text-left outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 active:bg-raised";
-const divided =
+export const divided =
   "relative not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:left-15 not-first:before:h-px not-first:before:bg-border";
 
-function Action({ selected, label }: { selected: boolean; label: RowAction }) {
+export function Action({ selected, label }: { selected: boolean; label: RowAction }) {
   if (!label && !selected) return null;
   return selected || label === "Added" ? (
     <span className="flex shrink-0 items-center gap-1 text-footnote font-medium text-accent">
@@ -139,7 +145,7 @@ function PayeeContents({ payee, itemId, selectedKey, onPick }: PayeeProps) {
     ...payee.bills.map((bill) => ({
       key: bill.seriesId,
       title: money(bill.amount),
-      detail: [every(bill.avgIntervalDays), times(bill.chargeCount, "charge"), elsewhere(bill.item ?? bill.chargesOn, itemId)]
+      detail: [every(bill.avgIntervalDays), times(bill.chargeCount, "charge"), bill.blockedBy ? tooClose(bill.blockedBy) : elsewhere(bill.item ?? bill.chargesOn, itemId)]
         .filter(Boolean)
         .join(" · "),
       label: billAction(bill, itemId),
@@ -200,7 +206,7 @@ type PayeeProps = {
 function PayeeRow({ payee, itemId, selectedKey, onPick }: PayeeProps) {
   const scope = accountScope(payee.account, useSeveralAccounts());
   const single = singlePick(payee);
-  const whole: BankPick | null = payee.kind === "shop" && payee.merchantId ? { kind: "shop", payee } : null;
+  const whole: BankPick | null = wholeShop(payee) ? { kind: "shop", payee } : null;
   // Opens on its own when what's picked is inside it.
   const [open, setOpen] = useState(() => !single && selectedKey !== null && containsPick(payee, selectedKey));
   const headPick = single ?? whole;
@@ -268,7 +274,7 @@ function PayeeRow({ payee, itemId, selectedKey, onPick }: PayeeProps) {
 }
 
 function containsPick(payee: BankPayee, key: string): boolean {
-  return payee.bills.some((b) => key === `bill:${b.seriesId}`) || payee.amounts.some((a) => a.charges.some((c) => key.includes(c.transactionId)));
+  return payee.bills.some((b) => key === seriesKey(b.seriesId)) || payee.amounts.some((a) => a.charges.some((c) => key.includes(c.transactionId)));
 }
 
 type ListProps = Omit<PayeeProps, "payee"> & { payees: BankPayee[] };
@@ -320,13 +326,8 @@ export function PayeeList({ payees, itemId, selectedKey, onPick }: ListProps) {
 // instead of scrolling inside a fixed box; the sheet itself scrolls.
 export function PayeeSearch({ payees, itemId, selectedKey, onPick }: ListProps) {
   const [query, setQuery] = useState("");
-  const needle = normalizeForSearch(query.trim());
-  const results = payees.filter(
-    (p) =>
-      normalizeForSearch(p.name).includes(needle) ||
-      normalizeForSearch(p.account?.bank ?? "").includes(needle) ||
-      p.bills.some((b) => normalizeForSearch(b.name).includes(needle)),
-  );
+  // A shared shop with nothing to take whole has nothing to show either.
+  const results = searchPayees(payees.filter((p) => p.bills.length + p.amounts.length > 0 || canTakeAll(p)), query);
 
   return (
     <div className="flex flex-col gap-2">
@@ -334,7 +335,7 @@ export function PayeeSearch({ payees, itemId, selectedKey, onPick }: ListProps) 
         <InputGroupAddon>
           <Search className="size-4" aria-hidden />
         </InputGroupAddon>
-        <InputGroupInput autoFocus aria-label="Search payments" placeholder="Search payments" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <InputGroupInput autoFocus aria-label="Search by name or amount" placeholder="Search by name or amount" value={query} onChange={(e) => setQuery(e.target.value)} />
       </InputGroup>
       {results.length ? (
         <PayeeList payees={results} itemId={itemId} selectedKey={selectedKey} onPick={onPick} />

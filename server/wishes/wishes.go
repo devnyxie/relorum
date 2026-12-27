@@ -9,6 +9,7 @@ package wishes
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/devnyxie/relorum/auth"
 	"github.com/devnyxie/relorum/fx"
 	"github.com/devnyxie/relorum/iconkey"
+	"github.com/devnyxie/relorum/images"
 	"github.com/devnyxie/relorum/moneyfmt"
 	"github.com/devnyxie/relorum/photos"
 	"github.com/devnyxie/relorum/user"
@@ -79,13 +81,17 @@ type price struct {
 	RecordedOn string `json:"recordedOn"`
 }
 
-// purchase is the transaction a bought wish was paid with.
+// purchase is the transaction a bought wish was paid with, read live: what
+// it cost is this, not the last price noted. PrimaryRate converts Amount to
+// the primary currency at the payment day's rate, nil when unrated.
 type purchase struct {
 	ID       uuid.UUID `json:"id"`
 	Name     string    `json:"name"`
 	Amount   string    `json:"amount"`
 	Currency string    `json:"currency"`
 	Date     string    `json:"date"`
+
+	PrimaryRate *float64 `json:"primaryRate"`
 }
 
 type outcome struct {
@@ -95,11 +101,12 @@ type outcome struct {
 }
 
 type wishResponse struct {
-	ID           uuid.UUID    `json:"id"`
-	Name         string       `json:"name"`
+	ID uuid.UUID `json:"id"`
+	// Name is omitted while only a photo says what it is.
+	Name         *string      `json:"name,omitempty"`
 	Notes        *string      `json:"notes,omitempty"`
 	URL          *string      `json:"url,omitempty"`
-	Priority     string       `json:"priority"`
+	Position     int          `json:"position"`
 	IconKey      *string      `json:"iconKey,omitempty"`
 	CustomIconID *uuid.UUID   `json:"customIconId,omitempty"`
 	Photo        *photos.Meta `json:"photo,omitempty"`
@@ -159,13 +166,15 @@ func optDate(v sql.NullTime) *string {
 
 func (s *Service) fetchRows(ctx context.Context, userID uuid.UUID, only uuid.NullUUID) ([]wishRow, error) {
 	rows, err := s.DB.QueryContext(ctx,
-		`SELECT w.id, w.name, w.notes, w.url, w.priority, w.icon_key, w.custom_icon_id, w.decide_after, w.created_at,
+		`SELECT w.id, w.name, w.notes, w.url, w.position, w.icon_key, w.custom_icon_id, w.decide_after, w.created_at,
 		        w.currency, w.target_date, p.amount,
 		        ws.account_id, a.currency, ws.amount, ws.mode, ws.day_of_month, ws.active, ws.last_fired_month,
-		        o.kind, o.decided_on,
+		        o.kind, COALESCE(t.booking_date, o.decided_on),
 		        t.id, COALESCE(t.clean_merchant_name, t.counterparty_name, t.description, ''), t.amount, t.currency, t.booking_date,
+		        fx_rate(t.currency, u.primary_currency, t.booking_date)::float8,
 		        `+photos.Columns+`
 		 FROM wishes w
+		 JOIN users u ON u.id = w.user_id
 		 LEFT JOIN wish_price_now p ON p.wish_id = w.id
 		 LEFT JOIN wish_schedules ws ON ws.wish_id = w.id
 		 LEFT JOIN accounts a ON a.id = ws.account_id
@@ -173,7 +182,7 @@ func (s *Service) fetchRows(ctx context.Context, userID uuid.UUID, only uuid.Nul
 		 LEFT JOIN transactions t ON t.id = o.transaction_id
 		 LEFT JOIN wish_photos ph ON ph.wish_id = w.id
 		 WHERE w.user_id = $1 AND ($2::uuid IS NULL OR w.id = $2)
-		 ORDER BY w.created_at`,
+		 ORDER BY w.position`,
 		userID, only,
 	)
 	if err != nil {
@@ -184,19 +193,20 @@ func (s *Service) fetchRows(ctx context.Context, userID uuid.UUID, only uuid.Nul
 	for rows.Next() {
 		var r wishRow
 		w := &r.resp
-		var notes, url, iconKey, kind, txName, txCurrency sql.NullString
+		var name, notes, url, iconKey, kind, txName, txCurrency sql.NullString
 		var customIconID, txID uuid.NullUUID
 		var decideAfter, decidedOn, txDate sql.NullTime
-		var txAmount sql.NullFloat64
+		var txAmount, txRate sql.NullFloat64
 		var createdAt time.Time
 		var photo photos.Row
-		if err := rows.Scan(append([]any{&w.ID, &w.Name, &notes, &url, &w.Priority, &iconKey, &customIconID, &decideAfter, &createdAt,
+		if err := rows.Scan(append([]any{&w.ID, &name, &notes, &url, &w.Position, &iconKey, &customIconID, &decideAfter, &createdAt,
 			&w.Currency, &r.targetDate, &r.price,
 			&r.scheduleAccount, &r.scheduleCurr, &r.scheduleAmount, &r.scheduleMode, &r.scheduleDay, &r.scheduleActive, &r.lastFiredMonth,
 			&kind, &decidedOn,
-			&txID, &txName, &txAmount, &txCurrency, &txDate}, photo.Dest()...)...); err != nil {
+			&txID, &txName, &txAmount, &txCurrency, &txDate, &txRate}, photo.Dest()...)...); err != nil {
 			return nil, err
 		}
+		w.Name = optString(name)
 		w.Notes, w.URL, w.IconKey, w.CustomIconID = optString(notes), optString(url), optString(iconKey), optUUID(customIconID)
 		w.DecideAfter, w.TargetDate = optDate(decideAfter), optDate(r.targetDate)
 		w.CreatedAt = createdAt.Format(time.DateOnly)
@@ -208,6 +218,9 @@ func (s *Service) fetchRows(ctx context.Context, userID uuid.UUID, only uuid.Nul
 				w.Outcome.Purchase = &purchase{
 					ID: txID.UUID, Name: txName.String, Amount: moneyfmt.FormatAmount(txAmount.Float64),
 					Currency: txCurrency.String, Date: txDate.Time.Format(time.DateOnly),
+				}
+				if txRate.Valid {
+					w.Outcome.Purchase.PrimaryRate = &txRate.Float64
 				}
 			}
 		}
@@ -347,10 +360,11 @@ func (s *Service) GetWishes(c *echo.Context) error {
 }
 
 type wishFields struct {
-	Name         string  `json:"name"`
+	// Name can be left out only for a wish with a photo, or one that
+	// already has no name.
+	Name         *string `json:"name"`
 	Notes        *string `json:"notes"`
 	URL          *string `json:"url"`
-	Priority     string  `json:"priority"`
 	IconKey      *string `json:"iconKey"`
 	CustomIconID *string `json:"customIconId"`
 	DecideAfter  *string `json:"decideAfter"`
@@ -365,9 +379,9 @@ type wishFields struct {
 
 // columns are wishFields validated, ready for their nullable columns.
 type columns struct {
-	name, priority                      string
-	notes, url, decideAfter, targetDate any
-	iconKey, customIconID               any
+	name, notes, url        any
+	decideAfter, targetDate any
+	iconKey, customIconID   any
 }
 
 func trimmedOrNil(v *string) any {
@@ -404,18 +418,18 @@ func parseDate(raw any) (any, bool) {
 	return t, err == nil
 }
 
+// allowed is what a particular wish may keep that a new one couldn't have.
+type allowed struct {
+	nameless   bool
+	targetDate sql.NullTime
+}
+
 // validate checks what create and update share. problem is a 400's
 // message; empty when the fields are fine.
-func (s *Service) validate(userID uuid.UUID, req wishFields, today time.Time, currentTargetDate sql.NullTime) (columns, string, error) {
-	col := columns{name: strings.TrimSpace(req.Name), priority: req.Priority}
-	if col.name == "" {
+func (s *Service) validate(userID uuid.UUID, req wishFields, today time.Time, may allowed) (columns, string, error) {
+	col := columns{name: trimmedOrNil(req.Name)}
+	if col.name == nil && !may.nameless {
 		return col, "name is required", nil
-	}
-	if col.priority == "" {
-		col.priority = "normal"
-	}
-	if col.priority != "high" && col.priority != "normal" && col.priority != "low" {
-		return col, "priority must be high, normal or low", nil
 	}
 	col.notes = trimmedOrNil(req.Notes)
 	if col.notes != nil && len([]rune(col.notes.(string))) > maxNotesLength {
@@ -432,7 +446,7 @@ func (s *Service) validate(userID uuid.UUID, req wishFields, today time.Time, cu
 		return col, "invalid target date", nil
 	}
 	// A date already past stays editable on a wish that has it.
-	if d, set := col.targetDate.(time.Time); set && d.Before(today) && !(currentTargetDate.Valid && currentTargetDate.Time.Equal(d)) {
+	if d, set := col.targetDate.(time.Time); set && d.Before(today) && !(may.targetDate.Valid && may.targetDate.Time.Equal(d)) {
 		return col, "target date can't be in the past", nil
 	}
 	var err error
@@ -471,6 +485,27 @@ type querier interface {
 type createRequest struct {
 	wishFields
 	Price *float64 `json:"price"`
+	// Top ranks it above every other wish, instead of below.
+	Top bool `json:"top"`
+}
+
+// readCreate takes the wish as JSON, or, with a photo, as a form: the photo
+// under "file", the same JSON under "wish". Its errors are meant for the user.
+func readCreate(c *echo.Context) (req createRequest, photo *images.Photo, err error) {
+	if !strings.HasPrefix(c.Request().Header.Get("Content-Type"), "multipart/form-data") {
+		if c.Bind(&req) != nil {
+			return req, nil, errBadRequest
+		}
+		return req, nil, nil
+	}
+	p, err := photos.FromUpload(c)
+	if err != nil {
+		return req, nil, err
+	}
+	if json.Unmarshal([]byte(c.FormValue("wish")), &req) != nil {
+		return req, nil, errBadRequest
+	}
+	return req, &p, nil
 }
 
 func badRequest(c *echo.Context, problem string, err error) error {
@@ -484,12 +519,12 @@ func badRequest(c *echo.Context, problem string, err error) error {
 // CreateWish - POST /users/me/wishes - wrapped in requireAuth.
 func (s *Service) CreateWish(c *echo.Context) error {
 	userID := auth.UserIDFromContext(c)
-	var req createRequest
-	if err := c.Bind(&req); err != nil {
-		return c.JSON(400, "invalid request body")
+	req, photo, err := readCreate(c)
+	if err != nil {
+		return c.JSON(400, err.Error())
 	}
 	today := user.Today(s.DB, userID)
-	col, problem, err := s.validate(userID, req.wishFields, today, sql.NullTime{})
+	col, problem, err := s.validate(userID, req.wishFields, today, allowed{nameless: photo != nil})
 	if problem == "" && err == nil {
 		switch {
 		case req.Currency == nil:
@@ -512,11 +547,20 @@ func (s *Service) CreateWish(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 	defer tx.Rollback()
+	if err := lockOrder(tx, userID); err != nil {
+		log.Println("Error locking wish order:", err)
+		return c.JSON(500, "internal server error")
+	}
+	position, err := endPosition(tx, userID, req.Top)
+	if err != nil {
+		log.Println("Error placing wish:", err)
+		return c.JSON(500, "internal server error")
+	}
 	var id uuid.UUID
 	if err := tx.QueryRow(
-		`INSERT INTO wishes (user_id, name, notes, url, priority, icon_key, custom_icon_id, decide_after, target_date, currency)
+		`INSERT INTO wishes (user_id, name, notes, url, position, icon_key, custom_icon_id, decide_after, target_date, currency)
 		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-		userID, col.name, col.notes, col.url, col.priority, col.iconKey, col.customIconID, col.decideAfter, col.targetDate, *req.Currency,
+		userID, col.name, col.notes, col.url, position, col.iconKey, col.customIconID, col.decideAfter, col.targetDate, *req.Currency,
 	).Scan(&id); err != nil {
 		log.Println("Error creating wish:", err)
 		return c.JSON(500, "internal server error")
@@ -524,6 +568,12 @@ func (s *Service) CreateWish(c *echo.Context) error {
 	if req.Price != nil {
 		if err := recordPrice(tx, id, *req.Price, today); err != nil {
 			log.Println("Error recording wish price:", err)
+			return c.JSON(500, "internal server error")
+		}
+	}
+	if photo != nil {
+		if err := photos.Wishes.Store(tx, userID, id, *photo); err != nil {
+			log.Println("Error storing wish photo:", err)
 			return c.JSON(500, "internal server error")
 		}
 	}
@@ -548,13 +598,13 @@ func (s *Service) UpdateWish(c *echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return c.JSON(400, "invalid request body")
 	}
-	var currentTargetDate sql.NullTime
+	var may allowed
 	var currency string
 	var priced bool
 	if err := s.DB.QueryRow(
-		`SELECT w.target_date, w.currency, EXISTS(SELECT 1 FROM wish_prices p WHERE p.wish_id = w.id)
+		`SELECT w.name IS NULL, w.target_date, w.currency, EXISTS(SELECT 1 FROM wish_prices p WHERE p.wish_id = w.id)
 		 FROM wishes w WHERE w.id=$1 AND w.user_id=$2`, wishID, userID,
-	).Scan(&currentTargetDate, &currency, &priced); err != nil {
+	).Scan(&may.nameless, &may.targetDate, &currency, &priced); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return c.JSON(404, errNotFound.Error())
 		}
@@ -562,7 +612,7 @@ func (s *Service) UpdateWish(c *echo.Context) error {
 		return c.JSON(500, "internal server error")
 	}
 	today := user.Today(s.DB, userID)
-	col, problem, err := s.validate(userID, req, today, currentTargetDate)
+	col, problem, err := s.validate(userID, req, today, may)
 	if problem == "" && err == nil {
 		switch {
 		case col.targetDate != nil && !priced:
@@ -599,9 +649,9 @@ func (s *Service) UpdateWish(c *echo.Context) error {
 		currency = *req.Currency
 	}
 	if _, err := tx.Exec(
-		`UPDATE wishes SET name=$1, notes=$2, url=$3, priority=$4, icon_key=$5, custom_icon_id=$6, decide_after=$7, target_date=$8, currency=$9
-		 WHERE id=$10 AND user_id=$11`,
-		col.name, col.notes, col.url, col.priority, col.iconKey, col.customIconID, col.decideAfter, col.targetDate, currency, wishID, userID,
+		`UPDATE wishes SET name=$1, notes=$2, url=$3, icon_key=$4, custom_icon_id=$5, decide_after=$6, target_date=$7, currency=$8
+		 WHERE id=$9 AND user_id=$10`,
+		col.name, col.notes, col.url, col.iconKey, col.customIconID, col.decideAfter, col.targetDate, currency, wishID, userID,
 	); err != nil {
 		log.Println("Error updating wish:", err)
 		return c.JSON(500, "internal server error")

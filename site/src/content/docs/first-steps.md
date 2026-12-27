@@ -62,10 +62,15 @@ next one, after the bills due until then and what you set aside for wishes.
 The wishlist holds what you'd like to buy, sorted into **Wanted**,
 **Saving** and **Done**. Give a wish a price, and it shows whether it fits
 what's free before payday, or roughly how many months until it does. A link,
-a note, a priority and a pause before buying ("wait until") are optional.
+a note and a pause before buying ("wait until") are optional.
 Price changes are kept, so you can see a price drop while you wait. Paste,
-drop or choose a photo for a wish. Tracked items can have a photo too: open
+drop or choose a photo for a wish; pasting or dropping a picture on the
+wishlist itself adds a new wish from it, and the name can wait. Tracked items can have a photo too: open
 one and use **Add photo** at the top.
+
+Your wishes keep the order you give them, most wanted first. Drag a wish to
+move it; on a phone, hold it until it lifts. On a keyboard, focus it and use
+Alt with the arrow keys. Home and Expenses follow that order.
 
 The **View** button at the top of Wishlist and Tracked picks a gallery or a
 list; Tracked also has a table on wider screens, and its sort order. The
@@ -77,8 +82,9 @@ month: a fixed amount, or, with a save-by date, whatever keeps it on track.
 Savings that aren't a purchase, like an emergency fund, work the same way.
 
 When you buy it, mark it bought, optionally with the payment. What was set
-aside is released, and the purchase can become a tracked item, so you see
-when it's due for replacing. A wish you no longer want can be let go. Either
+aside is released, and with a payment the wish shows what you actually paid,
+even if the payment is edited later. You can link, change or unlink the
+payment afterwards from the wish. A wish you no longer want can be let go. Either
 decision can be undone for a few minutes; after that, putting a wish back on
 the wishlist starts it fresh as wanted. **Stop saving** frees what's set
 aside and returns a wish to Wanted.

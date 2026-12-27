@@ -74,14 +74,20 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const moneyState = useMoney(wishesState.wishes);
   const { refreshMoney } = moneyState;
   const { refreshItems } = itemsState;
-  const accountsState = useAccounts({ onChanged: refreshMoney });
+  const { refreshPurchases } = wishesState;
+  const onAccountsChanged = useCallback(() => {
+    refreshMoney();
+    refreshPurchases();
+  }, [refreshMoney, refreshPurchases]);
+  const accountsState = useAccounts({ onChanged: onAccountsChanged });
   const { refreshAccounts } = accountsState;
   // A sync brings new transactions, balances and charges for items.
   const onBankSynced = useCallback(() => {
     refreshMoney();
     refreshItems();
     refreshAccounts();
-  }, [refreshMoney, refreshItems, refreshAccounts]);
+    refreshPurchases();
+  }, [refreshMoney, refreshItems, refreshAccounts, refreshPurchases]);
   const bankState = useBankStatus({ onSynced: onBankSynced });
   const bankPayeesState = useBankPayees(itemsState.items);
   // Connecting a bank adds accounts; a wish's money moves what's set aside.

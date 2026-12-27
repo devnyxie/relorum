@@ -32,10 +32,14 @@ export const kindTint = (kind: ItemType, percent: number) => `color-mix(in oklab
 // What's being added, before it's saved. amount stays the raw input text.
 export interface ItemDraft {
   name: string;
+  // Typed, so picking from the bank leaves it alone.
+  named?: boolean;
   kind: ItemType;
   amount: string;
   date: string;
   intervalDays: number;
+  // Chosen, not a default or what the bank measured.
+  intervalSet?: boolean;
   rangeMin: number;
   rangeMax: number;
   // Its end when known up front: a loan's last payment, a fixed term; ""
@@ -57,21 +61,40 @@ export function newItemDraft(kind: ItemType, name = "", amount = ""): ItemDraft 
 
 // Switching kind keeps what was typed and swaps in a schedule that makes sense for it.
 export function withKind(draft: ItemDraft, kind: ItemType): ItemDraft {
-  return newItemDraft(kind, draft.name, draft.amount);
+  return { ...newItemDraft(kind, draft.name, draft.amount), named: draft.named };
+}
+
+const nextAfter = (lastSeen: string, intervalDays: number) => toISO(addDays(lastSeen ? fromISO(lastSeen) : TODAY, intervalDays));
+
+// Choosing how often it repeats. From the bank, the next date is counted
+// from the last charge; by hand it's the user's own and stays.
+export function withInterval(draft: ItemDraft, intervalDays: number, facts: PickFacts | null): ItemDraft {
+  return { ...draft, intervalDays, intervalSet: true, date: facts ? nextAfter(facts.lastSeen, intervalDays) : draft.date };
+}
+
+// A new pick replaces what the last one filled in, never what was typed.
+export function repick(draft: ItemDraft, facts: PickFacts, kind?: ItemType): ItemDraft {
+  const next = draftFromPick(facts, kind);
+  return draft.named && draft.name.trim() ? { ...next, name: draft.name, named: true } : next;
+}
+
+// The same payee followed another way: what was chosen in the form stays.
+export function rescope(draft: ItemDraft, facts: PickFacts): ItemDraft {
+  const next = { ...repick(draft, facts, draft.kind), endsOn: draft.endsOn };
+  return draft.intervalSet ? withInterval(next, draft.intervalDays, facts) : next;
 }
 
 // What the bank already knows about a pick, as a draft of the kind it most
 // likely is (the server's guess).
 export function draftFromPick(facts: PickFacts, kind: ItemType = facts.suggestedType): ItemDraft {
   const interval = Math.max(1, Math.round(facts.intervalDays ?? KIND_DEFAULTS[kind].intervalDays));
-  const lastSeen = facts.lastSeen ? fromISO(facts.lastSeen) : TODAY;
   const range = KIND_COPY[kind].shape === "range";
   const defaults = KIND_DEFAULTS[kind];
   return {
     name: facts.name,
     kind,
     amount: String(Math.round(facts.amount * 100) / 100),
-    date: toISO(range ? lastSeen : addDays(lastSeen, interval)),
+    date: nextAfter(facts.lastSeen, range ? 0 : interval),
     intervalDays: interval,
     rangeMin: facts.intervalDays ? Math.max(1, Math.round(interval * 0.8)) : defaults.rangeMin,
     rangeMax: facts.intervalDays ? Math.max(2, Math.round(interval * 1.2)) : defaults.rangeMax,
@@ -116,10 +139,11 @@ export function toCreateDraft(draft: ItemDraft, facts: PickFacts | null, currenc
   const price = parseAmount(draft.amount) ?? undefined;
   const bank = facts?.source;
   const own = bank ? {} : { currency };
+  const chosen = bank && draft.intervalSet ? { intervalSet: true } : {};
   // A bill with its last payment known runs its course: paid off.
   const ending = draft.endsOn ? { endsOn: draft.endsOn, paidOff: draft.kind === "obligation" || undefined } : undefined;
   if (draft.kind === "consumable" || draft.kind === "durable") {
     return { type: draft.kind, name, anchorDate: draft.date, intervalMinDays: draft.rangeMin, intervalMaxDays: draft.rangeMax, price, bank, ending, ...own };
   }
-  return { type: draft.kind, name, anchorDate: draft.date, intervalDays: draft.intervalDays, price: price ?? 0, bank, ending, ...own };
+  return { type: draft.kind, name, anchorDate: draft.date, intervalDays: draft.intervalDays, price: price ?? 0, bank, ending, ...own, ...chosen };
 }

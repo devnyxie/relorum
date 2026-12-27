@@ -16,6 +16,7 @@ function item(over: Partial<Item>): Item {
     tags: [],
     questions: [],
     avgIntervalDays: 30,
+    intervalSet: false,
     stockCount: 0,
     lastLogged: day(-20),
     predictedNext: day(10),

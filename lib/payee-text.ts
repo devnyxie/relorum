@@ -7,27 +7,27 @@ export const every = (days: number) => formatInterval(Math.max(1, Math.round(day
 // "1 charge", "6 charges"
 export const times = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-// The slack the server keeps around a learned amount (items/rules.go).
+// The slack the server keeps around a learned amount (payee/amounts.go).
 const SLACK = 0.05;
 
-// Steady enough that following it means "at this amount"; a looser one is
-// followed by confirming each charge (items/rules.go steadySpread).
-export function steadyAmounts(amounts: number[]): boolean {
-  if (amounts.length === 0) return true;
-  const mean = amounts.reduce((a, b) => a + b, 0) / amounts.length;
-  return mean > 0 && (Math.max(...amounts) - Math.min(...amounts)) / mean <= 0.2;
-}
+// Why a price can't be followed: two items would take the same charges.
+export const tooClose = (item: { name: string }) => `too close to the price ${item.name} follows`;
 
 // A rule like a shop's: every charge from the payee, no questions.
 export const takesEverything = (rule: ItemRule) => rule.amountMin == null && !rule.checkEach;
+
+const cents = (n: number) => Math.round(n * 100) / 100;
+
+// The amounts a rule takes when it learns from charges between lo and hi.
+export const learnedRange = (lo: number, hi: number) => ({ lo: cents(lo * (1 - SLACK)), hi: cents(hi * (1 + SLACK)) });
 
 // The amounts a rule was taught or given, without its slack.
 export function ruleBounds(rule: ItemRule): { lo: number; hi: number } | null {
   if (rule.amountMin == null || rule.amountMax == null) return null;
   const slack = rule.learned ? SLACK : 0;
   return {
-    lo: Math.round((rule.amountMin / (1 - slack)) * 100) / 100,
-    hi: Math.round((rule.amountMax / (1 + slack)) * 100) / 100,
+    lo: cents(rule.amountMin / (1 - slack)),
+    hi: cents(rule.amountMax / (1 + slack)),
   };
 }
 

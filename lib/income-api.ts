@@ -66,3 +66,9 @@ function toInput(source: IncomeSourceInput & { payments?: unknown }): IncomeSour
   return { name, schedule, day_of_month, every_days, anchor_date, weekend_rule, series_ids };
 }
 export const deleteIncomeSource = (id: string) => apiRequest<void>(`${BASE}/${id}`, { method: "DELETE" });
+// Whether a credit was this income's pay or extra (a bonus, a 13th salary).
+export const answerIncomePay = (incomeId: string, transactionId: string, isPay: boolean) =>
+  apiRequest<void>(`${BASE}/${incomeId}/answers`, {
+    method: "PUT",
+    body: JSON.stringify({ transaction_id: transactionId, is_pay: isPay }),
+  });

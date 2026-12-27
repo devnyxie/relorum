@@ -29,23 +29,8 @@ import { DateField } from "../date-field";
 import { DayOfMonthField } from "../day-of-month-field";
 import { MoneyAddon } from "../money-addon";
 import { SettingsRow, SettingsSection } from "../settings/settings-list";
+import { defaultAccount, wishToAccountRate } from "./wish-account";
 import { describeOverdrawn, freeFor, WishHoldingsSection } from "./wish-holdings";
-
-// The account money starts on: one in the wish's currency with the most
-// free, else the one last used, else the first.
-function defaultAccount(wish: Wish, accounts: Account[]): Account | undefined {
-  const usable = accounts.filter((a) => !a.excluded);
-  const same = usable.filter((a) => a.currency === wish.currency).sort((a, b) => freeFor(b) - freeFor(a));
-  const lastUsed = wish.contributions.at(-1)?.accountId;
-  return same[0] ?? usable.find((a) => a.id === lastUsed) ?? usable[0];
-}
-
-// Today's rate from the wish's currency to the account's, through the
-// primary one; null when either is unrated.
-function wishToAccountRate(wish: Wish, account: Account): number | null {
-  if (account.currency === wish.currency) return 1;
-  return wish.primaryRate != null && account.primaryRate ? wish.primaryRate / account.primaryRate : null;
-}
 
 // Asks before setting aside more than an account has free, then retries
 // with force. False when the user backed out.

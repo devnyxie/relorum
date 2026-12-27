@@ -40,10 +40,19 @@ func (s BankSource) Empty() bool {
 	return !s.SeriesID.Valid && !s.MerchantID.Valid && len(s.TransactionIDs) == 0
 }
 
+// Schedule is the rhythm a new item starts with: an interval for what
+// renews, a range of days for what runs out.
+type Schedule struct {
+	IntervalDays int
+	// IntervalSet when the user chose it, over what the bank measures.
+	IntervalSet      bool
+	MinDays, MaxDays int
+}
+
 // CreateFromBank creates an item whose history starts with bank charges:
 // its schedule row is a placeholder until the charges arrive and set the
 // real dates, so no hand-logged entry is invented next to them.
-func CreateFromBank(q Querier, userID uuid.UUID, itemType, name string, page sql.NullString, intervalDays, minDays, maxDays int, planningVisibility string, source BankSource, today time.Time) (uuid.UUID, error) {
+func CreateFromBank(q Querier, userID uuid.UUID, itemType, name string, page sql.NullString, schedule Schedule, planningVisibility string, source BankSource, today time.Time) (uuid.UUID, error) {
 	itemID, err := uuid.NewRandom()
 	if err != nil {
 		return uuid.Nil, err
@@ -61,12 +70,12 @@ func CreateFromBank(q Querier, userID uuid.UUID, itemType, name string, page sql
 	if IsStockType(itemType) {
 		_, err = q.Exec(
 			`INSERT INTO item_stock_profiles (item_id, interval_min_days, interval_max_days, last_logged) VALUES ($1,$2,$3,$4)`,
-			itemID, minDays, maxDays, today,
+			itemID, schedule.MinDays, schedule.MaxDays, today,
 		)
 	} else {
 		_, err = q.Exec(
-			`INSERT INTO item_cadence_schedules (item_id, interval_days, anchor_date) VALUES ($1,$2,$3)`,
-			itemID, intervalDays, today.AddDate(0, 0, intervalDays),
+			`INSERT INTO item_cadence_schedules (item_id, interval_days, interval_set, anchor_date) VALUES ($1,$2,$3,$4)`,
+			itemID, schedule.IntervalDays, schedule.IntervalSet, today.AddDate(0, 0, schedule.IntervalDays),
 		)
 	}
 	if err != nil {
@@ -79,6 +88,10 @@ func CreateFromBank(q Querier, userID uuid.UUID, itemType, name string, page sql
 	}
 	if len(source.TransactionIDs) > 0 {
 		if err := AssignCharges(q, userID, itemID, source.TransactionIDs); err != nil {
+			return uuid.Nil, err
+		}
+		// A new subscription may have been charged only once so far.
+		if err := followPicked(q, userID, itemID, 1); err != nil {
 			return uuid.Nil, err
 		}
 	}
@@ -280,7 +293,7 @@ func AssignCharges(q Querier, userID, itemID uuid.UUID, transactionIDs []uuid.UU
 			return err
 		}
 	}
-	if err := followPicked(q, userID, itemID); err != nil {
+	if err := followPicked(q, userID, itemID, 2); err != nil {
 		return err
 	}
 	return syncTrackedSeries(q, userID)
@@ -329,7 +342,8 @@ func IsCharge(q Querier, itemID, eventID uuid.UUID) (bool, error) {
 
 // refreshFromCharges moves an item's schedule and price along after its
 // charges changed: the price becomes what the latest charge cost, a bill's
-// rhythm follows the bank's measured one, and dates follow the history.
+// rhythm follows the bank's measured one unless the user chose it, and dates
+// follow the history.
 func refreshFromCharges(q Querier, itemID uuid.UUID) error {
 	var itemType string
 	var latestPrice sql.NullFloat64
@@ -375,7 +389,7 @@ func refreshFromCharges(q Querier, itemID uuid.UUID) error {
 	if !interval.Valid {
 		return nil
 	}
-	_, err := q.Exec(`UPDATE item_cadence_schedules SET interval_days=$1 WHERE item_id=$2`, int(math.Round(interval.Float64)), itemID)
+	_, err := q.Exec(`UPDATE item_cadence_schedules SET interval_days=$1 WHERE item_id=$2 AND NOT interval_set`, int(math.Round(interval.Float64)), itemID)
 	return err
 }
 

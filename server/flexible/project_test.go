@@ -1,10 +1,13 @@
 package flexible
 
 import (
+	"maps"
 	"math"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/devnyxie/relorum/wallet"
 )
 
 // payday28 is the real account's setup: the 28th, the Friday before a
@@ -180,5 +183,60 @@ func TestBills_PausedIsDueOnResume(t *testing.T) {
 	// Nov 6, 13, 20 become one payment on Nov 24.
 	if math.Abs((paused.Low-open.Low)-100) > 0.01 {
 		t.Errorf("pausing until Nov 24 moved the low by %.2f, want 100", paused.Low-open.Low)
+	}
+}
+
+// The daily rate is what's left of the money out once bills, wishes, money
+// moved and one-offs are taken off.
+func TestExplain_EverydayBasisMakesTheRate(t *testing.T) {
+	today := date(2026, 11, 10)
+	k := history(today, 4)
+	k.Txns = append(k.Txns,
+		Txn{Date: today, Amount: -700, Wish: true},
+		Txn{Date: today, Amount: -2500, Move: wallet.Transfer, Payee: "Friend"},
+		Txn{Date: today, Amount: -2000, Payee: "Laptop shop"},
+	)
+	p, ok := Explain(k)
+	if !ok {
+		t.Fatal("no answer")
+	}
+	e := p.Everyday
+	if len(e.OneOffs) != 1 || e.OneOffs[0].Payee != "Laptop shop" || e.OneOffs[0].Amount != 2000 {
+		t.Fatalf("one-offs %+v, want the laptop", e.OneOffs)
+	}
+	if e.Wishes != 700 || e.Moved != 2500 {
+		t.Errorf("wishes %.2f moved %.2f, want 700 and 2500", e.Wishes, e.Moved)
+	}
+	left := e.MoneyOut - e.Bills - e.Wishes - e.Moved - e.OneOffs[0].Amount
+	if math.Abs(left/float64(e.Days)-p.DailyRate) > 0.005 {
+		t.Errorf("%.2f over %d days, rate %.2f", left, e.Days, p.DailyRate)
+	}
+}
+
+func TestExplain_BillsNotDue(t *testing.T) {
+	today := date(2026, 11, 10)
+	k := history(today, 4)
+	k.Txns = append(k.Txns, Txn{Date: date(2026, 11, 1), Amount: -900, Bill: "insurance"})
+	k.Setup.Bills = []BillSetup{
+		{ID: "rent"},
+		{ID: "insurance", IntervalDays: 365},
+		{ID: "gym"},
+		{ID: "old", Out: &Out{}},
+	}
+	p, ok := Explain(k)
+	if !ok {
+		t.Fatal("no answer")
+	}
+	got := map[string]time.Time{}
+	for _, b := range p.NotDue {
+		got[b.ID] = b.Next
+	}
+	want := map[string]time.Time{"insurance": date(2027, 11, 1), "gym": {}}
+	if p.NextPay.After(date(2026, 12, 4)) {
+		t.Fatalf("next pay %s", p.NextPay)
+	}
+	want["rent"] = date(2026, 12, 4)
+	if !maps.Equal(got, want) {
+		t.Errorf("not due %v, want %v", got, want)
 	}
 }

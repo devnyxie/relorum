@@ -7,7 +7,7 @@ import { LegendRow } from "./legend-row";
 import { DetailSheet } from "@/components/app/detail-sheet";
 import { SheetToolbar, useScrolled } from "@/components/app/sheet-toolbar";
 import { accountColor, accountLabel, type Account } from "@/lib/accounts-api";
-import type { Wish } from "@/lib/wishes-api";
+import { wishName, type Wish } from "@/lib/wishes-api";
 import { formatPrice } from "@/lib/domain";
 
 const SET_ASIDE = "var(--set-aside)";
@@ -181,7 +181,7 @@ function AccountBreakdown({ share }: { share: AccountShare }) {
         <div key={wish.id} className="flex items-center justify-between gap-3">
           <dt className="flex min-w-0 items-center gap-2 text-muted-foreground">
             <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: SET_ASIDE }} aria-hidden />
-            <span className="truncate">For {wish.name}</span>
+            <span className="truncate">For {wishName(wish)}</span>
           </dt>
           <dd className="shrink-0 tabular-nums text-muted-foreground">−{money(amount)}</dd>
         </div>

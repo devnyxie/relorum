@@ -23,9 +23,11 @@ const (
 	// latePayDays: pay this overdue is still expected; later than that it
 	// was missed and the next due date counts.
 	latePayDays = 3
-	// maxHorizonDays caps the projection, and is all of it for income with
-	// no schedule.
+	// maxHorizonDays caps the projection when no pay is expected sooner.
 	maxHorizonDays = 45
+	// maxPayDays: the projection runs to a pay expected up to this far out
+	// (monthly pay sent early leaves the next nearly two months away).
+	maxPayDays = 62
 	// irregularMinWaitDays: income with no schedule is never expected
 	// sooner than this after its last payment.
 	irregularMinWaitDays = 30
@@ -41,6 +43,21 @@ const (
 // show its working.
 type Projection struct {
 	Low float64
+	// Balance is where it starts. Low is that plus the income and less the
+	// bills due by LowDate, less LowDays of DailyRate, less Margin.
+	Balance float64
+	// LowDate is the day it bottoms out, today when it only grows; LowDays
+	// how far ahead that is.
+	LowDate time.Time
+	LowDays int
+	// Margin is the room for busier days than average by LowDate.
+	Margin float64
+	// OtherIncome is what else comes in before NextPay, soonest first.
+	OtherIncome []DueIncome
+	// Everyday is what DailyRate was measured from.
+	Everyday EverydayBasis
+	// NotDue are the tracked bills with nothing due before NextPay.
+	NotDue []BillNotDue
 	// NextPay is when the main income is next expected; zero when it isn't
 	// within the horizon.
 	NextPay time.Time
@@ -50,6 +67,11 @@ type Projection struct {
 	// over (tomorrow up to the day before NextPay).
 	DailyRate float64
 	Days      int
+	// EarlyPay, when set, is a question for the user: was it this pay, or
+	// extra? Counted as the pay until they say.
+	EarlyPay *EarlyPay
+	// PaydayMoved: recent pay fits this schedule, not the setup's.
+	PaydayMoved *Schedule
 }
 
 type DueBill struct {
@@ -58,6 +80,19 @@ type DueBill struct {
 	Due    time.Time
 	// Untracked: found from its charges, not from a tracked item.
 	Untracked bool
+}
+
+type DueIncome struct {
+	Name   string
+	Amount float64
+	Due    time.Time
+}
+
+// BillNotDue is due next on Next; zero when it has no payment yet, so
+// nothing says what it costs.
+type BillNotDue struct {
+	ID   string
+	Next time.Time
 }
 
 // Project is the projected low; see Explain.
@@ -84,23 +119,26 @@ func Explain(k Known) (Projection, bool) {
 	}
 	today := DateOf(k.Today)
 	end := today.AddDate(0, 0, maxHorizonDays)
-	next, ok := nextArrival(main, k)
+	next, st, ok := nextPay(main, k)
 	if main.Schedule.Kind == Irregular {
 		next, ok = longestWait(main.ID, k)
+		ok = ok && next.Before(end)
 	}
-	p := Projection{DailyRate: spend.rate}
-	if ok && next.Before(end) {
+	p := Projection{Balance: k.Balance, LowDate: today, DailyRate: spend.rate, Everyday: spend.basis, EarlyPay: st.early, PaydayMoved: st.moved}
+	if ok {
 		end, p.NextPay = next, next
 	}
 
 	moves := map[time.Time]float64{}
-	for _, b := range bills(k) {
+	billed := bills(k)
+	for _, b := range billed {
 		for _, d := range b.dueBefore(today, end) {
 			moves[d] -= b.amount
 			p.Bills = append(p.Bills, DueBill{ID: b.id, Amount: b.amount, Due: d, Untracked: untracked[b.id]})
 		}
 	}
 	slices.SortStableFunc(p.Bills, func(a, b DueBill) int { return a.Due.Compare(b.Due) })
+	p.NotDue = notDue(k.Setup.Bills, billed, today, end)
 	for _, inc := range k.Setup.Income {
 		if inc.ID == main.ID {
 			continue
@@ -111,17 +149,48 @@ func Explain(k Known) (Projection, bool) {
 		}
 		for _, d := range arrivals(inc, k, end) {
 			moves[d] += amount
+			p.OtherIncome = append(p.OtherIncome, DueIncome{Name: inc.Name, Amount: amount, Due: d})
 		}
 	}
+	slices.SortStableFunc(p.OtherIncome, func(a, b DueIncome) int { return a.Due.Compare(b.Due) })
 
-	bal, low := k.Balance, k.Balance
+	bal := k.Balance
+	p.Low = bal
 	for d := today.AddDate(0, 0, 1); d.Before(end); d = d.AddDate(0, 0, 1) {
 		p.Days++
 		bal += moves[d] - spend.rate
-		low = math.Min(low, bal-spend.margin(p.Days))
+		if margin := spend.margin(p.Days); bal-margin < p.Low {
+			p.Low, p.LowDate, p.LowDays, p.Margin = bal-margin, d, p.Days, margin
+		}
 	}
-	p.Low = low
 	return p, true
+}
+
+// notDueLookaheadDays covers a yearly bill paid today.
+const notDueLookaheadDays = 400
+
+// notDue are the setup's bills with nothing due before end. One that ended
+// for good has nothing to say.
+func notDue(setup []BillSetup, billed []bill, today, end time.Time) []BillNotDue {
+	paid := map[string]bill{}
+	for _, b := range billed {
+		paid[b.id] = b
+	}
+	var out []BillNotDue
+	for _, s := range setup {
+		b, ok := paid[s.ID]
+		if !ok {
+			if s.Out == nil {
+				out = append(out, BillNotDue{ID: s.ID})
+			}
+			continue
+		}
+		dues := b.dueBefore(today, today.AddDate(0, 0, notDueLookaheadDays))
+		if len(dues) > 0 && !dues[0].Before(end) {
+			out = append(out, BillNotDue{ID: s.ID, Next: dues[0]})
+		}
+	}
+	return out
 }
 
 // mainIncome is the setup's income that has brought in the most so far,
@@ -147,60 +216,8 @@ func mainIncome(k Known) (Income, bool) {
 
 // arrivals are when inc is still expected, from tomorrow up to end: each
 // due date its pay hasn't come for yet, as late as its recent pay has been.
-// Pay that no longer lands near its due dates means the setup is out of
-// date; until the user updates it, the next pay is expected a month after
-// the last.
 func arrivals(inc Income, k Known, end time.Time) []time.Time {
-	if inc.Schedule.Kind == Irregular {
-		return nil
-	}
-	today := DateOf(k.Today)
-	received := receipts(inc.ID, k)
-	dues := inc.Schedule.Dates(today.AddDate(0, 0, -100), end)
-	paid := make([]bool, len(dues))
-	late := 0
-	for n, r := range received {
-		i, ok := nearest(dues, r, payMatchDays)
-		if !ok {
-			continue
-		}
-		paid[i] = true
-		if n >= len(received)-6 {
-			late = max(late, int(r.Sub(dues[i]).Hours()/24))
-		}
-	}
-	if n := len(received); n > 0 {
-		if _, onSchedule := nearest(dues, received[n-1], payMatchDays); !onSchedule {
-			return expectedAfter(received[n-1], today, end)
-		}
-	}
-	var out []time.Time
-	for i, due := range dues {
-		expected := due.AddDate(0, 0, late)
-		switch {
-		case paid[i]:
-		case expected.After(today):
-			if expected.Before(end) {
-				out = append(out, expected)
-			}
-		case today.Sub(expected).Hours()/24 <= latePayDays:
-			out = append(out, today.AddDate(0, 0, 1))
-		}
-	}
-	return out
-}
-
-// expectedAfter is pay a month after the last, for when the setup no
-// longer describes it.
-func expectedAfter(last, today, end time.Time) []time.Time {
-	next := last.AddDate(0, 1, 0)
-	if !next.After(today) {
-		next = today.AddDate(0, 0, 1)
-	}
-	if !next.Before(end) {
-		return nil
-	}
-	return []time.Time{next}
+	return payStateOf(inc, k, end).arrivals
 }
 
 func receipts(id string, k Known) []time.Time {
@@ -213,12 +230,12 @@ func receipts(id string, k Known) []time.Time {
 	return out
 }
 
-func nextArrival(inc Income, k Known) (time.Time, bool) {
-	a := arrivals(inc, k, DateOf(k.Today).AddDate(0, 0, maxHorizonDays))
-	if len(a) == 0 {
-		return time.Time{}, false
+func nextPay(inc Income, k Known) (time.Time, payState, bool) {
+	st := payStateOf(inc, k, DateOf(k.Today).AddDate(0, 0, maxPayDays))
+	if len(st.arrivals) == 0 {
+		return time.Time{}, st, false
 	}
-	return a[0], true
+	return st.arrivals[0], st, true
 }
 
 // longestWait is when income with no schedule will have come at the
@@ -372,6 +389,26 @@ func (b bill) dueBefore(today, end time.Time) []time.Time {
 // a day's total typically strays from that.
 type spending struct {
 	rate, spread float64
+	basis        EverydayBasis
+}
+
+// EverydayBasis is what the daily rate was measured from: MoneyOut over
+// Days, refunds taken off, less everything that isn't everyday spending.
+type EverydayBasis struct {
+	Days     int
+	MoneyOut float64
+	Bills    float64
+	Wishes   float64
+	// Moved is the money moved that wasn't spent (see settle).
+	Moved   float64
+	OneOffs []OneOff
+}
+
+// OneOff is a single payment too big to be a habit; negative when it came in.
+type OneOff struct {
+	Payee  string
+	Date   time.Time
+	Amount float64
 }
 
 // margin is how much more than the average n days of spending can
@@ -398,11 +435,21 @@ func everydaySpending(k Known) (spending, bool) {
 	}
 	var everyday, moved []Txn
 	total := 0.0
+	basis := EverydayBasis{Days: days}
 	for _, t := range k.Txns {
-		if t.Income != "" || t.Bill != "" || t.Wish || !t.Date.After(from) || t.Date.After(today) {
+		if t.Income != "" || !t.Date.After(from) || t.Date.After(today) {
 			continue
 		}
-		if t.Move != wallet.NotMoved {
+		basis.MoneyOut -= t.Amount
+		switch {
+		case t.Bill != "":
+			basis.Bills -= t.Amount
+			continue
+		case t.Wish:
+			basis.Wishes -= t.Amount
+			continue
+		case t.Move != wallet.NotMoved:
+			basis.Moved -= t.Amount
 			moved = append(moved, t)
 			continue
 		}
@@ -410,13 +457,19 @@ func everydaySpending(k Known) (spending, bool) {
 		total -= t.Amount
 	}
 	monthly := total / float64(days) * 30.44
-	everyday = append(everyday, settle(moved, monthly)...)
+	spent := settle(moved, monthly)
+	for _, t := range spent {
+		basis.Moved += t.Amount
+	}
+	everyday = append(everyday, spent...)
 	oneOff := oneOffShare * monthly
 	perDay := make([]float64, days)
 	for _, t := range everyday {
-		if math.Abs(t.Amount) <= oneOff {
-			perDay[int(DateOf(t.Date).Sub(from).Hours()/24)-1] -= t.Amount
+		if math.Abs(t.Amount) > oneOff {
+			basis.OneOffs = append(basis.OneOffs, OneOff{Payee: t.Payee, Date: DateOf(t.Date), Amount: -t.Amount})
+			continue
 		}
+		perDay[int(DateOf(t.Date).Sub(from).Hours()/24)-1] -= t.Amount
 	}
 	mean := 0.0
 	for _, v := range perDay {
@@ -427,7 +480,7 @@ func everydaySpending(k Known) (spending, bool) {
 	for _, v := range perDay {
 		variance += (v - mean) * (v - mean)
 	}
-	return spending{rate: math.Max(0, mean), spread: math.Sqrt(variance / float64(days-1))}, true
+	return spending{rate: math.Max(0, mean), spread: math.Sqrt(variance / float64(days-1)), basis: basis}, true
 }
 
 func median(v []float64) float64 {

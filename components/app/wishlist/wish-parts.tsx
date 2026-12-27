@@ -6,8 +6,9 @@ import { formatWholePrice, toISO, withYear } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { affordability, coolingOff, type Affordability } from "@/lib/wish-afford";
 import { wishPaceCaption } from "@/lib/wish-pace";
-import { currentPrice, stageOf, type Wish } from "@/lib/wishes-api";
+import { currentPrice, stageOf, wishCost, wishName, type Wish } from "@/lib/wishes-api";
 import { ApproxPrimary } from "../approx-primary";
+import { TILE } from "../arrange-board";
 import { wishSegments } from "./wish-holdings";
 import { WishCardPicture, wishColor, WishThumb } from "./wish-picture";
 import { WishProgressBar } from "./wish-progress-bar";
@@ -63,14 +64,14 @@ export function WishStatus({ wish, className }: { wish: Wish; className?: string
 
 // What it costs; for a wish let go, what letting it go kept.
 export function WishPrice({ wish, className }: { wish: Wish; className?: string }) {
-  const price = currentPrice(wish);
-  if (price == null) return null;
+  const cost = wishCost(wish);
+  if (!cost) return null;
   const kept = wish.outcome?.kind === "dropped";
   return (
     <span className={cn("flex shrink-0 flex-col items-end text-footnote tabular-nums", kept ? "text-(--chart-balance)" : "text-foreground", className)}>
       {kept && "kept "}
-      {formatWholePrice(price, wish.currency)}
-      {!kept && <ApproxPrimary amount={price} currency={wish.currency} rate={wish.primaryRate} className="text-caption" />}
+      {formatWholePrice(cost.amount, cost.currency)}
+      {!kept && <ApproxPrimary amount={cost.amount} currency={cost.currency} rate={cost.primaryRate} className="text-caption" />}
     </span>
   );
 }
@@ -88,10 +89,24 @@ function OutcomeMark({ wish, children }: { wish: Wish; children: React.ReactNode
   );
 }
 
+interface WishRowProps {
+  wish: Wish;
+  onOpen: (id: string) => void;
+  detailed?: boolean;
+}
+
 // A row in a wishlist: picture, name, what it costs, whether it fits, and -
 // once saving - how far along it is. `detailed` adds how it's being saved
 // for. The whole row opens the wish's sheet.
-export function WishRow({ wish, onOpen, detailed = false, className }: { wish: Wish; onOpen: (id: string) => void; detailed?: boolean; className?: string }) {
+export function WishRow({ className, ...row }: WishRowProps & { className?: string }) {
+  return (
+    <li className={className}>
+      <WishRowButton {...row} />
+    </li>
+  );
+}
+
+export function WishRowButton({ wish, onOpen, detailed = false }: WishRowProps) {
   const { accounts } = useAppState();
   const stage = stageOf(wish);
   const price = currentPrice(wish);
@@ -99,38 +114,31 @@ export function WishRow({ wish, onOpen, detailed = false, className }: { wish: W
   const caption = detailed && stage === "saving" ? wishPaceCaption(wish, accounts) : null;
 
   return (
-    <li className={className}>
-      <button
-        type="button"
-        onClick={() => onOpen(wish.id)}
-        className="flex w-full items-center gap-3 rounded-xl px-2 py-3 text-left outline-none transition-colors active:bg-raised hover:bg-raised focus-visible:ring-2 focus-visible:ring-ring/50"
-      >
-        <OutcomeMark wish={wish}>
-          <WishThumb wish={wish} className={cn(wish.outcome?.kind === "dropped" && "opacity-50 grayscale")} />
-        </OutcomeMark>
-        <div className={cn("flex min-w-0 flex-1 flex-col gap-1", wish.outcome?.kind === "dropped" && "opacity-70")}>
-          <span className="flex min-w-0 items-center gap-1.5">
-            {wish.priority === "high" && stage !== "done" && (
-              <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-label="High priority" />
+    <button
+      type="button"
+      onClick={() => onOpen(wish.id)}
+      className="flex w-full min-w-0 items-center gap-3 rounded-xl px-2 py-3 text-left outline-none transition-colors active:bg-raised hover:bg-raised focus-visible:ring-2 focus-visible:ring-ring/50"
+    >
+      <OutcomeMark wish={wish}>
+        <WishThumb wish={wish} className={cn(wish.outcome?.kind === "dropped" && "opacity-50 grayscale")} />
+      </OutcomeMark>
+      <div className={cn("flex min-w-0 flex-1 flex-col gap-1", wish.outcome?.kind === "dropped" && "opacity-70")}>
+        <span className="truncate text-subhead text-foreground">{wishName(wish)}</span>
+        {stage === "saving" && (
+          <>
+            <span className="text-caption tabular-nums text-muted-foreground">
+              {formatWholePrice(progress, wish.currency)} set aside
+            </span>
+            {price != null && (
+              <WishProgressBar progress={progress} target={price} segments={wishSegments(wish, accounts)} className="h-1 w-full" />
             )}
-            <span className="truncate text-subhead text-foreground">{wish.name}</span>
-          </span>
-          {stage === "saving" && (
-            <>
-              <span className="text-caption tabular-nums text-muted-foreground">
-                {formatWholePrice(progress, wish.currency)} set aside
-              </span>
-              {price != null && (
-                <WishProgressBar progress={progress} target={price} segments={wishSegments(wish, accounts)} className="h-1 w-full" />
-              )}
-            </>
-          )}
-          <WishStatus wish={wish} />
-          {caption && <span className="text-caption leading-snug text-muted-foreground">{caption}</span>}
-        </div>
-        <WishPrice wish={wish} />
-      </button>
-    </li>
+          </>
+        )}
+        <WishStatus wish={wish} />
+        {caption && <span className="text-caption leading-snug text-muted-foreground">{caption}</span>}
+      </div>
+      <WishPrice wish={wish} />
+    </button>
   );
 }
 
@@ -145,26 +153,26 @@ export function WishCard({ wish, onOpen, className }: { wish: Wish; onOpen: (id:
   const saving = stage === "saving";
   const dropped = wish.outcome?.kind === "dropped";
   const progress = parseFloat(wish.progress);
-  const priceLabel = price != null && (
+  const cost = wishCost(wish);
+  const priceLabel = cost && (
     <span className={cn("shrink-0 text-footnote tabular-nums", dropped ? "text-(--chart-balance)" : "text-foreground")}>
       {dropped && "kept "}
-      {formatWholePrice(price, wish.currency)}
+      {formatWholePrice(cost.amount, cost.currency)}
     </span>
   );
-  const name = wish.photo && (
-    <span className="flex min-w-0 items-center gap-1.5">
-      {wish.priority === "high" && stage !== "done" && <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-label="High priority" />}
-      <span className="truncate text-footnote font-medium text-foreground">{wish.name}</span>
-    </span>
+  const name = wish.photo && wish.name && (
+    <span className="min-w-0 truncate text-footnote font-medium text-foreground">{wish.name}</span>
   );
 
   return (
     <button
       type="button"
+      aria-keyshortcuts={wish.outcome ? undefined : "Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"}
       onClick={() => onOpen(wish.id)}
-      className={cn("flex flex-col gap-2 rounded-2xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50", className)}
+      className={cn("flex w-full flex-col gap-2 rounded-2xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50", className)}
     >
-      <div className={cn("overflow-hidden rounded-2xl ring-1 ring-foreground/8", dropped && "opacity-60 grayscale")}>
+      {wish.photo && !wish.name && <span className="sr-only">{wishName(wish)}</span>}
+      <div {...TILE} className={cn("overflow-hidden rounded-2xl ring-1 ring-foreground/8", dropped && "opacity-60 grayscale")}>
         <WishCardPicture wish={wish} waitUntil={waiting ? withYear(wish.decideAfter!) : undefined} />
       </div>
       {saving ? (

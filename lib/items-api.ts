@@ -33,7 +33,8 @@ type CreateItemBase = {
 export type CreateItemDraft = CreateItemBase &
   (
     | { type: "consumable" | "durable"; intervalMinDays: number; intervalMaxDays: number }
-    | { type: "subscription" | "obligation"; intervalDays: number }
+    // intervalSet: chosen, so an item from the bank keeps it over what its charges measure.
+    | { type: "subscription" | "obligation"; intervalDays: number; intervalSet?: boolean }
   );
 
 export function createItem(draft: CreateItemDraft): Promise<Item> {
@@ -80,6 +81,8 @@ export function updateItem(
   input: {
     name: string;
     page?: string;
+    // When it's first due, while nothing is paid yet.
+    anchorDate?: string;
     intervalDays?: number;
     intervalMinDays?: number;
     intervalMaxDays?: number;
@@ -213,19 +216,30 @@ export async function deleteCustomIcon(id: string): Promise<void> {
 // that charges bills, a shop, or a rare buy. See server/payments/places.go.
 export type Charge = { date: string; amount: number };
 
-export interface BankBill {
+// A payee at about one price, named and priced by its latest charge.
+export interface BankPayment {
   seriesId: string;
   name: string;
   amount: number;
-  avgIntervalDays: number;
+  // null until its charges show one.
+  avgIntervalDays: number | null;
   chargeCount: number;
   lastSeen: string;
   suggestedType: ItemType;
+  // Its price varies too much to follow by amount: new charges ask.
+  checksEach: boolean;
+  charges: Charge[];
+}
+
+// A payment on a steady rhythm.
+export interface BankBill extends BankPayment {
+  avgIntervalDays: number;
   // The item already following this bill; null when it's free.
   item: ItemRef | null;
+  // The item already following amounts too close to this one to follow both.
+  blockedBy: ItemRef | null;
   // The item its charges were put on by hand, when nothing follows it yet.
   chargesOn: ItemRef | null;
-  charges: Charge[];
 }
 
 export interface ItemRef {
@@ -268,8 +282,20 @@ export interface BankPayee {
   bills: BankBill[];
   // Repeats first, then single charges, newest first.
   amounts: BankAmount[];
+  // What items already follow of it: nothing else can follow all of it, or
+  // amounts that overlap.
+  followed: FollowedPart[];
+  // Every price it charges that an item can still follow.
+  payments: BankPayment[];
   // The latest charges, oldest first.
   charges: Charge[];
+}
+
+// null amounts: any amount.
+export interface FollowedPart {
+  item: ItemRef;
+  amountMin: number | null;
+  amountMax: number | null;
 }
 
 export interface BankPayeeAccount {

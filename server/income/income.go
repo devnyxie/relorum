@@ -196,7 +196,7 @@ func Setup(q Querier, userID uuid.UUID) ([]flexible.Income, error) {
 	}
 	out := make([]flexible.Income, 0, len(sources))
 	for _, s := range sources {
-		inc := flexible.Income{ID: s.ID.String(), Schedule: s.FlexibleSchedule()}
+		inc := flexible.Income{ID: s.ID.String(), Name: s.Name, Schedule: s.FlexibleSchedule()}
 		for _, id := range s.SeriesIDs {
 			inc.Series = append(inc.Series, id.String())
 		}

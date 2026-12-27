@@ -2,6 +2,7 @@ package expenses
 
 import (
 	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
@@ -208,5 +209,65 @@ func TestFlexibleKnown_ReadsMoneyMoved(t *testing.T) {
 		if got[i] != want[i] {
 			t.Errorf("transaction %d: %+v, want %+v", i, got[i], want[i])
 		}
+	}
+}
+
+// What the user said about a credit reaches Flexible: an answered pay
+// counts as that income's whatever its payer, an answered extra stays
+// income but pays no date. Nobody can answer for another user's credit.
+func TestFlexibleKnown_ReadsPayAnswers(t *testing.T) {
+	db := testDB(t)
+	userID, otherID := testUser(t, db), testUser(t, db)
+	accountID := testBankAccount(t, db, userID)
+	theirAccount := testBankAccount(t, db, otherID)
+	day := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0, 0, time.UTC) }
+
+	employer := seedSeries(t, db, userID, accountID, "CRDT")
+	seedTxn(t, db, accountID, day(11, 27), 8000, "CRDT", "BOOK", &employer)
+	early := seedTxn(t, db, accountID, day(12, 22), 8000, "CRDT", "BOOK", nil)
+	bonus := seedTxn(t, db, accountID, day(12, 15), 8000, "CRDT", "BOOK", &employer)
+	spent := seedTxn(t, db, accountID, day(12, 23), 50, "DBIT", "BOOK", nil)
+	theirs := seedTxn(t, db, theirAccount, day(12, 22), 8000, "CRDT", "BOOK", nil)
+	d := 28
+	salary, err := income.Save(db, userID, income.Source{
+		Name: "Salary", Schedule: flexible.Monthly, DayOfMonth: &d, WeekendRule: flexible.WeekendBefore, SeriesIDs: []uuid.UUID{employer},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := income.Answer(db, userID, salary.ID, early, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := income.Answer(db, userID, salary.ID, bonus, true); err != nil {
+		t.Fatal(err)
+	}
+	// Answering again replaces the answer.
+	if err := income.Answer(db, userID, salary.ID, bonus, false); err != nil {
+		t.Fatal(err)
+	}
+	for name, txn := range map[string]uuid.UUID{"another user's credit": theirs, "money out": spent} {
+		if err := income.Answer(db, userID, salary.ID, txn, true); !errors.Is(err, income.ErrInvalidCredit) {
+			t.Errorf("%s: err %v, want ErrInvalidCredit", name, err)
+		}
+	}
+
+	sc, err := scope.All(db, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := (&Service{DB: db}).flexibleKnown(sc, fx.NewTable(nil), day(12, 23), 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]flexible.Txn{}
+	for _, x := range in.known.Txns {
+		got[x.ID] = x
+	}
+	if x := got[early.String()]; x.Income != salary.ID.String() || x.PayAnswer != flexible.AnsweredPay {
+		t.Errorf("early pay %+v, want the salary's, answered pay", x)
+	}
+	if x := got[bonus.String()]; x.Income != salary.ID.String() || x.PayAnswer != flexible.AnsweredExtra {
+		t.Errorf("bonus %+v, want the salary's, answered extra", x)
 	}
 }

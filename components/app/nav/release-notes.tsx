@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Sparkles, X } from "lucide-react";
+import { X } from "lucide-react";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { SidebarMenuButton, useSidebar } from "@/components/ui/sidebar";
 import { APP_VERSION, CHANGELOG } from "@/lib/changelog";
 import { useWhatsNew } from "@/lib/use-whats-new";
 
@@ -45,49 +44,16 @@ function ChangelogDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
   );
 }
 
-// The changelog, reachable from whichever navigation layout is active.
 export function useReleaseNotes() {
   const whatsNew = useWhatsNew();
   const [open, setOpen] = useState(false);
   return {
     unseen: whatsNew.unseen,
-    label: whatsNew.unseen ? `New in ${APP_VERSION}` : `Relorum ${APP_VERSION}`,
+    label: whatsNew.unseen ? `New in ${APP_VERSION}` : "What's new",
     show() {
       setOpen(true);
       whatsNew.markSeen();
     },
     dialog: <ChangelogDialog open={open} onOpenChange={setOpen} />,
   };
-}
-
-// The app's version, pinned to the bottom so it reads as app-level rather
-// than another destination; opens the changelog.
-export function SidebarReleaseNotes() {
-  const { state } = useSidebar();
-  const notes = useReleaseNotes();
-  return (
-    <>
-      {notes.dialog}
-      {state === "collapsed" ? (
-        <SidebarMenuButton tooltip={notes.label} onClick={notes.show} className="relative">
-          <Sparkles />
-          {notes.unseen && (
-            <span aria-hidden className="absolute top-1 right-1 size-2 rounded-full bg-accent ring-2 ring-sidebar" />
-          )}
-        </SidebarMenuButton>
-      ) : (
-        <button
-          type="button"
-          onClick={notes.show}
-          aria-label={notes.unseen ? `Relorum ${APP_VERSION}, new updates` : `Relorum ${APP_VERSION}, what's new`}
-          className="flex w-full items-center whitespace-nowrap rounded-md px-2 py-1.5 text-caption text-faint transition-colors hover:bg-sidebar-accent hover:text-muted-foreground"
-        >
-          <span className="flex items-center gap-1.5 tabular-nums">
-            Relorum {APP_VERSION}
-            {notes.unseen && <span aria-hidden className="size-1.5 rounded-full bg-accent" />}
-          </span>
-        </button>
-      )}
-    </>
-  );
 }

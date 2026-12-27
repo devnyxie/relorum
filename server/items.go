@@ -61,7 +61,7 @@ func mapItemError(c *echo.Context, err error) error {
 		return c.JSON(400, err.Error())
 	case errors.Is(err, items.ErrRuleTaken), errors.Is(err, items.ErrChargeFromBank), errors.Is(err, items.ErrCurrencyFromBank),
 		errors.Is(err, items.ErrAlreadyEnding), errors.Is(err, items.ErrNotEnding), errors.Is(err, items.ErrEnded),
-		errors.Is(err, items.ErrOverlap):
+		errors.Is(err, items.ErrOverlap), errors.Is(err, items.ErrNextFromPayments):
 		return c.JSON(409, err.Error())
 	case errors.Is(err, items.ErrResumeBeforeEnd), errors.Is(err, items.ErrPaidOffType), errors.Is(err, items.ErrCancelledType):
 		return c.JSON(400, err.Error())
@@ -110,11 +110,13 @@ func (a *App) getItems(c *echo.Context) error {
 }
 
 type createItemRequest struct {
-	Type            string   `json:"type"`
-	Name            string   `json:"name"`
-	Page            string   `json:"page"`
-	AnchorDate      string   `json:"anchorDate"`
-	IntervalDays    *int     `json:"intervalDays"`
+	Type         string `json:"type"`
+	Name         string `json:"name"`
+	Page         string `json:"page"`
+	AnchorDate   string `json:"anchorDate"`
+	IntervalDays *int   `json:"intervalDays"`
+	// IntervalSet when the user chose the interval of an item from the bank.
+	IntervalSet     bool     `json:"intervalSet"`
 	IntervalMinDays *int     `json:"intervalMinDays"`
 	IntervalMaxDays *int     `json:"intervalMaxDays"`
 	Price           *float64 `json:"price"`
@@ -129,7 +131,9 @@ type createItemRequest struct {
 }
 
 type bankSourceRequest struct {
-	SeriesID   *uuid.UUID `json:"seriesId"`
+	SeriesID *uuid.UUID `json:"seriesId"`
+	// Whole takes everything from the series' payee, not just its price.
+	Whole      bool       `json:"whole"`
 	MerchantID *uuid.UUID `json:"merchantId"`
 	// AccountID scopes a shop to one account; omitted is every account.
 	AccountID      *uuid.UUID  `json:"accountId"`
@@ -144,6 +148,7 @@ func (r *bankSourceRequest) source() items.BankSource {
 	if r.SeriesID != nil {
 		s.SeriesID = uuid.NullUUID{UUID: *r.SeriesID, Valid: true}
 	}
+	s.Whole = r.Whole
 	if r.MerchantID != nil {
 		s.MerchantID = uuid.NullUUID{UUID: *r.MerchantID, Valid: true}
 	}
@@ -186,7 +191,7 @@ func (a *App) createItem(c *echo.Context) error {
 		}
 	}
 
-	var stockMin, stockMax, cadenceInterval int
+	var schedule items.Schedule
 	switch req.Type {
 	case "consumable", "durable":
 		if req.IntervalMinDays == nil || *req.IntervalMinDays <= 0 {
@@ -195,7 +200,7 @@ func (a *App) createItem(c *echo.Context) error {
 		if req.IntervalMaxDays == nil || *req.IntervalMaxDays < *req.IntervalMinDays {
 			return c.JSON(400, "intervalMaxDays must be set and >= intervalMinDays")
 		}
-		stockMin, stockMax = *req.IntervalMinDays, *req.IntervalMaxDays
+		schedule.MinDays, schedule.MaxDays = *req.IntervalMinDays, *req.IntervalMaxDays
 	case "subscription", "obligation":
 		if req.IntervalDays == nil || *req.IntervalDays <= 0 {
 			return c.JSON(400, "intervalDays is required for "+req.Type+"s")
@@ -203,7 +208,7 @@ func (a *App) createItem(c *echo.Context) error {
 		if req.Price == nil && !fromBank {
 			return c.JSON(400, "price is required for "+req.Type+"s")
 		}
-		cadenceInterval = *req.IntervalDays
+		schedule.IntervalDays, schedule.IntervalSet = *req.IntervalDays, req.IntervalSet
 	default:
 		return c.JSON(400, "invalid item type")
 	}
@@ -245,11 +250,11 @@ func (a *App) createItem(c *echo.Context) error {
 	var itemID uuid.UUID
 	switch {
 	case fromBank:
-		itemID, err = items.CreateFromBank(tx, userID, req.Type, req.Name, page, cadenceInterval, stockMin, stockMax, planningVisibility, source, today)
+		itemID, err = items.CreateFromBank(tx, userID, req.Type, req.Name, page, schedule, planningVisibility, source, today)
 	case items.IsStockType(req.Type):
-		itemID, err = items.StockCreate(tx, userID, req.Type, req.Name, req.Currency, page, req.Price, stockMin, stockMax, anchorDate, planningVisibility)
+		itemID, err = items.StockCreate(tx, userID, req.Type, req.Name, req.Currency, page, req.Price, schedule.MinDays, schedule.MaxDays, anchorDate, planningVisibility)
 	default:
-		itemID, err = items.CadenceCreate(tx, userID, req.Type, req.Name, req.Currency, page, req.Price, cadenceInterval, anchorDate, planningVisibility)
+		itemID, err = items.CadenceCreate(tx, userID, req.Type, req.Name, req.Currency, page, req.Price, schedule.IntervalDays, anchorDate, planningVisibility)
 	}
 	if err == nil && ending != nil {
 		err = items.End(tx, userID, itemID, *ending, today)
@@ -467,8 +472,10 @@ func (a *App) deleteItemEvent(c *echo.Context) error {
 }
 
 type updateItemRequest struct {
-	Name            string   `json:"name"`
-	Page            string   `json:"page"`
+	Name string `json:"name"`
+	Page string `json:"page"`
+	// AnchorDate is when an item with nothing paid yet is first due.
+	AnchorDate      string   `json:"anchorDate"`
 	IntervalDays    *int     `json:"intervalDays"`
 	IntervalMinDays *int     `json:"intervalMinDays"`
 	IntervalMaxDays *int     `json:"intervalMaxDays"`
@@ -550,6 +557,9 @@ func (a *App) updateItem(c *echo.Context) error {
 	defer tx.Rollback()
 
 	if items.IsStockType(row.Type) {
+		if req.AnchorDate != "" {
+			return c.JSON(400, "anchorDate only applies to subscription/obligation items")
+		}
 		if req.IntervalDays != nil {
 			return c.JSON(400, row.Type+" items use intervalMinDays/intervalMaxDays, not intervalDays")
 		}
@@ -558,7 +568,15 @@ func (a *App) updateItem(c *echo.Context) error {
 		if req.IntervalMinDays != nil || req.IntervalMaxDays != nil {
 			return c.JSON(400, "intervalMinDays/intervalMaxDays only apply to consumable/durable items")
 		}
-		err = items.CadenceUpdate(tx, userID, itemID, req.Name, page, price, req.IntervalDays, planningVisibility)
+		schedule := items.CadenceSchedule{IntervalDays: req.IntervalDays}
+		if req.AnchorDate != "" {
+			firstDue, err := time.Parse("2006-01-02", req.AnchorDate)
+			if err != nil {
+				return c.JSON(400, "anchorDate must be YYYY-MM-DD")
+			}
+			schedule.FirstDue = &firstDue
+		}
+		err = items.CadenceUpdate(tx, userID, itemID, req.Name, page, price, schedule, planningVisibility)
 	}
 	if err == nil && recurrency {
 		err = items.SetCurrency(tx, userID, itemID, req.Currency)

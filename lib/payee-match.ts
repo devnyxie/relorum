@@ -1,5 +1,5 @@
 import type { Item } from "./domain";
-import type { BankPayee, BankReceipt, ItemRef } from "./items-api";
+import type { BankPayee, BankPayment, BankReceipt, ItemRef } from "./items-api";
 import { normalizeForSearch } from "./utils";
 
 // How the bank's payees relate to the item being linked: which look like
@@ -76,20 +76,38 @@ export function bestMatches(item: MatchItem, payees: BankPayee[]): BankPayee[] {
 
 const AMOUNT_QUERY = /^\d+([.,]\d{0,2})?$/;
 
-// By name, bank or bill name; a number also finds the amounts it starts
-// ("30" finds 30.00 and 30.50).
-export function searchPayees(payees: BankPayee[], query: string): BankPayee[] {
+// Text contains the query; a number also finds the amounts it starts ("30"
+// finds 30.00 and 30.50).
+function searcher(query: string): (texts: (string | undefined)[], amounts: number[]) => boolean {
   const q = query.trim();
-  if (!q) return payees;
   const needle = normalizeForSearch(q);
   const amount = AMOUNT_QUERY.test(q) ? q.replace(",", ".") : null;
-  return payees.filter(
-    (p) =>
-      normalizeForSearch(p.name).includes(needle) ||
-      normalizeForSearch(p.account?.bank ?? "").includes(needle) ||
-      p.bills.some((b) => normalizeForSearch(b.name).includes(needle)) ||
-      (amount !== null && amountsOf(p).some((a) => a.toFixed(2).startsWith(amount))),
-  );
+  return (texts, amounts) =>
+    texts.some((t) => normalizeForSearch(t ?? "").includes(needle)) ||
+    (amount !== null && amounts.some((a) => a.toFixed(2).startsWith(amount)));
+}
+
+// By name, bank, or what its payments are titled.
+export function searchPayees(payees: BankPayee[], query: string): BankPayee[] {
+  const found = searcher(query);
+  return payees.filter((p) => found([p.name, p.account?.bank, ...[...p.bills, ...p.payments].map((b) => b.name)], amountsOf(p)));
+}
+
+export interface PayeePayment {
+  payee: BankPayee;
+  payment: BankPayment;
+}
+
+// Every free payment across the payees, the latest charged first.
+export function latestPayments(payees: BankPayee[]): PayeePayment[] {
+  return payees
+    .flatMap((payee) => payee.payments.map((payment) => ({ payee, payment })))
+    .sort((a, b) => b.payment.lastSeen.localeCompare(a.payment.lastSeen));
+}
+
+export function searchPayments(payments: PayeePayment[], query: string): PayeePayment[] {
+  const found = searcher(query);
+  return payments.filter(({ payee, payment }) => found([payment.name, payee.name, payee.account?.bank], [payment.amount]));
 }
 
 export interface PayeeCharge extends BankReceipt {

@@ -144,7 +144,7 @@ export function MainCalendar({
           type="button"
           onClick={() => setView(v)}
           className={cn(
-            "rounded-full px-3 py-1 text-caption capitalize transition-colors",
+            "rounded-full px-3 py-1 text-caption capitalize transition-colors max-[359px]:px-2",
             view === v
               ? "bg-card text-foreground"
               : "text-muted-foreground hover:text-foreground",
@@ -162,16 +162,16 @@ export function MainCalendar({
 
   return (
     <main ref={mainRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-      {/* Top bar - three items (nav, title, view switch) don't fit one row
-          at phone width, so mobile stacks them into two: controls + view
-          switch on top, the title (which can run long, e.g. a week range)
-          on its own full-width row underneath. */}
+      {/* Nav, title and view switch don't fit one row at phone width. */}
       {isDesktop === false ? (
-        <PageBar className="flex-col items-stretch gap-2 px-4 py-3">
-          <div className="flex items-center justify-between gap-2">
-            {navControls}
-            {viewSwitch}
-          </div>
+        <PageBar
+          below={
+            <>
+              {navControls}
+              {viewSwitch}
+            </>
+          }
+        >
           {title}
         </PageBar>
       ) : (

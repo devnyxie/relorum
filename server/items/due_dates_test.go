@@ -27,7 +27,7 @@ func TestDueDate_OverdueSurvivesEdits(t *testing.T) {
 		t.Fatalf("new item: due %v, last paid %v, history %d; want due %s, nothing paid", item.PredictedNext, item.LastLogged, len(item.History), iso(dueOn))
 	}
 
-	if err := items.CadenceUpdate(f.db, f.userID, id, "Streamly HD", sql.NullString{String: "note", Valid: true}, &price, nil, "auto"); err != nil {
+	if err := items.CadenceUpdate(f.db, f.userID, id, "Streamly HD", sql.NullString{String: "note", Valid: true}, &price, items.CadenceSchedule{}, "auto"); err != nil {
 		t.Fatal(err)
 	}
 	if item := f.load(id); *item.PredictedNext != iso(dueOn) {
@@ -69,7 +69,7 @@ func TestDueDate_FollowsPayments(t *testing.T) {
 	}
 
 	interval := 14
-	if err := items.CadenceUpdate(f.db, f.userID, id, "Rent", sql.NullString{}, &price, &interval, "auto"); err != nil {
+	if err := items.CadenceUpdate(f.db, f.userID, id, "Rent", sql.NullString{}, &price, items.CadenceSchedule{IntervalDays: &interval}, "auto"); err != nil {
 		t.Fatal(err)
 	}
 	if item := f.load(id); *item.PredictedNext != iso(newer.AddDate(0, 0, 14)) {
@@ -110,5 +110,35 @@ func TestDueDate_BankFedResubscribe(t *testing.T) {
 	}
 	if got := f.load(item.ID); got.PredictedNext == nil || *got.PredictedNext != iso(f.today) || charges(got) != 2 {
 		t.Fatalf("after resubscribe: due %v, charges %d; want due today with the 2 old charges", got.PredictedNext, charges(got))
+	}
+}
+
+// A manual item's first due date can be corrected until something is paid;
+// then the next date is counted from the payment.
+func TestDueDate_FirstDueEditableUntilPaid(t *testing.T) {
+	f := newBankFixture(t)
+	price := 48.0
+	id, err := items.CadenceCreate(f.db, f.userID, "subscription", "Manual", "PLN", sql.NullString{}, &price, 30, f.today.AddDate(0, 0, 30), "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := f.today.AddDate(0, 0, 12)
+	edit := func() error {
+		return items.CadenceUpdate(f.db, f.userID, id, "Manual", sql.NullString{}, &price, items.CadenceSchedule{FirstDue: &first}, "auto")
+	}
+	if err := edit(); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.load(id); got.PredictedNext == nil || *got.PredictedNext != first.Format("2006-01-02") || got.IntervalSet {
+		t.Errorf("next = %v (interval set %v), want %s", got.PredictedNext, got.IntervalSet, first.Format("2006-01-02"))
+	}
+	if _, err := items.CadenceLogEvent(f.db, f.userID, id, f.today.AddDate(0, 0, -5), &price, sql.NullString{}, f.today); err != nil {
+		t.Fatal(err)
+	}
+	if err := edit(); err != items.ErrNextFromPayments {
+		t.Errorf("err = %v, want ErrNextFromPayments", err)
+	}
+	if got, want := f.load(id), f.today.AddDate(0, 0, 25).Format("2006-01-02"); *got.PredictedNext != want {
+		t.Errorf("next = %s, want %s", *got.PredictedNext, want)
 	}
 }

@@ -5,8 +5,14 @@ package photos
 
 import (
 	"database/sql"
+	"errors"
+	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/devnyxie/relorum/images"
+	"github.com/google/uuid"
+	"github.com/labstack/echo/v5"
 )
 
 // Table is where one kind of owner keeps its pictures.
@@ -20,6 +26,43 @@ var (
 	Wishes = Table{name: "wish_photos", ownerKey: "wish_id", owners: "wishes"}
 	Items  = Table{name: "item_photos", ownerKey: "item_id", owners: "tracked_items"}
 )
+
+// FromUpload reads the picture under form field "file". Its errors are
+// meant for the user.
+func FromUpload(c *echo.Context) (images.Photo, error) {
+	c.Request().Body = http.MaxBytesReader(c.Response(), c.Request().Body, images.MaxUploadBytes)
+	fileHeader, err := c.FormFile("file")
+	if err != nil {
+		return images.Photo{}, errors.New("a file is required (max 8MB)")
+	}
+	f, err := fileHeader.Open()
+	if err != nil {
+		return images.Photo{}, errors.New("couldn't read uploaded file")
+	}
+	defer f.Close()
+	p, err := images.ProcessPhoto(f)
+	if err != nil {
+		return images.Photo{}, errors.New("upload a PNG, JPEG or WebP picture")
+	}
+	return p, nil
+}
+
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+// Store keeps p as the owner's picture, replacing any earlier one. An owner
+// that isn't the user's is left alone.
+func (t Table) Store(db execer, userID, ownerID uuid.UUID, p images.Photo) error {
+	_, err := db.Exec(
+		`INSERT INTO `+t.name+` (`+t.ownerKey+`, width, height, tint, plain, full_jpeg, small_jpeg)
+		 SELECT id, $3, $4, $5, $6, $7, $8 FROM `+t.owners+` WHERE id = $1 AND user_id = $2
+		 ON CONFLICT (`+t.ownerKey+`) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height, tint = EXCLUDED.tint,
+		   plain = EXCLUDED.plain, full_jpeg = EXCLUDED.full_jpeg, small_jpeg = EXCLUDED.small_jpeg, updated_at = now()`,
+		ownerID, userID, p.Width, p.Height, p.Tint, p.Plain, p.Full, p.Small,
+	)
+	return err
+}
 
 // Meta is what an owner says about its picture. Version changes with every
 // upload, so the picture's URL can be cached for good.

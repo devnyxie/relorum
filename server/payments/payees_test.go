@@ -335,3 +335,111 @@ func followBill(t *testing.T, db *sql.DB, itemID, userID, seriesID uuid.UUID) {
 		t.Fatalf("following the bill: %v", err)
 	}
 }
+
+// A subscription charged once, days ago, comes before shops visited longer
+// ago, and is offered at its price under the name the user gave it.
+func TestBankPayees_LatestFirstWithEveryFreePrice(t *testing.T) {
+	db := testDB(t)
+	userID, accountID := testBankAccount(t, db)
+	shop := payeeMerchant(t, db, "Test Biedronka")
+	payeeSeries(t, db, userID, accountID, shop, "TEST BIEDRONKA", [2]float64{40, 260}, [2]float64{25, 250}, [2]float64{10, 255})
+	payeeSeries(t, db, userID, accountID, uuid.NullUUID{}, "TEST RENT", [2]float64{65, 1850}, [2]float64{35, 1850}, [2]float64{5, 1850})
+	processor := payeeMerchant(t, db, "Test PPRO")
+	premium := payeeSeries(t, db, userID, accountID, processor, "TEST PPRO", [2]float64{2, 45.99})
+	held := payeeSeries(t, db, userID, accountID, processor, "TEST PPRO", [2]float64{30, 12})
+	if _, err := db.Exec(`UPDATE transactions SET clean_merchant_name='Telegram Premium', category='Subscriptions' WHERE series_id=$1`, premium); err != nil {
+		t.Fatal(err)
+	}
+	itemID := uuid.New()
+	if _, err := db.Exec(`INSERT INTO tracked_items (id, user_id, name, type, currency) VALUES ($1,$2,'Other','subscription','PLN')`, itemID, userID); err != nil {
+		t.Fatal(err)
+	}
+	followBill(t, db, itemID, userID, held)
+
+	payees, err := payments.BankPayees(db, userID, time.Now().UTC().Truncate(24*time.Hour))
+	if err != nil {
+		t.Fatalf("BankPayees: %v", err)
+	}
+	var names []string
+	for _, p := range payees {
+		names = append(names, p.Name)
+	}
+	if len(names) != 3 || names[0] != "Test PPRO" || names[1] != "TEST RENT" || names[2] != "Test Biedronka" {
+		t.Fatalf("payees = %v, want the latest paid first", names)
+	}
+	ppro := payees[0]
+	if len(ppro.Payments) != 1 {
+		t.Fatalf("payments = %+v, want only the price no item follows", ppro.Payments)
+	}
+	if p := ppro.Payments[0]; p.SeriesID != premium || p.Name != "Telegram Premium" || p.Amount != 45.99 || p.AvgIntervalDays != nil {
+		t.Errorf("payment = %+v, want Telegram Premium at 45.99 with no rhythm yet", p)
+	}
+	if ppro.SuggestedType != "subscription" {
+		t.Errorf("suggested type = %q, want subscription", ppro.SuggestedType)
+	}
+	if gap := payees[1].Payments[0].AvgIntervalDays; gap == nil || *gap != 30 {
+		t.Errorf("rent rhythm = %v, want 30 days", gap)
+	}
+}
+
+// Only what an item can really follow is offered, and it says when the
+// price varies too much to follow by amount.
+func TestBankPayees_OffersOnlyWhatCanBeFollowed(t *testing.T) {
+	db := testDB(t)
+	userID, accountID := testBankAccount(t, db)
+	shop := payeeMerchant(t, db, "Test Play")
+	held := payeeSeries(t, db, userID, accountID, shop, "TEST PLAY", [2]float64{30, 20})
+	payeeSeries(t, db, userID, accountID, shop, "TEST PLAY", [2]float64{5, 21.5})
+	far := payeeSeries(t, db, userID, accountID, shop, "TEST PLAY", [2]float64{3, 60})
+	power := payeeSeries(t, db, userID, accountID, payeeMerchant(t, db, "Test Power"), "TEST POWER", [2]float64{40, 220}, [2]float64{2, 280})
+	itemID := uuid.New()
+	if _, err := db.Exec(`INSERT INTO tracked_items (id, user_id, name, type, currency) VALUES ($1,$2,'Play','subscription','PLN')`, itemID, userID); err != nil {
+		t.Fatal(err)
+	}
+	followBill(t, db, itemID, userID, held)
+
+	payees, err := payments.BankPayees(db, userID, time.Now().UTC().Truncate(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]payments.Payee{}
+	for _, p := range payees {
+		byName[p.Name] = p
+	}
+	play := byName["Test Play"]
+	if len(play.Payments) != 1 || play.Payments[0].SeriesID != far || play.Payments[0].ChecksEach || len(play.Followed) != 1 || play.Followed[0].Item.Name != "Play" {
+		t.Errorf("play = %+v, want only the 60 payment and no way to take all", play)
+	}
+	if p := byName["Test Power"]; len(p.Payments) != 1 || p.Payments[0].SeriesID != power || !p.Payments[0].ChecksEach || len(p.Followed) != 0 {
+		t.Errorf("power = %+v, want one varying payment that can be taken whole", p)
+	}
+}
+
+// A bill too close to a followed one stays listed, naming the item in the way.
+func TestBankPayees_BlockedBillSaysWhy(t *testing.T) {
+	db := testDB(t)
+	userID, accountID := testBankAccount(t, db)
+	held := payeeSeries(t, db, userID, accountID, uuid.NullUUID{}, "TEST CLASH", [2]float64{61, 20}, [2]float64{31, 20}, [2]float64{1, 20})
+	near := payeeSeries(t, db, userID, accountID, uuid.NullUUID{}, "TEST CLASH", [2]float64{62, 21.5}, [2]float64{32, 21.5}, [2]float64{2, 21.5})
+	itemID := uuid.New()
+	if _, err := db.Exec(`INSERT INTO tracked_items (id, user_id, name, type, currency) VALUES ($1,$2,'First','subscription','PLN')`, itemID, userID); err != nil {
+		t.Fatal(err)
+	}
+	followBill(t, db, itemID, userID, held)
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	payees, err := payments.BankPayees(db, userID, today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(payees) != 1 || len(payees[0].Bills) != 2 || len(payees[0].Payments) != 0 {
+		t.Fatalf("payees = %+v, want the payee with both bills and nothing to start from", payees)
+	}
+	for _, b := range payees[0].Bills {
+		if b.SeriesID == near && (b.Item != nil || b.BlockedBy == nil || b.BlockedBy.Name != "First") {
+			t.Errorf("near bill = %+v, want it blocked by First", b)
+		}
+	}
+	if _, err := payments.BankBillPick(db, userID, near, today); !errors.Is(err, payments.ErrBillTracked) {
+		t.Errorf("err = %v, want ErrBillTracked", err)
+	}
+}

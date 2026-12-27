@@ -1,10 +1,12 @@
 import type { ItemType } from "./domain";
-import type { BankBill, BankPayee, BankReceipt, BankSource, Charge } from "./items-api";
+import type { BankBill, BankPayee, BankPayment, BankReceipt, BankSource, Charge, ItemRef, RuleSource } from "./items-api";
+import { learnedRange } from "./payee-text";
 
-// What someone picked from the bank to start (or feed) an item: a bill,
-// every charge from a shop, or specific charges (one, or a repeated amount).
+// What someone picked from the bank to start (or feed) an item: a bill, a
+// payment that may not have a rhythm yet, every charge from a shop, or specific charges (one, or a repeated amount).
 export type BankPick =
   | { kind: "bill"; payee: BankPayee; bill: BankBill }
+  | { kind: "payment"; payee: BankPayee; payment: BankPayment }
   | { kind: "shop"; payee: BankPayee }
   | { kind: "charges"; payee: BankPayee; charges: BankReceipt[] };
 
@@ -32,12 +34,49 @@ export function accountScope(account: { name: string; bank: string } | null, sev
   return account.bank || account.name || null;
 }
 
-export const pickKey = (pick: BankPick): string =>
-  pick.kind === "bill"
-    ? `bill:${pick.bill.seriesId}`
-    : pick.kind === "shop"
-      ? `shop:${pick.payee.key}`
-      : `charges:${pick.charges.map((c) => c.transactionId).join(",")}`;
+export const seriesKey = (seriesId: string) => `series:${seriesId}`;
+
+export function pickKey(pick: BankPick): string {
+  switch (pick.kind) {
+    case "bill":
+      return seriesKey(pick.bill.seriesId);
+    case "payment":
+      return seriesKey(pick.payment.seriesId);
+    case "shop":
+      return `shop:${pick.payee.key}`;
+    case "charges":
+      return `charges:${pick.charges.map((c) => c.transactionId).join(",")}`;
+  }
+}
+
+// Everything a payee charges: a known shop, else whatever the bank files
+// under its name.
+export function wholePayee(payee: BankPayee): RuleSource {
+  return payee.merchantId ? { merchantId: payee.merchantId, accountId: payee.account?.id } : { seriesId: payee.seriesId!, whole: true };
+}
+
+// Whether an item can follow everything from it.
+export const canTakeAll = (payee: BankPayee): boolean => Boolean(payee.merchantId || payee.seriesId) && payee.followed.length === 0;
+
+// The item already following some of these amounts from the payee, as the
+// server would refuse them (payee/amounts.go Overlap).
+export function followerOf(payee: BankPayee, lo: number, hi: number): ItemRef | null {
+  return payee.followed.find((f) => f.amountMin == null || f.amountMax == null || (f.amountMin <= hi && lo <= f.amountMax))?.item ?? null;
+}
+
+// The same for charges picked one by one, which are followed with slack.
+export function followerOfCharges(payee: BankPayee, amounts: number[]): ItemRef | null {
+  const { lo, hi } = learnedRange(Math.min(...amounts), Math.max(...amounts));
+  return followerOf(payee, lo, hi);
+}
+
+// Whether following the whole payee would do more than following the pick:
+// it charges other prices too, or this one varies.
+export function canWiden(pick: BankPick): boolean {
+  if (pick.kind !== "bill" && pick.kind !== "payment") return false;
+  const payment = pick.kind === "bill" ? pick.bill : pick.payment;
+  return canTakeAll(pick.payee) && (payment.checksEach || pick.payee.chargeCount > payment.chargeCount);
+}
 
 function averageGap(charges: { date: string }[]): number | null {
   if (charges.length < 2) return null;
@@ -48,17 +87,18 @@ function averageGap(charges: { date: string }[]): number | null {
 export function pickFacts(pick: BankPick): PickFacts {
   const key = pickKey(pick);
   const { payee } = pick;
-  if (pick.kind === "bill") {
-    const { bill } = pick;
+  if (pick.kind === "bill" || pick.kind === "payment") {
+    const payment = pick.kind === "bill" ? pick.bill : pick.payment;
     return {
       key,
-      name: payee.name,
-      amount: bill.amount,
-      intervalDays: bill.avgIntervalDays,
-      lastSeen: bill.lastSeen,
-      suggestedType: bill.suggestedType,
-      chart: bill.charges,
-      source: { seriesId: bill.seriesId },
+      // A payment is picked by its own title, which the user may have set.
+      name: pick.kind === "bill" ? payee.name : payment.name || payee.name,
+      amount: payment.amount,
+      intervalDays: payment.avgIntervalDays,
+      lastSeen: payment.lastSeen,
+      suggestedType: payment.suggestedType,
+      chart: payment.charges,
+      source: { seriesId: payment.seriesId },
     };
   }
   if (pick.kind === "shop") {
@@ -72,7 +112,7 @@ export function pickFacts(pick: BankPick): PickFacts {
       suggestedType: payee.suggestedType,
       chart: payee.charges,
       monthlySpend: payee.monthlySpend,
-      source: { merchantId: payee.merchantId!, accountId: payee.account?.id },
+      source: wholePayee(payee),
     };
   }
   const newest = [...pick.charges].sort((a, b) => b.date.localeCompare(a.date));
@@ -82,8 +122,7 @@ export function pickFacts(pick: BankPick): PickFacts {
     amount: newest[0].amount,
     intervalDays: averageGap(pick.charges),
     lastSeen: newest[0].date,
-    // The same amount again and again is something bought regularly.
-    suggestedType: pick.charges.length > 1 || payee.kind === "shop" ? payee.suggestedType : "durable",
+    suggestedType: payee.suggestedType,
     chart: [...newest].reverse().map(({ date, amount }) => ({ date, amount })),
     source: { transactionIds: pick.charges.map((c) => c.transactionId) },
   };

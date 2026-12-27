@@ -20,7 +20,7 @@ import {
 import { IconTooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { ItemIcon } from "@/components/app/item-icon";
 import { SidebarNavGroup, type NavChild } from "./sidebar-nav-group";
-import { SidebarReleaseNotes } from "./release-notes";
+import { SidebarAccount } from "./account-menu";
 import { useAppNav, type AppNav } from "./use-app-nav";
 
 export function AppSidebar() {
@@ -48,15 +48,15 @@ export function AppSidebar() {
     { key: "show-all", href: "/tracked", label: "Show all", active: false, subtle: true },
   );
 
-  const settingsSections = [
-    settings.map(({ slug, label, icon: Icon, href, active }) => ({
+  const settingsSections = settings.map((group) =>
+    group.links.map(({ slug, label, icon: Icon, href, active }) => ({
       key: slug,
       href,
       label,
       icon: <Icon className="size-4 shrink-0" />,
       active,
     })),
-  ];
+  );
 
   return (
     <TooltipProvider delay={300}>
@@ -117,7 +117,7 @@ export function AppSidebar() {
         </SidebarContent>
 
         <SidebarFooter className="overflow-hidden border-t border-sidebar-border">
-          <SidebarReleaseNotes />
+          <SidebarAccount />
         </SidebarFooter>
         <SidebarRail />
       </Sidebar>

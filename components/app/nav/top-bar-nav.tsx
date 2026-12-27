@@ -11,7 +11,8 @@ import {
   NavigationMenuLink,
   NavigationMenuList,
 } from "@/components/ui/navigation-menu";
-import { AddButton, BrandMark, ProfileMenu, SearchField } from "./nav-parts";
+import { AddButton, BrandMark, SearchField } from "./nav-parts";
+import { TopBarAccount } from "./account-menu";
 import { useAppNav } from "./use-app-nav";
 
 const TAB =
@@ -77,7 +78,7 @@ export function TopBarNav() {
       <div className="ml-auto flex items-center gap-2">
         <SearchField onClick={nav.openPalette} className="w-56" />
         <AddButton label={nav.add.label} onClick={nav.add.run} />
-        <ProfileMenu />
+        <TopBarAccount />
       </div>
     </header>
   );

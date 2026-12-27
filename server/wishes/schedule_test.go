@@ -119,11 +119,11 @@ func TestNextScheduledDateSkipsHandledMonth(t *testing.T) {
 
 func TestValidate_TargetDateRejectsPastUnlessUnchanged(t *testing.T) {
 	today := time.Date(2026, 10, 16, 0, 0, 0, 0, time.UTC)
-	past, future := "2026-10-15", "2026-10-16"
+	name, past, future := "x", "2026-10-15", "2026-10-16"
 	keptPast := sql.NullTime{Time: time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC), Valid: true}
 	s := &Service{}
 	problem := func(date string, current sql.NullTime) string {
-		_, p, err := s.validate(uuid.Nil, wishFields{Name: "x", TargetDate: &date}, today, current)
+		_, p, err := s.validate(uuid.Nil, wishFields{Name: &name, TargetDate: &date}, today, allowed{targetDate: current})
 		if err != nil {
 			t.Fatal(err)
 		}

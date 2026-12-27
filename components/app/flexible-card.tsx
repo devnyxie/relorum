@@ -3,10 +3,11 @@
 import { AnimatedNumber } from "./animated-number";
 import { ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { FlexibleAllocationBar } from "./flexible-allocation-bar";
+import { FlexibleBar } from "./flexible-bar";
 import { StatBarRow, StatCard } from "./stat-card";
 import type { FlexibleStatus, FlexibleSummary } from "@/lib/bank-api";
-import { shortDate } from "@/lib/domain";
+import { formatPrice, shortDate } from "@/lib/domain";
+import { flexibleSum } from "@/lib/flexible-sum";
 
 // The whole card is the tap target for the details sheet - a phone has no
 // hover, so nothing about how the number is made can hide behind one.
@@ -46,6 +47,8 @@ export function FlexibleCard({
     );
   }
 
+  const sum = flexibleSum(flexible);
+
   return (
     <button
       type="button"
@@ -58,7 +61,7 @@ export function FlexibleCard({
         accessory={<ChevronRight className="size-4 text-faint transition-transform group-hover:translate-x-0.5" />}
         footer={
           <StatBarRow>
-            <FlexibleAllocationBar flexible={flexible} className="h-1" />
+            <FlexibleBar sum={sum} className="h-2" />
           </StatBarRow>
         }
       >
@@ -66,9 +69,18 @@ export function FlexibleCard({
           <AnimatedNumber value={parseFloat(flexible.ready_now)} currency={currency} />
         </span>
         <span className="text-caption text-muted-foreground">
-          {flexible.stale_since
-            ? `As of ${shortDate(flexible.stale_since)}, your last bank update`
-            : "Yours to save without running short"}
+          {flexible.stale_since ? (
+            `As of ${shortDate(flexible.stale_since)}, your last bank update`
+          ) : flexible.early_pay ? (
+            "Pay came early. Tap to confirm"
+          ) : sum.short > 0 ? (
+            <>
+              <span className="font-medium text-destructive">{formatPrice(sum.short, currency)} short</span> by{" "}
+              {shortDate(flexible.low_date)}
+            </>
+          ) : (
+            "Yours to save without running short"
+          )}
         </span>
       </StatCard>
     </button>

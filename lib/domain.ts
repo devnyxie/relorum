@@ -99,6 +99,8 @@ export interface Item {
   type: ItemType;
   tags: Tag[];
   avgIntervalDays: number;
+  // Chosen by hand, so the bank's charges don't move it.
+  intervalSet: boolean;
   // Only present for consumable/durable items with a real stored range -
   // absent for subscription/obligation (fixed cadence). Gauge rendering
   // (stockPercent/stockPhase below) gates on presence of both, not on
@@ -682,13 +684,13 @@ export function isTentativeOccurrence(o: Occurrence): boolean {
 export function wishContributionsOn(
   wishes: {
     id: string;
-    name: string;
+    name?: string;
     iconKey?: string;
     customIconId?: string;
     nextContribution?: { date: string; amount: string };
   }[],
   date: Date,
-): { id: string; name: string; iconKey?: string; customIconId?: string; amount: string }[] {
+): { id: string; name?: string; iconKey?: string; customIconId?: string; amount: string }[] {
   return wishes
     .filter((w) => w.nextContribution && sameDay(fromISO(w.nextContribution.date), date))
     .map((w) => ({

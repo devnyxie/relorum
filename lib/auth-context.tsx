@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { me, logout as apiLogout, updatePreferences, type AuthUser, type Preferences } from "./auth-api";
+import { me, logout as apiLogout, updateLastSeenVersion, updatePreferences, type AuthUser, type Preferences } from "./auth-api";
 
 type AuthState = {
   user: AuthUser | null;
@@ -10,6 +10,7 @@ type AuthState = {
   logout: () => Promise<void>;
   // Shows at once, then saves; put back and thrown when the save fails.
   changePreferences: (patch: Partial<Preferences>) => Promise<void>;
+  markVersionSeen: (version: string) => void;
 };
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -29,6 +30,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     await apiLogout();
     setUser(null);
+  }, []);
+
+  const markVersionSeen = useCallback((version: string) => {
+    setUser((u) => u && { ...u, last_seen_version: version });
+    // Best effort: if it fails, the notes come back on the next load.
+    updateLastSeenVersion(version).catch(() => {});
   }, []);
 
   // One save at a time, so quick changes reach the server in order.
@@ -56,7 +63,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <AuthContext.Provider value={{ user, loading, refresh, logout, changePreferences }}>
+    <AuthContext.Provider value={{ user, loading, refresh, logout, changePreferences, markVersionSeen }}>
       {children}
     </AuthContext.Provider>
   );

@@ -19,6 +19,10 @@ export function avatarSrc(person: AvatarPerson): string | undefined {
   return apiUrl(`/users/${person.id}/avatar?v=${Date.parse(person.avatar_updated_at)}`);
 }
 
+export function personName({ first_name, last_name, email }: Pick<AvatarPerson, "first_name" | "last_name" | "email">): string {
+  return `${first_name} ${last_name}`.trim() || email;
+}
+
 function initials({ first_name, last_name, email }: AvatarPerson): string {
   const letters = `${first_name.trim().charAt(0)}${last_name.trim().charAt(0)}`;
   return (letters || email.charAt(0)).toUpperCase();

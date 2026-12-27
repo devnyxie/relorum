@@ -3,10 +3,9 @@
 import { usePathname } from "next/navigation";
 import { useAppState } from "@/lib/app-state";
 import { useAuth } from "@/lib/auth-context";
-import { pageForPathname, settingsHref, settingsSectionsFor, type SettingsSection } from "@/lib/nav-items";
+import { pageForPathname } from "@/lib/nav-items";
+import { settingsGroupsFor, settingsHref } from "@/lib/settings-sections";
 import { useTrackedGroup } from "@/lib/tracked-sidebar";
-
-export type SettingsLink = SettingsSection & { href: string; active: boolean };
 
 // Everything a navigation layout shows or does, so every layout offers the
 // same destinations and actions and only their arrangement differs.
@@ -17,10 +16,14 @@ export function useAppNav() {
   const currentPage = pageForPathname(pathname);
   const tracked = useTrackedGroup(items, currentPage);
 
-  const settings: SettingsLink[] = settingsSectionsFor(user?.role).map((section) => {
-    const href = settingsHref(section.slug);
-    return { ...section, href, active: pathname.startsWith(href) };
-  });
+  const settings = settingsGroupsFor(user?.role).map(({ id, label, sections }) => ({
+    id,
+    label,
+    links: sections.map((section) => {
+      const href = settingsHref(section.slug);
+      return { ...section, href, active: pathname.startsWith(href) };
+    }),
+  }));
 
   return {
     currentPage,

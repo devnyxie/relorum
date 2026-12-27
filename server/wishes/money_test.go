@@ -36,7 +36,7 @@ func (f *fixture) account(t *testing.T, currency string, balance float64) uuid.U
 func (f *fixture) wish(t *testing.T, currency string) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
-	if _, err := f.db.Exec(`INSERT INTO wishes (id, user_id, name, currency) VALUES ($1,$2,$3,$4)`, id, f.userID, "Wish "+currency, currency); err != nil {
+	if _, err := f.db.Exec(`INSERT INTO wishes (id, user_id, name, currency, position) SELECT $1,$2,$3,$4, COALESCE(MAX(position), 0) + 1 FROM wishes WHERE user_id=$2`, id, f.userID, "Wish "+currency, currency); err != nil {
 		t.Fatal(err)
 	}
 	return id

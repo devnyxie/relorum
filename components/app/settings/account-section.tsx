@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import {
@@ -15,7 +14,6 @@ import {
   type OAuthProvider,
 } from "@/lib/auth-api";
 import { useConfirm } from "@/lib/use-confirm";
-import { useSignOut } from "@/lib/use-sign-out";
 import { Button } from "@/components/ui/button";
 import { NameFields } from "../name-fields";
 import { SettingsRow, SettingsSection } from "./settings-list";
@@ -103,7 +101,6 @@ function ProfileGroup({
 type Pending = { kind: "link" | "unlink"; provider: OAuthProvider };
 
 function SignInGroup({ security, onChanged }: { security: AccountSecurity | null; onChanged: () => void }) {
-  const { signOut, signingOut } = useSignOut();
   const searchParams = useSearchParams();
   const { confirm, dialog } = useConfirm();
   const [passwordOpen, setPasswordOpen] = useState(false);
@@ -204,12 +201,6 @@ function SignInGroup({ security, onChanged }: { security: AccountSecurity | null
           </SettingsRow>
         );
       })}
-      <SettingsRow label="Sign out" description="On this device.">
-        <Button variant="outline" size="sm" onClick={signOut} disabled={signingOut}>
-          {signingOut && <Loader2 className="animate-spin" />}
-          Sign out
-        </Button>
-      </SettingsRow>
       <ChangePasswordDialog
         open={passwordOpen}
         hasPassword={hasPassword}

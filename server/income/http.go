@@ -22,7 +22,7 @@ func NewService(db *sql.DB) *Service {
 
 func respondError(c *echo.Context, err error) error {
 	switch {
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, ErrNotFound), errors.Is(err, ErrInvalidCredit):
 		return c.JSON(404, err.Error())
 	case errors.Is(err, ErrInvalidName), errors.Is(err, ErrInvalidSchedule), errors.Is(err, ErrInvalidSeries):
 		return c.JSON(400, err.Error())
@@ -106,6 +106,28 @@ func (s *Service) UpdateIncomeSource(c *echo.Context) error {
 		return respondError(c, err)
 	}
 	return c.JSON(200, saved)
+}
+
+type answerRequest struct {
+	TransactionID uuid.UUID `json:"transaction_id"`
+	IsPay         *bool     `json:"is_pay"`
+}
+
+// PUT /users/me/income-sources/:id/answers says whether a credit was this
+// income's pay or extra.
+func (s *Service) AnswerPay(c *echo.Context) error {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return c.JSON(404, ErrNotFound.Error())
+	}
+	var req answerRequest
+	if err := c.Bind(&req); err != nil || req.TransactionID == uuid.Nil || req.IsPay == nil {
+		return c.JSON(400, "transaction_id and is_pay are required")
+	}
+	if err := Answer(s.DB, auth.UserIDFromContext(c), id, req.TransactionID, *req.IsPay); err != nil {
+		return respondError(c, err)
+	}
+	return c.NoContent(204)
 }
 
 // DELETE /users/me/income-sources/:id

@@ -24,12 +24,13 @@ export type ItemDetailProps = {
   onRemoveHistoryEvent: (eventId: string) => void;
   onRemoveHistoryEvents: (eventIds: string[]) => void;
   onDelete: () => void;
-  onFollow: (source: RuleSource) => void;
+  // Both resolve to whether it worked.
+  onFollow: (source: RuleSource) => Promise<boolean>;
   onUnfollow: (ruleId: string) => void;
   // Reject on failure; the caller reports them.
   onAnswer: (transactionId: string, belongs: boolean) => Promise<void>;
   onUpdateRule: (ruleId: string, edit: RuleEdit) => Promise<void>;
-  onAddCharges: (transactionIds: string[]) => void;
+  onAddCharges: (transactionIds: string[]) => Promise<boolean>;
   onSetIcon: (selection: IconSelection) => Promise<void>;
   onSetPhoto: (file: Blob) => Promise<void>;
   onRemovePhoto: () => Promise<void>;

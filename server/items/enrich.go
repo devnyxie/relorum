@@ -46,6 +46,8 @@ type Item struct {
 	Type            string     `json:"type"`
 	Tags            []tags.Tag `json:"tags"`
 	AvgIntervalDays int        `json:"avgIntervalDays"`
+	// IntervalSet when the user chose it, so the bank's charges don't move it.
+	IntervalSet bool `json:"intervalSet"`
 	// Nil for a subscription/obligation with nothing paid yet.
 	LastLogged *string `json:"lastLogged"`
 	// Nil once nothing more is due; a paused item's is the day it resumes.
@@ -126,6 +128,7 @@ type RawRow struct {
 	CadenceIntervalDays sql.NullInt64
 	CadenceLastLogged   sql.NullTime
 	CadenceNextDue      sql.NullTime
+	CadenceIntervalSet  bool
 
 	StockMinDays    sql.NullInt64
 	StockMaxDays    sql.NullInt64
@@ -171,7 +174,7 @@ func rfc3339Ptr(t sql.NullTime) *string {
 // forgotten in another.
 const TrackedColumns = `
 	SELECT ti.id, ti.name, ti.type, ti.page, ti.price,
-	       ti.cadence_interval_days, ti.cadence_last_logged, ti.cadence_next_due,
+	       ti.cadence_interval_days, COALESCE(ti.cadence_interval_set, false), ti.cadence_last_logged, ti.cadence_next_due,
 	       ti.interval_min_days, ti.interval_max_days, ti.stock_last_logged, ti.stock_next_due,
 	       ti.icon_key, ti.custom_icon_id, ti.planning_visibility, ti.last_viewed_at, ti.pinned_at,
 	       ti.currency, ` + photos.Columns + `
@@ -182,7 +185,7 @@ func ScanRow(scan func(dest ...any) error) (RawRow, error) {
 	var r RawRow
 	err := scan(append([]any{
 		&r.ID, &r.Name, &r.Type, &r.Page, &r.Price,
-		&r.CadenceIntervalDays, &r.CadenceLastLogged, &r.CadenceNextDue,
+		&r.CadenceIntervalDays, &r.CadenceIntervalSet, &r.CadenceLastLogged, &r.CadenceNextDue,
 		&r.StockMinDays, &r.StockMaxDays, &r.StockLastLogged, &r.StockNextDue,
 		&r.IconKey, &r.CustomIconID, &r.PlanningVisibility, &r.LastViewedAt, &r.PinnedAt,
 		&r.Currency,
@@ -361,8 +364,9 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 		out.Photo = r.Photo.Meta()
 		out.LastViewedAt = rfc3339Ptr(r.LastViewedAt)
 		out.PinnedAt = rfc3339Ptr(r.PinnedAt)
-		// One charge says when, not how often: the rhythm is still a guess.
-		if len(rules) > 0 && chargeCountByItem[r.ID] < 2 {
+		// One charge says when, not how often: the rhythm is still a guess,
+		// unless the user chose it.
+		if len(rules) > 0 && chargeCountByItem[r.ID] < 2 && !r.CadenceIntervalSet {
 			out.PredictionConfidence = "estimated"
 		}
 		if followsShop {
@@ -381,6 +385,7 @@ func EnrichItems(q Querier, today time.Time, rows []RawRow) ([]Item, error) {
 			nextDue = r.StockNextDue
 		} else {
 			out.AvgIntervalDays = int(r.CadenceIntervalDays.Int64)
+			out.IntervalSet = r.CadenceIntervalSet
 			out.LastLogged = isoDatePtr(r.CadenceLastLogged)
 			nextDue = r.CadenceNextDue
 		}

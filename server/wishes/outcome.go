@@ -4,11 +4,13 @@ import (
 	"database/sql"
 	"errors"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/devnyxie/relorum/auth"
 	"github.com/devnyxie/relorum/user"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/labstack/echo/v5"
 )
 
@@ -19,6 +21,8 @@ var (
 	errKind       = errors.New("kind must be bought or dropped")
 	errBadRequest = errors.New("invalid request body")
 	errUndoLate   = errors.New("too late to undo: put it back on the wishlist instead")
+	errNotBought  = errors.New("only a bought wish has a purchase")
+	errLinked     = errors.New("that payment is already linked to another wish")
 	errNotSaving  = errors.New("only an open wish can stop saving")
 )
 
@@ -32,10 +36,13 @@ type state struct {
 	outcome sql.NullString
 }
 
-// lockState reads the wish inside tx, locking its row so two decisions
-// can't race.
+// lockState reads the wish inside tx, locking the ranking and its row so
+// two decisions can't race.
 func lockState(tx *sql.Tx, userID, wishID uuid.UUID) (state, error) {
 	var st state
+	if err := lockOrder(tx, userID); err != nil {
+		return st, err
+	}
 	err := tx.QueryRow(
 		`SELECT o.kind
 		 FROM wishes w
@@ -55,9 +62,10 @@ func errorResponse(c *echo.Context, err error) error {
 	case errors.Is(err, errNotFound), errors.Is(err, errPurchase):
 		return c.JSON(404, err.Error())
 	case errors.Is(err, errDecided), errors.Is(err, errOpen),
-		errors.Is(err, errUndoLate), errors.Is(err, errNotSaving):
+		errors.Is(err, errUndoLate), errors.Is(err, errNotSaving),
+		errors.Is(err, errNotBought), errors.Is(err, errLinked):
 		return c.JSON(409, err.Error())
-	case errors.Is(err, errKind), errors.Is(err, errBadRequest):
+	case errors.Is(err, errKind), errors.Is(err, errBadRequest), errors.Is(err, errMove):
 		return c.JSON(400, err.Error())
 	default:
 		log.Println("Error deciding wish:", err)
@@ -113,41 +121,95 @@ func (s *Service) Decide(c *echo.Context) error {
 			return errKind
 		}
 		decidedOn := user.Today(s.DB, userID)
-		var transactionID any
+		var transactionID *uuid.UUID
 		if req.Kind == "bought" && req.TransactionID != nil {
-			var date time.Time
-			err := tx.QueryRow(
-				`SELECT t.booking_date FROM transactions t
-				 JOIN accounts a ON a.id = t.account_id
-				 WHERE t.id = $1 AND a.user_id = $2 AND t.credit_debit = 'DBIT' AND t.booking_date IS NOT NULL`,
-				*req.TransactionID, userID,
-			).Scan(&date)
-			if errors.Is(err, sql.ErrNoRows) {
-				return errPurchase
-			}
+			date, err := paymentDate(tx, userID, *req.TransactionID)
 			if err != nil {
 				return err
 			}
-			transactionID, decidedOn = *req.TransactionID, date
+			transactionID, decidedOn = req.TransactionID, date
 		}
 		_, err := tx.Exec(
 			`INSERT INTO wish_outcomes (wish_id, user_id, kind, decided_on, transaction_id) VALUES ($1,$2,$3,$4,$5)`,
 			wishID, userID, req.Kind, decidedOn, transactionID,
 		)
-		return err
+		return linkError(err)
+	})
+}
+
+// paymentDate is the day of one of the user's own outgoing payments.
+func paymentDate(tx *sql.Tx, userID, transactionID uuid.UUID) (time.Time, error) {
+	var date time.Time
+	err := tx.QueryRow(
+		`SELECT t.booking_date FROM transactions t
+		 JOIN accounts a ON a.id = t.account_id
+		 WHERE t.id = $1 AND a.user_id = $2 AND t.credit_debit = 'DBIT' AND t.booking_date IS NOT NULL`,
+		transactionID, userID,
+	).Scan(&date)
+	if errors.Is(err, sql.ErrNoRows) {
+		return date, errPurchase
+	}
+	return date, err
+}
+
+// linkError names the one constraint a link can break: a payment buys at
+// most one wish.
+func linkError(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && strings.Contains(pgErr.ConstraintName, "transaction_id") {
+		return errLinked
+	}
+	return err
+}
+
+// SetPurchase - PUT /users/me/wishes/:id/outcome/purchase - wrapped in
+// requireAuth. Links a bought wish to the payment it was bought with, or
+// unlinks it (null), keeping the day it was bought.
+func (s *Service) SetPurchase(c *echo.Context) error {
+	var req struct {
+		TransactionID *uuid.UUID `json:"transactionId"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return errorResponse(c, errBadRequest)
+	}
+	return s.inTx(c, func(tx *sql.Tx, userID, wishID uuid.UUID, st state) error {
+		if st.outcome.String != "bought" {
+			return errNotBought
+		}
+		if req.TransactionID == nil {
+			_, err := tx.Exec(
+				`UPDATE wish_outcomes o SET transaction_id = NULL,
+				   decided_on = COALESCE((SELECT t.booking_date FROM transactions t WHERE t.id = o.transaction_id), o.decided_on)
+				 WHERE o.wish_id = $1`, wishID)
+			return err
+		}
+		date, err := paymentDate(tx, userID, *req.TransactionID)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(`UPDATE wish_outcomes SET transaction_id = $2, decided_on = $3 WHERE wish_id = $1`,
+			wishID, *req.TransactionID, date)
+		return linkError(err)
 	})
 }
 
 // Reopen - DELETE /users/me/wishes/:id/outcome - wrapped in requireAuth.
 // Puts a decided wish back on the wishlist as wanted: what was set aside
 // for it was spent or freed when it was decided, so it isn't held again,
-// and auto-save stays off.
+// and auto-save stays off. It joins at the bottom of the ranking.
 func (s *Service) Reopen(c *echo.Context) error {
 	return s.inTx(c, func(tx *sql.Tx, userID, wishID uuid.UUID, st state) error {
 		if !st.outcome.Valid {
 			return errOpen
 		}
 		if _, err := tx.Exec(`DELETE FROM wish_outcomes WHERE wish_id=$1`, wishID); err != nil {
+			return err
+		}
+		position, err := endPosition(tx, userID, false)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE wishes SET position = $2 WHERE id = $1`, wishID, position); err != nil {
 			return err
 		}
 		return release(tx, wishID)

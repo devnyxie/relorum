@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import type { Item } from "@/lib/domain";
 import { useAppState } from "@/lib/app-state";
 import { type BankPayee, type RuleSource } from "@/lib/items-api";
+import { wholePayee } from "@/lib/bank-picks";
 import { useIsDesktop } from "@/lib/use-is-desktop";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { PayeeBrowser } from "./payee-browser";
@@ -28,13 +29,14 @@ export function LinkBankDialog({
   item: Item;
   open: boolean;
   onClose: () => void;
-  onFollow: (source: RuleSource) => void;
+  onFollow: (source: RuleSource) => Promise<boolean>;
   onUnfollow: (ruleId: string) => void;
-  onAddCharges: (transactionIds: string[]) => void;
+  onAddCharges: (transactionIds: string[]) => Promise<boolean>;
 }) {
   const isDesktop = useIsDesktop();
   const { bankPayees: payees, refreshBankPayees } = useAppState();
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [linking, setLinking] = useState(false);
   const selected = payees?.find((p) => p.key === selectedKey) ?? null;
 
   // In hand already; this catches up, and again once a follow changes who holds what.
@@ -47,15 +49,20 @@ export function LinkBankDialog({
     setSelectedKey(null);
   };
 
-  const link = (payee: BankPayee, choice: LinkChoice) => {
-    if (choice.kind === "bill") onFollow({ seriesId: choice.bill.seriesId });
-    else if (choice.kind === "shop")
-      onFollow(payee.merchantId ? { merchantId: payee.merchantId, accountId: payee.account?.id } : { seriesId: payee.seriesId!, whole: true });
-    else if (choice.kind === "amount") {
-      const amounts = { amountMin: choice.min, amountMax: choice.max };
-      onFollow(payee.merchantId ? { merchantId: payee.merchantId, accountId: payee.account?.id, ...amounts } : { seriesId: payee.seriesId!, ...amounts });
-    }
-    else onAddCharges(choice.transactionIds);
+  const send = (payee: BankPayee, choice: LinkChoice): Promise<boolean> => {
+    if (choice.kind === "charges") return onAddCharges(choice.transactionIds);
+    if (choice.kind === "bill") return onFollow({ seriesId: choice.bill.seriesId });
+    if (choice.kind === "shop") return onFollow(wholePayee(payee));
+    const amounts = { amountMin: choice.min, amountMax: choice.max };
+    return onFollow(payee.merchantId ? { merchantId: payee.merchantId, accountId: payee.account?.id, ...amounts } : { seriesId: payee.seriesId!, ...amounts });
+  };
+
+  const link = async (payee: BankPayee, choice: LinkChoice) => {
+    setLinking(true);
+    const linked = await send(payee, choice);
+    setLinking(false);
+    // Refused because the list was out of date: show what's true now.
+    if (!linked) return refreshBankPayees();
     toast.success(
       choice.kind === "charges"
         ? `Linked ${choice.transactionIds.length === 1 ? "a charge" : `${choice.transactionIds.length} charges`} to ${item.name}`
@@ -81,6 +88,7 @@ export function LinkBankDialog({
       payee={selected}
       onBack={isDesktop ? undefined : () => setSelectedKey(null)}
       onLink={(choice) => link(selected, choice)}
+      linking={linking}
     />
   );
 

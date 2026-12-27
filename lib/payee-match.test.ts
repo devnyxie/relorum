@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BankPayee } from "./items-api";
-import { bestMatches, linkedHere, looseCharges, searchPayees } from "./payee-match";
+import { bestMatches, latestPayments, linkedHere, looseCharges, searchPayees, searchPayments } from "./payee-match";
 
 function payee(name: string, over: Partial<BankPayee> = {}): BankPayee {
   return {
@@ -16,6 +16,8 @@ function payee(name: string, over: Partial<BankPayee> = {}): BankPayee {
     suggestedType: "consumable",
     bills: [],
     amounts: [],
+    followed: [],
+    payments: [],
     charges: [],
     ...over,
   };
@@ -31,6 +33,8 @@ const bill = (amount: number, days: number, item: { id: string; name: string } |
   suggestedType: "obligation" as const,
   item,
   chargesOn: null,
+  blockedBy: null,
+  checksEach: false,
   charges: [],
 });
 
@@ -87,5 +91,33 @@ describe("looseCharges", () => {
       ["b", null],
       ["a", "Top-up"],
     ]);
+  });
+});
+
+describe("latestPayments", () => {
+  const payment = (name: string, amount: number, lastSeen: string) => ({
+    seriesId: name,
+    name,
+    amount,
+    avgIntervalDays: null,
+    chargeCount: 1,
+    lastSeen,
+    suggestedType: "subscription" as const,
+    checksEach: false,
+    charges: [],
+  });
+  const payees = [
+    payee("Biedronka", { payments: [payment("Biedronka", 78.56, "2026-12-15"), payment("Biedronka", 4.36, "2026-12-14")] }),
+    payee("PPRO Financial", { payments: [payment("Dune Awakening", 126.49, "2026-12-21")] }),
+  ];
+
+  it("orders payments across payees by their last charge", () => {
+    expect(latestPayments(payees).map((p) => p.payment.amount)).toEqual([126.49, 78.56, 4.36]);
+  });
+
+  it("finds one by the user's title, its payee or its amount", () => {
+    const all = latestPayments(payees);
+    for (const query of ["dune", "ppro", "126,4"]) expect(searchPayments(all, query).map((p) => p.payment.name)).toEqual(["Dune Awakening"]);
+    expect(searchPayees(payees, "dune").map((p) => p.name)).toEqual(["PPRO Financial"]);
   });
 });

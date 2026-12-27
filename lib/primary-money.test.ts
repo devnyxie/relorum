@@ -9,6 +9,7 @@ function item(over: Partial<Item>): Item {
     tags: [],
     questions: [],
     avgIntervalDays: 30,
+    intervalSet: false,
     stockCount: 0,
     lastLogged: "2026-01-01",
     predictedNext: null,

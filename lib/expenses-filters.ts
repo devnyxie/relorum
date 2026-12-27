@@ -148,6 +148,20 @@ export const DATE_PRESETS: { label: string; range: () => { dateFrom: string; dat
   { label: "Last month", range: () => ({ dateFrom: monthStart(-1), dateTo: monthEnd(-1) }) },
 ];
 
+// What was spent on a category in a month ("YYYY-MM"), at one merchant or all of them. The sort
+// and the tab stay.
+export function spendingFilters(f: ExpensesFilterState, month: string, category: string, merchant: string | null): ExpensesFilterState {
+  const [year, m] = month.split("-").map(Number);
+  return {
+    ...clearFilters(f),
+    categories: [category],
+    q: merchant ?? "",
+    dateFrom: `${month}-01`,
+    dateTo: toISO(new Date(year, m, 0)),
+    direction: "debit",
+  };
+}
+
 // One removable chip per active filter, for the "what's applied right
 // now" legibility row below the filter controls.
 export interface FilterChip {

@@ -13,7 +13,8 @@ import { addDays, toISO } from "@/lib/domain";
 import { toIconPatchBody, type IconSelection } from "@/lib/icon-selection";
 import { numericInput } from "@/lib/numeric-input";
 import { useCurrencyOptions } from "@/lib/use-currency-options";
-import { PRIORITY_LABEL, type createWish, type Wish, type WishPriority } from "@/lib/wishes-api";
+import type { WishIdea } from "@/lib/wish-ideas";
+import type { NewWish, Wish } from "@/lib/wishes-api";
 import { DetailSheet } from "../detail-sheet";
 import { IconPickerModal } from "../icon-picker-modal";
 import { MoneyAddon } from "../money-addon";
@@ -29,18 +30,18 @@ import { WishPhotoField } from "./wish-photo-field";
 const WAIT_DAYS = { none: 0, week: 7, month: 30 } as const;
 type Wait = keyof typeof WAIT_DAYS;
 
-const PRIORITIES: WishPriority[] = ["high", "normal", "low"];
-
 // Creation only, mounted once with the other overlays; an existing wish is
-// edited in its sheet. Re-seeds every time it opens.
+// edited in its sheet. Re-seeds every time it opens, from an idea if given.
 export function NewWishSheet({
   open,
+  idea,
   onClose,
   onCreate,
 }: {
   open: boolean;
+  idea: WishIdea | null;
   onClose: () => void;
-  onCreate: (input: Parameters<typeof createWish>[0], photo?: Blob) => Promise<Wish>;
+  onCreate: (input: NewWish, photo?: Blob) => Promise<Wish>;
 }) {
   const primary = usePrimaryCurrency();
   const { scrolled, onScroll } = useScrolled();
@@ -49,7 +50,7 @@ export function NewWishSheet({
   const [currency, setCurrency] = useState(primary);
   const [url, setUrl] = useState("");
   const [notes, setNotes] = useState("");
-  const [priority, setPriority] = useState<WishPriority>("normal");
+  const [place, setPlace] = useState<"bottom" | "top">("bottom");
   const [wait, setWait] = useState<Wait>("none");
   const [icon, setIcon] = useState<{ iconKey?: string; customIconId?: string }>({});
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
@@ -63,30 +64,30 @@ export function NewWishSheet({
 
   useEffect(() => {
     if (!open) return;
-    setName("");
+    setName(idea?.name ?? "");
     setAmount("");
     setCurrency(primary);
     setUrl("");
     setNotes("");
-    setPriority("normal");
+    setPlace("bottom");
     setWait("none");
-    setIcon({});
+    setIcon(idea ? { iconKey: idea.iconKey } : {});
     setPhoto(null);
-  }, [open, primary]);
+  }, [open, primary, idea]);
 
   const price = amount.trim() === "" ? undefined : parseFloat(amount);
   const priceValid = price === undefined || (!Number.isNaN(price) && price > 0);
-  const canSave = name.trim() !== "" && priceValid && !busy;
+  const canSave = (name.trim() !== "" || photo !== null) && priceValid && !busy;
 
   async function handleSave() {
     if (!canSave) return;
     setBusy(true);
     try {
       await onCreate({
-        name: name.trim(),
+        name: name.trim() || undefined,
         url: url.trim() || undefined,
         notes: notes.trim() || undefined,
-        priority,
+        top: place === "top",
         ...icon,
         decideAfter: wait === "none" ? undefined : toISO(addDays(new Date(), WAIT_DAYS[wait])),
         currency,
@@ -139,7 +140,7 @@ export function NewWishSheet({
                 <Input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="What do you want?"
+                  placeholder={photo ? "Name (optional)" : "What do you want?"}
                   aria-label="Name"
                   autoComplete="off"
                   data-large-field
@@ -179,14 +180,16 @@ export function NewWishSheet({
 
               <NoteField value={notes} onChange={setNotes} placeholder={NOTE_PLACEHOLDER} />
 
-              <SettingsSection title="Priority">
+              <SettingsSection title="Place on your wishlist" footer="You can drag wishes into any order in the list view.">
                 <div>
                   <SegmentedControl
-                    accent
-                    value={priority}
-                    onChange={setPriority}
-                    ariaLabel="Priority"
-                    options={PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p] }))}
+                    value={place}
+                    onChange={setPlace}
+                    ariaLabel="Place on your wishlist"
+                    options={[
+                      { value: "bottom", label: "Bottom" },
+                      { value: "top", label: "Top" },
+                    ]}
                   />
                 </div>
               </SettingsSection>
@@ -194,7 +197,6 @@ export function NewWishSheet({
               <SettingsSection title="Wait before buying" footer="A pause helps tell a real want from an impulse. You can still buy it any time.">
                 <div>
                   <SegmentedControl
-                    accent
                     value={wait}
                     onChange={setWait}
                     ariaLabel="Wait before buying"

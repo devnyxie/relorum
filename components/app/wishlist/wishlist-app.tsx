@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Gift, LayoutGrid, List } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -10,29 +10,18 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAppState } from "@/lib/app-state";
 import { usePrimaryCurrency } from "@/lib/auth-context";
 import { formatWholePrice } from "@/lib/domain";
-import { cn } from "@/lib/utils";
 import { useWishlistView, type WishlistLayout } from "@/lib/view-settings";
-import { affordability, byPriority } from "@/lib/wish-afford";
+import { affordability } from "@/lib/wish-afford";
+import { openThenDecided } from "@/lib/wish-order";
 import { currentPrice, stageOf, type Wish, type WishStage } from "@/lib/wishes-api";
-import { GLASS } from "../glass";
 import { GallerySkeleton } from "../gallery-skeleton";
 import { LoadError } from "../load-error";
 import { PageAddButton, PageHeader } from "../page-header";
 import { ViewChoice, ViewMenu, type ViewChoiceOption } from "../view-menu";
-import { WishCard, WishRow } from "./wish-parts";
-
-const STAGE_ORDER: Record<WishStage, number> = { saving: 0, wanted: 1, done: 2 };
-
-// Saving, then wanted, each by priority; then done, newest decision first.
-function byStage(a: Wish, b: Wish): number {
-  const stages = STAGE_ORDER[stageOf(a)] - STAGE_ORDER[stageOf(b)];
-  if (stages) return stages;
-  return a.outcome && b.outcome ? b.outcome.decidedOn.localeCompare(a.outcome.decidedOn) : byPriority(a, b);
-}
+import { usePhotoInput } from "../use-photo-input";
+import { WishBoard } from "./wish-board";
 
 type Tab = "all" | WishStage;
-
-const DIMMED = "opacity-50 grayscale";
 
 const EMPTY: Record<WishStage, string> = {
   wanted: "Nothing waiting on your wishlist.",
@@ -46,17 +35,27 @@ const LAYOUTS: ViewChoiceOption<WishlistLayout>[] = [
 ];
 
 export function WishlistApp() {
-  const { wishes, wishesLoading, wishesFailed, refreshWishes, openWish, openAddWish } = useAppState();
+  const { wishes, wishesLoading, wishesFailed, refreshWishes, openWish, openAddWish, moveWish, addWishFromPhoto, addWishOpen, viewingWishId, addOpen, openItemId } =
+    useAppState();
+  const primary = usePrimaryCurrency();
   const [tab, setTab] = useState<Tab>("all");
   const { layout, setLayout } = useWishlistView();
   const open = wishes.filter((w) => !w.outcome);
-  const shown = wishes.filter((w) => tab === "all" || stageOf(w) === tab).sort(byStage);
+  const shown = wishes.filter((w) => tab === "all" || stageOf(w) === tab).sort(openThenDecided);
   const count = (s: WishStage) => wishes.filter((w) => stageOf(w) === s).length;
-  // Among everything, what's decided steps back.
-  const dimmed = (wish: Wish) => tab === "all" && wish.outcome != null;
+  // A picture pasted into an open sheet is that sheet's.
+  const { dragging, dropProps } = usePhotoInput({
+    active: !addWishOpen && viewingWishId === null && !addOpen && openItemId === null,
+    onPick: (photo) => addWishFromPhoto(photo, primary),
+  });
 
   return (
-    <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+    <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background" {...dropProps}>
+      {dragging && (
+        <div className="pointer-events-none absolute inset-2 z-10 flex animate-fade-in items-center justify-center rounded-2xl border-2 border-dashed border-accent bg-background/80 text-subhead text-foreground">
+          Drop to add it to your wishlist
+        </div>
+      )}
       <PageHeader section="wishlist" column="2xl" detail={open.length || undefined}>
         {wishes.length > 0 && (
           <>
@@ -76,36 +75,28 @@ export function WishlistApp() {
         ) : wishes.length === 0 ? (
           <WishlistEmpty onAdd={openAddWish} />
         ) : (
-          <div className="mx-auto flex max-w-2xl flex-col gap-5 p-6">
-            {open.length > 0 && <WishlistSummary open={open} />}
-            <SegmentedControl
-              value={tab}
-              onChange={setTab}
-              ariaLabel="Show"
-              options={[
-                { value: "all", label: "All", count: open.length },
-                { value: "wanted", label: "Wanted", count: count("wanted") },
-                { value: "saving", label: "Saving", count: count("saving") },
-                { value: "done", label: "Done", count: count("done") },
-              ]}
-            />
-            {shown.length === 0 && tab !== "all" ? (
-              <p key={tab} className="mx-auto max-w-sm animate-fade-in py-10 text-center text-footnote text-muted-foreground">
-                {EMPTY[tab]}
-              </p>
-            ) : layout === "gallery" ? (
-              <Gallery key={tab} wishes={shown} onOpen={openWish} dimmed={dimmed} />
-            ) : (
-              <Card key={tab} className={cn("py-1", GLASS)}>
-                <CardContent className="px-2">
-                  <ul className="flex flex-col divide-y divide-border">
-                    {shown.map((wish) => (
-                      <WishRow key={wish.id} wish={wish} onOpen={openWish} detailed className={cn(dimmed(wish) && DIMMED)} />
-                    ))}
-                  </ul>
-                </CardContent>
-              </Card>
-            )}
+          <div className="min-h-full overflow-clip">
+            <div className="mx-auto flex max-w-2xl flex-col gap-5 p-6">
+              {open.length > 0 && <WishlistSummary open={open} />}
+              <SegmentedControl
+                value={tab}
+                onChange={setTab}
+                ariaLabel="Show"
+                options={[
+                  { value: "all", label: "All", count: open.length },
+                  { value: "wanted", label: "Wanted", count: count("wanted") },
+                  { value: "saving", label: "Saving", count: count("saving") },
+                  { value: "done", label: "Done", count: count("done") },
+                ]}
+              />
+              {shown.length === 0 && tab !== "all" ? (
+                <p key={tab} className="mx-auto max-w-sm animate-fade-in py-10 text-center text-footnote text-muted-foreground">
+                  {EMPTY[tab]}
+                </p>
+              ) : (
+                <WishBoard key={`${tab}-${layout}`} wishes={shown} layout={layout} dimDecided={tab === "all"} onOpen={openWish} onMove={moveWish} />
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -141,35 +132,6 @@ function WishlistSummary({ open }: { open: Wish[] }) {
   );
 }
 
-// Columns filled in turn, not shortest-first, so priority still reads left
-// to right, row by row.
-function Gallery({ wishes, onOpen, dimmed }: { wishes: Wish[]; onOpen: (id: string) => void; dimmed: (wish: Wish) => boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [count, setCount] = useState(2);
-  // Measured before paint, so the first frame already has its columns.
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const columnsFor = (width: number) => (width < 520 ? 2 : 3);
-    setCount(columnsFor(el.clientWidth));
-    const observer = new ResizeObserver(([entry]) => setCount(columnsFor(entry.contentRect.width)));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  const columns = Array.from({ length: count }, (_, c) => wishes.filter((_, i) => i % count === c));
-  return (
-    <div ref={ref} className="flex animate-fade-in items-start gap-3 sm:gap-4">
-      {columns.map((column, c) => (
-        <div key={c} className="flex min-w-0 flex-1 flex-col gap-5">
-          {column.map((wish) => (
-            <WishCard key={wish.id} wish={wish} onOpen={onOpen} className={cn(dimmed(wish) && DIMMED)} />
-          ))}
-        </div>
-      ))}
-    </div>
-  );
-}
-
 function WishlistEmpty({ onAdd }: { onAdd: () => void }) {
   return (
     <Empty className="h-full">
@@ -179,7 +141,7 @@ function WishlistEmpty({ onAdd }: { onAdd: () => void }) {
         </EmptyMedia>
         <EmptyTitle>Things you want</EmptyTitle>
         <EmptyDescription>
-          Note what you&apos;d like to buy and what it costs. Each one shows when it fits what&apos;s free, and money you
+          Note what you&apos;d like to buy and what it costs, or paste a picture of it. Each one shows when it fits what&apos;s free, and money you
           set aside for it stays out of what&apos;s free to spend.
         </EmptyDescription>
       </EmptyHeader>

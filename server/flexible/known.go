@@ -15,6 +15,9 @@ import (
 // themselves; both empty is everyday spending. Series is the recurring
 // payment the bank data grouped it into, if any (see ClaimPay).
 type Txn struct {
+	// ID is the transaction's, when it has one: what a question about it
+	// names.
+	ID     string
 	Date   time.Time
 	Amount float64 // signed: + in, − out
 	Income string
@@ -25,6 +28,8 @@ type Txn struct {
 	Wish bool
 	// Move: money moved rather than spent (see settle).
 	Move wallet.Kind
+	// PayAnswer: what the user said this income credit was.
+	PayAnswer PayAnswer
 	// Payee is who the money went to or came from, when known.
 	Payee string
 }
@@ -63,6 +68,7 @@ type Setup struct {
 // recurring payments the user confirmed as this income.
 type Income struct {
 	ID       string
+	Name     string
 	Schedule Schedule
 	Series   []string
 }

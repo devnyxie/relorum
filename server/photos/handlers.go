@@ -4,11 +4,9 @@ import (
 	"database/sql"
 	"errors"
 	"log"
-	"net/http"
 	"time"
 
 	"github.com/devnyxie/relorum/auth"
-	"github.com/devnyxie/relorum/images"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )
@@ -30,29 +28,12 @@ func (h Handlers) Set(c *echo.Context) error {
 	if err != nil {
 		return c.JSON(400, "invalid id")
 	}
-	c.Request().Body = http.MaxBytesReader(c.Response(), c.Request().Body, images.MaxUploadBytes)
-	fileHeader, err := c.FormFile("file")
+	p, err := FromUpload(c)
 	if err != nil {
-		return c.JSON(400, "a file is required (max 8MB)")
+		return c.JSON(400, err.Error())
 	}
-	f, err := fileHeader.Open()
-	if err != nil {
-		return c.JSON(400, "couldn't read uploaded file")
-	}
-	defer f.Close()
-	p, err := images.ProcessPhoto(f)
-	if err != nil {
-		return c.JSON(400, "upload a PNG, JPEG or WebP picture")
-	}
-	t := h.Table
-	if _, err := h.DB.Exec(
-		`INSERT INTO `+t.name+` (`+t.ownerKey+`, width, height, tint, plain, full_jpeg, small_jpeg)
-		 SELECT id, $3, $4, $5, $6, $7, $8 FROM `+t.owners+` WHERE id = $1 AND user_id = $2
-		 ON CONFLICT (`+t.ownerKey+`) DO UPDATE SET width = EXCLUDED.width, height = EXCLUDED.height, tint = EXCLUDED.tint,
-		   plain = EXCLUDED.plain, full_jpeg = EXCLUDED.full_jpeg, small_jpeg = EXCLUDED.small_jpeg, updated_at = now()`,
-		ownerID, userID, p.Width, p.Height, p.Tint, p.Plain, p.Full, p.Small,
-	); err != nil {
-		log.Println("Error storing photo:", t.name, err)
+	if err := h.Table.Store(h.DB, userID, ownerID, p); err != nil {
+		log.Println("Error storing photo:", h.Table.name, err)
 		return c.JSON(500, "internal server error")
 	}
 	return h.Respond(c, userID, ownerID)

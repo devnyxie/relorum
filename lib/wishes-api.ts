@@ -1,5 +1,6 @@
 import { apiRequest } from "./api-config";
 import { photoApi, type Photo } from "./photos";
+import type { WishPlace } from "./wish-order";
 
 const request = apiRequest;
 
@@ -7,10 +8,6 @@ const jsonInit = (method: string, body?: unknown): RequestInit => ({
   method,
   body: body === undefined ? undefined : JSON.stringify(body),
 });
-
-export type WishPriority = "high" | "normal" | "low";
-
-export const PRIORITY_LABEL: Record<WishPriority, string> = { high: "High", normal: "Normal", low: "Low" };
 
 // How far ahead a save-by date can be picked.
 export const SAVE_BY_YEARS_AHEAD = 30;
@@ -57,13 +54,15 @@ export interface WishNextContribution {
   amount: string;
 }
 
-// The transaction a bought wish was paid with.
+// The transaction a bought wish was paid with, as it is now; primaryRate is
+// the payment day's.
 export interface WishPurchase {
   id: string;
   name: string;
   amount: string;
   currency: string;
   date: string;
+  primaryRate: number | null;
 }
 
 export interface WishOutcome {
@@ -77,10 +76,12 @@ export interface WishOutcome {
 // live sum of contributions; the pace is recomputed on every fetch.
 export interface Wish {
   id: string;
-  name: string;
+  // Absent while only its photo says what it is; wishName reads it.
+  name?: string;
   notes?: string;
   url?: string;
-  priority: WishPriority;
+  // Its place in the user's ranking (lib/wish-order.ts), lowest first.
+  position: number;
   iconKey?: string;
   customIconId?: string;
   photo?: Photo;
@@ -105,6 +106,10 @@ export interface Wish {
   outcome?: WishOutcome;
 }
 
+export function wishName({ name }: Pick<Wish, "name">): string {
+  return name ?? "Unnamed wish";
+}
+
 export type WishStage = "wanted" | "saving" | "done";
 
 export function stageOf(wish: Wish): WishStage {
@@ -117,16 +122,31 @@ export function currentPrice(wish: Wish): number | null {
   return last ? parseFloat(last.amount) : null;
 }
 
+export interface WishCost {
+  amount: number;
+  currency: string;
+  primaryRate: number | null;
+}
+
+// What it costs: once bought with a known payment, what was paid; until
+// then the current price.
+export function wishCost(wish: Wish): WishCost | null {
+  const purchase = wish.outcome?.purchase;
+  if (purchase) return { amount: parseFloat(purchase.amount), currency: purchase.currency, primaryRate: purchase.primaryRate };
+  const price = currentPrice(wish);
+  return price == null ? null : { amount: price, currency: wish.currency, primaryRate: wish.primaryRate };
+}
+
 export interface WishIconInput {
   iconKey?: string;
   customIconId?: string;
 }
 
 export interface WishFields extends WishIconInput {
-  name: string;
+  // Can be left out for a wish with a photo.
+  name?: string;
   notes?: string;
   url?: string;
-  priority: WishPriority;
   decideAfter?: string;
   targetDate?: string;
   // Omitted on update keeps it; a new one converts the prices at today's rate.
@@ -135,16 +155,27 @@ export interface WishFields extends WishIconInput {
 
 // The fields as they are, for a full-replace update with some overridden.
 export function wishFields(wish: Wish): WishFields {
-  const { name, notes, url, priority, iconKey, customIconId, decideAfter, targetDate } = wish;
-  return { name, notes, url, priority, iconKey, customIconId, decideAfter, targetDate };
+  const { name, notes, url, iconKey, customIconId, decideAfter, targetDate } = wish;
+  return { name, notes, url, iconKey, customIconId, decideAfter, targetDate };
 }
 
 export function getWishes(): Promise<Wish[]> {
   return request("/users/me/wishes");
 }
 
-export function createWish(input: WishFields & { currency: string; price?: number }): Promise<Wish> {
-  return request("/users/me/wishes", jsonInit("POST", input));
+// `top` ranks it above every other wish, instead of below.
+export type NewWish = WishFields & { currency: string; price?: number; top?: boolean };
+
+export function createWish(input: NewWish, photo?: Blob): Promise<Wish> {
+  if (!photo) return request("/users/me/wishes", jsonInit("POST", input));
+  const form = new FormData();
+  form.append("file", photo);
+  form.append("wish", JSON.stringify(input));
+  return request("/users/me/wishes", { method: "POST", body: form });
+}
+
+export function moveWish(id: string, place: WishPlace): Promise<Wish> {
+  return request(`/users/me/wishes/${id}/position`, jsonInit("PUT", place));
 }
 
 export function updateWish(id: string, input: WishFields): Promise<Wish> {
@@ -198,6 +229,11 @@ export function pauseWishSchedule(id: string): Promise<Wish> {
 // Either way what was set aside stops counting; the purchase, when given, dates it.
 export function decideWish(id: string, input: { kind: "bought"; transactionId?: string } | { kind: "dropped" }): Promise<Wish> {
   return request(`/users/me/wishes/${id}/outcome`, jsonInit("POST", input));
+}
+
+// The payment a bought wish was bought with; null unlinks it.
+export function setWishPurchase(id: string, transactionId: string | null): Promise<Wish> {
+  return request(`/users/me/wishes/${id}/outcome/purchase`, jsonInit("PUT", { transactionId }));
 }
 
 // Back on the wishlist as wanted: what was set aside was spent or freed

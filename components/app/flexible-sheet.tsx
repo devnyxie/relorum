@@ -1,38 +1,47 @@
 "use client";
 
+import { useState } from "react";
+import { History } from "lucide-react";
 import { AnimatedNumber } from "./animated-number";
 import { CushionEditor } from "./cushion-editor";
-import { FlexibleAllocationBar } from "./flexible-allocation-bar";
-import { LegendRow } from "./legend-row";
+import { FlexibleBar } from "./flexible-bar";
+import { EarlyPayQuestion, PaydayMovedNote } from "./flexible-pay-notes";
+import { type FlexibleRowKey, FlexibleSumList } from "./flexible-sum-list";
+import { SectionValue, SheetSection } from "./sheet-section";
 import { DetailSheet } from "@/components/app/detail-sheet";
 import { SheetToolbar, useScrolled } from "@/components/app/sheet-toolbar";
-import type { FlexibleSummary } from "@/lib/bank-api";
 import { Button } from "@/components/ui/button";
+import type { Account } from "@/lib/accounts-api";
+import type { FlexibleSummary } from "@/lib/bank-api";
 import { formatPrice, shortDate } from "@/lib/domain";
+import { FLEXIBLE_READY_COLOR, flexibleSum, type FlexibleSum } from "@/lib/flexible-sum";
+import type { Wish } from "@/lib/wishes-api";
 
 export function FlexibleSheet({
   open,
   flexible,
   currency,
+  accounts,
+  wishes,
   onClose,
   onCushionSaved,
+  onPayAnswered,
   onEditPayday,
 }: {
   open: boolean;
   flexible: FlexibleSummary;
   currency: string;
+  accounts: Account[];
+  wishes: Wish[];
   onClose: () => void;
   onCushionSaved: () => Promise<void> | void;
+  onPayAnswered: () => Promise<void> | void;
   onEditPayday: () => void;
 }) {
-  const low = parseFloat(flexible.projected_low);
-  const setAside = parseFloat(flexible.set_aside);
-  const cushion = parseFloat(flexible.cushion);
-  const readyNow = parseFloat(flexible.ready_now);
-  const monthlyExtra = flexible.monthly_extra === null ? null : parseFloat(flexible.monthly_extra);
-
   const { scrolled, onScroll } = useScrolled();
-  const fullyHeldBack = readyNow === 0;
+  const [openRow, setOpenRow] = useState<FlexibleRowKey | null>(null);
+  const toggle = (row: FlexibleRowKey) => setOpenRow(openRow === row ? null : row);
+  const sum = flexibleSum(flexible);
 
   return (
     <DetailSheet open={open} onOpenChange={(open) => !open && onClose()} title="Flexible">
@@ -42,126 +51,115 @@ export function FlexibleSheet({
           onClose={onClose}
           leading={<span className="pl-2 text-footnote text-muted-foreground">Flexible</span>}
         />
-        <div className="mx-auto flex w-full max-w-xl flex-col gap-7 px-5 pb-8 pt-4 md:px-8">
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex flex-col gap-1">
-              <span className="text-display font-semibold leading-tight tracking-tight tabular-nums text-foreground">
-                <AnimatedNumber value={readyNow} currency={currency} delay={0.15} />
-              </span>
-              <p className="text-footnote leading-relaxed text-muted-foreground">
-                Money you can set aside for a wish or savings without running short before your next payday.
-              </p>
+        <div className="mx-auto flex w-full max-w-xl flex-col gap-8 px-5 pb-8 pt-2 md:px-8">
+          <div className="flex flex-col gap-5">
+            <Ready flexible={flexible} sum={sum} currency={currency} />
+            {flexible.early_pay && (
+              <EarlyPayQuestion earlyPay={flexible.early_pay} currency={currency} onAnswered={onPayAnswered} />
+            )}
+            <div className="flex flex-col gap-3">
+              <FlexibleBar
+                sum={sum}
+                focused={openRow === "balance" ? null : openRow}
+                onPick={(part) => part !== "cushion" && toggle(part)}
+                className="h-5"
+              />
+              <FlexibleSumList
+                sum={sum}
+                open={openRow}
+                onToggle={toggle}
+                flexible={flexible}
+                currency={currency}
+                accounts={accounts}
+                wishes={wishes}
+              />
             </div>
           </div>
-
-          <section className="flex flex-col gap-3">
-            <h3 className="text-subhead font-semibold text-foreground">How we got here</h3>
-            <p className="text-footnote leading-relaxed text-muted-foreground">
-              {flexible.next_pay ? "Before your next pay" : "Over the next few weeks"}, your balance is expected to bottom
-              out around <span className="font-medium text-foreground">{formatPrice(low, currency)}</span>, with room for
-              a busier stretch than usual.
-              {fullyHeldBack && " Everything is already set aside."}
-            </p>
-            <Working flexible={flexible} currency={currency} onEditPayday={onEditPayday} />
-            <FlexibleAllocationBar flexible={flexible} className="h-3" />
-            <div className="flex flex-col gap-2 text-footnote">
-              {setAside > 0 && (
-                <LegendRow color="var(--set-aside)" label="Set aside for wishes" value={formatPrice(setAside, currency)} />
-              )}
-              <LegendRow color="var(--expected-spend)" label="Safety cushion" value={formatPrice(cushion, currency)} />
-              <LegendRow color="var(--type-consumable)" label="Ready to move" value={formatPrice(readyNow, currency)} />
-            </div>
-          </section>
-
-          {monthlyExtra !== null && (
-            <section className="flex flex-col gap-1.5">
-              <div className="flex items-baseline justify-between gap-3">
-                <h3 className="text-subhead font-semibold text-foreground">Growth</h3>
-                <span
-                  className={`text-subhead font-semibold tabular-nums ${
-                    monthlyExtra > 0 ? "text-type-consumable" : "text-muted-foreground"
-                  }`}
-                >
-                  {monthlyExtra > 0 ? `about ${formatPrice(monthlyExtra, currency)} a month` : "None right now"}
-                </span>
-              </div>
-              <p className="text-footnote leading-relaxed text-muted-foreground">
-                {flexible.low_is_dropping
-                  ? "Your balance's expected low is lower than a month ago."
-                  : monthlyExtra > 0
-                    ? `Your balance's expected low is ${formatPrice(monthlyExtra, currency)} higher than a month ago, so this amount should keep rising.`
-                    : "Your balance's expected low is about the same as a month ago."}
-              </p>
-            </section>
-          )}
-
+          <NextPay flexible={flexible} currency={currency} onEditPayday={onEditPayday} />
           <CushionEditor flexible={flexible} currency={currency} onSaved={onCushionSaved} />
+          {flexible.monthly_change !== null && <Growth change={parseFloat(flexible.monthly_change)} currency={currency} />}
         </div>
       </div>
     </DetailSheet>
   );
 }
 
-// What the low is made of: when pay comes, the bills before it, and what
-// everyday spending usually costs a day.
-function Working({
-  flexible,
-  currency,
-  onEditPayday,
-}: {
-  flexible: FlexibleSummary;
-  currency: string;
-  onEditPayday: () => void;
-}) {
-  const payIn = flexible.next_pay ? daysFromToday(flexible.next_pay) : null;
+function Ready({ flexible, sum, currency }: { flexible: FlexibleSummary; sum: FlexibleSum; currency: string }) {
   return (
-    <>
-      <dl className="flex flex-col divide-y divide-border/60 rounded-lg bg-muted/50 text-footnote *:px-3 *:py-2.5">
-        <div className="flex items-center justify-between gap-3">
-          <dt className="text-muted-foreground">Next pay</dt>
-          <dd className="flex items-center gap-2 text-foreground">
-            {flexible.next_pay
-              ? `${weekdayDate(flexible.next_pay)}${payIn !== null && payIn > 0 ? ` · ${daysAway(payIn)}` : ""}`
-              : "None due soon"}
-            <Button size="xs" variant="ghost" onClick={onEditPayday}>
-              Change
-            </Button>
-          </dd>
-        </div>
-        {flexible.bills_due.map((bill) => (
-          <div key={`${bill.id}-${bill.due}`} className="flex items-center justify-between gap-3">
-            <dt className="min-w-0 truncate text-muted-foreground">
-              {bill.name || "Bill"} · {shortDate(bill.due)}
-              {!bill.tracked && <span className="text-faint"> · not tracked</span>}
-            </dt>
-            <dd className="shrink-0 tabular-nums text-foreground">{formatPrice(parseFloat(bill.amount), currency)}</dd>
-          </div>
-        ))}
-        <div className="flex items-center justify-between gap-3">
-          <dt className="text-muted-foreground">Everyday spending</dt>
-          <dd className="tabular-nums text-foreground">about {formatPrice(parseFloat(flexible.daily_rate), currency)} a day</dd>
-        </div>
-      </dl>
+    <div className="flex flex-col">
+      <span className="text-footnote font-medium text-muted-foreground">Ready to move</span>
+      <span className="text-display font-semibold tracking-tight tabular-nums text-foreground">
+        <AnimatedNumber value={sum.ready} currency={currency} delay={0.15} />
+      </span>
+      <p className="text-footnote text-muted-foreground">
+        {sum.short > 0 ? (
+          <>
+            <span className="font-medium text-destructive">{formatPrice(sum.short, currency)} short</span> of covering
+            everything by {shortDate(flexible.low_date)}
+          </>
+        ) : flexible.next_pay ? (
+          `Safe to move before your next pay on ${shortDate(flexible.next_pay)}`
+        ) : (
+          "Safe to move over the next few weeks"
+        )}
+      </p>
       {flexible.stale_since && (
-        <p className="text-caption leading-relaxed text-muted-foreground">
-          Worked out from your last bank update on {weekdayDate(flexible.stale_since)}. Update your bank to see where you are now.
+        <p className="mt-2 flex items-center gap-1.5 text-footnote text-warning">
+          <History className="size-3.5" aria-hidden />
+          From your last bank update, {shortDate(flexible.stale_since)}
         </p>
       )}
-    </>
+    </div>
   );
 }
 
-// Whole days from today to iso: negative in the past.
-function daysFromToday(iso: string): number {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return Math.round((new Date(`${iso}T00:00:00`).getTime() - today.getTime()) / 86_400_000);
+function NextPay({ flexible, currency, onEditPayday }: { flexible: FlexibleSummary; currency: string; onEditPayday: () => void }) {
+  const later = flexible.income_due.filter((i) => i.due > flexible.low_date);
+  return (
+    <SheetSection
+      title="Next pay"
+      trailing={
+        <Button size="sm" variant="outline" onClick={onEditPayday}>
+          Change
+        </Button>
+      }
+      about={
+        <>
+          {flexible.next_pay ? (
+            <span className="font-medium text-foreground">{weekdayDate(flexible.next_pay)}</span>
+          ) : (
+            "None due soon"
+          )}
+          {later.map(
+            (i) =>
+              `. ${i.name} (+${formatPrice(parseFloat(i.amount), currency)}) comes ${shortDate(i.due)}, after your lowest day, so it isn't counted`,
+          )}
+        </>
+      }
+    >
+      {flexible.payday_moved && <PaydayMovedNote moved={flexible.payday_moved} onEditPayday={onEditPayday} />}
+    </SheetSection>
+  );
+}
+
+function Growth({ change, currency }: { change: number; currency: string }) {
+  const color = change > 0 ? FLEXIBLE_READY_COLOR : change < 0 ? "var(--destructive)" : "var(--muted-foreground)";
+  const size = formatPrice(Math.abs(change), currency);
+  return (
+    <SheetSection
+      title="Growth"
+      trailing={<SectionValue color={color}>{change === 0 ? "None right now" : `${change > 0 ? "+" : "−"}${size} a month`}</SectionValue>}
+      about={
+        change === 0
+          ? "What you have left before payday is about the same as a month ago."
+          : change > 0
+            ? `What you have left before payday is ${size} higher than a month ago, so what's ready should keep rising.`
+            : `What you have left before payday is ${size} lower than a month ago.`
+      }
+    />
+  );
 }
 
 function weekdayDate(iso: string): string {
   return new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
-}
-
-function daysAway(n: number): string {
-  return n === 1 ? "tomorrow" : `in ${n} days`;
 }

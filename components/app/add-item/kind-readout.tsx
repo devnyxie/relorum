@@ -1,6 +1,6 @@
 "use client";
 
-import { addDays, formatPrice, fromISO, relativeLabel, shortDate, toISO, withYear } from "@/lib/domain";
+import { TODAY, addDays, formatPrice, fromISO, relativeLabel, shortDate, toISO, withYear } from "@/lib/domain";
 import { CADENCE_PRESETS, formatInterval, presetForDays } from "@/lib/interval";
 import { lastPaymentAfter, paymentsBetween } from "@/lib/endings";
 import { type ItemDraft, parseAmount } from "@/lib/item-kinds";
@@ -23,18 +23,23 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 }
 
 // What the item says about itself, in the words that kind is thought about
-// in. Values you can change are tappable right here; when the bank decides
-// them (locked) they are plain text.
+// in. Values you can change are tappable right here; what comes from the
+// bank is plain text: its dates (lastCharged) and a measured range.
 export function KindReadout({
   draft,
   currency,
   onChange,
-  locked,
+  onInterval,
+  lastCharged,
+  measuredRange,
 }: {
   draft: ItemDraft;
   currency: string;
   onChange: (patch: Partial<ItemDraft>) => void;
-  locked: boolean;
+  onInterval: (days: number) => void;
+  // The pick's last charge, which the next date is counted from; null by hand.
+  lastCharged: string | null;
+  measuredRange: boolean;
 }) {
   const { kind } = draft;
   const amount = parseAmount(draft.amount);
@@ -42,7 +47,7 @@ export function KindReadout({
   const around = shortDate(toISO(addDays(fromISO(draft.date), midpoint)));
 
   const date = (label: string) =>
-    locked ? <Strong>{shortDate(draft.date)}</Strong> : <InlineDate kind={kind} ariaLabel={label} value={draft.date} onChange={(date) => onChange({ date })} />;
+    lastCharged ? <Strong>{shortDate(draft.date)}</Strong> : <InlineDate kind={kind} ariaLabel={label} value={draft.date} onChange={(date) => onChange({ date })} />;
 
   // The end isn't the bank's to know, so it stays editable on a bank pick.
   const endDate = (label: string, none: string, min: string) => (
@@ -61,7 +66,6 @@ export function KindReadout({
   );
 
   const cadence = () => {
-    if (locked) return <Strong>{formatInterval(draft.intervalDays)}</Strong>;
     const preset = presetForDays(draft.intervalDays);
     const options = CADENCE_PRESETS.map((p) => ({ value: p.value, label: p.label }));
     if (!preset) options.push({ value: "custom", label: formatInterval(draft.intervalDays) });
@@ -73,7 +77,7 @@ export function KindReadout({
         options={options}
         onChange={(value) => {
           const next = CADENCE_PRESETS.find((p) => p.value === value);
-          if (next) onChange({ intervalDays: next.days });
+          if (next) onInterval(next.days);
         }}
       />
     );
@@ -82,7 +86,7 @@ export function KindReadout({
   const range = (unit: "days" | "months") => {
     const toValue = (days: number) => (unit === "days" ? days : monthsOf(days));
     const toDays = (value: number) => (unit === "days" ? value : Math.round(value * MONTH_DAYS));
-    if (locked) return <Strong>{toValue(draft.rangeMin)} to {toValue(draft.rangeMax)} {unit}</Strong>;
+    if (measuredRange) return <Strong>{toValue(draft.rangeMin)} to {toValue(draft.rangeMax)} {unit}</Strong>;
     return (
       <>
         <InlineNumber kind={kind} ariaLabel={`Shortest, in ${unit}`} value={toValue(draft.rangeMin)} onChange={(v) => onChange({ rangeMin: toDays(v), rangeMax: Math.max(draft.rangeMax, toDays(v) + 1) })} />
@@ -92,6 +96,13 @@ export function KindReadout({
       </>
     );
   };
+
+  const past = draft.date < toISO(TODAY);
+  const charged = lastCharged && (
+    <Fact label="Last charged">
+      <Strong>{shortDate(lastCharged)}</Strong>
+    </Fact>
+  );
 
   let headline: React.ReactNode;
   let facts: React.ReactNode;
@@ -105,7 +116,8 @@ export function KindReadout({
       );
       facts = (
         <>
-          <Fact label="Next renewal">{date("Next renewal")}</Fact>
+          {charged}
+          <Fact label={past ? "Renewal was due" : "Next renewal"}>{date("Next renewal")}</Fact>
           {endDate("Ends", "never", draft.date)}
         </>
       );
@@ -113,13 +125,14 @@ export function KindReadout({
     case "obligation":
       headline = (
         <>
-          Due {date("Due date")}
+          {past ? "Was due" : "Due"} {date("Due date")}
           <span className="text-callout font-normal text-muted-foreground">{relativeLabel(draft.date)}</span>
         </>
       );
       facts = (
         <>
           <Fact label="Repeats">{cadence()}</Fact>
+          {charged}
           {endDate("Last payment", "none", draft.date)}
           {/* A loan contract more often says how many payments are left. */}
           <Fact label="or">

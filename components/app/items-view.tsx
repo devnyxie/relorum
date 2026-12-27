@@ -120,16 +120,19 @@ export function ItemsView({
     <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
       <PageHeader section="tracked" column={layout === "table" ? undefined : "2xl"} detail={showControls ? sorted.length : undefined}>
         {showControls && (
-          <ViewMenu>
-            <ViewChoice label="Layout" value={layout} options={layouts} onChange={setLayout} />
-            <DropdownMenuSeparator />
-            <ViewChoice
-              label="Sort by"
-              value={serializeItemSort(sort)}
-              options={sortMenuOptions(sort)}
-              onChange={(key) => setSort(parseItemSort(key))}
-            />
-          </ViewMenu>
+          <>
+            <ViewMenu>
+              <ViewChoice label="Layout" value={layout} options={layouts} onChange={setLayout} />
+              <DropdownMenuSeparator />
+              <ViewChoice
+                label="Sort by"
+                value={serializeItemSort(sort)}
+                options={sortMenuOptions(sort)}
+                onChange={(key) => setSort(parseItemSort(key))}
+              />
+            </ViewMenu>
+            <PageAddButton label="Add" onClick={onAdd} />
+          </>
         )}
       </PageHeader>
       {loading ? (
@@ -155,7 +158,6 @@ export function ItemsView({
                     filter={filter}
                     onFilter={onFilter}
                     onCreateTag={onCreateTag}
-                    action={<PageAddButton label="Add" onClick={onAdd} />}
                   />
                 </div>
                 {sorted.length === 0 ? (

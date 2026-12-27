@@ -1,6 +1,7 @@
 "use client";
 
 import { PageHeader } from "./page-header";
+import { useNavTrailing } from "./nav/nav-frame";
 import { AnimatedNumber } from "./animated-number";
 import { RibbonBackdrop } from "./ribbon-backdrop";
 import { cn } from "@/lib/utils";
@@ -135,18 +136,30 @@ function NothingTracked() {
   );
 }
 
+function DueThisWeek({ count }: { count: number }) {
+  return (
+    <span className="flex shrink-0 items-center gap-1 rounded-full bg-accent/10 px-2.5 py-1 text-caption2 font-medium text-accent">
+      <Clock className="h-3 w-3" />
+      {count} due this week
+    </span>
+  );
+}
+
 function DueList({
   items,
+  detail,
   selectedId,
 }: {
   items: Item[];
+  detail?: React.ReactNode;
   selectedId?: string | null;
 }) {
   return (
     <Card className={cn("py-0", GLASS)}>
-      <h2 className="border-b border-border px-4 py-3 text-caption2 font-medium uppercase tracking-widest text-faint">
-        Due soon
-      </h2>
+      <div className="flex min-h-11 items-center justify-between gap-3 border-b border-border px-4 py-2">
+        <h2 className="text-caption2 font-medium uppercase tracking-widest text-faint">Due soon</h2>
+        {detail}
+      </div>
       {items.length === 0 ? (
         <Empty className="py-6">
           <EmptyDescription>Nothing due soon</EmptyDescription>
@@ -178,6 +191,8 @@ export function HomeView({
   const { user } = useAuth();
   const currency = usePrimaryCurrency();
   const stats = useHomeStats(items, currency);
+  const headerTaken = useNavTrailing() !== null;
+  const dueThisWeek = items.length > 0 && <DueThisWeek count={stats.dueThisWeek} />;
   const { bankState, accounts } = useAppState();
   const hasAccounts = bankState === "connected" || accounts.length > 0;
   // Picked once per mount (not on every render, or the text would jump
@@ -197,14 +212,10 @@ export function HomeView({
           didn't read like the rest of the app. The stats it carried moved
           into content below: the hero number gets its own widget, "due
           this week" is a self-contained tinted chip beside the greeting
-          rather than a subtitle line implying it continues the sentence. */}
+          rather than a subtitle line implying it continues the sentence.
+          When the nav needs that spot, the chip moves to the due list. */}
       <PageHeader title={greeting} column="2xl">
-        {items.length > 0 && (
-        <span className="flex shrink-0 items-center gap-1 rounded-full bg-accent/10 px-2.5 py-1 text-caption2 font-medium text-accent">
-          <Clock className="h-3 w-3" />
-          {stats.dueThisWeek} due this week
-        </span>
-        )}
+        {!headerTaken && dueThisWeek}
       </PageHeader>
 
       {loading ? (
@@ -239,7 +250,7 @@ export function HomeView({
             <WishlistWidget />
             {items.length > 0 && (
               <>
-                <DueList items={stats.dueSoon} selectedId={selectedId} />
+                <DueList items={stats.dueSoon} detail={headerTaken && dueThisWeek} selectedId={selectedId} />
                 <Card className={cn("py-0", GLASS)}>
                   <h2 className="border-b border-border px-4 py-3 text-caption2 font-medium uppercase tracking-widest text-faint">
                     Monthly spend trend

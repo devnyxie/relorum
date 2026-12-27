@@ -8,13 +8,11 @@ import {
   type Item,
   type ItemType,
   EVENT_LABELS,
-  dueStatus,
   formatPrice,
   fromISO,
-  hasStockRange,
   isBankFed,
   isSpendEvent,
-  openEnding,
+  isStockType,
   shortDate,
   withYear,
   TODAY,
@@ -31,8 +29,8 @@ import { DetailSection } from "./detail-layout";
 
 type EditInput = { occurredAt: string; price?: number; notes?: string };
 
-// The item's record, kept quiet at the end of the page: what's next, then
-// every entry newest first as plain rows. Each entry edits or comes off in
+// The item's record, kept quiet at the end of the page: every entry newest
+// first, as plain rows. What's next is in Details. Each entry edits or comes off in
 // place; Select takes several off at once.
 export function ItemHistory({
   item,
@@ -109,18 +107,15 @@ export function ItemHistory({
     >
       {dialog}
       <div className="flex flex-col text-callout text-muted-foreground">
-        <Upcoming item={item} />
-
         {entries.length === 0 && (
           <p className="border-t border-border/60 py-3 text-footnote first:border-t-0">
-            Nothing logged yet.{" "}
-            {canLog ? (
+            {isStockType(item) ? "Nothing logged yet." : "No payments yet."}{" "}
+            {canLog && (
               <button type="button" onClick={onLog} className="font-medium text-accent">
-                Log the first one
+                {isStockType(item) ? "Log the first one" : "Add a past payment"}
               </button>
-            ) : (
-              "Your bank adds charges here as they come in."
             )}
+            {isBankFed(item) && "Your bank adds charges here as they come in."}
           </p>
         )}
 
@@ -274,33 +269,6 @@ function EventRow({
       {changed && <span className="text-footnote tabular-nums text-faint">was {formatPrice(before.price, before.currency)}</span>}
       {e.fromBank && <Landmark className="size-3.5 shrink-0 text-faint" aria-label="From your bank" />}
       {e.price != null && <span className="tabular-nums">{formatPrice(e.price, e.currency)}</span>}
-    </Row>
-  );
-}
-
-// What comes next, as the first row: the expected charge, or when one with
-// nothing more due ends. Stock items have no fixed next date.
-function Upcoming({ item }: { item: Item }) {
-  const ending = openEnding(item);
-  if (ending && (item.lifecycle === "ending" || item.lifecycle === "ended")) {
-    return (
-      <Row className="border-t-0">
-        <span className="flex-1">
-          {item.lifecycle === "ending" ? "Ends" : "Ended"} {withYear(ending.endsOn)}
-          <span className="text-faint"> · nothing after</span>
-        </span>
-      </Row>
-    );
-  }
-  if (hasStockRange(item) || !item.predictedNext) return null;
-  const overdue = dueStatus(item)?.tone === "overdue";
-  return (
-    <Row className="border-t-0">
-      <span className={cn("flex-1", overdue && "text-destructive")}>
-        {overdue ? "Overdue since" : "Next"} {withYear(item.predictedNext)}
-        {item.predictionConfidence === "estimated" && <span className="text-faint"> · estimated</span>}
-      </span>
-      {item.price != null && <span className="tabular-nums text-faint">{formatPrice(item.price, item.currency)}</span>}
     </Row>
   );
 }

@@ -5,7 +5,6 @@ import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { ChartContainer, ChartTooltip } from "@/components/ui/chart";
 import { ChartCard } from "@/components/app/items-insights";
 import { Select, type SelectOption } from "@/components/ui/select";
-import { useTooltipActivation, type TooltipActivation } from "@/components/app/chart-tooltip-activation";
 import { compactAmount } from "@/lib/chart-format";
 import { formatPrice } from "@/lib/domain";
 
@@ -47,15 +46,12 @@ function BalanceTooltip({
   active,
   payload,
   currency,
-  activation,
 }: {
   active?: boolean;
   payload?: { payload: { date: string; balance: number } }[];
   currency: string;
-  activation: TooltipActivation;
 }) {
-  const shown = useTooltipActivation("balance", active, activation);
-  if (!shown || !payload?.length) return null;
+  if (!active || !payload?.length) return null;
   const point = payload[0].payload;
   return (
     <div className="min-w-36 overflow-hidden rounded-lg border border-border/50 bg-background text-xs shadow-xl">
@@ -74,20 +70,18 @@ function BalanceTooltip({
 // Balance over time, oldest point first. A picker (not a drag-to-zoom
 // Brush) sets how much history shows - full history in one static line is
 // unreadable once it spans months, and a Brush's drag handles are a poor
-// fit for touch. Defaults to 30 days, short enough for a phone-width card.
+// fit for touch. Defaults to three months, enough to see a trend across paydays.
 // step: the balance holds until the next point (stated balances) rather
 // than moving between them.
 export function BalanceOverTimeCard({
   points,
   currency,
-  activation,
   step = false,
-  defaultWindow = "30d",
+  defaultWindow = "90d",
   className,
 }: {
   points: { date: string; balance: number }[];
   currency: string;
-  activation: TooltipActivation;
   step?: boolean;
   defaultWindow?: BalanceWindow;
   className?: string;
@@ -112,7 +106,7 @@ export function BalanceOverTimeCard({
           <CartesianGrid vertical={false} className="stroke-border/40" />
           <ChartTooltip
             cursor={{ stroke: "var(--border)", strokeDasharray: "3 3" }}
-            content={<BalanceTooltip currency={currency} activation={activation} />}
+            content={<BalanceTooltip currency={currency} />}
           />
           <XAxis
             dataKey="date"

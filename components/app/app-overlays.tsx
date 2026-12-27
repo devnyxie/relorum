@@ -22,6 +22,7 @@ export function AppOverlays() {
     logReplacement,
     wishes,
     addWishOpen,
+    wishIdea,
     closeAddWish,
     createWish,
     viewingWishId,
@@ -36,7 +37,7 @@ export function AppOverlays() {
 
       <AddItemModal open={addOpen} onClose={closeAddItem} onSave={addItem} initialSeriesId={presetSeriesId} />
 
-      <NewWishSheet open={addWishOpen} onClose={closeAddWish} onCreate={createWish} />
+      <NewWishSheet open={addWishOpen} idea={wishIdea} onClose={closeAddWish} onCreate={createWish} />
 
       <WishDetailSheet open={viewingWishId !== null} wish={viewedWish} onClose={closeWish} />
 

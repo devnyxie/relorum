@@ -131,13 +131,15 @@ func (s *Service) billSetups(sc scope.Scope, names map[string]string, today time
 func (s *Service) flexibleTxns(sc scope.Scope, rates *fx.Table, today time.Time, names map[string]string) ([]flexible.Txn, time.Time, error) {
 	var lastBooked time.Time
 	rows, err := s.DB.Query(
-		`SELECT t.booking_date, t.amount, t.credit_debit, t.currency, t.series_id::text, ti.id::text,
+		`SELECT t.id::text, t.booking_date, t.amount, t.credit_debit, t.currency, t.series_id::text, ti.id::text,
 		        COALESCE(t.clean_merchant_name, t.counterparty_name, ''),
 		        EXISTS (SELECT 1 FROM wish_outcomes wo WHERE wo.transaction_id = t.id),
-		        COALESCE(t.category, ''), t.category_generic, t.account_kind
+		        COALESCE(t.category, ''), t.category_generic, t.account_kind,
+		        pa.income_source_id::text, pa.is_pay
 		 FROM transactions t
 		 LEFT JOIN item_events e ON e.transaction_id = t.id
 		 LEFT JOIN tracked_items ti ON ti.id = e.item_id AND ti.type IN ('subscription', 'obligation')
+		 LEFT JOIN income_pay_answers pa ON pa.transaction_id = t.id
 		 WHERE t.account_id = ANY($1::uuid[]) AND t.booking_date IS NOT NULL
 		   AND t.booking_date > $2::date AND t.booking_date <= $3::date
 		   AND (t.status IS NULL OR t.status IN ('', 'BOOK'))
@@ -156,7 +158,9 @@ func (s *Service) flexibleTxns(sc scope.Scope, rates *fx.Table, today time.Time,
 		var series, bill sql.NullString
 		var category string
 		var generic bool
-		if err := rows.Scan(&t.Date, &amount, &creditDebit, &currency, &series, &bill, &t.Payee, &t.Wish, &category, &generic, &kind); err != nil {
+		var answeredFor sql.NullString
+		var isPay sql.NullBool
+		if err := rows.Scan(&t.ID, &t.Date, &amount, &creditDebit, &currency, &series, &bill, &t.Payee, &t.Wish, &category, &generic, &kind, &answeredFor, &isPay); err != nil {
 			return nil, lastBooked, err
 		}
 		rate, ok := rates.Rate(currency, sc.Currency, t.Date)
@@ -169,6 +173,12 @@ func (s *Service) flexibleTxns(sc scope.Scope, rates *fx.Table, today time.Time,
 			t.Amount = -t.Amount
 		}
 		t.Series, t.Bill, t.Move = series.String, bill.String, wallet.KindOf(category)
+		if isPay.Valid {
+			t.Income, t.PayAnswer = answeredFor.String, flexible.AnsweredExtra
+			if isPay.Bool {
+				t.PayAnswer = flexible.AnsweredPay
+			}
+		}
 		if kind == "bank" {
 			lastBooked = t.Date
 		}

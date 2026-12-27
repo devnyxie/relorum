@@ -270,3 +270,76 @@ func TestAddRule_SetAmounts(t *testing.T) {
 		t.Errorf("%d charges, learned %v; want the two 30s and amounts kept as set", charges(got), got.Rules[0].Learned)
 	}
 }
+
+// A subscription started from its first charge picks up the next ones; a
+// thing bought once doesn't follow the shop it came from.
+func TestCreateFromOneCharge_FollowsOnlyWhatRenews(t *testing.T) {
+	f := newBankFixture(t)
+	for itemType, want := range map[string]int{"subscription": 2, "obligation": 2, "durable": 1} {
+		seriesID, first := f.series(valid(f.merchant("Test "+itemType)), 45.99, nil, 30)
+		item := f.item(itemType, items.BankSource{TransactionIDs: first})
+		f.charge(seriesID, 45.99, 0)
+		f.apply()
+		if got := charges(f.load(item.ID)); got != want {
+			t.Errorf("%s: got %d charges, want %d", itemType, got, want)
+		}
+	}
+}
+
+// Yearly chosen for a payee with older charges stays yearly: measuring the
+// rhythm is only for an interval nobody chose.
+func TestChosenInterval_SurvivesCharges(t *testing.T) {
+	f := newBankFixture(t)
+	source := func() items.BankSource {
+		series, _ := f.series(valid(f.merchant("Test Yearly")), 30, nil, 100, 50, 0)
+		return items.BankSource{SeriesID: valid(series)}
+	}
+	create := func(schedule items.Schedule) *items.Item {
+		id, err := items.CreateFromBank(f.db, f.userID, "subscription", "Plan", sql.NullString{}, schedule, "auto", source(), f.today)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.load(id)
+	}
+	if got := create(items.Schedule{IntervalDays: 365}); got.AvgIntervalDays != 50 || got.IntervalSet {
+		t.Errorf("a guess = %d days (set %v), want the measured 50", got.AvgIntervalDays, got.IntervalSet)
+	}
+	chosen := create(items.Schedule{IntervalDays: 365, IntervalSet: true})
+	if chosen.AvgIntervalDays != 365 || !chosen.IntervalSet {
+		t.Errorf("chosen = %d days (set %v), want 365 kept", chosen.AvgIntervalDays, chosen.IntervalSet)
+	}
+	single, _ := f.series(valid(f.merchant("Test Single")), 30, nil, 0)
+	id, err := items.CreateFromBank(f.db, f.userID, "subscription", "One", sql.NullString{}, items.Schedule{IntervalDays: 365, IntervalSet: true}, "auto", items.BankSource{SeriesID: valid(single)}, f.today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.load(id); got.PredictionConfidence != "measured" {
+		t.Errorf("confidence = %q, want a chosen interval not called a guess", got.PredictionConfidence)
+	}
+	if want := f.today.AddDate(0, 0, 365).Format("2006-01-02"); chosen.PredictedNext == nil || *chosen.PredictedNext != want {
+		t.Errorf("next = %v, want %s", chosen.PredictedNext, want)
+	}
+}
+
+// A wrong rhythm on a followed item can be corrected, and stays corrected.
+func TestEditedInterval_SticksOnAFollowedItem(t *testing.T) {
+	f := newBankFixture(t)
+	series, _ := f.series(valid(f.merchant("Test Plan")), 30, nil, 90, 60, 30)
+	item := f.item("subscription", items.BankSource{SeriesID: valid(series)})
+	edit := func(days int) {
+		t.Helper()
+		if err := items.CadenceUpdate(f.db, f.userID, item.ID, "Plan", sql.NullString{}, nil, items.CadenceSchedule{IntervalDays: &days}, "auto"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edit(30)
+	if f.load(item.ID).IntervalSet {
+		t.Error("saving the same interval must not count as choosing it")
+	}
+	edit(91)
+	f.charge(series, 30, 0)
+	f.apply()
+	if got := f.load(item.ID); got.AvgIntervalDays != 91 || charges(got) != 4 {
+		t.Errorf("got %d days and %d charges, want 91 and 4", got.AvgIntervalDays, charges(got))
+	}
+}

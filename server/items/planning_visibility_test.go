@@ -25,7 +25,7 @@ func TestShowInPlanning_ShopItem_AlwaysOverrideShows(t *testing.T) {
 		t.Fatalf("begin: %v", err)
 	}
 	defer tx.Rollback()
-	id, err := items.CreateFromBank(tx, f.userID, "consumable", "Zabka", sql.NullString{}, 0, 2, 4, "always", items.BankSource{MerchantID: valid(shop)}, f.today)
+	id, err := items.CreateFromBank(tx, f.userID, "consumable", "Zabka", sql.NullString{}, items.Schedule{MinDays: 2, MaxDays: 4}, "always", items.BankSource{MerchantID: valid(shop)}, f.today)
 	if err != nil {
 		t.Fatalf("CreateFromBank: %v", err)
 	}

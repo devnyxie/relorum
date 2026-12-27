@@ -4,9 +4,9 @@ import { useState } from "react";
 import { ChevronLeft } from "lucide-react";
 import { formatPrice, formatWholePrice, shortDate, type Item } from "@/lib/domain";
 import type { BankBill, BankPayee } from "@/lib/items-api";
-import { accountScope } from "@/lib/bank-picks";
+import { accountScope, canTakeAll, followerOf, followerOfCharges } from "@/lib/bank-picks";
 import { looseCharges, type PayeeCharge } from "@/lib/payee-match";
-import { every, steadyAmounts, times } from "@/lib/payee-text";
+import { every, times, tooClose } from "@/lib/payee-text";
 import { useSeveralAccounts } from "@/lib/use-several-accounts";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -41,7 +41,7 @@ function commonAmount(payee: BankPayee): number | null {
 const CHARGES_SHOWN = 12;
 
 function firstOption(payee: BankPayee, itemId: string): Option | null {
-  const bill = payee.bills.find((b) => !b.item);
+  const bill = payee.bills.find((b) => !b.item && !b.blockedBy);
   if (bill) return { kind: "bill", bill };
   if (looseCharges(payee).some((c) => c.item?.id !== itemId)) return { kind: "pick" };
   return null;
@@ -52,26 +52,31 @@ export function PayeePanel({
   payee,
   onBack,
   onLink,
+  linking,
 }: {
   item: Item;
   payee: BankPayee;
   // Back to the list, on a phone.
   onBack?: () => void;
   onLink: (choice: LinkChoice) => void;
+  // Waiting for the server's word.
+  linking: boolean;
 }) {
   const scope = accountScope(payee.account, useSeveralAccounts());
   const [option, setOption] = useState<Option | null>(() => firstOption(payee, item.id));
   const charges = looseCharges(payee);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const money = (n: number) => formatPrice(n, payee.currency);
-  const steady = (bill: BankBill) => steadyAmounts(bill.charges.map((c) => c.amount));
-  const canTakeAll = Boolean(payee.merchantId || payee.seriesId);
+  const steady = (bill: BankBill) => !bill.checksEach;
+  const linkable = Boolean(payee.merchantId || payee.seriesId);
+  const takeAll = canTakeAll(payee);
   const [amountMode, setAmountMode] = useState<"exact" | "range">("exact");
   const [from, setFrom] = useState(() => commonAmount(payee)?.toFixed(2) ?? "");
   const [to, setTo] = useState("");
   const lo = parseAmount(from);
   const hi = amountMode === "exact" ? lo : parseAmount(to);
   const amountsValid = lo != null && hi != null && lo <= hi;
+  const amountsTaken = amountsValid ? followerOf(payee, lo, hi) : null;
   const allAmounts = [...payee.amounts.flatMap((a) => a.charges.map(() => a.amount)), ...payee.bills.flatMap((b) => b.charges.map((c) => c.amount))];
   const matching = amountsValid ? allAmounts.filter((a) => a >= lo! - 0.001 && a <= hi! + 0.001).length : 0;
   // Picking a bill's charges follows its payee (items/rules.go followPicked).
@@ -82,7 +87,7 @@ export function PayeePanel({
     if (option.kind === "shop") return { label: "Link every charge", choice: { kind: "shop" } as LinkChoice };
     if (option.kind === "bill") return { label: "Follow this payment", choice: { kind: "bill", bill: option.bill } as LinkChoice };
     if (option.kind === "amount")
-      return amountsValid ? { label: "Link these payments", choice: { kind: "amount", min: lo!, max: hi! } as LinkChoice } : null;
+      return amountsValid && !amountsTaken ? { label: "Link these payments", choice: { kind: "amount", min: lo!, max: hi! } as LinkChoice } : null;
     if (picked.size === 0) return null;
     return { label: `Link ${times(picked.size, "charge")}`, choice: { kind: "charges", transactionIds: [...picked] } as LinkChoice };
   })();
@@ -94,12 +99,14 @@ export function PayeePanel({
       return steady(option.bill)
         ? `${times(option.bill.chargeCount, "charge")} so far, and new ones as they come.`
         : `${times(option.bill.chargeCount, "charge")} so far. You'll confirm the next few, then they link on their own.`;
+    if (option.kind === "amount" && amountsTaken) return `${amountsTaken.name} already follows ${amountMode === "exact" ? "this amount" : "some of these amounts"}.`;
     if (option.kind === "amount")
       return amountsValid
         ? `${times(matching, "payment")} so far, and new ones at ${amountMode === "exact" ? "this amount" : "these amounts"}.`
         : amountMode === "range" ? "Enter two amounts, the smaller first." : "Enter an amount.";
     const moving = charges.filter((c) => picked.has(c.transactionId) && c.item && c.item.id !== item.id).length;
-    const next = picksFollow && picked.size >= 2 ? `New ones from ${payee.name} will link too.` : "New ones won't link on their own.";
+    const pickedAmounts = charges.filter((c) => picked.has(c.transactionId)).map((c) => c.amount);
+    const next = picksFollow && picked.size >= 2 && !followerOfCharges(payee, pickedAmounts) ? `New ones from ${payee.name} will link too.` : "New ones won't link on their own.";
     if (picked.size === 0) return "Tick the charges to link.";
     return moving ? `${times(moving, "charge")} will move here from other items. ${next}` : next;
   })();
@@ -140,7 +147,7 @@ export function PayeePanel({
               <OptionCard
                 key={bill.seriesId}
                 selected={option?.kind === "bill" && option.bill.seriesId === bill.seriesId}
-                disabled={!!bill.item}
+                disabled={!!bill.item || !!bill.blockedBy}
                 onSelect={() => setOption({ kind: "bill", bill })}
                 title={steady(bill) ? `${money(bill.amount)} ${every(bill.avgIntervalDays)}` : `Varying amounts, ${every(bill.avgIntervalDays)}`}
                 detail={
@@ -148,6 +155,8 @@ export function PayeePanel({
                     ? "Already followed here."
                     : elsewhere
                       ? `Followed by ${bill.item!.name}.`
+                      : bill.blockedBy
+                        ? `Can't be followed: ${tooClose(bill.blockedBy)}.`
                       : bill.chargesOn?.id === item.id
                         ? `Its ${bill.chargeCount} charges are here already. Follow it so new ones link too.`
                         : steady(bill)
@@ -158,15 +167,16 @@ export function PayeePanel({
               />
             );
           })}
-          {canTakeAll && (
+          {linkable && (
             <OptionCard
               selected={option?.kind === "shop"}
+              disabled={!takeAll}
               onSelect={() => setOption({ kind: "shop" })}
               title={`Every charge from ${payee.name}`}
-              detail="Whatever you pay there, from now on. Best for an item that is the whole shop."
+              detail={takeAll ? "Whatever you pay there, from now on. Best for an item that is the whole shop." : `${payee.followed[0].item.name} already follows part of it.`}
             />
           )}
-          {canTakeAll && (
+          {linkable && (
             <OptionCard
               selected={option?.kind === "amount"}
               onSelect={() => setOption({ kind: "amount" })}
@@ -228,7 +238,7 @@ export function PayeePanel({
 
       <div className="flex items-center gap-4 border-t border-border px-5 py-4 md:px-6">
         <p className="min-w-0 flex-1 text-footnote text-muted-foreground">{effect}</p>
-        <Button size="lg" disabled={!action} onClick={() => action && onLink(action.choice)}>
+        <Button size="lg" disabled={!action || linking} onClick={() => action && onLink(action.choice)}>
           {action?.label ?? "Link"}
         </Button>
       </div>

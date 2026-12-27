@@ -6,17 +6,19 @@ import { useEffect, useState } from "react";
 import {
   type Item,
   type PlanningVisibility,
+  dueStatus,
+  formatPrice,
   hasStockRange,
   isBankFed,
   isStockType,
-  shortDate,
+  openEnding,
   usesQuantityStock,
+  withYear,
 } from "@/lib/domain";
 import {
   type IntervalUnit,
   bestUnit,
   daysToUnit,
-  formatInterval,
   formatIntervalRange,
   presetForDays,
   unitToDays,
@@ -24,11 +26,13 @@ import {
 import { MAX_STOCK_COUNT, cadenceOptionsFor } from "@/lib/items-api";
 import { saveWithFeedback, useSerialSave } from "@/lib/save";
 import { useCurrencyOptions } from "@/lib/use-currency-options";
-import { ChevronsUpDown } from "lucide-react";
+import { ChevronDown, ChevronsUpDown } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { numericInput } from "@/lib/numeric-input";
+import { cn } from "@/lib/utils";
 import { AutosaveText } from "./autosave-field";
+import { DateField } from "./date-field";
 import { DurationRangeInput } from "./duration-input";
 import { ItemBankSection } from "./item-bank-section";
 import { type EditPayload, buildEditPayload } from "./item-edit-payload";
@@ -59,17 +63,11 @@ export function ItemDetails({
       <div className="flex flex-col text-callout">
         {!isStockType(item) && active && (
           <Row label="Repeats">
-            {isBankFed(item) ? (
-              <>
-                <span>{formatInterval(item.avgIntervalDays)}</span>
-                <Faint>from your bank&apos;s charges</Faint>
-              </>
-            ) : (
-              <CadenceField item={item} onSave={(intervalDays) => onEdit(buildEditPayload(item, { intervalDays }))} />
-            )}
-            {item.predictedNext && <Faint>next {shortDate(item.predictedNext)}</Faint>}
+            <CadenceField item={item} onSave={(intervalDays) => onEdit(buildEditPayload(item, { intervalDays }))} />
+            {isBankFed(item) && !item.intervalSet && <Faint>from your bank&apos;s charges</Faint>}
           </Row>
         )}
+        <NextRow item={item} onEdit={onEdit} />
         {stock && (
           <Row label="Each one lasts">
             <StockRangeField item={item} onEdit={onEdit} />
@@ -119,6 +117,50 @@ export function ItemDetails({
   );
 }
 
+// What comes next: the expected payment, or the end once nothing more is
+// due. Stock items have no fixed next date.
+function NextRow({ item, onEdit }: { item: Item; onEdit: (input: EditPayload) => Promise<void> }) {
+  const ending = openEnding(item);
+  if (ending && (item.lifecycle === "ending" || item.lifecycle === "ended")) {
+    return (
+      <Row label={item.lifecycle === "ending" ? "Ends" : "Ended"}>
+        <span>{withYear(ending.endsOn)}</span>
+        <Faint>nothing after</Faint>
+      </Row>
+    );
+  }
+  if (hasStockRange(item) || !item.predictedNext) return null;
+  const overdue = dueStatus(item)?.tone === "overdue";
+  // Counted from the last payment once there is one.
+  const editable = item.lifecycle === "active" && item.lastLogged === null && !isBankFed(item);
+  return (
+    <Row label={overdue ? "Overdue since" : "Next payment"}>
+      {editable ? (
+        <DateField
+          appearance="bare"
+          ariaLabel="Next payment"
+          value={item.predictedNext}
+          yearsAhead={10}
+          format={(iso) => (
+            <>
+              {withYear(iso)}
+              <ChevronDown className="size-3 text-faint" aria-hidden />
+            </>
+          )}
+          onChange={(anchorDate) =>
+            anchorDate && anchorDate !== item.predictedNext && saveWithFeedback(() => onEdit(buildEditPayload(item, { anchorDate })))
+          }
+          className={cn(plainTrigger, overdue && "text-destructive")}
+        />
+      ) : (
+        <span className={cn(overdue && "text-destructive")}>{withYear(item.predictedNext)}</span>
+      )}
+      {item.price != null && <Faint>{formatPrice(item.price, item.currency)}</Faint>}
+      {item.predictionConfidence === "estimated" && <Faint>estimated</Faint>}
+    </Row>
+  );
+}
+
 // A followed item is priced in its charges' currency, so only a manual one
 // changes; its price converts at today's rate.
 function CurrencyField({ item, onEdit }: { item: Item; onEdit: (input: EditPayload) => Promise<void> }) {
@@ -148,6 +190,10 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 function Faint({ children }: { children: React.ReactNode }) {
   return <span className="text-footnote text-faint">{children}</span>;
 }
+
+// A value that opens its editor, looking like the text around it.
+const plainTrigger =
+  "-mx-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-foreground transition-colors hover:bg-raised focus:outline-none focus-visible:bg-raised aria-expanded:bg-raised";
 
 const CUSTOM = "custom";
 const UNIT_OPTIONS: { value: IntervalUnit; label: string }[] = [
@@ -248,7 +294,7 @@ function StockRangeField({ item, onEdit }: { item: Item; onEdit: (input: EditPay
         setOpen(next);
       }}
     >
-      <PopoverTrigger className="-mx-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-foreground transition-colors hover:bg-raised focus:outline-none focus-visible:bg-raised aria-expanded:bg-raised">
+      <PopoverTrigger className={plainTrigger}>
         {formatIntervalRange(Number(savedMin), Number(savedMax))}
         <ChevronsUpDown className="size-3 text-faint" aria-hidden />
       </PopoverTrigger>

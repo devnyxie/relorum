@@ -16,8 +16,17 @@ import (
 
 func (f *fixture) upload(wishID string, body []byte, wantCode int) wishResponse {
 	f.t.Helper()
+	return f.send(f.svc.Photos.Set, wishID, nil, body, wantCode)
+}
+
+// send posts a picture as a form, with any other fields.
+func (f *fixture) send(handler func(*echo.Context) error, wishID string, fields map[string]string, body []byte, wantCode int) wishResponse {
+	f.t.Helper()
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
+	for name, value := range fields {
+		mw.WriteField(name, value)
+	}
 	part, _ := mw.CreateFormFile("file", "photo.png")
 	part.Write(body)
 	mw.Close()
@@ -27,7 +36,7 @@ func (f *fixture) upload(wishID string, body []byte, wantCode int) wishResponse 
 	c := echo.New().NewContext(req, rec)
 	c.SetPathValues(echo.PathValues{{Name: "id", Value: wishID}})
 	c.Set("userID", f.userID)
-	if err := f.svc.Photos.Set(c); err != nil {
+	if err := handler(c); err != nil {
 		f.t.Fatalf("handler: %v", err)
 	}
 	if rec.Code != wantCode {
@@ -111,4 +120,29 @@ func TestPhotoOwnership(t *testing.T) {
 	if rec := owner.serve(id, "small"); rec.Code != 200 {
 		t.Fatal("another user's delete removed the photo")
 	}
+}
+
+func TestCreateFromPhoto(t *testing.T) {
+	f := newFixture(t)
+	create := func(wish string, body []byte, wantCode int) wishResponse {
+		t.Helper()
+		return f.send(f.svc.CreateWish, "", map[string]string{"wish": wish}, body, wantCode)
+	}
+	w := create(`{"currency":"PLN"}`, samplePNG(), http.StatusOK)
+	if w.Name != nil || w.Photo == nil || w.Photo.Width != 300 {
+		t.Fatalf("got name %v photo %+v", w.Name, w.Photo)
+	}
+	id := w.ID.String()
+
+	// Editing it doesn't demand a name; once it has one, it stays named.
+	if w = f.call(f.svc.UpdateWish, http.MethodPatch, id, `{"notes":"red"}`, http.StatusOK); w.Name != nil {
+		t.Fatalf("name %v", *w.Name)
+	}
+	f.call(f.svc.UpdateWish, http.MethodPatch, id, `{"name":"Lamp"}`, http.StatusOK)
+	f.call(f.svc.UpdateWish, http.MethodPatch, id, `{"notes":"red"}`, http.StatusBadRequest)
+
+	// A bad picture or wish leaves nothing behind.
+	create(`{"currency":"PLN"}`, []byte("not a picture"), http.StatusBadRequest)
+	create(`{`, samplePNG(), http.StatusBadRequest)
+	f.wantOrder("Lamp")
 }

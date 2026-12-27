@@ -47,6 +47,12 @@ type Payee struct {
 	SuggestedType string   `json:"suggestedType"`
 	Bills         []Bill   `json:"bills"`
 	Amounts       []Amount `json:"amounts"`
+	// Every price it charges that an item can still follow, latest first: what a
+	// subscription starts from, before it has a rhythm to be a bill by.
+	Payments []Payment `json:"payments"`
+	// What items already follow of it, on the same accounts: nothing else can
+	// follow all of it, or amounts that overlap.
+	Followed []FollowedPart `json:"followed"`
 	// The latest charges, oldest first, for a chart of the payee.
 	Charges []Charge `json:"charges"`
 }
@@ -57,20 +63,48 @@ type PayeeAccount struct {
 	Bank string    `json:"bank"`
 }
 
+// FollowedPart is one item's hold on a payee: its amounts, or nil for any.
+type FollowedPart struct {
+	Item      ItemOwner `json:"item"`
+	AmountMin *float64  `json:"amountMin"`
+	AmountMax *float64  `json:"amountMax"`
+}
+
+func (f FollowedPart) amounts() *payee.Range {
+	if f.AmountMin == nil {
+		return nil
+	}
+	return &payee.Range{Min: *f.AmountMin, Max: *f.AmountMax}
+}
+
+// Payment is one series: a payee at about one price. Name and Amount are its
+// latest charge's, titled as in Expenses.
+type Payment struct {
+	SeriesID uuid.UUID `json:"seriesId"`
+	Name     string    `json:"name"`
+	Amount   float64   `json:"amount"`
+	// nil until its charges show one.
+	AvgIntervalDays *float64 `json:"avgIntervalDays"`
+	ChargeCount     int      `json:"chargeCount"`
+	LastSeen        string   `json:"lastSeen"`
+	SuggestedType   string   `json:"suggestedType"`
+	// ChecksEach when its price varies too much to follow by amount: an item
+	// following it asks about each new charge.
+	ChecksEach bool     `json:"checksEach"`
+	Charges    []Charge `json:"charges"`
+}
+
+// Bill is a payment on a steady rhythm.
 type Bill struct {
-	SeriesID        uuid.UUID `json:"seriesId"`
-	Name            string    `json:"name"`
-	Amount          float64   `json:"amount"`
-	AvgIntervalDays float64   `json:"avgIntervalDays"`
-	ChargeCount     int       `json:"chargeCount"`
-	LastSeen        string    `json:"lastSeen"`
-	SuggestedType   string    `json:"suggestedType"`
+	Payment
 	// The item that already follows this bill; nil when it's free.
 	Item *ItemOwner `json:"item"`
+	// The item whose amounts from this payee overlap this bill's, so nothing
+	// else can follow it; nil when Item is set or nothing is in the way.
+	BlockedBy *ItemOwner `json:"blockedBy"`
 	// The item holding every one of its charges, put there by hand, when
 	// nothing follows it yet.
 	ChargesOn *ItemOwner `json:"chargesOn"`
-	Charges   []Charge   `json:"charges"`
 }
 
 // Amount is charges that came to the same cent and have the same owner,
@@ -119,11 +153,13 @@ type payeeGroup struct {
 	shopFollowed bool
 	// householdFollowed: a rule follows the shop on every account.
 	householdFollowed bool
-	charges           []payeeCharge // newest first
+	// What items follow of it on this account, and on every account.
+	followed, householdParts []FollowedPart
+	charges                  []payeeCharge // newest first
 }
 
-// BankPayees lists the payees a user can add an item from, likeliest first:
-// payees with bills, then shops by spend, then rare buys.
+// BankPayees lists the payees a user can add an item from, the latest paid
+// first: people add what they just paid for.
 func BankPayees(db *sql.DB, userID uuid.UUID, today time.Time) ([]Payee, error) {
 	groups, order, err := payeeGroups(db, userID, uuid.NullUUID{})
 	if err != nil {
@@ -139,20 +175,11 @@ func BankPayees(db *sql.DB, userID uuid.UUID, today time.Time) ([]Payee, error) 
 	for _, g := range sharedShops(groups, order) {
 		// Only the whole shop: its bills and receipts are each account's.
 		if p, ok := buildPayee(g, since); ok && p.MerchantID != nil {
-			p.Kind, p.Bills, p.Amounts = "shop", []Bill{}, []Amount{}
+			p.Kind, p.Bills, p.Amounts, p.Payments = "shop", []Bill{}, []Amount{}, []Payment{}
 			payees = append(payees, p)
 		}
 	}
-	rank := map[string]int{"bills": 0, "shop": 1, "rare": 2}
-	sort.SliceStable(payees, func(i, j int) bool {
-		if rank[payees[i].Kind] != rank[payees[j].Kind] {
-			return rank[payees[i].Kind] < rank[payees[j].Kind]
-		}
-		if payees[i].Kind == "shop" {
-			return payees[i].MonthlySpend > payees[j].MonthlySpend
-		}
-		return payees[i].LastSeen > payees[j].LastSeen
-	})
+	sort.SliceStable(payees, func(i, j int) bool { return payees[i].LastSeen > payees[j].LastSeen })
 	return payees, withPrimaryRates(db, userID, today, payees)
 }
 
@@ -163,6 +190,10 @@ var wholePayeeSQL = payee.Of("r", "ps") + ` AND r.amount_min IS NULL AND NOT r.c
 // newest first; with onlySeries set, just the group that series belongs to.
 // Each group is in its account's own currency.
 func payeeGroups(db *sql.DB, userID uuid.UUID, onlySeries uuid.NullUUID) (map[string]*payeeGroup, []string, error) {
+	followed, err := followedParts(db, userID)
+	if err != nil {
+		return nil, nil, err
+	}
 	rows, err := db.Query(
 		`SELECT t.id, t.booking_date, abs(t.amount), ps.id, ps.fingerprint, ps.merchant_id, m.clean_name,
 		        ps.resolved_name, COALESCE(ps.resolved_category, ''),
@@ -227,24 +258,59 @@ func payeeGroups(db *sql.DB, userID uuid.UUID, onlySeries uuid.NullUUID) (map[st
 			c.billTaken = true
 			c.follower = &ItemOwner{ID: followerID.UUID, Name: followerName.String}
 		}
-		payee := "fp:" + fingerprint
-		if merchantID.Valid {
-			payee = "merchant:" + merchantID.UUID.String()
-		}
-		key := acc.ID.String() + "|" + payee + "|" + currency
+		payeeKey := payeeKeyOf(merchantID, fingerprint)
+		key := acc.ID.String() + "|" + payeeKey + "|" + currency
 		g, ok := groups[key]
 		if !ok {
 			name := c.seriesNm
 			if merchantName.Valid {
 				name = merchantName.String
 			}
-			g = &payeeGroup{key: key, name: name, merchantID: merchantID, account: &acc, currency: currency, shopFollowed: shopFollowed, householdFollowed: householdFollowed}
+			g = &payeeGroup{key: key, name: name, merchantID: merchantID, account: &acc, currency: currency, shopFollowed: shopFollowed, householdFollowed: householdFollowed,
+				followed: followed[followScope{payeeKey, uuid.NullUUID{UUID: acc.ID, Valid: true}}], householdParts: followed[followScope{payee: payeeKey}]}
 			groups[key] = g
 			order = append(order, key)
 		}
 		g.charges = append(g.charges, c)
 	}
 	return groups, order, rows.Err()
+}
+
+func payeeKeyOf(merchantID uuid.NullUUID, fingerprint string) string {
+	if merchantID.Valid {
+		return "merchant:" + merchantID.UUID.String()
+	}
+	return "fp:" + fingerprint
+}
+
+// followScope is one payee on one account; a null account is every account.
+type followScope struct {
+	payee   string
+	account uuid.NullUUID
+}
+
+// followedParts are what the user's items follow of each payee.
+func followedParts(db *sql.DB, userID uuid.UUID) (map[followScope][]FollowedPart, error) {
+	rows, err := db.Query(
+		`SELECT r.merchant_id, COALESCE(r.payee_fingerprint, ''), r.account_id, r.amount_min, r.amount_max, ti.id, ti.name
+		 FROM item_rules r JOIN tracked_items ti ON ti.id = r.item_id
+		 WHERE r.user_id = $1 ORDER BY r.created_at`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[followScope][]FollowedPart{}
+	for rows.Next() {
+		var merchantID, accountID uuid.NullUUID
+		var fingerprint string
+		var part FollowedPart
+		if err := rows.Scan(&merchantID, &fingerprint, &accountID, &part.AmountMin, &part.AmountMax, &part.Item.ID, &part.Item.Name); err != nil {
+			return nil, err
+		}
+		scope := followScope{payeeKeyOf(merchantID, fingerprint), accountID}
+		out[scope] = append(out[scope], part)
+	}
+	return out, rows.Err()
 }
 
 // sharedShops are the "every account" rows: one per shop that two or more
@@ -269,7 +335,7 @@ func sharedShops(groups map[string]*payeeGroup, order []string) []*payeeGroup {
 		if len(parts) < 2 {
 			continue
 		}
-		g := &payeeGroup{key: "shop:" + shop, name: parts[0].name, merchantID: parts[0].merchantID, currency: parts[0].currency, shopFollowed: parts[0].householdFollowed}
+		g := &payeeGroup{key: "shop:" + shop, name: parts[0].name, merchantID: parts[0].merchantID, currency: parts[0].currency, shopFollowed: parts[0].householdFollowed, followed: parts[0].householdParts}
 		for _, part := range parts {
 			g.charges = append(g.charges, part.charges...)
 		}
@@ -309,7 +375,7 @@ func Suggestions(db *sql.DB, userID uuid.UUID) ([]uuid.UUID, error) {
 			if category == "" {
 				category = merchants.Uncategorized
 			}
-			if latest.seriesStatus != "open" || latest.billTaken || !merchants.RecurringEligible(category, latest.txGeneric) {
+			if latest.seriesStatus != "open" || latest.billTaken || g.blocker(members) != nil || !merchants.RecurringEligible(category, latest.txGeneric) {
 				continue
 			}
 			if _, ok := recurrence.Classify(points(members)); ok {
@@ -354,7 +420,7 @@ func BankBillPick(db *sql.DB, userID, seriesID uuid.UUID, today time.Time) (Bill
 	switch {
 	case len(members) == 0:
 		return BillPick{}, ErrSeriesNotFound
-	case members[0].billTaken:
+	case members[0].billTaken, g.blocker(members) != nil:
 		return BillPick{}, ErrBillTracked
 	case g.shopFollowed:
 		return BillPick{}, ErrShopFollowed
@@ -421,6 +487,8 @@ func buildPayee(g *payeeGroup, since time.Time) (Payee, bool) {
 		MonthlySpend: spend.Monthly(recent),
 		LastSeen:     g.charges[0].date.Format("2006-01-02"),
 		Bills:        []Bill{},
+		Payments:     []Payment{},
+		Followed:     append([]FollowedPart{}, g.followed...),
 		Charges:      chartCharges(g.charges),
 	}
 	if g.account != nil {
@@ -430,10 +498,19 @@ func buildPayee(g *payeeGroup, since time.Time) (Payee, bool) {
 	var other []payeeCharge
 	steady := map[uuid.UUID]float64{}
 	for _, id := range seriesOrder {
-		if gap, ok := recurrence.Classify(points(bySeries[id])); ok {
+		members := bySeries[id]
+		gap, isBill := recurrence.Classify(points(members))
+		if isBill {
 			steady[id] = gap
 		} else {
-			other = append(other, bySeries[id]...)
+			other = append(other, members...)
+		}
+		if latest := members[0]; !latest.billTaken && latest.owner == nil && g.blocker(members) == nil {
+			rhythm := &gap
+			if !isBill {
+				rhythm = usualGap(members)
+			}
+			p.Payments = append(p.Payments, newPayment(id, members, rhythm))
 		}
 	}
 	// On top of the shared rule: among a shop's varying charges, the same
@@ -447,9 +524,9 @@ func buildPayee(g *payeeGroup, since time.Time) (Payee, bool) {
 			}
 		}
 	}
-	// Bills items already follow stay listed under their item, after the
-	// free ones.
-	freeBills := 0
+	// Bills items already follow, or stand in the way of, stay listed under
+	// that item, after the free ones.
+	freeBills, blocked := 0, false
 	var held []Bill
 	for _, id := range seriesOrder {
 		gap, ok := steady[id]
@@ -457,7 +534,11 @@ func buildPayee(g *payeeGroup, since time.Time) (Payee, bool) {
 			continue
 		}
 		b := newBill(id, bySeries[id], gap)
-		if b.Item != nil {
+		if b.Item == nil {
+			b.BlockedBy = g.blocker(bySeries[id])
+		}
+		blocked = blocked || b.BlockedBy != nil
+		if b.Item != nil || b.BlockedBy != nil {
 			held = append(held, b)
 			continue
 		}
@@ -484,8 +565,9 @@ func buildPayee(g *payeeGroup, since time.Time) (Payee, bool) {
 		id := g.merchantID.UUID
 		p.MerchantID = &id
 	}
-	// Nothing left to add: its bills are followed and its charges taken.
-	if freeBills == 0 && !anyFree(other) && p.MerchantID == nil {
+	// Nothing left to add: its bills are followed and its charges taken. A
+	// blocked bill is on no item, so it stays, to say why.
+	if freeBills == 0 && !blocked && !anyFree(other) && p.MerchantID == nil {
 		return Payee{}, false
 	}
 
@@ -496,7 +578,7 @@ func buildPayee(g *payeeGroup, since time.Time) (Payee, bool) {
 	}
 	switch {
 	case p.Kind == "rare":
-		p.SuggestedType = "durable"
+		p.SuggestedType = suggestRareType(other[0].category)
 	case len(other) > 0:
 		p.SuggestedType = SuggestItemType(other[0].category, gap, true)
 	default:
@@ -505,20 +587,68 @@ func buildPayee(g *payeeGroup, since time.Time) (Payee, bool) {
 	return p, true
 }
 
+// usualAmounts is the range an item following these charges would take, as
+// items.AddRule learns it; nil when it would check each one.
+func usualAmounts(charges []payeeCharge) *payee.Range {
+	lo, hi, sum := charges[0].amount, charges[0].amount, 0.0
+	for _, c := range charges {
+		lo, hi, sum = min(lo, c.amount), max(hi, c.amount), sum+c.amount
+	}
+	if usual, ok := payee.Learn(lo, hi, sum/float64(len(charges))); ok {
+		return &usual
+	}
+	return nil
+}
+
+// blocker is the item already following amounts that these charges' own
+// would overlap, so that no item can follow them; nil when one can.
+func (g *payeeGroup) blocker(charges []payeeCharge) *ItemOwner {
+	usual := usualAmounts(charges)
+	for _, part := range g.followed {
+		if payee.Overlap(part.amounts(), usual) {
+			return &part.Item
+		}
+	}
+	return nil
+}
+
 func newBill(id uuid.UUID, newestFirst []payeeCharge, gap float64) Bill {
-	latest := newestFirst[0]
 	return Bill{
+		Payment:   newPayment(id, newestFirst, &gap),
+		Item:      newestFirst[0].follower,
+		ChargesOn: commonOwner(newestFirst),
+	}
+}
+
+func newPayment(id uuid.UUID, newestFirst []payeeCharge, gap *float64) Payment {
+	latest := newestFirst[0]
+	return Payment{
 		SeriesID:        id,
 		Name:            latest.seriesNm,
 		Amount:          latest.amount,
 		AvgIntervalDays: gap,
 		ChargeCount:     len(newestFirst),
 		LastSeen:        latest.date.Format("2006-01-02"),
-		SuggestedType:   SuggestItemType(latest.category, &gap, false),
-		Item:            latest.follower,
-		ChargesOn:       commonOwner(newestFirst),
+		SuggestedType:   SuggestItemType(latest.category, gap, false),
+		ChecksEach:      usualAmounts(newestFirst) == nil,
 		Charges:         chartCharges(newestFirst),
 	}
+}
+
+// usualGap is the rhythm an item following uneven charges will get: their
+// median gap, as items.refreshFromCharges measures it. nil when too few.
+func usualGap(newestFirst []payeeCharge) *float64 {
+	var gaps []float64
+	for i := 1; i < len(newestFirst); i++ {
+		if g := newestFirst[i-1].date.Sub(newestFirst[i].date).Hours() / 24; g >= 5 {
+			gaps = append(gaps, g)
+		}
+	}
+	if len(gaps) < 2 {
+		return nil
+	}
+	sort.Float64s(gaps)
+	return &gaps[(len(gaps)-1)/2]
 }
 
 // commonOwner is the item holding every one of the charges, if one does.

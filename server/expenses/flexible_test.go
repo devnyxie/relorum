@@ -2,6 +2,8 @@ package expenses
 
 import (
 	"math"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -85,35 +87,35 @@ func TestComputeFlexible_NumberWithStaleSyncLabel(t *testing.T) {
 	}
 }
 
-func TestComputeFlexible_ShortHistoryHasNoMonthlyExtra(t *testing.T) {
+func TestComputeFlexible_ShortHistoryHasNoMonthlyChange(t *testing.T) {
 	status, got := computeFlexible(salariedInput(20, 4000, 9000, 3000, 150), 0, 7500, nil)
 	if status != flexibleReady {
 		t.Fatalf("status %s", status)
 	}
-	if got.MonthlyExtra != nil {
-		t.Fatalf("no projection a month ago, yet monthly extra %.2f", *got.MonthlyExtra)
+	if got.MonthlyChange != nil {
+		t.Fatalf("no projection a month ago, yet monthly change %.2f", *got.MonthlyChange)
 	}
 }
 
 // Grows 1,500 a month (9,000 − 3,000 − 30 × 150), so the low rises by about
 // that.
-func TestComputeFlexible_GrowingLowAddsMonthlyExtra(t *testing.T) {
+func TestComputeFlexible_GrowingLowRises(t *testing.T) {
 	_, got := computeFlexible(salariedInput(200, 4000, 9000, 3000, 150), 0, 7500, nil)
-	if got == nil || got.MonthlyExtra == nil {
-		t.Fatal("expected a monthly extra value")
+	if got == nil || got.MonthlyChange == nil {
+		t.Fatal("expected a monthly change value")
 	}
-	if got.LowIsDropping || math.Abs(*got.MonthlyExtra-1500) > 300 {
-		t.Fatalf("expected about 1,500 a month, got %.2f (dropping %v)", *got.MonthlyExtra, got.LowIsDropping)
+	if math.Abs(*got.MonthlyChange-1500) > 300 {
+		t.Fatalf("expected about 1,500 a month, got %.2f", *got.MonthlyChange)
 	}
 }
 
-func TestComputeFlexible_DroppingLowAddsNothing(t *testing.T) {
+func TestComputeFlexible_DroppingLowFalls(t *testing.T) {
 	_, got := computeFlexible(salariedInput(200, 30000, 9000, 3000, 250), 0, 10500, nil)
-	if got == nil || got.MonthlyExtra == nil {
-		t.Fatal("expected a monthly extra value")
+	if got == nil || got.MonthlyChange == nil {
+		t.Fatal("expected a monthly change value")
 	}
-	if !got.LowIsDropping || *got.MonthlyExtra != 0 {
-		t.Fatalf("expected dropping with 0 extra, got %v %.2f", got.LowIsDropping, *got.MonthlyExtra)
+	if *got.MonthlyChange >= 0 {
+		t.Fatalf("expected a drop, got %.2f", *got.MonthlyChange)
 	}
 }
 
@@ -151,8 +153,8 @@ func TestFlexibleResponse_ShowsTheWorking(t *testing.T) {
 	if r.NextPay == nil || *r.NextPay != "2026-07-10" {
 		t.Fatalf("next pay %v, want 2026-07-10", r.NextPay)
 	}
-	if len(r.BillsDue) != 0 || r.Days != 4 || r.DailyRate != "150.00" {
-		t.Errorf("bills %+v, days %d, rate %s", r.BillsDue, r.Days, r.DailyRate)
+	if len(r.BillsDue) != 0 || r.LowDays != 4 || r.LowDate != "2026-07-09" || r.DailyRate != "150.00" {
+		t.Errorf("bills %+v, days %d to %s, rate %s", r.BillsDue, r.LowDays, r.LowDate, r.DailyRate)
 	}
 
 	// Jul 12: rent on the 20th falls before pay on Aug 10.
@@ -160,6 +162,52 @@ func TestFlexibleResponse_ShowsTheWorking(t *testing.T) {
 	r = newFlexibleResponse(got)
 	if len(r.BillsDue) != 1 || r.BillsDue[0].Name != "Rent" || r.BillsDue[0].Due != "2026-07-20" || r.BillsDue[0].Amount != "3000.00" {
 		t.Errorf("bills due %+v, want Rent 3000.00 on 2026-07-20", r.BillsDue)
+	}
+}
+
+// Every figure shown is rounded; together they still make the low, whether
+// it's before payday, before other income, or today.
+func TestFlexibleResponse_AddsUpToTheCent(t *testing.T) {
+	uneven := salariedInput(193, 4000, 9000, 3000.337, 150.123)
+	sideJob := salariedInput(193, 4000, 9000, 3000.337, 150.123)
+	sideJob.known.Setup.Income = append(sideJob.known.Setup.Income, flexible.Income{ID: "side", Name: "Side job", Schedule: flexible.Schedule{Kind: flexible.Monthly, Day: 22}})
+	for i := range sideJob.known.Txns {
+		if d := sideJob.known.Txns[i].Date; d.Day() == 22 {
+			sideJob.known.Txns = append(sideJob.known.Txns, flexible.Txn{Date: d, Amount: 5000.555, Income: "side"})
+		}
+	}
+	slices.SortStableFunc(sideJob.known.Txns, func(a, b flexible.Txn) int { return a.Date.Compare(b.Date) })
+	idle := salariedInput(193, 4000, 9000, 3000, 0)
+	for name, in := range map[string]flexibleInput{"uneven": uneven, "side job": sideJob, "nothing going out by the low": idle} {
+		_, got := computeFlexible(in, 0, 7500, nil)
+		r := newFlexibleResponse(got)
+		num := func(s string) int64 {
+			v, err := strconv.ParseFloat(s, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return cents(v)
+		}
+		sum := num(r.Balance) - num(r.EverydayByLow) - num(r.MarginByLow)
+		for _, b := range r.BillsDue {
+			if b.Due <= r.LowDate {
+				sum -= num(b.Amount)
+			}
+		}
+		for _, inc := range r.IncomeDue {
+			if inc.Due <= r.LowDate {
+				sum += num(inc.Amount)
+			}
+		}
+		if sum != num(r.ProjectedLow) {
+			t.Errorf("%s: adds up to %d, low is %s", name, sum, r.ProjectedLow)
+		}
+		if math.Abs(float64(num(r.MarginByLow))/100-got.Projection.Margin) > 0.03 {
+			t.Errorf("%s: margin %s, really %.4f", name, r.MarginByLow, got.Projection.Margin)
+		}
+		if name == "side job" && (len(r.IncomeDue) != 1 || r.IncomeDue[0].Name != "Side job") {
+			t.Errorf("income due %+v, want Side job once", r.IncomeDue)
+		}
 	}
 }
 

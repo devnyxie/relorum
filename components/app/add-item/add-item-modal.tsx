@@ -7,22 +7,24 @@ import Link from "next/link";
 import { AnimatePresence, motion, type Variants } from "motion/react";
 import { toast } from "sonner";
 import { ChevronRight, Gift, Landmark, Search, X } from "lucide-react";
-import type { ItemType } from "@/lib/domain";
+import { formatPrice, type ItemType } from "@/lib/domain";
 import { useAppState } from "@/lib/app-state";
 import { usePrimaryCurrency } from "@/lib/auth-context";
-import { type BankPick, accountScope, pickFacts } from "@/lib/bank-picks";
+import { type BankPick, accountScope, canWiden, followerOfCharges, pickFacts } from "@/lib/bank-picks";
 import { useSeveralAccounts } from "@/lib/use-several-accounts";
 import { getBankBillPick, type CreateItemDraft } from "@/lib/items-api";
 import {
   KIND_COPY,
   KIND_ORDER,
   type ItemDraft,
-  draftFromPick,
   isDraftComplete,
   kindTint,
   newItemDraft,
   newItemMonthlyCost,
+  repick,
+  rescope,
   toCreateDraft,
+  withInterval,
   withKind,
 } from "@/lib/item-kinds";
 import { cn } from "@/lib/utils";
@@ -32,6 +34,7 @@ import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
 import { MoneyAddon } from "../money-addon";
 import { PayeeList, PayeeSearch, PayeesPlaceholder, suggestedPayees } from "./bank-payees";
+import { PaymentPicker } from "./payment-picker";
 import { KindGlyph } from "./kind-glyph";
 import { KindReadout } from "./kind-readout";
 import { MonthStrip } from "./month-strip";
@@ -52,10 +55,20 @@ const reveal = { type: "spring", bounce: 0, duration: 0.4 } as const;
 const sectionTitle = "text-caption2 font-medium uppercase tracking-widest text-faint";
 
 // What the item will follow, in a line under the form.
-function pickSummary(pick: BankPick, scope: string | null): { title: string; detail: string } {
+function pickSummary(pick: BankPick, kind: ItemType, scope: string | null): { title: string; detail: string } {
   const name = scope ? `${pick.payee.name} · ${scope}` : pick.payee.name;
   if (pick.kind === "shop") return { title: `Every charge from ${name}`, detail: "Now and later. Its monthly cost is what you really spend." };
+  if ((pick.kind === "bill" || pick.kind === "payment") && (pick.kind === "bill" ? pick.bill : pick.payment).checksEach)
+    return { title: `Follows ${name}`, detail: "Its price varies, so you confirm new charges. After three yeses they join on their own." };
   if (pick.kind === "bill") return { title: `Follows the ${name} bill`, detail: "Price, dates and history update themselves from your bank." };
+  // Something that renews follows its payee at this price from the first
+  // charge on (items/charges.go CreateFromBank).
+  const taker = pick.kind === "charges" && KIND_COPY[kind].shape === "cadence" ? followerOfCharges(pick.payee, pick.charges.map((c) => c.amount)) : null;
+  if (taker) return { title: `${pick.kind === "charges" && pick.charges.length > 1 ? "Charges" : "One charge"} from ${name}`, detail: `New ones won't join: ${taker.name} already follows this price.` };
+  if (pick.kind === "payment" || KIND_COPY[kind].shape === "cadence") {
+    const amount = pick.kind === "payment" ? pick.payment.amount : pick.charges[0].amount;
+    return { title: `Follows ${name} at about ${formatPrice(amount, pick.payee.currency)}`, detail: "New charges at this price join on their own." };
+  }
   const n = pick.charges.length;
   return {
     title: n === 1 ? `One charge from ${name}` : `${n} charges from ${name}`,
@@ -87,6 +100,8 @@ export function AddItemModal({
   const [stage, setStage] = useState<"pick" | "form">("pick");
   const [draft, setDraft] = useState<ItemDraft>(() => newItemDraft("subscription"));
   const [pick, setPick] = useState<BankPick | null>(null);
+  // The payment "Track all" widened from, to go back to.
+  const [narrow, setNarrow] = useState<BankPick | null>(null);
   // A manual item's own currency; starts on the primary one.
   const [manualCurrency, setManualCurrency] = useState(currency);
   const currencyOptions = useCurrencyOptions(manualCurrency, { byCode: true });
@@ -101,6 +116,7 @@ export function AddItemModal({
     setManualCurrency(currency);
     setDraft(newItemDraft("subscription"));
     setPick(null);
+    setNarrow(null);
     setSearching(false);
     setPresetLoading(!!initialSeriesId);
     let cancelled = false;
@@ -122,13 +138,17 @@ export function AddItemModal({
   }, [open, initialSeriesId, refreshBankPayees]);
 
   const choose = (next: BankPick, kind?: ItemType) => {
-    setDraft((d) => {
-      const drafted = draftFromPick(pickFacts(next), kind);
-      return d.name.trim() ? { ...drafted, name: d.name } : drafted;
-    });
+    setDraft((d) => repick(d, pickFacts(next), kind));
     setPick(next);
+    setNarrow(null);
     setSearching(false);
     setStage("form");
+  };
+
+  const follow = (next: BankPick, from: BankPick | null) => {
+    setDraft((d) => rescope(d, pickFacts(next)));
+    setPick(next);
+    setNarrow(from);
   };
 
   const pickKind = (kind: ItemType) => {
@@ -142,7 +162,7 @@ export function AddItemModal({
   const facts = pick ? pickFacts(pick) : null;
   // A pick is priced in its account's currency; a manual item in the one picked.
   const itemCurrency = pick?.payee.currency ?? manualCurrency;
-  const summary = pick ? pickSummary(pick, accountScope(pick.payee.account, severalAccounts)) : null;
+  const summary = pick ? pickSummary(pick, draft.kind, accountScope(pick.payee.account, severalAccounts)) : null;
   const canSave = isDraftComplete(draft) || (facts !== null && draft.name.trim() !== "");
   const save = () => canSave && onSave(toCreateDraft(draft, facts, manualCurrency));
 
@@ -155,8 +175,12 @@ export function AddItemModal({
   if (pick && !suggestions.some((p) => p.key === pick.payee.key)) suggestions.unshift(pick.payee);
   // One bill or receipt from a shop: the impact line names the whole shop.
   const shop = pick && pick.kind !== "shop" && pick.payee.kind === "shop" ? { name: pick.payee.name, monthlySpend: pick.payee.monthlySpend } : null;
-  // A bill or a whole shop sets its own rhythm; picked charges leave it to you.
-  const followsRule = pick?.kind === "bill" || pick?.kind === "shop";
+  // How long things last is measured for a bill or a whole shop; picked
+  // charges, or a payment too new to have a rhythm, leave it to you.
+  const measuredRange = pick?.kind === "bill" || pick?.kind === "shop" || (pick?.kind === "payment" && pick.payment.avgIntervalDays !== null);
+  // Something that renews starts from one payment; a shop or a receipt is
+  // for things that run out or wear out.
+  const startsFromPayment = KIND_COPY[draft.kind].shape === "cadence";
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -268,7 +292,7 @@ export function AddItemModal({
                     placeholder="Name it"
                     autoFocus={!pick}
                     value={draft.name}
-                    onChange={(e) => patch({ name: e.target.value })}
+                    onChange={(e) => patch({ name: e.target.value, named: true })}
                     onKeyDown={(e) => e.key === "Enter" && save()}
                     className="h-auto min-w-0 flex-1 rounded-none border-0 bg-transparent px-0 py-1 text-display font-semibold tracking-tight focus-visible:ring-0 md:text-display dark:bg-transparent"
                     data-large-field
@@ -295,11 +319,18 @@ export function AddItemModal({
                   )}
                 </div>
 
-                <KindReadout draft={draft} currency={itemCurrency} onChange={patch} locked={followsRule} />
+                <KindReadout
+                  draft={draft}
+                  currency={itemCurrency}
+                  onChange={patch}
+                  onInterval={(days) => setDraft((d) => withInterval(d, days, facts))}
+                  lastCharged={facts?.lastSeen ?? null}
+                  measuredRange={measuredRange}
+                />
 
                 <div className="flex flex-col gap-3">
                   {facts ? (
-                    <PriceHistory history={{ charges: facts.chart, currency: itemCurrency, avgIntervalDays: facts.intervalDays }} kind={draft.kind} />
+                    <PriceHistory history={{ charges: facts.chart, currency: itemCurrency, avgIntervalDays: facts.intervalDays }} kind={draft.kind} nextDate={startsFromPayment ? draft.date : undefined} />
                   ) : (
                     <MonthStrip draft={draft} items={items} onChange={patch} />
                   )}
@@ -318,22 +349,38 @@ export function AddItemModal({
                     initial={{ opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={reveal}
-                    className="flex items-center gap-3 rounded-xl bg-card p-3 ring-1 ring-foreground/10"
+                    className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-card p-3 ring-1 ring-foreground/10"
                   >
                     <Landmark className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-footnote text-foreground">{summary!.title}</span>
-                      <span className="truncate text-caption text-muted-foreground">{summary!.detail}</span>
+                    <span className="flex min-w-48 flex-1 flex-col">
+                      <span className="text-footnote text-foreground">{summary!.title}</span>
+                      <span className="text-caption text-muted-foreground">{summary!.detail}</span>
                     </span>
-                    <Button variant="ghost" size="sm" onClick={() => setPick(null)}>
-                      Unlink
-                    </Button>
+                    <span className="ml-auto flex items-center">
+                      {startsFromPayment && canWiden(pick) && (
+                        <Button variant="ghost" size="sm" className="text-accent" onClick={() => follow({ kind: "shop", payee: pick.payee }, pick)}>
+                          Track all
+                        </Button>
+                      )}
+                      {narrow && (
+                        <Button variant="ghost" size="sm" className="text-accent" onClick={() => follow(narrow, null)}>
+                          Only this price
+                        </Button>
+                      )}
+                      <Button variant="ghost" size="sm" onClick={() => { setPick(null); setNarrow(null); }}>
+                        Unlink
+                      </Button>
+                    </span>
                   </motion.div>
                 ) : (
                   hasPayees &&
                   (searching ? (
                     <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} transition={reveal} className="flex flex-col gap-2">
-                      <PayeeSearch payees={payees!} selectedKey={null} onPick={(p) => choose(p, draft.kind)} />
+                      {startsFromPayment ? (
+                        <PaymentPicker payees={payees!} selectedKey={null} onPick={(p) => choose(p, draft.kind)} />
+                      ) : (
+                        <PayeeSearch payees={payees!} selectedKey={null} onPick={(p) => choose(p, draft.kind)} />
+                      )}
                       <Button variant="ghost" size="sm" className="self-start text-muted-foreground" onClick={() => setSearching(false)}>
                         Keep it manual
                       </Button>
@@ -347,7 +394,7 @@ export function AddItemModal({
                       <Landmark className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="text-footnote text-foreground">Start it from your bank</span>
-                        <span className="text-caption text-muted-foreground">A bill, a shop, or one receipt.</span>
+                        <span className="text-caption text-muted-foreground">{startsFromPayment ? "Pick it from your latest payments." : "A shop, or one receipt."}</span>
                       </span>
                       <ChevronRight className="size-4 shrink-0 text-faint" aria-hidden />
                     </button>

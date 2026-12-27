@@ -226,8 +226,17 @@ export interface BalancePoint {
 // before payday. null unless Money.flexible_status is "ready".
 export interface FlexibleSummary {
   // The lowest the balance is projected to go before the next pay
-  // (server/flexible).
+  // (server/flexible): exactly balance, plus income_due and less bills_due
+  // by low_date, less everyday_by_low and margin_by_low.
   projected_low: string;
+  balance: string;
+  // The day it bottoms out (YYYY-MM-DD), low_days ahead; the day the number
+  // describes when the balance only grows.
+  low_date: string;
+  low_days: number;
+  everyday_by_low: string;
+  // Room for busier days than average.
+  margin_by_low: string;
   set_aside: string;
   cushion: string;
   // What "Automatic" would give, even while a custom amount is in effect.
@@ -238,19 +247,65 @@ export interface FlexibleSummary {
   // true = the app-chosen cushion, false = one the user set themselves.
   cushion_is_auto: boolean;
   ready_now: string;
-  // How much projected_low rose over the last month; null until there's a
-  // projected low from a month ago to compare against.
-  monthly_extra: string | null;
-  low_is_dropping: boolean;
-  // The working: next pay (YYYY-MM-DD; null when none is due within the next
-  // weeks), the bills before it, and everyday spending a day over days.
+  // How much projected_low moved over the last month, negative when it fell;
+  // null until there's one from a month ago to compare against.
+  monthly_change: string | null;
+  // YYYY-MM-DD; null when none is due within the next weeks.
   next_pay: string | null;
+  // Before next_pay, soonest first.
   bills_due: FlexibleBillDue[];
+  income_due: FlexibleIncomeDue[];
+  // Tracked bills with nothing due before next_pay.
+  bills_not_due: FlexibleBillNotDue[];
   daily_rate: string;
-  days: number;
+  everyday: FlexibleEveryday;
   // The last bank update (YYYY-MM-DD) when it is over two days old - the
   // number then describes that day, not today; null while fresh.
   stale_since: string | null;
+  // Pay that came well before its date, counted as that date's pay until
+  // the user says whether it was, or was extra; null when nothing to ask.
+  early_pay: FlexibleEarlyPay | null;
+  // Recent pay keeps landing on this schedule instead of the one set up.
+  payday_moved: FlexiblePaydayMoved | null;
+}
+
+export interface FlexibleEarlyPay {
+  income_id: string;
+  transaction_id: string;
+  date: string;
+  amount: string;
+  // The payday it's counted for.
+  due: string;
+}
+
+export interface FlexiblePaydayMoved {
+  schedule: "monthly" | "last_working_day" | "every_days" | "irregular";
+  day_of_month: number | null;
+  every_days: number | null;
+}
+
+// What daily_rate was measured from: money out over days, less what isn't
+// everyday spending.
+export interface FlexibleEveryday {
+  days: number;
+  money_out: string;
+  bills: string;
+  wishes: string;
+  moved: string;
+  // Too big to be a habit; negative when it came in.
+  one_offs: { name: string; date: string; amount: string }[];
+}
+
+export interface FlexibleIncomeDue {
+  name: string;
+  amount: string;
+  due: string;
+}
+
+export interface FlexibleBillNotDue {
+  name: string;
+  // Null when it has no payment yet to learn its amount from.
+  next: string | null;
 }
 
 export interface FlexibleBillDue {
@@ -289,7 +344,7 @@ export interface ExpensesSummary {
   // month only (0 right after a month rolls over, before the next sync).
   has_transactions: boolean;
   month_transaction_count: number;
-  by_category: CategoryAmount[];
+  // Up to a year, oldest first; the last is this month.
   monthly_trend: MonthlyTrendPoint[];
   balance_history: BalancePoint[];
 }
@@ -304,6 +359,22 @@ export async function getExpensesSummary(bank: string | null): Promise<ExpensesS
   const res = await fetch(apiUrl(`/bank/expenses/summary${qs}`), { credentials: "include" });
   if (!res.ok) throw new Error("failed to load expenses summary");
   return res.json();
+}
+
+export interface ExpenseMonthMerchants {
+  month: string; // "YYYY-MM"
+  // Biggest merchant first. name is "" when nothing names it; payments is 0
+  // for what isn't a transaction.
+  by_category: { category: string; merchants: { name: string; amount: string; payments: number }[] }[];
+}
+
+// Who monthly_trend's amounts were paid to.
+export async function getExpensesMerchants(bank: string | null): Promise<ExpenseMonthMerchants[]> {
+  const qs = bank ? `?bank=${encodeURIComponent(bank)}` : "";
+  const res = await fetch(apiUrl(`/bank/expenses/merchants${qs}`), { credentials: "include" });
+  if (!res.ok) throw new Error("failed to load merchants");
+  const body: { months: ExpenseMonthMerchants[] } = await res.json();
+  return body.months;
 }
 
 // What the user has across every bank, in their primary currency - what

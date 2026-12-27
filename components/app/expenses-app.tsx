@@ -3,7 +3,7 @@
 import { PageHeader } from "./page-header";
 import { GLASS } from "./glass";
 import { LoadError } from "@/components/app/load-error";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { ChartCard } from "@/components/app/items-insights";
 import { FlexibleCard } from "@/components/app/flexible-card";
 import { FlexibleSheet } from "@/components/app/flexible-sheet";
@@ -11,7 +11,7 @@ import { FlexibleSetupSheet } from "@/components/app/flexible-setup-sheet";
 import { SpentThisMonthCard } from "@/components/app/spent-this-month";
 import { BalanceCard } from "@/components/app/balance-card";
 import { BalanceSheet } from "@/components/app/balance-sheet";
-import { WishlistWidget } from "@/components/app/wishlist/wishlist-widget";
+import { WishShelf } from "@/components/app/wishlist/wish-shelf";
 import { DotMatrixLoader } from "@/components/ui/dot-matrix-loader";
 import { TransactionsCard } from "@/components/app/transactions-card";
 import { NoBankEmpty } from "@/components/app/no-bank-empty";
@@ -30,11 +30,10 @@ import {
   filtersToSearchParams,
   parseFiltersFromSearchParams,
   type ExpensesFilterState,
+  spendingFilters,
 } from "@/lib/expenses-filters";
-import { breakdownByCategory } from "@/lib/category-breakdown";
-import { CategoryWaffle } from "@/components/app/category-waffle";
-import { CategoryTrendCard } from "@/components/app/category-trend-card";
-import { type ChartId } from "@/components/app/chart-tooltip-activation";
+import { spendingHistory } from "@/lib/spending-history";
+import { RiverCard } from "@/components/app/spending/river-card";
 import { BalanceOverTimeCard } from "@/components/app/balance-over-time";
 
 // A layout-mirroring skeleton reads as "loaded" the instant it appears,
@@ -98,7 +97,7 @@ function ExpensesView({
   const [flexibleOpen, setFlexibleOpen] = useState(false);
   const [balanceOpen, setBalanceOpen] = useState(false);
   const [paydayOpen, setPaydayOpen] = useState(false);
-  const { wishes, money, refreshMoney, bankConnections, accounts } = useAppState();
+  const { wishes, money, refreshMoney, refreshPurchases, bankConnections, accounts } = useAppState();
   const flexible = money?.flexible ?? null;
   const flexibleSheet = useRetained(flexible && money ? { flexible, currency: money.currency } : null);
 
@@ -153,8 +152,8 @@ function ExpensesView({
   const viewFilters = useMemo(() => ({ ...filters, bank: activeBank }), [filters, activeBank]);
   const { view: summary, loading: summaryLoading, failed: summaryFailed, refresh: refreshView } = useExpensesView(activeBank);
   const refreshSummary = useCallback(async () => {
-    await Promise.all([refreshView(), refreshMoney()]);
-  }, [refreshView, refreshMoney]);
+    await Promise.all([refreshView(), refreshMoney(), refreshPurchases()]);
+  }, [refreshView, refreshMoney, refreshPurchases]);
   const accountOptions = useMemo(
     () =>
       bankConnections
@@ -165,18 +164,18 @@ function ExpensesView({
     [bankConnections, activeBank],
   );
 
-  const monthBreakdown = useMemo(
-    () => breakdownByCategory(summary?.by_category ?? []),
-    [summary],
-  );
+  const spending = useMemo(() => spendingHistory(summary?.monthly_trend ?? []), [summary]);
+
+  const transactionsRef = useRef<HTMLDivElement>(null);
+  const showSpending = (month: string, category: string, merchant: string | null) => {
+    setFilters(spendingFilters(filters, month, category, merchant));
+    transactionsRef.current?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  };
 
   const balanceData = useMemo(() => {
     if (!summary) return [];
     return summary.balance_history.map((p) => ({ date: p.date, balance: parseFloat(p.balance) }));
   }, [summary]);
-
-  const [activeChartId, setActiveChartId] = useState<ChartId | null>(null);
-  const chartActivation = { activeChartId, onActivate: setActiveChartId };
 
   // Gated on the all-time flag, not this month's count nor the (filtered)
   // transactions list - filtering the table to zero matches must not be
@@ -193,7 +192,7 @@ function ExpensesView({
           <ExpensesTabs tabs={tabs} active={activeTab} onChange={selectTab} />
         )}
         {activeManual ? (
-          <ManualAccountView account={activeManual} activation={chartActivation} />
+          <ManualAccountView account={activeManual} />
         ) : pageLoading ? (
           <ExpensesSpinner />
         ) : summaryFailed && summary === null ? (
@@ -261,8 +260,11 @@ function ExpensesView({
               <FlexibleSheet
                 open={flexibleOpen}
                 {...flexibleSheet}
+                accounts={accounts}
+                wishes={wishes}
                 onClose={() => setFlexibleOpen(false)}
                 onCushionSaved={refreshMoney}
+                onPayAnswered={refreshMoney}
                 onEditPayday={() => {
                   setFlexibleOpen(false);
                   setPaydayOpen(true);
@@ -273,41 +275,32 @@ function ExpensesView({
 
             {showFlexible && (
               <div className="mt-3">
-                <WishlistWidget variant="saving" />
+                <WishShelf />
               </div>
             )}
             {hasData ? (
             <>
-            <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
-              <ChartCard title="By category this month" className={GLASS}>
-                {monthBreakdown.slices.length === 0 ? (
-                  <p className="py-6 text-center text-footnote text-muted-foreground">
-                    {summary?.month_transaction_count === 0
-                      ? `No transactions synced for ${new Date().toLocaleString(undefined, { month: "long" })} yet.`
-                      : "Nothing categorized yet."}
-                  </p>
-                ) : (
-                  <CategoryWaffle breakdown={monthBreakdown} currency={summary?.currency ?? currency} />
-                )}
-              </ChartCard>
-
-              <CategoryTrendCard
-                trend={summary?.monthly_trend ?? []}
+            {spending.months.length > 0 && (
+              <RiverCard
+                // A new range starts over, at its latest month.
+                key={`${activeTab}-${spending.months.length}`}
+                history={spending}
+                bank={activeBank}
+                onOpenMerchant={showSpending}
                 currency={summary?.currency ?? currency}
-                activation={chartActivation}
-                className={GLASS}
+                className="mt-4"
               />
-            </div>
+            )}
 
             {balanceData.length > 1 && (
               <BalanceOverTimeCard
                 points={balanceData}
                 currency={summary?.currency ?? currency}
-                activation={chartActivation}
                 className={cn("mt-4", GLASS)}
               />
             )}
 
+            <div ref={transactionsRef} className="scroll-mt-4">
             <TransactionsCard
               className="mt-4"
               filters={viewFilters}
@@ -317,6 +310,7 @@ function ExpensesView({
               converted={summary?.converted ?? false}
               onChanged={refreshSummary}
             />
+            </div>
             </>
             ) : (
               <NoBankEmpty

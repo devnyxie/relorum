@@ -102,25 +102,25 @@ func TestSpendLedger_EligibleSpend(t *testing.T) {
 	}
 }
 
-func TestSpendLedger_ByCategory(t *testing.T) {
-	accountID := uuid.New()
-	ledger := spendLedger{transactions: []spendTx{
-		{accountID: accountID, bookingDate: day(2026, 9, 1), category: "Dining", amount: 30, creditDebit: "DBIT"},
-		{accountID: accountID, bookingDate: day(2026, 9, 2), category: "Groceries", amount: 200, creditDebit: "DBIT"},
-		{accountID: accountID, bookingDate: day(2026, 9, 3), category: "Groceries", amount: 50, creditDebit: "DBIT"},
-		{accountID: accountID, bookingDate: day(2026, 9, 4), category: "Other", amount: 9999, creditDebit: "DBIT", isInternalTransfer: true},
-		{accountID: accountID, bookingDate: day(2026, 9, 5), category: "Income", amount: 5000, creditDebit: "CRDT"},
-	}}
-
-	got := ledger.byCategory(day(2026, 9, 1), day(2026, 10, 1))
-	if len(got) != 2 {
-		t.Fatalf("got %d categories, want 2 (internal transfer and credit excluded): %+v", len(got), got)
+func TestSpendLedger_FirstFullMonth(t *testing.T) {
+	w := windowAt(day(2026, 12, 22))
+	for _, tc := range []struct {
+		name  string
+		first time.Time
+		want  time.Time
+	}{
+		{"starts partway through a month", day(2026, 6, 15), day(2026, 7, 1)},
+		{"starts with the month", day(2026, 6, 3), day(2026, 6, 1)},
+		{"only last month to compare with", day(2026, 11, 25), day(2026, 11, 1)},
+		{"only this month", day(2026, 12, 10), day(2026, 12, 1)},
+	} {
+		ledger := spendLedger{transactions: []spendTx{{bookingDate: day(2026, 12, 20)}, {bookingDate: tc.first}}}
+		if got := ledger.firstFullMonth(w); !got.Equal(tc.want) {
+			t.Errorf("%s: got %s, want %s", tc.name, got.Format(time.DateOnly), tc.want.Format(time.DateOnly))
+		}
 	}
-	if got[0].Category != "Groceries" || got[0].Amount != "250.00" {
-		t.Errorf("got[0] = %+v, want Groceries 250.00 sorted first (highest spend)", got[0])
-	}
-	if got[1].Category != "Dining" || got[1].Amount != "30.00" {
-		t.Errorf("got[1] = %+v, want Dining 30.00", got[1])
+	if got := (spendLedger{}).firstFullMonth(w); !got.Equal(w.monthStart) {
+		t.Errorf("empty ledger: got %s, want this month", got.Format(time.DateOnly))
 	}
 }
 
@@ -131,6 +131,8 @@ func TestSpendLedger_ByMonthAndCategory(t *testing.T) {
 		{accountID: accountID, bookingDate: day(2026, 8, 5), category: "Groceries", amount: 100, creditDebit: "DBIT"},
 		{accountID: accountID, bookingDate: day(2026, 8, 6), category: "Groceries", amount: 50, creditDebit: "DBIT"},
 		{accountID: accountID, bookingDate: day(2026, 6, 1), category: "Dining", amount: 999, creditDebit: "DBIT"}, // before `from`
+		{accountID: accountID, bookingDate: day(2026, 7, 4), category: "Other", amount: 9999, creditDebit: "DBIT", isInternalTransfer: true},
+		{accountID: accountID, bookingDate: day(2026, 7, 5), category: "Income", amount: 5000, creditDebit: "CRDT"},
 	}}
 
 	got := ledger.byMonthAndCategory(day(2026, 7, 1), day(2026, 9, 1))
@@ -382,7 +384,7 @@ func TestSpendLedger_SettlesMoneyMoved(t *testing.T) {
 		t.Errorf("September spend %.2f, want 0: the loan came back", got)
 	}
 	got := map[string]float64{}
-	for _, c := range ledger.byCategory(day(2026, 10, 1), day(2026, 11, 1)) {
+	for _, c := range ledger.byMonthAndCategory(day(2026, 10, 1), day(2026, 11, 1))[0].ByCategory {
 		got[c.Category] = parseAmount(t, c.Amount)
 	}
 	want := map[string]float64{"Debt & Loans": 300, "Cash": 70, "Groceries": 80}

@@ -291,7 +291,7 @@ func checkFreeOfWishes(tx *sql.Tx, id uuid.UUID) error {
 	var wish string
 	var held float64
 	err := tx.QueryRow(
-		`SELECT g.name, SUM(c.amount) FROM wish_contributions c JOIN wishes g ON g.id = c.wish_id
+		`SELECT COALESCE(g.name, 'An unnamed wish'), SUM(c.amount) FROM wish_contributions c JOIN wishes g ON g.id = c.wish_id
 		 WHERE c.account_id=$1 GROUP BY g.id, g.name HAVING SUM(c.amount) <> 0
 		 ORDER BY g.name LIMIT 1`, id,
 	).Scan(&wish, &held)
@@ -302,7 +302,7 @@ func checkFreeOfWishes(tx *sql.Tx, id uuid.UUID) error {
 		return err
 	}
 	err = tx.QueryRow(
-		`SELECT g.name FROM wish_schedules s JOIN wishes g ON g.id = s.wish_id
+		`SELECT COALESCE(g.name, 'an unnamed wish') FROM wish_schedules s JOIN wishes g ON g.id = s.wish_id
 		 WHERE s.account_id=$1 AND s.active ORDER BY g.name LIMIT 1`, id,
 	).Scan(&wish)
 	if err == nil {

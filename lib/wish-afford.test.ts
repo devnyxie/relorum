@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Money } from "./bank-api";
-import { stageOf, type Wish } from "./wishes-api";
-import { affordability, byPriority, coolingOff, priceChange } from "./wish-afford";
+import { stageOf, wishCost, type Wish } from "./wishes-api";
+import { affordability, coolingOff, priceChange } from "./wish-afford";
 
 function wish(over: Partial<Wish> = {}): Wish {
   return {
     id: "w",
     name: "Thing",
-    priority: "normal",
+    position: 1,
     createdAt: "2026-12-01",
     currency: "PLN",
     prices: [{ amount: "1000.00", recordedOn: "2026-12-01" }],
@@ -21,7 +21,7 @@ function wish(over: Partial<Wish> = {}): Wish {
 
 function money(readyNow: string, monthlyExtra: string | null): Money {
   return {
-    flexible: { ready_now: readyNow, monthly_extra: monthlyExtra },
+    flexible: { ready_now: readyNow, monthly_change: monthlyExtra },
     currency: "PLN",
   } as Money;
 }
@@ -67,16 +67,6 @@ describe("wish helpers", () => {
     expect(coolingOff(wish(), "2026-12-19")).toBe(false);
   });
 
-  it("orders by priority, then oldest", () => {
-    const list = [
-      wish({ id: "a", priority: "low" }),
-      wish({ id: "b", createdAt: "2026-12-05" }),
-      wish({ id: "c", priority: "high" }),
-      wish({ id: "d", createdAt: "2026-11-01" }),
-    ];
-    expect(list.sort(byPriority).map((w) => w.id)).toEqual(["c", "d", "b", "a"]);
-  });
-
   it("price change since first noted", () => {
     const prices = [
       { amount: "1000.00", recordedOn: "2026-11-01" },
@@ -84,5 +74,15 @@ describe("wish helpers", () => {
     ];
     expect(priceChange(wish({ prices }))).toBeCloseTo(-0.1);
     expect(priceChange(wish())).toBeNull();
+  });
+
+  it("a linked payment is what it cost, not the noted price", () => {
+    const purchase = { id: "t", name: "Shop", amount: "900.00", currency: "PLN", date: "2026-12-10", primaryRate: 1 };
+    const bought = (over: Partial<typeof purchase> = {}) =>
+      wish({ outcome: { kind: "bought", decidedOn: "2026-12-10", purchase: { ...purchase, ...over } } });
+    expect(wishCost(wish())).toEqual({ amount: 1000, currency: "PLN", primaryRate: 1 });
+    expect(wishCost(wish({ prices: [] }))).toBeNull();
+    expect(wishCost(bought())).toEqual({ amount: 900, currency: "PLN", primaryRate: 1 });
+    expect(wishCost(bought({ currency: "EUR", primaryRate: 4.2 }))).toEqual({ amount: 900, currency: "EUR", primaryRate: 4.2 });
   });
 });

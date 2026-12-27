@@ -253,12 +253,15 @@ export function useItems() {
     }
   }, []);
 
-  // What an item follows at the bank, and charges put on it by hand.
+  // What an item follows at the bank, and charges put on it by hand. Linking
+  // says whether it worked: a refusal is reported here.
   const followAtBank = useCallback(async (id: string, source: RuleSource) => {
     try {
       replaceItem(await apiAddItemRule(id, source));
+      return true;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't follow this");
+      return false;
     }
   }, []);
 
@@ -284,8 +287,10 @@ export function useItems() {
     try {
       await apiAssignItemCharges(id, transactionIds);
       await refreshItems();
+      return true;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't add these charges");
+      return false;
     }
   }, [refreshItems]);
 

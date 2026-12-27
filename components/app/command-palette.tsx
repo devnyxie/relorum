@@ -9,8 +9,10 @@ import { useAppState } from "@/lib/app-state";
 import { useAuth } from "@/lib/auth-context";
 import type { ExpenseTransaction } from "@/lib/bank-api";
 import { categoryColor, EDITABLE_CATEGORIES } from "@/lib/expense-categories";
+import { wishName } from "@/lib/wishes-api";
 import { WishIcon } from "./wishlist/wish-picture";
-import { DESTINATIONS, settingsHref, settingsSectionsFor } from "@/lib/nav-items";
+import { DESTINATIONS } from "@/lib/nav-items";
+import { settingsHref, settingsSectionsFor } from "@/lib/settings-sections";
 import { displayName } from "@/lib/transaction-display";
 import { useTransactionSearch } from "@/lib/use-transaction-search";
 import { cn, normalizeForSearch } from "@/lib/utils";
@@ -130,7 +132,7 @@ export function CommandPalette({
     return {
       due: [],
       items: items.filter((i) => matches(q, i.name, ...i.tags.map((t) => t.name))).slice(0, 5),
-      wishes: wishes.filter((w) => !w.outcome && matches(q, w.name)).slice(0, 4),
+      wishes: wishes.filter((w) => !w.outcome && matches(q, wishName(w))).slice(0, 4),
       categories: EDITABLE_CATEGORIES.filter((c) => matches(q, c)).slice(0, 3),
       actions: actions.filter((a) => matches(q, a.label)),
       pages: pages.filter((p) => matches(q, p.label, p.detail)),
@@ -236,7 +238,7 @@ export function CommandPalette({
                 <CommandGroup heading="Wishlist">
                   {results.wishes.map((w) => (
                     <CommandItem key={w.id} value={`wish-${w.id}`} onSelect={() => run(() => openWish(w.id))}>
-                      <Row lead={<WishIcon wish={w} size="sm" />} title={w.name} />
+                      <Row lead={<WishIcon wish={w} size="sm" />} title={wishName(w)} />
                     </CommandItem>
                   ))}
                 </CommandGroup>

@@ -1,5 +1,18 @@
 [
   {
+    "version": "1.6.0",
+    "date": "2026-12-27",
+    "title": "Six months of spending, a wishlist in your order",
+    "highlights": [
+      "Expenses: see spending flow over six months, and open any month down to the shops",
+      "Wishlist: drag to reorder, paste a picture to add a wish, and see what a bought one really cost",
+      "Expenses shows your top wishes as pictures, with ideas where there's room",
+      "Flexible shows its working, and asks when pay comes early",
+      "Phones: Wishlist is in the tab bar, Settings behind your picture",
+      "Fixed: Expenses could stay loading forever"
+    ]
+  },
+  {
     "version": "1.5.0",
     "date": "2026-12-22",
     "title": "Photos for tracked items, saved views and simpler docs",

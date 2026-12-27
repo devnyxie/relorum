@@ -2,6 +2,7 @@ package items
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -83,21 +84,33 @@ func CadenceCreate(q Querier, userID uuid.UUID, itemType, name, currency string,
 	return itemID, nil
 }
 
-// CadenceUpdate edits a manually-tracked subscription/obligation's
-// name/page/price/interval/planningVisibility. intervalDays nil means "leave
-// unchanged" (partial PATCH); price is required unless the item follows bank
-// charges (see editablePrice).
-func CadenceUpdate(q Querier, userID, itemID uuid.UUID, name string, page sql.NullString, price *float64, intervalDays *int, planningVisibility string) error {
+// ErrNextFromPayments: once something is paid, the next date is counted from it.
+var ErrNextFromPayments = errors.New("the next date is counted from the last payment - correct that instead")
+
+// CadenceSchedule is what the user changes about when an item repeats; nil
+// leaves it unchanged. FirstDue holds only until the first payment.
+type CadenceSchedule struct {
+	IntervalDays *int
+	FirstDue     *time.Time
+}
+
+// CadenceUpdate edits a subscription/obligation. A changed interval is the
+// user's from then on: charges no longer move it. price is required unless
+// the item follows bank charges (see editablePrice).
+func CadenceUpdate(q Querier, userID, itemID uuid.UUID, name string, page sql.NullString, price *float64, schedule CadenceSchedule, planningVisibility string) error {
 	row, err := LoadOwnedCadence(q, userID, itemID)
 	if err != nil {
 		return err
 	}
 	newInterval := row.IntervalDays
-	if intervalDays != nil {
-		if *intervalDays <= 0 {
+	if schedule.IntervalDays != nil {
+		if *schedule.IntervalDays <= 0 {
 			return ErrIntervalDaysRequired
 		}
-		newInterval = *intervalDays
+		newInterval = *schedule.IntervalDays
+	}
+	if schedule.FirstDue != nil && row.LastPaid.Valid {
+		return ErrNextFromPayments
 	}
 	price, err = editablePrice(q, itemID, row.Price, price, true)
 	if err != nil {
@@ -114,7 +127,11 @@ func CadenceUpdate(q Querier, userID, itemID uuid.UUID, name string, page sql.Nu
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	_, err = q.Exec(`UPDATE item_cadence_schedules SET interval_days=$1 WHERE item_id=$2`, newInterval, itemID)
+	_, err = q.Exec(
+		`UPDATE item_cadence_schedules SET interval_set = interval_set OR interval_days <> $1,
+		        interval_days = $1, anchor_date = COALESCE($2, anchor_date) WHERE item_id=$3`,
+		newInterval, schedule.FirstDue, itemID,
+	)
 	return err
 }
 

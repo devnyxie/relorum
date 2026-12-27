@@ -47,7 +47,6 @@ type expensesView struct {
 	// made a new month with no sync yet look like "no bank connected".
 	HasTransactions       bool
 	MonthTransactionCount int
-	ByCategory            []categoryAmount
 	MonthlyTrend          []monthlyTrendPoint
 	BalanceHistory        []balancePoint
 }
@@ -59,10 +58,7 @@ type window struct {
 func windowAt(now time.Time) window {
 	w := window{monthStart: time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())}
 	w.monthEnd = w.monthStart.AddDate(0, 1, 0)
-	// Current month + 2 previous = 3 calendar months, always - see
-	// byMonthAndCategory's own comment for why this needs to be a fixed
-	// window rather than "however far back until data runs out".
-	w.trendStart = w.monthStart.AddDate(0, -2, 0)
+	w.trendStart = w.monthStart.AddDate(0, -11, 0)
 	w.avgStart = w.monthStart.AddDate(0, -6, 0)
 	w.prevMonthStart = w.monthStart.AddDate(0, -1, 0)
 	w.prevWindowEnd = w.prevMonthStart.AddDate(0, 0, now.Day())
@@ -72,17 +68,26 @@ func windowAt(now time.Time) window {
 	return w
 }
 
+// viewLedger is the spending behind the Expenses page. Money that comes back
+// cancels earlier spend, so everything on the page has to read this one window.
+func (s *Service) viewLedger(ctx context.Context, sc scope.Scope, w window, today time.Time) (spendLedger, *fx.Table, error) {
+	rates, err := s.ratesFor(ctx, sc, today, sc.Primary)
+	if err != nil {
+		return spendLedger{}, nil, fmt.Errorf("loading exchange rates: %w", err)
+	}
+	ledger, err := s.fetchSpendLedger(sc, rates, w.trendStart, w.monthEnd)
+	if err != nil {
+		return spendLedger{}, nil, fmt.Errorf("fetching spend ledger: %w", err)
+	}
+	return ledger, rates, nil
+}
+
 func (s *Service) computeView(ctx context.Context, sc scope.Scope, now time.Time) (expensesView, error) {
 	w := windowAt(now)
 	today := dateOnly(now)
-	rates, err := s.ratesFor(ctx, sc, today, sc.Primary)
+	ledger, rates, err := s.viewLedger(ctx, sc, w, today)
 	if err != nil {
-		return expensesView{}, fmt.Errorf("loading exchange rates: %w", err)
-	}
-
-	ledger, err := s.fetchSpendLedger(sc, rates, w.avgStart, w.monthEnd)
-	if err != nil {
-		return expensesView{}, fmt.Errorf("fetching spend ledger: %w", err)
+		return expensesView{}, err
 	}
 	monthSpend, monthTransactionCount := ledger.monthTotals(w.monthStart, w.monthEnd)
 
@@ -139,8 +144,7 @@ func (s *Service) computeView(ctx context.Context, sc scope.Scope, now time.Time
 		ExcludedAccounts:      len(sc.Excluded),
 		HasTransactions:       hasTransactions,
 		MonthTransactionCount: monthTransactionCount,
-		ByCategory:            ledger.byCategory(w.monthStart, w.monthEnd),
-		MonthlyTrend:          ledger.byMonthAndCategory(w.trendStart, w.monthEnd),
+		MonthlyTrend:          ledger.byMonthAndCategory(ledger.firstFullMonth(w), w.monthEnd),
 		BalanceHistory:        balanceHistory,
 	}, nil
 }

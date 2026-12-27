@@ -72,7 +72,8 @@ function monthTicks(start: number, end: number): { at: number; label: string }[]
 // its date, so gaps and rhythm show; the dashed line is the average and the
 // hollow bar where the next charge should land. Pointing at the chart reads
 // out the nearest charge.
-export function PriceHistory({ history, kind }: { history: ChargeHistory; kind: ItemType }) {
+// nextDate, when the form already says when it is due, keeps the two in step.
+export function PriceHistory({ history, kind, nextDate }: { history: ChargeHistory; kind: ItemType; nextDate?: string }) {
   const chart = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<number | null>(null);
   const points = history.charges;
@@ -81,7 +82,7 @@ export function PriceHistory({ history, kind }: { history: ChargeHistory; kind: 
 
   const times = points.map((p) => fromISO(p.date).getTime());
   const interval = history.avgIntervalDays ?? (times.at(-1)! - times[0]) / DAY / (points.length - 1);
-  const next = addDays(fromISO(points.at(-1)!.date), Math.max(1, Math.round(interval)));
+  const next = nextDate ? fromISO(nextDate) : addDays(fromISO(points.at(-1)!.date), Math.max(1, Math.round(interval)));
   const start = times[0];
   const end = Math.max(TODAY.getTime(), next.getTime()) + DAY;
   // Inset so the first and last bars aren't cut in half at the edges.

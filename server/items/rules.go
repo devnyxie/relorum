@@ -22,11 +22,6 @@ const (
 	confirmAfter = 3
 	// A charge left unanswered this long stops asking.
 	askWindowDays = 45
-	// Slack around a learned amount, so a few groszy of rounding still match.
-	amountSlack = 0.05
-	// A bill whose charges spread wider than this (of their mean) has no
-	// usual amount: following it checks each charge instead.
-	steadySpread = 0.2
 )
 
 // Rule is what an item follows at the bank, as shown on the item.
@@ -106,6 +101,48 @@ type payeeRule struct {
 	checkEach   bool
 	// The user set min and max: exact, never widened by slack.
 	set bool
+}
+
+// learn sets the amounts the rule takes from the charges it starts with, or
+// has it check each one when they have no usual amount.
+func (r *payeeRule) learn(lo, hi, mean float64) {
+	usual, ok := payee.Learn(lo, hi, mean)
+	r.checkEach = !ok
+	if ok {
+		r.min = sql.NullFloat64{Float64: usual.Min, Valid: true}
+		r.max = sql.NullFloat64{Float64: usual.Max, Valid: true}
+	}
+}
+
+func amountRange(min, max sql.NullFloat64) *payee.Range {
+	if !min.Valid {
+		return nil
+	}
+	return &payee.Range{Min: min.Float64, Max: max.Float64}
+}
+
+// taken is whether a rule other than except already takes the same charges
+// as rule: the same payee on the same accounts, at overlapping amounts.
+func taken(q Querier, userID uuid.UUID, rule payeeRule, except uuid.NullUUID) (bool, error) {
+	rows, err := q.Query(
+		`SELECT r.amount_min, r.amount_max FROM item_rules r
+		 WHERE r.user_id=$1 AND (r.merchant_id=$2 OR r.payee_fingerprint=$3)
+		   AND r.account_id IS NOT DISTINCT FROM $4 AND r.id IS DISTINCT FROM $5`,
+		userID, rule.merchantID, rule.fingerprint, rule.accountID, except,
+	)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	found := false
+	for rows.Next() {
+		var min, max sql.NullFloat64
+		if err := rows.Scan(&min, &max); err != nil {
+			return false, err
+		}
+		found = found || payee.Overlap(amountRange(min, max), amountRange(rule.min, rule.max))
+	}
+	return found, rows.Err()
 }
 
 // AddRule makes the item follow what source points at, then claims what
@@ -202,12 +239,7 @@ func learnedRuleFor(q Querier, userID uuid.UUID, source BankSource) (payeeRule, 
 		if !lo.Valid {
 			lo, hi = mean, mean
 		}
-		if mean.Valid && mean.Float64 > 0 && (hi.Float64-lo.Float64)/mean.Float64 <= steadySpread {
-			rule.min = sql.NullFloat64{Float64: round2(lo.Float64 * (1 - amountSlack)), Valid: true}
-			rule.max = sql.NullFloat64{Float64: round2(hi.Float64 * (1 + amountSlack)), Valid: true}
-		} else {
-			rule.checkEach = true
-		}
+		rule.learn(lo.Float64, hi.Float64, mean.Float64)
 		return rule, nil
 	case source.MerchantID.Valid:
 		var owned bool
@@ -226,20 +258,11 @@ func learnedRuleFor(q Querier, userID uuid.UUID, source BankSource) (payeeRule, 
 	return rule, ErrRuleNotFound
 }
 
-// insertRule adds a rule unless another one already takes the same charges:
-// the same payee on the same accounts, where either takes every amount or
-// their ranges overlap.
+// insertRule adds a rule unless another one already takes the same charges.
 func insertRule(q Querier, userID, itemID uuid.UUID, rule payeeRule) error {
-	var taken bool
-	if err := q.QueryRow(
-		`SELECT EXISTS(SELECT 1 FROM item_rules r WHERE r.user_id=$1
-		   AND (r.merchant_id=$2 OR r.payee_fingerprint=$3) AND r.account_id IS NOT DISTINCT FROM $4
-		   AND (r.amount_min IS NULL OR $5::numeric IS NULL OR (r.amount_min <= $6 AND $5 <= r.amount_max)))`,
-		userID, rule.merchantID, rule.fingerprint, rule.accountID, rule.min, rule.max,
-	).Scan(&taken); err != nil {
+	if clash, err := taken(q, userID, rule, uuid.NullUUID{}); err != nil {
 		return err
-	}
-	if taken {
+	} else if clash {
 		return ErrRuleTaken
 	}
 	_, err := q.Exec(
@@ -264,11 +287,12 @@ func RemoveRule(q Querier, userID, itemID, ruleID uuid.UUID) error {
 }
 
 // followPicked makes a bill fed only by picked charges, all from one payee,
-// follow that payee: picking a bill's charges means wanting the next ones.
-func followPicked(q Querier, userID, itemID uuid.UUID) error {
+// follow that payee once it has minCharges of them: picking a bill's charges
+// means wanting the next ones.
+func followPicked(q Querier, userID, itemID uuid.UUID, minCharges int) error {
 	var rule payeeRule
 	var n int
-	var mean float64
+	var lo, hi, mean float64
 	err := q.QueryRow(
 		`SELECT min(ps.merchant_id::text)::uuid,
 		        CASE WHEN bool_and(ps.merchant_id IS NULL) THEN min(ps.fingerprint) END,
@@ -282,19 +306,14 @@ func followPicked(q Querier, userID, itemID uuid.UUID) error {
 		   AND NOT EXISTS (SELECT 1 FROM item_rules r WHERE r.item_id = ti.id)
 		 HAVING count(DISTINCT COALESCE(ps.merchant_id::text, ps.fingerprint)) = 1`,
 		itemID,
-	).Scan(&rule.merchantID, &rule.fingerprint, &rule.accountID, &rule.min, &rule.max, &mean, &n)
-	if err == sql.ErrNoRows || (err == nil && n < 2) {
+	).Scan(&rule.merchantID, &rule.fingerprint, &rule.accountID, &lo, &hi, &mean, &n)
+	if err == sql.ErrNoRows || (err == nil && n < minCharges) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if mean > 0 && (rule.max.Float64-rule.min.Float64)/mean <= steadySpread {
-		rule.min.Float64 = round2(rule.min.Float64 * (1 - amountSlack))
-		rule.max.Float64 = round2(rule.max.Float64 * (1 + amountSlack))
-	} else {
-		rule.min, rule.max, rule.checkEach = sql.NullFloat64{}, sql.NullFloat64{}, true
-	}
+	rule.learn(lo, hi, mean)
 	if err := insertRule(q, userID, itemID, rule); err == ErrRuleTaken {
 		return nil
 	} else if err != nil {
@@ -336,15 +355,16 @@ func AnswerCharge(q Querier, userID, itemID, txID uuid.UUID, yes bool) error {
 		_, err := q.Exec(`UPDATE item_rules SET confirmed = 0 WHERE id = $1 AND check_each`, ruleID)
 		return err
 	}
+	usual := payee.Widen(amount, amount)
 	if _, err := q.Exec(
 		`UPDATE item_rules SET
 		   confirmed = CASE WHEN check_each THEN confirmed + 1 ELSE confirmed END,
 		   amount_min = CASE WHEN amount_min IS NULL THEN NULL
-		     ELSE least(amount_min, round($2::numeric * CASE WHEN learned THEN $3::numeric ELSE 1 END, 2)) END,
+		     ELSE least(amount_min, CASE WHEN learned THEN $3::numeric ELSE $2::numeric END) END,
 		   amount_max = CASE WHEN amount_max IS NULL THEN NULL
-		     ELSE greatest(amount_max, round($2::numeric * CASE WHEN learned THEN $4::numeric ELSE 1 END, 2)) END
+		     ELSE greatest(amount_max, CASE WHEN learned THEN $4::numeric ELSE $2::numeric END) END
 		 WHERE id = $1`,
-		ruleID, amount, 1-amountSlack, 1+amountSlack,
+		ruleID, amount, usual.Min, usual.Max,
 	); err != nil {
 		return err
 	}
@@ -387,16 +407,10 @@ func UpdateRule(q Querier, userID, itemID, ruleID uuid.UUID, edit RuleEdit) erro
 		if lo <= 0 || lo > hi {
 			return ErrBadAmounts
 		}
-		var taken bool
-		if err := q.QueryRow(
-			`SELECT EXISTS(SELECT 1 FROM item_rules r WHERE r.user_id=$1 AND r.id <> $2
-			   AND (r.merchant_id=$3 OR r.payee_fingerprint=$4) AND r.account_id IS NOT DISTINCT FROM $5
-			   AND (r.amount_min IS NULL OR (r.amount_min <= $7 AND $6 <= r.amount_max)))`,
-			userID, ruleID, rule.merchantID, rule.fingerprint, rule.accountID, lo, hi,
-		).Scan(&taken); err != nil {
+		rule.min, rule.max = sql.NullFloat64{Float64: lo, Valid: true}, sql.NullFloat64{Float64: hi, Valid: true}
+		if clash, err := taken(q, userID, rule, uuid.NullUUID{UUID: ruleID, Valid: true}); err != nil {
 			return err
-		}
-		if taken {
+		} else if clash {
 			return ErrRuleTaken
 		}
 		if _, err := q.Exec(

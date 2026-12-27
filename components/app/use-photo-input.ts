@@ -40,10 +40,14 @@ export function usePhotoInput({ active, onPick }: { active: boolean; onPick: (fi
     },
     dropProps: {
       onDragOver: (e: React.DragEvent) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
         setDragging(true);
       },
-      onDragLeave: () => setDragging(false),
+      onDragLeave: (e: React.DragEvent) => {
+        // Moving onto something inside isn't leaving.
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      },
       onDrop: (e: React.DragEvent) => {
         e.preventDefault();
         setDragging(false);

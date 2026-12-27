@@ -1,25 +1,30 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useAuth } from "./auth-context";
+import type { WishIdea } from "./wish-ideas";
+import { moveWish as reorder, type WishPlace } from "./wish-order";
 import {
   contributeWish as apiContributeWish,
   createWish as apiCreateWish,
   decideWish as apiDecideWish,
   deleteWish as apiDeleteWish,
   getWishes,
+  moveWish as apiMoveWish,
   pauseWishSchedule as apiPauseWishSchedule,
   reopenWish as apiReopenWish,
   setWishHoldings as apiSetWishHoldings,
   wishPhotos,
   setWishPrice as apiSetWishPrice,
+  setWishPurchase as apiSetWishPurchase,
   setWishSchedule as apiSetWishSchedule,
   stopSavingWish as apiStopSavingWish,
   undoWishDecision as apiUndoWishDecision,
   updateWish as apiUpdateWish,
   type AccountAmount,
   type NeedsConfirmation,
+  type NewWish,
   type ScheduleInput,
   type Wish,
   type WishFields,
@@ -34,6 +39,7 @@ export function useWishes() {
   const [wishesLoading, setLoading] = useState(true);
   const [wishesFailed, setFailed] = useState(false);
   const [addWishOpen, setAddWishOpen] = useState(false);
+  const [wishIdea, setWishIdea] = useState<WishIdea | null>(null);
   const [viewingWishId, setViewingWishId] = useState<string | null>(null);
 
   const refreshWishes = useCallback(async () => {
@@ -56,32 +62,68 @@ export function useWishes() {
     refreshWishes();
   }, [refreshWishes]);
 
+  // A bought wish shows its payment's amount, day and name, so it's stale
+  // once transactions change.
+  const hasPurchases = wishes.some((w) => w.outcome?.purchase);
+  const refreshPurchases = useCallback(async () => {
+    if (hasPurchases) await refreshWishes();
+  }, [hasPurchases, refreshWishes]);
+
   const replace = useCallback((updated: Wish) => {
     setWishes((prev) => (prev.some((w) => w.id === updated.id) ? prev.map((w) => (w.id === updated.id ? updated : w)) : [...prev, updated]));
     return updated;
   }, []);
 
-  const openAddWish = useCallback(() => setAddWishOpen(true), []);
+  const openAddWish = useCallback(() => {
+    setWishIdea(null);
+    setAddWishOpen(true);
+  }, []);
+  const openWishIdea = useCallback((idea: WishIdea) => {
+    setWishIdea(idea);
+    setAddWishOpen(true);
+  }, []);
   const closeAddWish = useCallback(() => setAddWishOpen(false), []);
   const openWish = useCallback((id: string) => setViewingWishId(id), []);
   const closeWish = useCallback(() => setViewingWishId(null), []);
 
   const createWish = useCallback(
-    async (input: Parameters<typeof apiCreateWish>[0], photo?: Blob) => {
-      let created = replace(await apiCreateWish(input));
+    async (input: NewWish, photo?: Blob) => {
+      const created = replace(await apiCreateWish(input, photo));
       setAddWishOpen(false);
-      if (photo) {
-        try {
-          created = replace(await wishPhotos.set(created.id, photo));
-        } catch {
-          toast.error("Added, but the photo didn't upload");
-          return created;
-        }
-      }
       toast.success("Added to your wishlist");
       return created;
     },
     [replace],
+  );
+
+  // A picture is enough for a wish; the rest can be filled in later.
+  const addWishFromPhoto = useCallback(
+    async (photo: Blob, currency: string) => {
+      const id = toast.loading("Adding to your wishlist");
+      try {
+        const created = replace(await apiCreateWish({ currency }, photo));
+        toast.success("Added to your wishlist", { id, action: { label: "Add details", onClick: () => openWish(created.id) } });
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Couldn't add it", { id });
+      }
+    },
+    [replace, openWish],
+  );
+
+  // Shown right away and saved one at a time, since each move is relative to
+  // the one before.
+  const moves = useRef<Promise<unknown>>(Promise.resolve());
+  const moveWish = useCallback(
+    (id: string, place: WishPlace) => {
+      setWishes((prev) => reorder(prev, id, place));
+      moves.current = moves.current
+        .then(() => apiMoveWish(id, place))
+        .catch(() => {
+          toast.error("Couldn't save the new order");
+          return refreshWishes();
+        });
+    },
+    [refreshWishes],
   );
 
   // Edits throw; callers report them through lib/save.ts.
@@ -180,6 +222,16 @@ export function useWishes() {
     [run],
   );
 
+  const setWishPurchase = useCallback(
+    (id: string, transactionId: string | null) =>
+      run(
+        () => apiSetWishPurchase(id, transactionId),
+        transactionId ? "Payment linked" : "Payment unlinked",
+        transactionId ? "Couldn't link it" : "Couldn't unlink it",
+      ),
+    [run],
+  );
+
   const dropWish = useCallback(
     (id: string) =>
       run(() => apiDecideWish(id, { kind: "dropped" }), "Let it go", "Couldn't let it go", { undo: () => apiUndoWishDecision(id) }),
@@ -206,13 +258,18 @@ export function useWishes() {
     wishesLoading,
     wishesFailed,
     refreshWishes,
+    refreshPurchases,
     addWishOpen,
+    wishIdea,
     openAddWish,
+    openWishIdea,
     closeAddWish,
     viewingWishId,
     openWish,
     closeWish,
     createWish,
+    addWishFromPhoto,
+    moveWish,
     updateWish,
     setWishPrice,
     setWishPhoto,
@@ -223,6 +280,7 @@ export function useWishes() {
     setWishSchedule,
     pauseWishSchedule,
     buyWish,
+    setWishPurchase,
     dropWish,
     reopenWish,
     stopSaving,
