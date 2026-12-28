@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApplyToPanel, ScopeSummaryRow } from "@/components/app/apply-to-panel";
 import { Field } from "@/components/app/item-form-field";
 import { NoteField } from "@/components/app/note-field";
+import { RefundSection } from "@/components/app/refund-section";
 import { ItemLink } from "@/components/app/item-link";
 import { DetailSheet } from "@/components/app/detail-sheet";
 import { SheetToolbar, useScrolled } from "@/components/app/sheet-toolbar";
@@ -91,9 +92,11 @@ function TransactionDetailForm({
   tx,
   onClose,
   onSubmit,
+  onRefundsChanged,
 }: {
   tx: ExpenseTransaction;
   onClose: () => void;
+  onRefundsChanged: () => void;
   onSubmit: (submission: TransactionSubmission) => void;
 }) {
   const originalTitle = displayName(tx);
@@ -218,6 +221,8 @@ function TransactionDetailForm({
                   .join(" · ")}
               </div>
             </div>
+
+            <RefundSection transactionId={tx.id} purchase={debit} currency={tx.currency} onChanged={onRefundsChanged} />
 
             <NoteField value={note} onChange={setNote} placeholder="What was this? e.g. running shoes + socks" />
 
@@ -350,15 +355,26 @@ export function TransactionDetailSheet({
   tx,
   onClose,
   onSubmit,
+  onRefundsChanged,
 }: {
   open: boolean;
   tx: ExpenseTransaction | null;
   onClose: () => void;
   onSubmit: (tx: ExpenseTransaction, submission: TransactionSubmission) => void;
+  // A refund was linked or unlinked: rows and spending figures are stale.
+  onRefundsChanged: () => void;
 }) {
   return (
     <DetailSheet open={open} onOpenChange={(o) => !o && onClose()} title="Transaction">
-      {tx && <TransactionDetailForm key={tx.id} tx={tx} onClose={onClose} onSubmit={(s) => onSubmit(tx, s)} />}
+      {tx && (
+        <TransactionDetailForm
+          key={tx.id}
+          tx={tx}
+          onClose={onClose}
+          onSubmit={(s) => onSubmit(tx, s)}
+          onRefundsChanged={onRefundsChanged}
+        />
+      )}
     </DetailSheet>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Download, Link2, Loader2, SearchX, StickyNote } from "lucide-react";
+import { Download, Link2, Loader2, NotebookText, SearchX, Undo2, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import type { SortingState, Updater } from "@tanstack/react-table";
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,7 @@ import {
   type ExpensesFilterState,
   type SortField,
 } from "@/lib/expenses-filters";
-import { displayName } from "@/lib/transaction-display";
+import { displayName, fullyRefunded, refundLabel } from "@/lib/transaction-display";
 import { useIsDesktop } from "@/lib/use-is-desktop";
 import { useLoadOnScroll } from "@/lib/use-load-on-scroll";
 import { useRetained } from "@/lib/use-retained";
@@ -39,6 +39,7 @@ function signedAmount(tx: ExpenseTransaction) {
 }
 
 function amountClass(tx: ExpenseTransaction) {
+  if (fullyRefunded(tx)) return "text-muted-foreground line-through";
   return tx.credit_debit === "DBIT" ? "text-foreground" : "text-type-consumable";
 }
 
@@ -126,26 +127,29 @@ function transactionColumns(open: (tx: ExpenseTransaction) => void, showBalance:
   return columns;
 }
 
-const MARK_CLASS = "size-3 shrink-0 text-muted-foreground";
+const MARK_CLASS = "size-3.5 shrink-0 text-muted-foreground";
 
-// Icons after the merchant: linked to an item, has a note. With onOpen (the
-// desktop table) the note shows on hover; the icon sits above the row's
-// stretched button, so it opens the row itself.
+// An icon that explains itself on hover in the desktop table (onOpen). It
+// sits above the row's stretched button, so it opens the row itself.
+function Mark({ icon: Icon, label, text, onOpen }: { icon: LucideIcon; label: string; text: string; onOpen?: () => void }) {
+  const icon = <Icon className={MARK_CLASS} aria-label={label} />;
+  if (!onOpen) return icon;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="relative flex" onClick={onOpen} />}>{icon}</TooltipTrigger>
+      <TooltipContent className="max-w-64 whitespace-pre-line">{text}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+// Icons after the merchant: linked to an item, part of a refund, has a note.
 function TransactionMarks({ tx, onOpen }: { tx: ExpenseTransaction; onOpen?: () => void }) {
+  const refund = refundLabel(tx);
   return (
     <>
       {tx.tracked_item_id && <Link2 className={MARK_CLASS} aria-label="Linked to a tracked item" />}
-      {tx.note &&
-        (onOpen ? (
-          <Tooltip>
-            <TooltipTrigger render={<span className="relative flex" onClick={onOpen} />}>
-              <StickyNote className={MARK_CLASS} aria-label="Has a note" />
-            </TooltipTrigger>
-            <TooltipContent className="max-w-64 whitespace-pre-line">{tx.note}</TooltipContent>
-          </Tooltip>
-        ) : (
-          <StickyNote className={MARK_CLASS} aria-label="Has a note" />
-        ))}
+      {refund && <Mark icon={Undo2} label={refund} text={refund} onOpen={onOpen} />}
+      {tx.note && <Mark icon={NotebookText} label="Has a note" text={tx.note} onOpen={onOpen} />}
     </>
   );
 }
@@ -361,6 +365,10 @@ export function TransactionsCard({
         tx={shownTx}
         onClose={() => setEditingTxId(null)}
         onSubmit={submitTransaction}
+        onRefundsChanged={() => {
+          refresh();
+          onChanged();
+        }}
       />
     </>
   );

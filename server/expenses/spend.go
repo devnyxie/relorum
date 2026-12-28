@@ -33,8 +33,9 @@ type spendTx struct {
 	accountID   uuid.UUID
 	bookingDate time.Time
 	category    string
-	// amount is positive. For money moved out, it's what's left once the
-	// money that came back cancelled it (see settle).
+	// amount is positive, less what refunds linked to it cover. For money
+	// moved out, it's what's left once the money that came back cancelled it
+	// (see settle).
 	amount             float64
 	creditDebit        string
 	currency           string
@@ -70,7 +71,7 @@ func (s *Service) fetchSpendLedger(sc scope.Scope, rates *fx.Table, from, to tim
 	reach := from.AddDate(0, 0, -wallet.ReachDays)
 
 	rows, err := s.DB.Query(
-		`SELECT t.account_id, t.booking_date, COALESCE(t.category, 'Uncategorized'), t.amount,
+		`SELECT t.account_id, t.booking_date, COALESCE(t.category, 'Uncategorized'), t.amount - COALESCE(rt.amount, 0),
 		        t.credit_debit, t.currency, t.debtor_iban, t.creditor_iban,
 		        COALESCE(t.clean_merchant_name, t.counterparty_name, ''), COALESCE(t.series_id::text, ''),
 		        COALESCE(
@@ -80,6 +81,7 @@ func (s *Service) fetchSpendLedger(sc scope.Scope, rates *fx.Table, from, to tim
 		        EXISTS (SELECT 1 FROM item_events e JOIN tracked_items ti ON ti.id = e.item_id
 		                WHERE e.transaction_id = t.id AND ti.type IN ('subscription', 'obligation'))
 		 FROM transactions t
+		 LEFT JOIN refunded_totals rt ON rt.transaction_id = t.id
 		 WHERE t.account_id = ANY($1::uuid[]) AND t.booking_date >= $2::date AND t.booking_date < $3::date`,
 		uuidStrings(sc.IDs()), reach.Format("2006-01-02"), to.Format("2006-01-02"),
 	)
@@ -143,7 +145,7 @@ func (l *spendLedger) settle() {
 	var at []int
 	var moves []wallet.Move
 	for i, tx := range l.transactions {
-		if tx.isInternalTransfer || wallet.KindOf(tx.category) == wallet.NotMoved {
+		if tx.isInternalTransfer || tx.amount == 0 || wallet.KindOf(tx.category) == wallet.NotMoved {
 			continue
 		}
 		amount := tx.amount

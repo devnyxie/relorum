@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import { useAuth } from "./auth-context";
 import type { PaletteColor } from "./palette";
+import { refundInCash, unlinkRefund, type CashRefundInput } from "./refunds-api";
 import {
   createAccount as apiCreateAccount,
   deleteAccount as apiDeleteAccount,
@@ -71,5 +72,7 @@ export function useAccounts({ onChanged }: { onChanged: () => void }) {
     logTransaction: (input: LoggedTransactionInput) => logged(logTransaction(input)),
     editLoggedTransaction: (id: string, input: LoggedTransactionInput) => logged(editLoggedTransaction(id, input)),
     deleteLoggedTransaction: (id: string) => logged(deleteLoggedTransaction(id)),
+    refundInCash: (purchaseId: string, input: CashRefundInput) => logged(refundInCash(purchaseId, input)),
+    undoCashRefund: (purchaseId: string, refundId: string) => logged(unlinkRefund(purchaseId, refundId)),
   };
 }

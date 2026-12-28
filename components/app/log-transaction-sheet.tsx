@@ -19,6 +19,7 @@ import { SAVE_TOAST_ID, saveWithFeedback } from "@/lib/save";
 import { useConfirm } from "@/lib/use-confirm";
 import { DateField } from "./date-field";
 import { DetailSheet } from "./detail-sheet";
+import { RefundSection } from "./refund-section";
 import { SheetToolbar, useScrolled } from "./sheet-toolbar";
 import { SettingsRow, SettingsSection } from "./settings/settings-list";
 
@@ -286,6 +287,14 @@ function LogTransactionBody({
             </SettingsRow>
           )}
         </SettingsSection>
+        {target.kind === "edit" && account && draft.direction === target.input.direction && (
+          <RefundSection
+            transactionId={target.id}
+            purchase={target.input.direction === "out"}
+            currency={account.currency}
+            onChanged={onSaved}
+          />
+        )}
         <Textarea
           aria-label="Note"
           placeholder="Note: what exactly was it? (optional)"

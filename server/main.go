@@ -33,9 +33,11 @@ import (
 	"github.com/devnyxie/relorum/oauth"
 	"github.com/devnyxie/relorum/payments"
 	"github.com/devnyxie/relorum/photos"
+	"github.com/devnyxie/relorum/refunds"
 	"github.com/devnyxie/relorum/tags"
 	"github.com/devnyxie/relorum/user"
 	"github.com/devnyxie/relorum/wishes"
+	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"
 	"github.com/labstack/echo/v5"
@@ -55,6 +57,7 @@ type App struct {
 	ItemPhotos  photos.Handlers
 	Accounts    *accounts.Service
 	Notes       *notes.Service
+	Refunds     *refunds.Service
 	Tags        *tags.Service
 	Income      *income.Service
 	Labels      *labels.Service
@@ -130,6 +133,11 @@ func (a *App) init() error {
 	a.ItemPhotos = photos.Handlers{DB: db, Table: photos.Items, Respond: a.respondItem}
 	a.Accounts = accounts.NewService(db, a.FX)
 	a.Notes = notes.NewService(db)
+	a.Refunds = refunds.NewService(db)
+	// Best-effort: refunds left unlinked can still be linked by hand.
+	if err := a.Refunds.LinkReferenced(uuid.NullUUID{}); err != nil {
+		log.Printf("Linking refunds failed: %v", err)
+	}
 	a.Tags = tags.NewService(db)
 	a.Income = income.NewService(db)
 	a.Labels = labels.NewService(db)
@@ -289,6 +297,11 @@ func main() {
 	e.PUT("/transactions/:id", app.Auth.RequireAuth(app.Accounts.UpdateTransaction))
 	e.DELETE("/transactions/:id", app.Auth.RequireAuth(app.Accounts.DeleteLoggedTransaction))
 	e.PUT("/transactions/:id/note", app.Auth.RequireAuth(app.Notes.PutNote))
+	e.GET("/transactions/:id/refunds", app.Auth.RequireAuth(app.Refunds.GetRefunds))
+	e.GET("/transactions/:id/refund-candidates", app.Auth.RequireAuth(app.Refunds.GetCandidates))
+	e.PUT("/transactions/:id/refunds/:other", app.Auth.RequireAuth(app.Refunds.PutRefund))
+	e.POST("/transactions/:id/cash-refunds", app.Auth.RequireAuth(app.Accounts.CreateCashRefund))
+	e.DELETE("/transactions/:id/refunds/:other", app.Auth.RequireAuth(app.Refunds.DeleteRefund))
 	e.GET("/users/me/wishes", app.Auth.RequireAuth(app.Wishes.GetWishes))
 	e.POST("/users/me/wishes", app.Auth.RequireAuth(app.Wishes.CreateWish))
 	e.PATCH("/users/me/wishes/:id", app.Auth.RequireAuth(app.Wishes.UpdateWish))

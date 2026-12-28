@@ -157,6 +157,9 @@ type expenseTransaction struct {
 	TrackedItemID        *uuid.UUID `json:"tracked_item_id"`
 	TrackedItemName      *string    `json:"tracked_item_name"`
 	Note                 *string    `json:"note"`
+	// RefundedAmount is how much of a purchase was paid back, or of money in
+	// went to paying purchases back; null when it isn't linked to any.
+	RefundedAmount *string `json:"refunded_amount"`
 }
 
 // sortField/sortDir/sortSpecs are the allowlist that makes dynamic
@@ -540,7 +543,7 @@ const expensesSelectColumns = `t.id, ba.id, COALESCE(ba.name, ''), COALESCE(bc.c
 	       t.debtor_iban, t.creditor_iban, t.category, t.clean_merchant_name, t.created_at,
 	       t.category_source, t.title_source, t.label_rule_id,
 	       EXISTS(SELECT 1 FROM transaction_reports r WHERE r.transaction_id = t.id),
-	       ti.id, ti.name, n.body`
+	       ti.id, ti.name, n.body, rt.amount::text`
 
 // The item join surfaces, per row, which tracked item (e.g. "Rent") owns
 // this charge, if any - see 00034_items_own_charges.sql.
@@ -549,7 +552,8 @@ const expensesFromClause = `FROM transactions t
 	LEFT JOIN bank_connections bc ON bc.id = ba.connection_id
 	LEFT JOIN item_events ie ON ie.transaction_id = t.id
 	LEFT JOIN tracked_items ti ON ti.id = ie.item_id
-	LEFT JOIN transaction_notes n ON n.transaction_id = t.id`
+	LEFT JOIN transaction_notes n ON n.transaction_id = t.id
+	LEFT JOIN refunded_totals rt ON rt.transaction_id = t.id`
 
 type scannedExpenseRow struct {
 	tx      expenseTransaction
@@ -570,13 +574,13 @@ func scanExpenseRows(rows *sql.Rows) []scannedExpenseRow {
 		var createdAt time.Time
 		var status, transactionID, balanceAmount, balanceCurrency, debtorIBAN, creditorIBAN, category, cleanName sql.NullString
 		var trackedItemID, labelRuleID uuid.NullUUID
-		var trackedItemName, note sql.NullString
+		var trackedItemName, note, refunded sql.NullString
 		if err := rows.Scan(
 			&r.tx.ID, &r.tx.AccountID, &r.tx.AccountName, &r.tx.BankName, &r.tx.Manual, &bookingDate, &r.tx.Amount, &r.tx.Currency,
 			&r.tx.CreditDebit, &r.tx.Counterparty, &r.tx.Description,
 			&status, &transactionID, &balanceAmount, &balanceCurrency, &debtorIBAN, &creditorIBAN,
 			&category, &cleanName, &createdAt, &r.tx.CategorySource, &r.tx.TitleSource, &labelRuleID,
-			&r.tx.Reported, &trackedItemID, &trackedItemName, &note,
+			&r.tx.Reported, &trackedItemID, &trackedItemName, &note, &refunded,
 			&r.sortKey, &r.tieKey,
 		); err != nil {
 			log.Println("Error scanning expense row:", err)
@@ -622,6 +626,7 @@ func scanExpenseRows(rows *sql.Rows) []scannedExpenseRow {
 		if note.Valid {
 			r.tx.Note = &note.String
 		}
+		r.tx.RefundedAmount = stringPtrIfValid(refunded)
 		scanned = append(scanned, r)
 	}
 	return scanned

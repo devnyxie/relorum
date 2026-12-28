@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, Search } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { useAppState } from "@/lib/app-state";
 import { formatPrice, withYear } from "@/lib/domain";
 import { displayName } from "@/lib/transaction-display";
@@ -11,6 +10,7 @@ import { useTransactionSearch } from "@/lib/use-transaction-search";
 import { wishCost, type Wish } from "@/lib/wishes-api";
 import { ApproxPrimary } from "../approx-primary";
 import { DetailHero, DetailSection } from "../detail-layout";
+import { PaymentSearch } from "../payment-search";
 import { SettingsRow, SettingsSection } from "../settings/settings-list";
 
 function useHasTransactions() {
@@ -46,40 +46,18 @@ function PaymentPicker({ onPick, onCancel, children }: {
       }
     >
       {hasTransactions && (
-        <>
-          <InputGroup className="h-11 rounded-xl">
-            <InputGroupAddon>
-              <Search />
-            </InputGroupAddon>
-            <InputGroupInput value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search payments" aria-label="Search payments" autoFocus />
-          </InputGroup>
-          <ul className="flex flex-col">
-            {payments === undefined ? (
-              <li className="flex items-center gap-2 py-3 text-footnote text-muted-foreground">
-                <Loader2 className="size-3.5 animate-spin" /> Looking…
-              </li>
-            ) : payments.length === 0 ? (
-              <li className="py-3 text-footnote text-muted-foreground">No payments match.</li>
-            ) : (
-              payments.map((tx) => (
-                <li key={tx.id}>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => pick(tx.id)}
-                    className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left text-footnote transition-colors hover:bg-raised active:bg-raised"
-                  >
-                    <span className="flex min-w-0 flex-col">
-                      <span className="truncate text-foreground">{displayName(tx) || "—"}</span>
-                      <span className="text-caption text-muted-foreground">{tx.booking_date && withYear(tx.booking_date)}</span>
-                    </span>
-                    <span className="shrink-0 tabular-nums text-foreground">{formatPrice(parseFloat(tx.amount), tx.currency)}</span>
-                  </button>
-                </li>
-              ))
-            )}
-          </ul>
-        </>
+        <PaymentSearch
+          query={query}
+          onQueryChange={setQuery}
+          payments={payments?.map((tx) => ({
+            id: tx.id,
+            name: displayName(tx),
+            date: tx.booking_date,
+            amount: formatPrice(parseFloat(tx.amount), tx.currency),
+          }))}
+          busy={busy}
+          onPick={pick}
+        />
       )}
       {children}
     </DetailSection>

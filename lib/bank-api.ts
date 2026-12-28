@@ -205,6 +205,9 @@ export interface ExpenseTransaction extends BankTransaction {
   tracked_item_id: string | null;
   tracked_item_name: string | null;
   note: string | null;
+  // How much of a purchase was paid back, or how much of money in went to
+  // paying purchases back; null when no refund links it.
+  refunded_amount: string | null;
 }
 
 export interface CategoryAmount {

@@ -13,6 +13,7 @@ import (
 	"github.com/devnyxie/relorum/items"
 	"github.com/devnyxie/relorum/labels"
 	"github.com/devnyxie/relorum/merchants"
+	"github.com/devnyxie/relorum/refunds"
 	"github.com/google/uuid"
 )
 
@@ -132,6 +133,9 @@ func (s *Service) ImportTransactions(userID, accountID uuid.UUID, txs []Transact
 	}
 	if err := labels.Apply(s.DB, userID); err != nil {
 		log.Println("Error labelling imported transactions:", err)
+	}
+	if err := refunds.NewService(s.DB).LinkReferenced(uuid.NullUUID{UUID: userID, Valid: true}); err != nil {
+		log.Println("Error linking refunds after import:", err)
 	}
 
 	return newCount, nil

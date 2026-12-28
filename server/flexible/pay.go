@@ -45,7 +45,7 @@ func ClaimPay(txns []Txn, income []Income) {
 		linked := seriesSet(inc.Series)
 		var got []float64
 		for _, t := range txns {
-			if t.Amount > 0 && linked[t.Series] {
+			if t.couldBePay() && linked[t.Series] {
 				got = append(got, t.Amount)
 			}
 		}
@@ -54,7 +54,7 @@ func ClaimPay(txns []Txn, income []Income) {
 		}
 		typical[inc.ID] = median(got[max(0, len(got)-6):])
 		for i := range txns {
-			if t := &txns[i]; t.Income == "" && t.Bill == "" && linked[t.Series] && t.Amount >= payShare*typical[inc.ID] {
+			if t := &txns[i]; t.Income == "" && t.Bill == "" && linked[t.Series] && t.couldBePay() && t.Amount >= payShare*typical[inc.ID] {
 				t.Income = inc.ID
 			}
 		}
@@ -101,7 +101,7 @@ func ClaimPay(txns []Txn, income []Income) {
 					}
 					continue
 				}
-				if t.Income != "" || t.Bill != "" || t.Amount <= 0 || taken[t.Series] {
+				if t.Income != "" || t.Bill != "" || !t.couldBePay() || taken[t.Series] {
 					continue
 				}
 				off := due.Sub(DateOf(t.Date)).Hours() / 24
@@ -172,7 +172,7 @@ func biggestNearDues(txns []Txn, taken map[string]bool, reserved map[int]bool, i
 		best, pick := 0.0, -1
 		for i, t := range txns {
 			gap := math.Abs(t.Date.Sub(due).Hours() / 24)
-			if t.Amount <= best || reserved[i] || t.Income != "" || t.Bill != "" || taken[t.Series] || gap > payMatchDays {
+			if !t.couldBePay() || t.Amount <= best || reserved[i] || t.Income != "" || t.Bill != "" || taken[t.Series] || gap > payMatchDays {
 				continue
 			}
 			nearer := false

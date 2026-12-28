@@ -32,6 +32,22 @@ type Txn struct {
 	PayAnswer PayAnswer
 	// Payee is who the money went to or came from, when known.
 	Payee string
+	// Refunded is how much of it (positive) a linked refund cancels: of a
+	// purchase, what was paid back; of money in, what went to paying one back.
+	Refunded float64
+}
+
+// spent is Amount without what was refunded.
+func (t Txn) spent() float64 {
+	if t.Amount < 0 {
+		return t.Amount + t.Refunded
+	}
+	return t.Amount - t.Refunded
+}
+
+// couldBePay: money in that isn't a refund.
+func (t Txn) couldBePay() bool {
+	return t.Amount > 0 && t.Refunded == 0
 }
 
 // Known is everything the app knows at the end of Today.

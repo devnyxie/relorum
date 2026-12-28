@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Link2, PackagePlus, RefreshCw, StickyNote, Trash2 } from "lucide-react";
+import { Link2, NotebookPen, PackagePlus, RefreshCw, Trash2 } from "lucide-react";
 import { EndIcon, RESUME_ICON } from "@/components/app/item-action-icons";
 import {
   type Item,
@@ -194,7 +194,7 @@ export function TouchHeading({ item, actions }: { item: Item; actions: HeadingAc
       />
     ),
     !isBankFed(item) && active && <RoundAction key="link" icon={<Link2 />} label="Link bank" onClick={actions.onLinkBank} />,
-    <RoundAction key="note" icon={<StickyNote />} label="Add note" onClick={actions.onNote} />,
+    <RoundAction key="note" icon={<NotebookPen />} label="Add note" onClick={actions.onNote} />,
     canEnd(item) && (
       <RoundAction
         key="end"

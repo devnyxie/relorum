@@ -10,6 +10,7 @@ import (
 
 	"github.com/devnyxie/relorum/auth"
 	"github.com/devnyxie/relorum/notes"
+	"github.com/devnyxie/relorum/refunds"
 	"github.com/devnyxie/relorum/user"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -92,20 +93,24 @@ func (s *Service) LogTransaction(userID uuid.UUID, in TransactionInput) (uuid.UU
 	}
 	id := uuid.New()
 	err = s.inManual(userID, in.AccountID, func(tx *sql.Tx) error {
-		_, err := tx.Exec(
-			`INSERT INTO transactions (id, account_id, account_kind, booking_date, amount, currency, credit_debit,
-			   counterparty_name, clean_merchant_name, title_source, category, category_source, created_at)
-			 SELECT $1, a.id, 'manual', $3, $4, a.currency, $5, $6, $6, 'manual', $7::text,
-			        CASE WHEN $7::text IS NOT NULL THEN 'manual' ELSE 'auto' END, now()
-			 FROM accounts a WHERE a.id = $2`,
-			id, in.AccountID, v.date, v.amount, v.creditDebit, v.title, v.category,
-		)
-		if err := categoryError(err); err != nil {
+		if err := insertLogged(tx, id, in.AccountID, v); err != nil {
 			return err
 		}
 		return notes.Set(tx, userID, id, v.note)
 	})
 	return id, err
+}
+
+func insertLogged(tx *sql.Tx, id, accountID uuid.UUID, v validTransaction) error {
+	_, err := tx.Exec(
+		`INSERT INTO transactions (id, account_id, account_kind, booking_date, amount, currency, credit_debit,
+		   counterparty_name, clean_merchant_name, title_source, category, category_source, created_at)
+		 SELECT $1, a.id, 'manual', $3, $4, a.currency, $5, $6, $6, 'manual', $7::text,
+		        CASE WHEN $7::text IS NOT NULL THEN 'manual' ELSE 'auto' END, now()
+		 FROM accounts a WHERE a.id = $2`,
+		id, accountID, v.date, v.amount, v.creditDebit, v.title, v.category,
+	)
+	return categoryError(err)
 }
 
 // EditTransaction replaces a logged transaction, which may move to another
@@ -130,6 +135,9 @@ func (s *Service) EditTransaction(userID, id uuid.UUID, in TransactionInput) err
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			return errTxNotFound
+		}
+		if err := refunds.DropStale(tx, id); err != nil {
+			return err
 		}
 		return notes.Set(tx, userID, id, v.note)
 	})

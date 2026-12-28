@@ -135,11 +135,12 @@ func (s *Service) flexibleTxns(sc scope.Scope, rates *fx.Table, today time.Time,
 		        COALESCE(t.clean_merchant_name, t.counterparty_name, ''),
 		        EXISTS (SELECT 1 FROM wish_outcomes wo WHERE wo.transaction_id = t.id),
 		        COALESCE(t.category, ''), t.category_generic, t.account_kind,
-		        pa.income_source_id::text, pa.is_pay
+		        pa.income_source_id::text, pa.is_pay, COALESCE(rt.amount, 0)
 		 FROM transactions t
 		 LEFT JOIN item_events e ON e.transaction_id = t.id
 		 LEFT JOIN tracked_items ti ON ti.id = e.item_id AND ti.type IN ('subscription', 'obligation')
 		 LEFT JOIN income_pay_answers pa ON pa.transaction_id = t.id
+		 LEFT JOIN refunded_totals rt ON rt.transaction_id = t.id
 		 WHERE t.account_id = ANY($1::uuid[]) AND t.booking_date IS NOT NULL
 		   AND t.booking_date > $2::date AND t.booking_date <= $3::date
 		   AND (t.status IS NULL OR t.status IN ('', 'BOOK'))
@@ -153,14 +154,14 @@ func (s *Service) flexibleTxns(sc scope.Scope, rates *fx.Table, today time.Time,
 	var out []flexible.Txn
 	for rows.Next() {
 		var t flexible.Txn
-		var amount float64
+		var amount, refunded float64
 		var creditDebit, currency, kind string
 		var series, bill sql.NullString
 		var category string
 		var generic bool
 		var answeredFor sql.NullString
 		var isPay sql.NullBool
-		if err := rows.Scan(&t.ID, &t.Date, &amount, &creditDebit, &currency, &series, &bill, &t.Payee, &t.Wish, &category, &generic, &kind, &answeredFor, &isPay); err != nil {
+		if err := rows.Scan(&t.ID, &t.Date, &amount, &creditDebit, &currency, &series, &bill, &t.Payee, &t.Wish, &category, &generic, &kind, &answeredFor, &isPay, &refunded); err != nil {
 			return nil, lastBooked, err
 		}
 		rate, ok := rates.Rate(currency, sc.Currency, t.Date)
@@ -168,7 +169,7 @@ func (s *Service) flexibleTxns(sc scope.Scope, rates *fx.Table, today time.Time,
 			continue
 		}
 		t.Date = flexible.DateOf(t.Date)
-		t.Amount = amount * rate
+		t.Amount, t.Refunded = amount*rate, refunded*rate
 		if creditDebit == "DBIT" {
 			t.Amount = -t.Amount
 		}

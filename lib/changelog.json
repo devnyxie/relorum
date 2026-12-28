@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.6.1",
+    "date": "2026-12-28",
+    "title": "Refunds and money paid back",
+    "highlights": [
+      "Link a purchase to the money that paid it back, and only what's left counts as spent, in Expenses and in Flexible",
+      "Likely matches are suggested, and a refund links itself when the bank names the payment it refunds",
+      "Paid back in cash works too: it goes into your cash account, or just lowers what you spent",
+      "Paid-back purchases are crossed out in the transactions list"
+    ]
+  },
+  {
     "version": "1.6.0",
     "date": "2026-12-27",
     "title": "Six months of spending, a wishlist in your order",

@@ -440,6 +440,9 @@ func everydaySpending(k Known) (spending, bool) {
 		if t.Income != "" || !t.Date.After(from) || t.Date.After(today) {
 			continue
 		}
+		if t.Amount = t.spent(); t.Amount == 0 {
+			continue
+		}
 		basis.MoneyOut -= t.Amount
 		switch {
 		case t.Bill != "":
